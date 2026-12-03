@@ -419,3 +419,15 @@ chapter's non-★ jobs are each solved or requisitioned.
 and job 4.5 MIRROR — played end to end in a browser before the remaining
 chapters are written. Discovery quality can only be judged by a human player;
 the slice is what the user is asked to try first.
+
+**7.12 Second-review amendments.**
+- Arithmetic: "fits below 2^53" holds only after alignment is capped. Addition
+  aligns by at most p+2 digits and folds everything beyond into a sticky digit;
+  division and sqrt round from the integer quotient/root plus a remainder test.
+  Anything that cannot be done exactly on float64 integers uses BigInt. The
+  tape shows a non-terminating exact result to 2p+2 digits followed by "…".
+- Integers: every integer value and intermediate is bounded to ±10^9; exceeding
+  it is the fault "integer overflow", checked before the result is formed.
+- MIRRORS (4.6) also checks the returned vector against Qᵀb computed from the
+  rebuilt Q, scaled tolerance stated on the card; the curriculum suite includes
+  a solution with a correct factorisation and a wrong vector, expected to fail.
