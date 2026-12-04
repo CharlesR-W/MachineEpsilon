@@ -97,8 +97,19 @@ test('faults report kind, routine and line', () => {
   }
   const r = machine('for i = 1 to 2.0\n  y = 1', p);
   assert.equal(r.fault.kind, 'type');
-  const s = machine('y = 1e-200\ny = y * y', p);
-  assert.equal(s.fault.kind, 'underflow');
+  // underflow below 1e-300 flushes to zero (the shadow keeps the unrounded value); overflow faults
+  const s = machine('y = 1e-200\ny = y * y\nz = 1e-200 / 1e200', { params: [OUT('y'), OUT('z')] });
+  ok(s);
+  const yv = s.run.memory().scalars.find((v) => v.name === 'y');
+  assert.equal(yv.text, '0'); assert.equal(yv.shadow, 1e-200 * 1e-200);
+  assert.equal(text(s, 'z'), '0');
+  const o = machine('w = 1e200 * 1e200', p);
+  assert.equal(o.fault.kind, 'overflow');
+  const tr = machine('y = 1e-200\ny = y * 1e-200', { ...p, noRun: true });
+  tr.run.step();
+  const st = tr.run.step();
+  assert.equal(st.tape[0].stored, '0');
+  assert.equal(st.tape[0].exact, '1e-400');
   // storing an int into a real array converts (rounds) it
   const t = machine('x[1] = 12345', p);
   ok(t);
@@ -354,7 +365,7 @@ y[1:n-1] += 0.5 * y[2:n]`;
 });
 
 test('real literals and inputs are correctly rounded from their decimal text', () => {
-  const bad = machine('b = 2.5e-301 * 1e10', { p: 2 });
+  const bad = machine('b = 2.5e301 * 1e10', { p: 2 });
   assert.match(bad.errors[0].message, /out of range/);
   const r = machine('a = 0.155', { p: 2, params: [OUT('a'), VEC('x')], dims: { n: 2 }, inputs: { x: [0.155, '0.145'] } });
   assert.equal(text(r, 'a'), '0.16');

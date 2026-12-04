@@ -40,7 +40,7 @@ function check(P, op, a, b, impl) {
     // allowed faults: divide by zero, sqrt of negative, range
     if (op === '/' && b.m === 0) return;
     if (op === 'sqrt' && a.m < 0) return;
-    if (err.kind === 'overflow' || err.kind === 'underflow') {
+    if (err.kind === 'overflow') {
       const E = want.e; // decimal.js exponent of the rounded result
       assert.ok(Math.abs(E) > 300, `unexpected range fault ${op} P=${P} ${a.m}e${a.e} ${b && `${b.m}e${b.e}`}`);
       return;
@@ -48,6 +48,7 @@ function check(P, op, a, b, impl) {
     throw err;
   }
   const label = `P=${P} ${a.m}e${a.e} ${op} ${b ? `${b.m}e${b.e}` : ''}: got ${got.m}e${got.e}, want ${want.toString()}`;
+  if (!want.isZero() && want.e < -300) { assert.equal(got.m, 0, 'underflow must flush to zero: ' + label); assert.equal(got.e, 0); return; }
   assert.ok(new Dp(`${got.m}e${got.e}`).eq(want), label);
   // normalisation invariant
   if (got.m !== 0) {
@@ -155,8 +156,9 @@ test('conversion of decimal text is correctly rounded (ties to even)', () => {
     const want = new (D(P))(text).toSignificantDigits(P, Decimal.ROUND_HALF_EVEN);
     let got;
     try { got = fp.fromString(text, P); } catch (e) {
-      assert.ok(Math.abs(want.e) > 300, `unexpected fault for ${text}`); continue;
+      assert.ok(want.e > 300, `unexpected fault for ${text}`); continue;
     }
+    if (want.e < -300) { assert.equal(got.m, 0, `underflow must flush to zero: ${text}`); continue; }
     assert.ok(new (D(P))(`${got.m}e${got.e}`).eq(want), `P=${P} ${text}: got ${got.m}e${got.e}, want ${want}`);
     assert.equal(got.s, fp.toNumber(got));
   }
@@ -170,7 +172,8 @@ test('conversion of decimal text is correctly rounded (ties to even)', () => {
   assert.equal(fp.toText(fp.fromValue(1e21, 3)), '1.00e+21');
   assert.equal(fp.toText(fp.fromString('9.995', 3)), '10.0');
   assert.throws(() => fp.fromString('1e301', 3), { kind: 'overflow' });
-  assert.throws(() => fp.fromString('1e-301', 3), { kind: 'underflow' });
+  assert.equal(fp.toText(fp.fromString('1e-301', 3)), '0');   // underflow flushes to zero
+  assert.equal(fp.toText(fp.fromString('9.995e-301', 3)), '1.00e-300'); // rounds up into range
   assert.equal(fp.toText(fp.fromString('9.99e300', 3)), '9.99e+300');
   assert.throws(() => fp.fromString('9.996e300', 3), { kind: 'overflow' });
 });

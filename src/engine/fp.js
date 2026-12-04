@@ -48,10 +48,11 @@ export function ndig(n) {
   return d;
 }
 
+/** Faults on overflow; returns true when the result underflows (it then flushes to zero). */
 function rangeCheck(ex, P) {
   const E = ex + P - 1;
   if (E > EXP_LIMIT) throw new MachineFault('overflow', 'number too large: the exponent went above 10^300');
-  if (E < -EXP_LIMIT) throw new MachineFault('underflow', 'number too small: the exponent went below 10^-300');
+  return E < -EXP_LIMIT;
 }
 
 /**
@@ -75,7 +76,7 @@ function finish(neg, N, e, P, sticky, s) {
     ex = e + k;
     if (q === P10[P]) { q = P10[P - 1]; ex += 1; }
   }
-  rangeCheck(ex, P);
+  if (rangeCheck(ex, P)) return new Real(0, 0, s); // underflow flushes to zero
   return new Real(neg ? -q : q, ex, s);
 }
 
@@ -93,7 +94,7 @@ function finishBig(neg, N, e, P, sticky, s) {
     ex = e + k;
     if (q === b10(P)) { q = b10(P - 1); ex += 1; }
   }
-  rangeCheck(ex, P);
+  if (rangeCheck(ex, P)) return new Real(0, 0, s);
   const qn = Number(q);
   return new Real(neg ? -qn : qn, ex, s);
 }
@@ -179,7 +180,7 @@ function sqrtFast(a, P) {
   // round half up/down: sqrt(N) > r + 1/2  <=>  N - r^2 > r  (ties impossible)
   if (N - r * r > r) r += 1;
   if (r === P10[P]) { r = P10[P - 1]; ex += 1; }
-  rangeCheck(ex, P);
+  if (rangeCheck(ex, P)) return new Real(0, 0, s);
   return new Real(r, ex, s);
 }
 
@@ -265,7 +266,7 @@ function sqrtBig(a, P) {
   let ex = (ea - t) / 2;
   if (N - r * r > r) r += 1n;
   if (r === b10(P)) { r = b10(P - 1); ex += 1; }
-  rangeCheck(ex, P);
+  if (rangeCheck(ex, P)) return new Real(0, 0, s);
   return new Real(Number(r), ex, s);
 }
 
@@ -346,7 +347,7 @@ export function fromString(text, P) {
     if (next > 5 || (next === 5 && (restNonzero || q % 2 === 1))) q += 1;
     if (q === P10[P]) { q = P10[P - 1]; ex += 1; }
   }
-  rangeCheck(ex, P);
+  if (rangeCheck(ex, P)) return new Real(0, 0, 0);
   const r = new Real(d.neg ? -q : q, ex, 0);
   r.s = toNumber(r);
   return r;

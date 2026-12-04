@@ -162,7 +162,7 @@ The player's source for a routine is its body only (the signature is the job's).
 }
 ```
 
-Input values: matrices as arrays of rows, vectors as arrays, scalars as single values. Each real is a JS number or a decimal string, **read as decimal text** (a number through its shortest round-trip form, so `0.155` means 0.155) and correctly rounded to p digits, ties to even. Its shadow starts equal to the rounded value. Int inputs must be integers within ±10⁹. Masked-out cells are ignored. Inputs not given are zero (arrays) or unset (scalars). An unknown input name or a malformed shape throws an `Error` (an authoring bug); an input outside the exponent range faults the deck.
+Input values: matrices as arrays of rows, vectors as arrays, scalars as single values. Each real is a JS number or a decimal string, **read as decimal text** (a number through its shortest round-trip form, so `0.155` means 0.155) and correctly rounded to p digits, ties to even. Its shadow starts equal to the rounded value. Int inputs must be integers within ±10⁹. Masked-out cells are ignored. Inputs not given are zero (arrays) or unset (scalars). An unknown input name or a malformed shape throws an `Error` (an authoring bug); an input above 9.99…×10³⁰⁰ faults the deck (`overflow`); one below 10⁻³⁰⁰ loads as 0.
 
 The PRNG is seeded with `job.seed ?? job.id`, so decks are identical on every run and machine.
 
@@ -493,7 +493,6 @@ A fault ends the deck (it fails). `kind`:
 | `divide-by-zero` | real division by zero |
 | `sqrt-negative` | `sqrt` of a negative machine value |
 | `overflow` | a result above 9.99…×10³⁰⁰ (the "non-finite value" of §2.6) |
-| `underflow` | a nonzero result below 10⁻³⁰⁰ (no subnormals) |
 | `integer-overflow` | an integer value or intermediate outside ±10⁹ |
 | `index` | index or slice out of range; a cell that does not exist (mask) |
 | `type` | real index or loop bound, real stored into an int array, real passed to an int parameter, … |
@@ -602,7 +601,7 @@ A real is `Real { m, e, s }`: value m × 10^e with m an integer normalised to P 
 
 | export | description |
 |---|---|
-| `add(a, b, P)`, `sub`, `mul`, `div`, `sqrt(a, P)` | exact, rounded once to P digits, ties to even; P ≤ 7 uses float64 integers, larger P uses BigInt. Throw `MachineFault` (`divide-by-zero`, `sqrt-negative`, `overflow`, `underflow`) |
+| `add(a, b, P)`, `sub`, `mul`, `div`, `sqrt(a, P)` | exact, rounded once to P digits, ties to even; P ≤ 7 uses float64 integers, larger P uses BigInt. Throw `MachineFault` (`divide-by-zero`, `sqrt-negative`, `overflow`); results below 10⁻³⁰⁰ flush to zero |
 | `fast`, `big` | the two implementations `{ add, sub, mul, div, sqrt }` (for differential tests) |
 | `neg(a)`, `abs(a)`, `cmp(a, b)` (−1/0/1, exact for any normalisation), `round(a, P)` | |
 | `fromInt(n, P)` | int → real (shadow = n) |
@@ -627,7 +626,7 @@ A real is `Real { m, e, s }`: value m × 10^e with m an integer normalised to P 
 Where DESIGN.md is silent or ambiguous, the engine does the following.
 
 **Arithmetic**
-1. The exponent limit is on the scientific exponent: machine values lie in [10⁻³⁰⁰, 9.99…×10³⁰⁰]. Results above fault `overflow`; nonzero results below fault `underflow` (no subnormals, no flush to zero).
+1. The exponent limit is on the scientific exponent: nonzero machine values lie in [10⁻³⁰⁰, 9.99…×10³⁰⁰]. Results above fault `overflow`. Results whose rounded value is below 10⁻³⁰⁰ flush to zero (no subnormals, no fault; coordinator's decision): the machine value and the tape's stored value are 0, the shadow keeps the unrounded float64 value. The same applies to literals and inputs.
 2. Addition: the float64 path computes exactly whenever the exponent gap is ≤ p+1 (< 10¹⁵ < 2⁵³) and returns the larger operand unchanged when the gap is ≥ p+2, which provably equals rounding with a p+2-digit alignment and sticky digit (the smaller operand is below a hundredth of the larger's last place). The literal p+2-with-sticky rule would need 10^(2p+2) = 10¹⁶ > 2⁵³ at p = 7. The BigInt path implements the sticky rule literally; both are differential-tested against decimal.js.
 3. Division rounds from the integer quotient of m₁·10^(P+1) by m₂ with the remainder as a sticky bit; square root from the integer root of a 2P−1 or 2P digit integer with the remainder test "round up iff N − r² > r" (ties are impossible).
 4. JS number inputs (and native outputs) are read through their shortest round-trip decimal text, then correctly rounded: `0.155` at 2 digits is 0.16, although the double is slightly below 0.155. Strings are accepted for exact decimal input.
