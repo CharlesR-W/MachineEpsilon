@@ -77,6 +77,8 @@ const FAMILY = {
   total: [20, 0, 1000], product: [20, 0, 1000], table: [8, 0, 1000], 'small-difference': [0, 0, 5000], ledger: [200, 0, 1000],
   triangle: [8, 1e-8, 1e6], lower: [8, 1e-8, 1e6], eliminate: [8, 0, 100], zero: [6, 0, 100],
   'small-pivot': [8, 1e-8, 1e6], 'standing-order': [7, 1e-8, 1e6], scale: [6, 1e-8, 1e7], mirror: [8, 1e-3, 1e3],
+  band: [40, 1e-3, 1e3], arrow: [40, 1e-4, 1e4], half: [12, 1e-4, 1e4], 'no-roots': [8, 1e-4, 1e4], inverse: [40, 1e-3, 1e3],
+  residue: [8, 0, 1e8], refine: [7, 1e-4, 1e4], suspect: [40, 1e-4, 1e4],
 };
 
 test('decks: every deck lies in the input family its card states', () => {
@@ -148,7 +150,9 @@ for (const job of jobs.filter((j) => j.library.length)) {
       const owner = referenceLibrary[name].job;
       for (const [label, sol] of Object.entries(owner.solutions)) {
         if (label === 'intended' || sol.expect !== 'pass' || !(name in sol.sources)) continue;
-        const r = run(job, job.solutions.intended.sources, libraryWith({ [name]: sol.sources[name] }));
+        // a player's accepted job is pinned as a whole, so a factor and its solve change together
+        const pinned = Object.fromEntries(Object.entries(sol.sources).filter(([n]) => referenceLibrary[n]?.job === owner));
+        const r = run(job, job.solutions.intended.sources, libraryWith(pinned));
         assert.equal(r.passed, true, `${job.id} with ${name} from ${owner.id}/${label}:\n${describe(r)}`);
         variants++;
       }
