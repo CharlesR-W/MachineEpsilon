@@ -427,6 +427,8 @@ export class VM {
         if (this.tracing) this.noteVar(o.ref.frame, o.ref.name);
       }
     }
+    // the job's routine is returning: keep its variables for display (DeckRun.endFrame)
+    if (this.stack.length === 1 && !this.returned) this.returned = { routine: f.routine.name, scalars: this.frameScalars(f) };
     this.stack.pop();
   }
   runNative(name, native, params, bound, dims, caller, line) {
@@ -555,10 +557,8 @@ export class VM {
     const f = this.stack[this.stack.length - 1];
     return { routine: f.routine.name, line: f.code[f.pc].line, depth: this.stack.length - 1 };
   }
-  /** Describe a frame (default: innermost; depth 0 = outermost; 'root' = memory). */
-  frameInfo(depth = this.stack.length - 1) {
-    const f = depth === 'root' ? this.root : this.stack[depth];
-    if (!f) return null;
+  /** The scalars of a frame: [{ name, role, type, value, text, shadow }]. */
+  frameScalars(f) {
     const r = f.routine;
     const scalars = [];
     const names = [...r.varSlot.keys()].concat(f.extra ? [...f.extra.keys()] : []);
@@ -566,6 +566,14 @@ export class VM {
       const slot = r.varSlot.has(name) ? r.varSlot.get(name) : f.extra.get(name);
       scalars.push({ name, role: r.roles.get(name) || 'local', ...describeValue(f.vars[slot]) });
     }
+    return scalars;
+  }
+  /** Describe a frame (default: innermost; depth 0 = outermost; 'root' = memory). */
+  frameInfo(depth = this.stack.length - 1) {
+    const f = depth === 'root' ? this.root : this.stack[depth];
+    if (!f) return null;
+    const r = f.routine;
+    const scalars = this.frameScalars(f);
     const arrays = [];
     for (const [name, slot] of r.arraySlot) {
       const V = f.arrays[slot];

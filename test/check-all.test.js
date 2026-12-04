@@ -57,6 +57,20 @@ test('stopAtFail stops at the first failed deck and keeps its run', () => {
   assert.equal(all.failed, null);
 });
 
+test('endFrame keeps the routine\'s variables after it returns, traced or not', () => {
+  const s = new JobSession(JOB, GOOD);
+  for (const tracing of [true, false]) {
+    const run = s.startDeck(0, { tracing });
+    assert.equal(run.endFrame(), null);
+    run.run();
+    const f = run.endFrame();
+    assert.equal(f.routine, JOB.routines[0].name);
+    const byName = Object.fromEntries(f.scalars.map((v) => [v.name, v]));
+    assert.equal(byName.s.value, run.memory().scalars.find((v) => v.name === 's').value);
+    assert.ok(f.scalars.some((v) => v.role === 'local' && v.type !== null), 'a local with its last value');
+  }
+});
+
 test('checkLive sees an out scalar the routine has assigned but not yet returned', () => {
   const s = new JobSession(JOB, GOOD);
   const run = s.startDeck(0);

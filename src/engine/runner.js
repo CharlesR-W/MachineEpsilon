@@ -661,6 +661,11 @@ export class DeckRun {
   }
   /** Frame description: depth 0 = outermost routine; default innermost; 'root' = memory scalars. */
   frame(depth) { return this.vm.stack.length ? this.vm.frameInfo(depth ?? this.vm.stack.length - 1) : this.vm.frameInfo('root'); }
+  /**
+   * The job routine's variables as they were when it returned: { routine, scalars } with scalars
+   * as in frame(); null until it has returned (and after a fault, where frame(0) still exists).
+   */
+  endFrame() { return this.vm.returned || null; }
   /** Memory arrays (MemArray) and scalars of the job. */
   memory() {
     return {

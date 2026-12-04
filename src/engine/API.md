@@ -358,6 +358,7 @@ After a fault the call stack is **kept**: `state().position` is the faulting sta
 | `state()` | see §4.1 |
 | `frame(depth?)` | see §4.2 |
 | `memory()` | see §4.3 |
+| `endFrame()` | `{ routine, scalars }`: the job routine's variables (locals included) as they were when it returned, traced or not; `null` before that. For showing a finished routine's variables greyed |
 | `checkNow()` | the job's check on the current memory, normalised (works while paused; for the live acceptance quantity, §7.4) |
 | `checkLive()` | the check as it would come out if the routine stopped now: memory plus every `out` scalar the outermost routine has assigned so far. Returns `{ waiting: [names] }` while a memory scalar still has no value |
 | `execImmediate(text, { stepCap })` | see §4.5 |
