@@ -3,7 +3,7 @@
 import { chromium } from 'playwright-core';
 const [url, out, js, wait] = process.argv.slice(2);
 const browser = await chromium.launch({ executablePath: '/home/crw/.local/bin/chromium', headless: true });
-const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+const page = await browser.newPage({ viewport: { width: +(process.env.W || 1366), height: +(process.env.H || 768) } });
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') console.log(`[${m.type()}]`, m.text()); });
 page.on('pageerror', (e) => console.log('[pageerror]', e.message));
 await page.goto(url);

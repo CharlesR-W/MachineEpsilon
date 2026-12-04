@@ -127,6 +127,7 @@ export class JobScreen {
     });
     this.editor.setRoutines(job.routines.map((r) => ({ name: r.name, text: this.sources[r.name] })));
     this.mem = new MemoryPanel(this.memWrap, document.getElementById('tooltip'));
+    this.mem.onDrawn = (sum) => this.updateLegendRange(sum);
     this.setView(store.settings().view || 'value');
     this.renderTabs();
     this.renderCard();
@@ -320,6 +321,8 @@ export class JobScreen {
       this.setBar({ kind: 'fail', tag: 'JOB DEFINITION', text: `deck could not be loaded: ${e.message}` });
     }
     this.mem.clearFlashes();
+    this.mem.setMarks([]);
+    this.faultFrame = null;
     this.tapeMark(`deck ${this.deck + 1} · ${this.session.decks[this.deck].name} · loaded`, true);
     if (this.run && this.run.finished) this.onRunFinished();
     this.render();
@@ -361,9 +364,13 @@ export class JobScreen {
   execOne() {
     const run = this.run;
     run.vm.tracing = true;
+    // the engine drops the call stack on a fault; keep the frame as it stood before the statement
+    const pre = run.vm.stack.length ? { frame: run.frame(), stack: run.vm.callStack() } : null;
     run.run({ maxSteps: 1 });
+    this.faultFrame = run.fault ? pre : null;
     const acc = run.vm.lastAccess();
     this.mem.flash(acc);
+    if (run.fault) this.mem.setMarks([...acc.reads, ...acc.writes]);   // the cells the faulting statement touched
     this.scalarFlash = acc.scalars;
     this.appendTape(run.vm.tape, run.vm.tapeTruncated);
   }
@@ -508,6 +515,8 @@ export class JobScreen {
       run.vm.tracing = true;
       self.run = run;
       self.frameDepth = null;
+      self.faultFrame = null;
+      self.mem.setMarks([]);
       self.tapeMark(`deck ${deck + 1}: wound forward ${fmtInt(n - 1)} statements — the next statement faults`);
       self.setBar({ kind: 'fail', tag: 'NEXT STATEMENT FAULTS', html: 'The machine is paused just before the fault. Inspect memory and registers, try the immediate line, then <b>Step</b> to watch it happen.', actions: [['step', () => self.step()]] });
       self.mem.clearFlashes();
@@ -695,6 +704,17 @@ export class JobScreen {
     else { this.legendBar.style.background = valueLegendCSS(); this.legendLo.textContent = '−'; this.legendHi.textContent = '+'; }
   }
 
+  updateLegendRange(sum) {
+    const p = this.job.precision;
+    if (this.view === 'log') {
+      if (Number.isFinite(sum.lmin)) { this.legendLo.textContent = `1e${Math.floor(sum.lmin)}`; this.legendHi.textContent = `1e${Math.ceil(sum.lmax)}`; }
+      else { this.legendLo.textContent = 'small'; this.legendHi.textContent = 'large'; }
+    } else if (this.view === 'drift') {
+      this.legendLo.textContent = `1e-${p}`;
+      this.legendHi.textContent = `1${sum.diverged ? ` · ${sum.diverged} ▨` : ''}  worst ${sum.dmax ? fmtSci(sum.dmax, 1) : '0'}`;
+    }
+  }
+
   updateSpeed() { this.speedLabel.textContent = `${SPEEDS[this.speed]} /s`; }
 
   // ================================================================= render
@@ -707,6 +727,13 @@ export class JobScreen {
   }
 
   paintExec() {
+    const ed = this.editor;
+    const before = ed.current;
+    this.paintExecInner();
+    if (ed.current !== before) this.renderTabs();
+  }
+
+  paintExecInner() {
     const ed = this.editor;
     ed.clearLines();
     const run = this.run;
@@ -728,7 +755,6 @@ export class JobScreen {
       else ed.markLine(fr.routine, fr.line, 'line-caller', d === depth && this.mode === 'idle');
     }
     const top = st[depth];
-    if (top && ed.current === top.routine && !ed.has(top.routine)) this.sealedEl.hidden = false;
     if (top && !ed.has(top.routine) && (this.mode === 'idle' || this.mode === 'run')) {
       this.sealedEl.hidden = false;
       this.sealedEl.textContent = `executing ${top.routine}, line ${top.line} — a bureau routine; its source is sealed`;
@@ -832,8 +858,9 @@ export class JobScreen {
     const p = this.job.precision;
     const flash = new Set(this.scalarFlash || []);
     this.scalarFlash = null;
-    const st = run.vm.callStack();
-    const depth = this.frameDepth ?? st.length - 1;
+    const ff = run.fault && this.faultFrame;
+    const st = ff ? ff.stack : run.vm.callStack();
+    const depth = ff ? st.length - 1 : this.frameDepth ?? st.length - 1;
     const varEl = (s, cls = '') => {
       const vcls = s.type === null ? 'unset' : s.type === 'real' ? 'real' : '';
       let dr = null;
@@ -846,8 +873,8 @@ export class JobScreen {
         h('span', { class: `nm${s.role === 'dim' ? ' dim' : ''}` }, s.name), h('span', { class: `vl ${vcls}` }, s.text), dr);
     };
     if (st.length) {
-      const fr = run.frame(depth);
-      el.append(h('span', { class: 'frame-name' }, `${fr.routine.toUpperCase()} · line ${fr.line}${depth !== st.length - 1 ? ' (caller)' : ''}`));
+      const fr = ff ? ff.frame : run.frame(depth);
+      el.append(h('span', { class: 'frame-name' }, `${fr.routine.toUpperCase()} · line ${fr.line}${ff ? ' · AS IT STOOD AT THE FAULT' : depth !== st.length - 1 ? ' (caller)' : ''}`));
       for (const s of fr.scalars) el.append(varEl(s));
       if (fr.acc) el.append(h('span', { class: 'var acc' }, h('span', { class: 'nm' }, 'ACC'), h('span', { class: 'vl real' }, fr.acc.text), h('span', { class: 'note' }, `  ${2 * p} digits`)));
     }
@@ -862,7 +889,7 @@ export class JobScreen {
     if (!st.length) sk.append(h('div', { class: 'note' }, run.finished ? (run.fault ? 'stopped by fault' : 'finished') : 'driver'));
     for (let d = st.length - 1; d >= 0; d--) {
       const fr = st[d];
-      sk.append(h('div', { class: `fr${d === depth ? ' top' : ''}`, onclick: () => { this.frameDepth = d === st.length - 1 ? null : d; this.render(); } }, `${d === depth ? '▸ ' : '  '}${fr.routine}:${fr.line}`));
+      sk.append(h('div', { class: `fr${d === depth ? ' top' : ''}`, onclick: () => { if (ff) return; this.frameDepth = d === st.length - 1 ? null : d; this.render(); } }, `${d === depth ? '▸ ' : '  '}${fr.routine}:${fr.line}`));
     }
     this.regsInfo.textContent = run.finished ? (run.fault ? 'FAULTED' : 'DONE') : this.mode === 'idle' ? 'PAUSED' : this.mode.toUpperCase();
   }

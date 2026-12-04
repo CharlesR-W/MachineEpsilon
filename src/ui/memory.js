@@ -145,6 +145,9 @@ export class MemoryPanel {
     this.dirty = true;
     this.request();
   }
+  /** persistent red outlines (cells involved in a fault) */
+  setMarks(list) { this.marks = new Set(list.map((r) => `${r.array}:${r.index}`)); this.dirty = true; this.request(); }
+
   clearFlashes() { this.flashes.clear(); this.dirty = true; this.request(); }
 
   request() { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.draw(); }); }
@@ -193,7 +196,7 @@ export class MemoryPanel {
         }
         const bw = Math.max(w, labelW(pl)), bh = h + LABEL_H;
         if (x > PAD && x + bw > W - PAD) { x = PAD; y += rowH + GAP_Y; rowH = 0; }
-        blocks.push({ ...pl, x, y: y + LABEL_H, w, h, cs, rows, cols });
+        blocks.push({ ...pl, x, y: y + LABEL_H, w, h, cs, rows, cols, bw: Math.max(bw, Math.min(W - PAD - x, w)) });
         x += bw + GAP_X; rowH = Math.max(rowH, bh);
       }
       return { blocks, height: y + rowH + PAD };
@@ -262,9 +265,20 @@ export class MemoryPanel {
         ctx.strokeRect(r.x + 0.75, r.y + 0.75, r.w - 1.5, r.h - 1.5);
       }
     }
+    if (this.marks && this.marks.size) {
+      ctx.save(); ctx.setLineDash([3, 2]); ctx.strokeStyle = '#ff5b4a'; ctx.lineWidth = 2;
+      for (const key of this.marks) {
+        const [name, idx] = key.split(':');
+        const B = this.blocks.find((b) => b.A.name === name);
+        const r = B && this.cellRect(B, +idx);
+        if (r) ctx.strokeRect(r.x + 1, r.y + 1, Math.max(2, r.w - 2), Math.max(2, r.h - 2));
+      }
+      ctx.restore();
+    }
     if (this.hover) this.drawHover();
     if (this.stale) { ctx.fillStyle = 'rgba(10,12,11,0.55)'; ctx.fillRect(0, 0, this.W, this.H); }
     if (flashing) this.request();
+    if (this.onDrawn) this.onDrawn(this.summary());
   }
 
   makeHatch() {
@@ -291,11 +305,14 @@ export class MemoryPanel {
     let x = B.x;
     const y = B.y - 5;
     const [name, extra, al] = this.labelText(B);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(B.x - 2, B.y - LABEL_H, B.bw + 2, LABEL_H); ctx.clip();
     ctx.fillStyle = '#f2a93b'; ctx.fillText(name, x, y); x += ctx.measureText(name).width + 7;
     ctx.fillStyle = C.muted;
     ctx.fillText(extra, x, y); x += ctx.measureText(extra).width + 7;
     if (al) { ctx.fillStyle = '#45d0bd'; ctx.fillText(al, x, y); x += ctx.measureText(al).width + 7; }
     if (this.view === 'drift' && D && D.diverged) { ctx.fillStyle = '#ff5b4a'; ctx.fillText(`${D.diverged} diverged`, x, y); }
+    ctx.restore();
   }
 
   cellRect(B, k) {
@@ -443,8 +460,11 @@ export class MemoryPanel {
 
   /** summary for the legend: max drift over all arrays, diverged count */
   summary() {
-    let dmax = 0, diverged = 0;
-    for (const D of this.data.values()) { if (D.dmax > dmax) dmax = D.dmax; diverged += D.diverged; }
-    return { dmax, diverged };
+    let dmax = 0, diverged = 0, lmin = Infinity, lmax = -Infinity;
+    for (const D of this.data.values()) {
+      if (D.dmax > dmax) dmax = D.dmax; diverged += D.diverged;
+      if (D.lmin < lmin) lmin = D.lmin; if (D.lmax > lmax) lmax = D.lmax;
+    }
+    return { dmax, diverged, lmin, lmax };
   }
 }

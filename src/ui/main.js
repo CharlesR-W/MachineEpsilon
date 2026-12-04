@@ -233,6 +233,7 @@ class App {
       if (sc && sc.mode !== 'idle') { e.preventDefault(); sc.stop(); return; }
       return;
     }
+    if (['F5', 'F6', 'F8', 'F9', 'F10'].includes(k)) e.preventDefault();   // never reload the page from the console
     if (this.ov) return;
     if (!sc) return;
     const act = (fn) => { e.preventDefault(); e.stopPropagation(); fn(); };

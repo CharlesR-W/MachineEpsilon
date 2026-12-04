@@ -264,10 +264,10 @@ input, select { font: inherit; }
 .speed { display: flex; flex-direction: column; gap: 2px; margin-left: 4px; font-size: var(--fs-xs); color: var(--muted); letter-spacing: .1em; width: 92px; }
 .speed input[type=range] { width: 100%; accent-color: var(--amber); height: 12px; margin: 0; }
 .decks { display: flex; flex-direction: column; justify-content: center; padding: 0 12px; gap: 4px; min-width: 0; }
-.decks .lights { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+.decks .lights { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
 .decks .hd { font-size: var(--fs-xs); color: var(--muted); letter-spacing: .16em; display: flex; gap: 10px; white-space: nowrap; overflow: hidden; }
 .decks .hd .dname { color: var(--text); letter-spacing: .04em; overflow: hidden; text-overflow: ellipsis; }
-.deck-light { width: 20px; height: 20px; border: 1px solid var(--rule-2); background: var(--bg); cursor: pointer; position: relative; display: flex; align-items: center; justify-content: center; font-size: 10px; color: var(--muted); padding: 0; }
+.deck-light { width: 17px; height: 17px; border: 1px solid var(--rule-2); background: var(--bg); cursor: pointer; position: relative; display: flex; align-items: center; justify-content: center; font-size: 10px; color: var(--muted); padding: 0; }
 .deck-light::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
 .deck-light.pass::after { background: var(--teal); box-shadow: 0 0 6px var(--teal); }
 .deck-light.fail::after { background: var(--red); box-shadow: 0 0 6px var(--red); width: 10px; height: 10px; border-radius: 0; clip-path: polygon(20% 0, 50% 30%, 80% 0, 100% 20%, 70% 50%, 100% 80%, 80% 100%, 50% 70%, 20% 100%, 0 80%, 30% 50%, 0 20%); }
@@ -346,9 +346,9 @@ input, select { font: inherit; }
 
 /* ------------------------------------------------------------ wall chart */
 .wall { height: calc(100vh - 34px); overflow: auto; position: relative; padding: 18px 20px 40px; }
-.wall-inner { position: relative; display: flex; gap: 18px; align-items: flex-start; min-width: max-content; }
+.wall-inner { position: relative; display: flex; gap: 34px; align-items: flex-start; }
 .wall svg.links { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 0; }
-.chapter { width: 196px; flex: none; position: relative; z-index: 1; }
+.chapter { flex: 1 1 196px; min-width: 196px; max-width: 290px; position: relative; z-index: 1; }
 .chapter-head { border: 1px solid var(--rule-2); padding: 6px 8px; margin-bottom: 10px; cursor: pointer; background: var(--panel); position: relative; }
 .chapter-head:hover { border-color: var(--amber-2); }
 .chapter-head .num { font-size: 26px; color: var(--amber); float: right; line-height: 1; font-weight: 300; }

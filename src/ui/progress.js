@@ -136,7 +136,8 @@ export function recordVerify(job, slot, sources, result, opts = {}) {
   if (!rec.solved) store.markSolved(job.id);
   const entry = store.libEntry(job.id);
   const same = entry && entry.from === 'player' && store.hashSources(entry.sources) === r.hash;
-  if (!entry || entry.from === 'bureau' && opts.autoReplaceBureau) {
+  // the first acceptance pins; a player's routine always replaces a bureau issue
+  if (!entry || entry.from === 'bureau') {
     pinSlot(job, slot, sources, r);
     out.pinned = true;
   } else if (!same) out.canPin = true;
