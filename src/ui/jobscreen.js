@@ -1017,8 +1017,8 @@ export class JobScreen {
     const figs = h('div', { class: 'figrow' });
     const F = (k, v, s, attr) => h('div', { class: 'fig', [attr[0]]: attr[1] }, h('div', { class: 'k' }, k), h('div', { class: 'v' }, v), h('div', { class: 's' }, s));
     figs.append(F('Error', fmtErr(result.error), 'passes at 1 or less', ['data-ui-gate', 'error']),
-      F('Time', fmtInt(result.time), [lim.cycles != null ? `limit ${fmtInt(lim.cycles)}` : null, par.cycles != null ? `Bureau: ${fmtInt(par.cycles)}` : 'cycles, all decks'].filter(Boolean).join(' · '), ['data-ui-gate', 'figures']),
-      F('Size', String(result.size), [lim.size != null ? `limit ${lim.size}` : null, par.size != null ? `Bureau: ${par.size}` : 'statements'].filter(Boolean).join(' · '), ['data-ui-gate', 'figures']));
+      F('Time', fmtInt(result.time), [lim.cycles != null ? `limit ${fmtInt(lim.cycles)}` : null, par.cycles != null ? `target: ${fmtInt(par.cycles)}` : 'cycles, all decks'].filter(Boolean).join(' · '), ['data-ui-gate', 'figures']),
+      F('Size', String(result.size), [lim.size != null ? `limit ${lim.size}` : null, par.size != null ? `target: ${par.size}` : 'statements'].filter(Boolean).join(' · '), ['data-ui-gate', 'figures']));
     el.append(figs);
     const outs = this.outputs();
     if (outs.length) {
@@ -1222,10 +1222,10 @@ export class JobScreen {
     const f = this.lastFigures();
     const set = (fg, text, ok, over, sub, title) => { fg.b.textContent = text; fg.b.className = over ? 'over' : ok ? 'ok' : ''; fg.s.textContent = sub; fg.el.title = title; };
     set(this.fTime, f ? fmtInt(f.time) : '—', f && f.passed, f && lim.cycles != null && f.time > lim.cycles, lim.cycles != null ? `limit ${fmtInt(lim.cycles)}` : '',
-      `TIME: cycles over all decks at the last check.${par.cycles != null ? ` The Bureau's own routine: ${fmtInt(par.cycles)}.` : ''}`);
+      `TIME: cycles over all decks at the last check.${par.cycles != null ? ` Target (a good solution): ${fmtInt(par.cycles)}.` : ''}`);
     const size = sess && sess.ok ? sess.size : null;
     set(this.fSize, size != null ? String(size) : '—', f && f.passed, size != null && lim.size != null && size > lim.size, lim.size != null ? `limit ${lim.size}` : '',
-      `SIZE: statements in your program.${par.size != null ? ` The Bureau's own routine: ${par.size}.` : ''}`);
+      `SIZE: statements in your program.${par.size != null ? ` Target (a good solution): ${par.size}.` : ''}`);
     set(this.fErr, f ? fmtErr(f.error) : '—', f && f.passed, f && !(f.error <= 1) && Number.isFinite(f.error), '',
       'ERROR: the worst deck\'s error divided by the error the card allows, at the last check. 1 or less passes.');
   }

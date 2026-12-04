@@ -242,7 +242,7 @@ r[i] = acc                  ${c('rounded to p digits here')}</pre>
 <tr><td>ERROR</td><td>the job's acceptance measure on the worst deck, divided by what the card allows. 1 or less passes. Hover over a deck in the deck list, or read the result panel, to see one deck's measure and its ERROR, for example “… is 0.47; allowed 2. ERROR for this deck (the measure ÷ the allowed amount) is 0.23”.</td></tr>
 <tr><td>TIME</td><td>cycles over all decks, library calls included (section 12)</td></tr>
 <tr><td>SIZE</td><td>statements in your own routines (section 3)</td></tr></table>
-<p>ERROR is shown to 2 significant digits. A value above 1 that would round to 1.0 is shown as “&gt; 1”. A deck that faults shows the fault instead of an ERROR figure. Most jobs set no limit on TIME or SIZE. The result panel shows the Bureau's own figures for comparison, and a limit column when the job has a limit.</p>
+<p>ERROR is shown to 2 significant digits. A value above 1 that would round to 1.0 is shown as “&gt; 1”. A deck that faults shows the fault instead of an ERROR figure. Most jobs set no limit on TIME or SIZE. Under TIME and SIZE the result panel shows a target: the figures of a good solution the Bureau knows of (not of its own stand-in routine, which is slower). It also shows the limit when the job has one.</p>
 <h3>Slots</h3>
 <p>Each job has three <b>slots</b>, A, B and C, each holding a separate version of the program. Use the ⋯ menu to copy one slot to another, clear a slot, or restart the deck. Your first accepted version goes into the library. When a different version is accepted later, you can press <i>Pin this version</i> on the result panel to put it in the library instead (section 9).</p>
 <h3>Hints</h3>
