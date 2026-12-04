@@ -174,14 +174,13 @@ only when n = 4. Use a loop up to <code>n</code>.` },
   },
   limits: { cyclesPerTest: 1e4 },
   par: { cycles: 61, size: 3, error: 0.096 },
-  reference: { total: `# Bureau standard routine: adds the column down, then up again as a check, and enters the mean of the two footings
+  reference: { total: `# Bureau standard routine: adds the column down, adds it again up as a check footing, and files the downward sum
 s = 0
 for i = 1 to n
   s = s + v[i]
 t = 0
 for i = n downto 1
   t = t + v[i]
-s = (s + t) * 0.5
 ` },
   solutions: {
     intended: { sources: { total: `s = 0\nfor i = 1 to n\n  s = s + v[i]\n` }, expect: 'pass' },
@@ -368,13 +367,19 @@ arrays: every array you may use is shown in memory. `,
   },
   limits: { cyclesPerTest: 1e4 },
   par: { cycles: 146, size: 5, error: 0.301 },
-  reference: { matvec: `# Bureau standard routine: tests every entry of A for zero before multiplying, as for a sparse table
+  reference: { matvec: `# Bureau standard routine: works column by column, passing over any column whose x is zero and the blank ends of the rest
 for i = 1 to m
-  s = 0
-  for j = 1 to n
-    if A[i,j] != 0
-      s = s + A[i,j] * x[j]
-  y[i] = s
+  y[i] = 0
+for j = 1 to n
+  if x[j] != 0
+    a = 1
+    while a < m and A[a,j] == 0
+      a = a + 1
+    z = m
+    while z > a and A[z,j] == 0
+      z = z - 1
+    for i = a to z
+      y[i] = y[i] + A[i,j] * x[j]
 ` },
   solutions: {
     intended: { sources: { matvec: `for i = 1 to m\n  s = 0\n  for j = 1 to n\n    s = s + A[i,j] * x[j]\n  y[i] = s\n` }, expect: 'pass' },
