@@ -88,6 +88,8 @@ a, .textlink { color: var(--teal); text-decoration: underline; text-underline-of
 .seg button .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-left: 5px; background: currentColor; opacity: .7; }
 .seg button .dot.failmark { border-radius: 1px; }
 .seg button .dot.old { opacity: .3; }
+.seg button small { font: 500 11.5px/1 var(--ui); margin-left: 5px; opacity: .85; }
+.slots .lbl { font-size: 14px; color: var(--ink-2); margin-right: 4px; }
 
 /* ============================================================ top bar */
 .topbar { height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 14px 0 16px; border-bottom: 1px solid var(--rule); background: var(--paper-1); white-space: nowrap; }
@@ -126,7 +128,9 @@ a, .textlink { color: var(--teal); text-decoration: underline; text-underline-of
 /* ---- job card */
 .card { background: var(--paper-2); border: 1px solid var(--rule); border-radius: 4px; box-shadow: var(--shadow-card); padding: 14px 18px 12px; position: relative; }
 .card::before { content: ""; position: absolute; top: 14px; right: 16px; width: 12px; height: 12px; border-radius: 50%; background: var(--paper-0); box-shadow: inset 0 1px 2px rgba(0,0,0,.25); }
-.jobcard { flex: 0 1 auto; min-height: 96px; overflow-y: auto; }
+.jobcard { flex: 0 1 auto; min-height: 96px; overflow-y: auto;
+  background: linear-gradient(var(--paper-2) 40%, transparent) top / 100% 28px no-repeat local, linear-gradient(transparent, var(--paper-2) 60%) bottom / 100% 28px no-repeat local,
+    linear-gradient(var(--rule-strong), transparent) top / 100% 8px no-repeat scroll, linear-gradient(transparent, var(--rule-strong)) bottom / 100% 8px no-repeat scroll, var(--paper-2); }
 .jobcard .num { font: 600 15px var(--mono); color: var(--teal); display: flex; gap: 10px; align-items: baseline; }
 .jobcard .num .state { font: 500 13.5px var(--ui); color: var(--ink-3); }
 .jobcard .num .state.ok { color: var(--teal); }
@@ -147,7 +151,8 @@ a, .textlink { color: var(--teal); text-decoration: underline; text-underline-of
 .tag.yours { border-color: var(--teal); color: var(--teal); }
 
 /* ---- notes column */
-.notes { flex: 1 0 0; min-height: min(240px, 34%); overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 2px 2px 4px; }
+.notes.has-steps { min-height: min(240px, 34%); }
+.notes { flex: 1 0 0; min-height: 120px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 2px 2px 4px; }
 .notes:empty { display: none; }
 .nbox { background: var(--paper-1); border: 1px solid var(--rule); border-radius: var(--r); padding: 9px 12px 10px; font-size: 15px; line-height: 21px; }
 .nbox > h3 { font: 600 14px/20px var(--ui); color: var(--ink-2); display: flex; align-items: baseline; gap: 8px; margin-bottom: 5px; }
@@ -184,13 +189,13 @@ a, .textlink { color: var(--teal); text-decoration: underline; text-underline-of
 @keyframes arrive { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
 /* ---- decks */
-.decks { flex: none; max-height: 38%; }
+.decks { flex: none; max-height: 32%; margin-top: auto; }
 .decklist { list-style: none; margin: 0; padding: 4px; overflow-y: auto; display: grid; gap: 2px; }
 .decklist li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 6px; align-items: center; height: 27px; padding: 0 8px 0 5px; border-radius: 4px; border: 1px solid transparent; font-size: 14.5px; }
 .decklist.two { grid-template-columns: 1fr 1fr; }
 .decklist li.can { cursor: pointer; }
 .decklist li.can:hover { background: var(--paper-3); }
-.decklist .mark { width: 20px; height: 20px; border-radius: 4px; border: 1px solid var(--rule-strong); background: var(--paper-2); display: grid; place-items: center; font: 700 12px/1 var(--ui); color: var(--ink-3); }
+.decklist .mark { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--rule-strong); background: var(--paper-2); display: grid; place-items: center; font: 700 12px/1 var(--ui); color: var(--ink-3); }
 .decklist .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .decklist .cyc { font: 400 13px var(--mono); color: var(--ink-3); }
 .decklist .cyc.over { color: var(--fail); font-weight: 600; }
@@ -351,7 +356,7 @@ a, .textlink { color: var(--teal); text-decoration: underline; text-underline-of
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--teal-line) 55%, transparent); } 100% { box-shadow: 0 0 0 12px transparent; } }
 
 /* ============================================================ overlays */
-.overlay { position: fixed; inset: 0; z-index: 50; background: var(--scrim); display: grid; place-items: center; padding: 24px; }
+.overlay { position: fixed; inset: 0; z-index: 50; background: var(--scrim); display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; padding: 24px; }
 .sheet { background: var(--paper-2); border: 1px solid var(--rule-strong); border-radius: var(--r); box-shadow: var(--shadow-card); max-width: min(880px, 100%); max-height: 100%; display: flex; flex-direction: column; outline: 0; }
 .sheet.dialog { width: 520px; }
 .sheet-head { display: flex; align-items: center; gap: 12px; padding: 12px 14px 12px 20px; border-bottom: 1px solid var(--rule); }

@@ -24,7 +24,8 @@ export class NotesColumn {
     store.seeSyntax([...own, ...earlier].map((it) => it.id));
     const ch = screen.chapter;
     this.chapterNote = ch && ch.intro && P.jobsIn(ch.number)[0] === job ? ch : null;
-    this.chapterOpen = this.chapterNote ? !store.chapterSeen(ch.number) : false;
+    // open on the first visit, unless guided steps need the room
+    this.chapterOpen = this.chapterNote ? !store.chapterSeen(ch.number) && !(screen.tutorial.steps.length && !screen.tutorial.done) : false;
     if (this.chapterNote) store.markChapterSeen(ch.number);
     this.stepsOpen = false;        // "Steps (done)" unfolded to read again
     this.hintSel = store.jobRec(job.id).notes.hints - 1;     // the open hint on show (-1: none)

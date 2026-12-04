@@ -154,7 +154,7 @@ const SMALLDIFF = {
   brief: card({
     ret: '<code>e</code> = &radic;(x&sup2; + 1) &minus; x.',
     given: '<code>x</code>, a positive number.',
-    accept: '|e &minus; exact value| &le; 0.01 &times; |exact value|.',
+    accept: '|e &minus; exact value| &le; 0.03 &times; |exact value|.',
     from: 'Survey Office', body: '<p>The excess of the hypotenuse over the long side.</p>',
   }),
   hints: ['<p>Subtracting two nearly equal numbers loses digits. Multiply and divide by &radic;(x&sup2; + 1) + x.</p>'],
@@ -163,7 +163,7 @@ const SMALLDIFF = {
   check(t, mem, info) {
     const x = info.loaded.x, want = 1 / (Math.sqrt(x * x + 1) + x);
     if (mem.e === undefined) return { ok: false, message: 'e was never set' };
-    return { quantity: Math.abs(mem.e - want) / want, tolerance: 0.01, label: 'relative error' };
+    return { quantity: Math.abs(mem.e - want) / want, tolerance: 0.03, label: 'relative error' };
   },
   limits: { cyclesPerTest: 1e3 },
   par: { cycles: 15, size: 1, error: 0.3 },
@@ -196,7 +196,12 @@ const TRIANGLE = {
 
 const ELIMINATE = {
   id: 'eliminate', chapter: 1, order: 3, title: 'ELIMINATE', precision: 3, features: [], library: ['backsolve'], dims: ['n'],
-  brief: '<p>Solve <b>Ax = b</b>. Your <code>backsolve</code> is in the library.</p>',
+  brief: card({
+    ret: '<code>x</code> with A&middot;x = b.',
+    given: '<code>A</code>, <code>n</code> by <code>n</code>, and <code>b</code>, a column of <code>n</code> numbers.',
+    accept: 'The scaled residual is at most 0.02.',
+    from: 'Structures Office', body: '<p>A set of equations to solve.</p>',
+  }),
   hints: ['<p>Make A upper triangular, then call backsolve.</p>'],
   routines: [{ name: 'gauss', params: [M('A', 'inout'), V('b', 'inout'), V('x', 'out')] }],
   tests(rng) {
@@ -219,7 +224,13 @@ const ELIMINATE = {
 const N = 16;
 const RELAX = {
   id: 'relax', chapter: 6, order: 1, title: 'RELAX', precision: 7, features: ['vector'], library: [], dims: ['n'],
-  brief: '<p>Relax <b>u</b> towards the solution of the discrete Poisson problem on a 16×16 grid. <code>apply(x, y)</code> sets y = A·x and costs 5n cycles.</p>',
+  brief: card({
+    ret: '<code>u</code> with A&middot;u = f on a 16 &times; 16 grid, to a residual of 0.01.',
+    given: '<code>f</code>, the source. <code>apply(x, y)</code> sets y = A&middot;x.',
+    accept: 'Every |f &minus; A&middot;u| &le; 0.01.',
+    budget: 'At most 50 000 000 cycles a deck.',
+    from: 'Heat Laboratory', body: '<p>A plate with a square source in the middle.</p>',
+  }),
   hints: ['<p>Jacobi: u += (f − Au) / 4.</p>'],
   memory: [V('f', 'in', ['n']), V('u', 'inout', ['n'], { display: { field: [N, N] } }), V('r', 'scratch', ['n'], { display: { field: [N, N] } }), M('G', 'scratch', [64, 64])],
   routines: [{ name: 'relax', params: [V('f', 'in'), V('u', 'inout'), V('r', 'scratch')] }],

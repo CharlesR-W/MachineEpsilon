@@ -39,7 +39,6 @@ export class JobScreen {
     this.stepping = false;         // show the next-line band (only while stepping or paused)
     this.stepCount = 0;
     this.frameDepth = null;        // selected call-stack frame (null = innermost)
-    this.locals = null;            // the routine's variables as last seen, kept greyed after it returns
     this.cardOpen = null;          // null: folded once the program has run
     this.history = []; this.histPos = 0;
     this.speed = Math.min(SPEEDS.length - 1, store.settings().speed ?? 2);
@@ -48,6 +47,7 @@ export class JobScreen {
     this.usedUnlocks = new Set();
     this.tutorial = new Tutorial(job.notes, this.rec.notes, { accepted: this.rec.solved, guided: store.settings().guidedSteps !== false });
     this.build();
+    this.notesEl.classList.toggle('has-steps', !this.tutorial.done && this.tutorial.steps.length > 0);
     this.compile();
     this.tutorial.settle(this.tutorCtx());
     this.afterTutorial();
@@ -212,6 +212,7 @@ export class JobScreen {
         scratch.length ? `${code(scratch)} ${scratch.length > 1 ? 'are' : 'is'} scratch space, set to zero at the start of each deck` : null].filter(Boolean).join('; ') + '.';
     }
     const ownerSkipped = owner && !store.jobRec(owner.id).solved && store.jobRec(owner.id).skipped;
+    if (id === 'pin') return unlockNoteHtml(id, { routine: code(P.exportsOf(job)) });
     return unlockNoteHtml(id, {
       routine: lib ? `<code>${lib}</code>` : '', owner: owner ? P.jobNo(owner) : '',
       routineCount: WORDS[job.routines.length] || String(job.routines.length), routines: job.routines.map((r) => r.name).join(' and '),
@@ -245,8 +246,8 @@ export class JobScreen {
   /** Redraw the notes and move the coach mark after anything the tutorial may react to. */
   afterTutorial() {
     const point = this.tutorial.done ? null : this.tutorial.point;
-    this.coachUnlock = point ? null : this.freshUnlocks.find((id) => UNLOCK_BY_ID[id].note && !this.usedUnlocks.has(id) && this.target(anchorOf(id))) || null;
-    this.coach = point ? { point, tag: `Step ${this.tutorial.step + 1}` } : this.coachUnlock ? { point: anchorOf(this.coachUnlock), tag: 'New' } : null;
+    this.coachUnlock = point ? null : this.freshUnlocks.find((id) => UNLOCK_BY_ID[id].note && !this.usedUnlocks.has(id) && this.unlockPoint(id)) || null;
+    this.coach = point ? { point, tag: `Step ${this.tutorial.step + 1}` } : this.coachUnlock ? { point: this.unlockPoint(this.coachUnlock), tag: 'New' } : null;
     this.notes.render();
     // one filled button: RUN, unless a step points at another button or the result panel has the next action
     const el = point ? this.target(point) : null;
@@ -263,12 +264,22 @@ export class JobScreen {
     const el = point.startsWith('deck:')
       ? [...this.deckList.children].find((li) => li.dataset.deck === point.slice(5))
       : (this.root.querySelector(`[data-ui="${point}"]`) || this.app.top.querySelector(`[data-ui="${point}"]`));
-    return el && el.getClientRects().length ? el : null;
+    if (!el || !el.getClientRects().length) return null;
+    // scrolled out of sight inside its panel: nothing to point at
+    const r = el.getBoundingClientRect();
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      if (getComputedStyle(p).overflowY === 'visible') continue;
+      const b = p.getBoundingClientRect();
+      if (r.top < b.top - 2 || r.bottom > b.bottom + 2) return null;
+    }
+    return el;
   }
+  /** Where the coach mark for an unlock goes: the control itself when it is on screen, else its anchor. */
+  unlockPoint(id) { return this.target(id) ? id : this.target(anchorOf(id)) ? anchorOf(id) : null; }
   followCoach() {
     const el = this.coach && this.target(this.coach.point);
     if (el && !this.app.ov) {
-      const r = el.getBoundingClientRect(), big = r.width > 400 || r.height > 200, pad = big ? -3 : 5;
+      const r = el.getBoundingClientRect(), big = r.width > 400 || (r.width > 260 && r.height > 90), pad = big ? -3 : 5;
       Object.assign(this.coachEl.style, { left: `${r.left - pad}px`, top: `${r.top - pad}px`, width: `${r.width + 2 * pad}px`, height: `${r.height + 2 * pad}px` });
       this.coachTag.textContent = this.coach.tag;
       this.coachEl.classList.toggle('below', r.top < 80 && !big);
@@ -456,7 +467,7 @@ export class JobScreen {
   /** Load the selected deck: memory shows its inputs and nothing has run (the Ready state). */
   freshRun() {
     this.mode = 'idle';
-    this.frameDepth = null; this.stepping = false; this.stepCount = 0; this.locals = null; this.scalarWrites = null;
+    this.frameDepth = null; this.stepping = false; this.stepCount = 0; this.scalarWrites = null;
     this.run = null; this.display = false;
     if (this.session) {
       try {
@@ -748,7 +759,7 @@ export class JobScreen {
       this.marks = this.session.decks.map((_, k) => this.marks[k] && this.marks[k].r ? this.marks[k] : { state: 'unchecked' });
       const moved = i !== this.deck || this.run !== v.failed;
       this.deck = i;
-      this.run = v.failed; this.display = false; this.locals = null;
+      this.run = v.failed; this.display = false;
       this.run.setTracing(true);
       this.mem.clearAccess();
       this.clearTape();
@@ -792,7 +803,7 @@ export class JobScreen {
       while (!run.finished && run.statements < target) { run.run({ untilStatement: target, ms: FRAME_MS - 1 }); yield; }
       run.setTracing(true);
       self.run = run; self.display = false;
-      self.frameDepth = null; self.stepping = true; self.stepCount = target; self.locals = null;
+      self.frameDepth = null; self.stepping = true; self.stepCount = target;
       self.mem.clearAccess();
       self.clearTape();
       self.setStatus('paused', `Paused before line ${run.vm.position()?.line ?? '?'}. This statement faults: press STEP to watch it.`);
@@ -898,7 +909,7 @@ export class JobScreen {
     }
     if (outcome.canPin) {
       const deps = P.dependents(job.id).length;
-      el.append(h('div', { class: 'pinbox', 'data-ui': 'pin' }, h('div', { html: unlockNoteHtml('pin', { routine: `<code>${P.exportsOf(job).join(', ')}</code>` }) }),
+      el.append(h('div', { class: 'pinbox', 'data-ui': 'pin' }, h('div', {}, 'This version differs from the one in your library.'),
         h('div', {}, h('button', { class: 'btn sm secondary', onclick: () => {
           P.pinSlot(job, this.slot, this.checkSources, result);
           this.last.outcome = { ...outcome, canPin: false, pinned: true };
@@ -1090,17 +1101,17 @@ export class JobScreen {
     el.innerHTML = '';
     if (!this.session) return;
     const decks = this.session.decks, can = P.visible('deck-load'), showCyc = P.visible('cycles');
-    el.classList.toggle('two', !showCyc && decks.length > 2);
+    el.classList.toggle('two', decks.length > 3);
     decks.forEach((d, i) => {
       const m = this.marks[i] || {};
       const dims = Object.entries(d.dims || {}).map(([k, v]) => `${k} = ${v}`).join(', ');
       const word = m.state === 'pass' ? 'passed' : m.state === 'fail' ? 'failed' : m.state === 'unchecked' ? 'not checked' : m.state === 'running' ? 'being checked' : 'not run yet';
       const li = h('li', { class: `${m.state || ''}${i === this.deck ? ' cur' : ''}${can ? ' can' : ''}`, 'data-deck': d.name,
-        title: `Deck ${i + 1}: ${d.name}${dims ? ` (${dims})` : ''}. ${word[0].toUpperCase()}${word.slice(1)}${m.r ? `: ${plainText(this.reason(m.r))}` : ''}.${can && i !== this.deck ? ' Click to load it.' : ''}`,
+        title: `Deck ${i + 1}: ${d.name}${dims ? ` (${dims})` : ''}. ${word[0].toUpperCase()}${word.slice(1)}${m.r ? `: ${plainText(this.reason(m.r))}` : ''}.${showCyc && m.r ? ` ${fmtInt(m.r.cycles)} cycles${d.cycleCap != null ? ` of ${fmtInt(d.cycleCap)} allowed` : ''}.` : ''}${can && i !== this.deck ? ' Click to load it.' : ''}`,
         onclick: () => { if (i !== this.deck) this.selectDeck(i); } },
       h('span', { class: 'mark' }, m.state === 'pass' ? '✓' : m.state === 'fail' ? '✕' : m.state === 'unchecked' ? '–' : ''),
       h('span', { class: 'nm' }, d.name),
-      showCyc && m.r && d.cycleCap != null ? h('span', { class: `cyc${m.r.cycles > d.cycleCap ? ' over' : ''}` }, `${fmtInt(m.r.cycles)} / ${fmtInt(d.cycleCap)}`) : m.state === 'unchecked' && showCyc ? h('span', { class: 'cyc' }, 'not checked') : null);
+      null);
       el.append(li);
     });
     const passed = this.marks.filter((m) => m && m.state === 'pass').length;
@@ -1164,12 +1175,12 @@ export class JobScreen {
       list = fr.scalars.map((s) => ({ ...s }));
       acc = fr.acc;
       if (depth > 0 || fr.routine !== this.job.routines[0].name) title = `in ${fr.routine}`;
-      if (depth === 0) this.locals = list.filter((s) => s.role === 'local' && s.type !== null);
     } else {
       const mem = run.memory();
       list = mem.scalars.map((s) => ({ ...s, role: (decls.find((d) => d.name === s.name) || {}).mode || 'memory' }));
       for (const [name, v] of Object.entries(mem.dims)) list.push({ name, role: 'dim', type: 'int', value: v, text: String(v), shadow: v });
-      if (run.finished && this.locals) list.push(...this.locals.filter((s) => !list.some((x) => x.name === s.name)).map((s) => ({ ...s, gone: true })));
+      const ef = run.finished && !this.display && this.session.size > 0 ? run.endFrame() : null;        // the routine's own variables, greyed
+      if (ef) list.push(...ef.scalars.filter((s) => s.role === 'local' && s.type !== null && !list.some((x) => x.name === s.name)).map((s) => ({ ...s, gone: true })));
     }
     if (!list.length && !acc) return;
     list.sort((a, b) => (a.role === 'dim') - (b.role === 'dim'));
