@@ -1236,8 +1236,7 @@ cannot separate them, so a routine built on <code>dominant</code> fails here.` }
   limits: { cyclesPerTest: 12000 },
   par: { cycles: 25888, size: 25, error: 0.028 },
   reference: {
-    spectrum: `# Bureau standard routine: measures the whole matrix afresh each sweep, and wants two clear readings in a row
-clear = 0
+    spectrum: `# Bureau standard routine: always gives the matrix at least 5 sweeps, measuring the whole of it afresh each time, and leaves alone any pair below 1e-11 of its size
 for sweep = 1 to 20
   ss = 0
   off = 0
@@ -1246,15 +1245,11 @@ for sweep = 1 to 20
       ss = ss + A[i,j] * A[i,j]
       if i != j
         off = off + A[i,j] * A[i,j]
-  if off <= 1e-11 * ss
-    clear = clear + 1
-    if clear == 2
-      break
-  else
-    clear = 0
+  if sweep > 5 and off <= 2e-10 * ss
+    break
   for p = 1 to n-1
     for q = p+1 to n
-      if abs(A[p,q]) > 1e-13 * sqrt(ss)
+      if abs(A[p,q]) > 1e-11 * sqrt(ss)
         axes(A[p,p], A[p,q], A[q,q], c, s)
         for k = 1 to n
           x = A[k,p]
