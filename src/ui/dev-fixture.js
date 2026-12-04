@@ -139,4 +139,17 @@ const RELAX = {
   solutions: { intended: { sources: { relax: 'for it = 1 to 400\n  apply(u, r)\n  r = f - r\n  u += r / 4.0\n' }, expect: 'pass' } },
 };
 
-export const jobs = [TOTAL, PRODUCT, TRIANGLE, ELIMINATE, RELAX];
+// a 256x256 matrix, to keep the heat map honest
+const BIG = {
+  id: 'fx-big', chapter: 6, order: 2, title: 'BIG', precision: 4, features: ['vector'], library: [], dims: ['n'],
+  brief: '<p>Scale every entry of A by 1.01, then subtract 0.5 from each.</p>',
+  hints: [],
+  routines: [{ name: 'big', params: [M('A', 'inout')] }],
+  tests(rng) { return [{ name: '256 square', dims: { n: 256 }, inputs: { A: rng.matrix(256, 256, -1, 1) } }]; },
+  check() { return { ok: true }; },
+  limits: { cyclesPerTest: 1e7 },
+  par: { cycles: 131072, size: 3, error: 0 },
+  solutions: { intended: { sources: { big: 'for i = 1 to n\n  for j = 1 to n\n    A[i,j] = A[i,j] * 1.01 - 0.5\n' }, expect: 'pass' } },
+};
+
+export const jobs = [TOTAL, PRODUCT, TRIANGLE, ELIMINATE, RELAX, BIG];

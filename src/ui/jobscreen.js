@@ -18,7 +18,6 @@ export class JobScreen {
     this.app = app;
     this.job = job;
     this.chapter = P.chapterOf(job);
-    this.rec = store.jobRec(job.id);
     this.slot = this.rec.slot;
     this.sources = store.slotSources(job, this.slot);
     this.session = null;
@@ -135,6 +134,8 @@ export class JobScreen {
     this.editor.refresh();
   }
 
+  get rec() { return store.jobRec(this.job.id); }   // never cache: another tab may replace the save
+
   scoreBox(label, cls = '') {
     const vl = h('div', { class: 'vl' }, '—'), sub = h('div', { class: 'sub' }, '');
     const lb = h('div', { class: 'lb' }, label);
@@ -243,12 +244,12 @@ export class JobScreen {
     const errs = this.session ? this.session.errors : [];
     for (const r of this.job.routines) {
       const n = errs.filter((e) => e.routine === r.name).length;
-      el.append(h('div', { class: `tab${this.editor.current === r.name ? ' on' : ''}`, onclick: () => { this.editor.show(r.name); this.renderTabs(); this.paintExec(); } },
+      el.append(h('div', { class: `tab${this.editor.current === r.name ? ' on' : ''}`, onclick: () => { this.editor.show(r.name); this.renderTabs(); this.paintExec(false); } },
         r.name, n ? h('span', { class: 'err' }, `✗${n}`) : null));
     }
     for (const name of this.editor.docs.keys()) {
       if (this.job.routines.some((r) => r.name === name)) continue;
-      el.append(h('div', { class: `tab lib${this.editor.current === name ? ' on' : ''}`, onclick: () => { this.editor.show(name); this.renderTabs(); this.paintExec(); } }, `${name} (library, read-only)`));
+      el.append(h('div', { class: `tab lib${this.editor.current === name ? ' on' : ''}`, onclick: () => { this.editor.show(name); this.renderTabs(); this.paintExec(false); } }, `${name} (library, read-only)`));
     }
     el.append(h('span', { class: 'grow' }));
     const routine = this.job.routines.find((r) => r.name === this.editor.current);
@@ -285,6 +286,7 @@ export class JobScreen {
 
   compile() {
     clearTimeout(this.compileTimer);
+    this.compileTimer = 0;
     const lib = P.libraryFor(this.job);
     try {
       this.session = new JobSession(this.job, { ...this.sources }, { library: lib.map });
@@ -324,7 +326,10 @@ export class JobScreen {
     this.mem.setMarks([]);
     this.faultFrame = null;
     this.tapeMark(`deck ${this.deck + 1} · ${this.session.decks[this.deck].name} · loaded`, true);
-    if (this.run && this.run.finished) this.onRunFinished();
+    if (this.run && this.run.finished) {
+      if (this.session.size === 0) this.setBar({ kind: 'info', tag: 'EMPTY', text: 'The routine has no statements yet. Write it in the editor, then Step (F10) to watch it run.' });
+      else this.onRunFinished();
+    }
     this.render();
   }
 
@@ -351,6 +356,7 @@ export class JobScreen {
 
   step() {
     if (this.mode === 'verify') return;
+    this.flushCompile();
     if (this.mode !== 'idle') { this.stop(); return; }
     if (!this.session || !this.session.ok) { this.ensureRunnable(); return; }
     if (!this.run || this.run.finished) { this.freshRun(); return; }   // first press loads the deck
@@ -377,6 +383,7 @@ export class JobScreen {
 
   startMode(m) {
     if (this.mode === 'verify') return;
+    this.flushCompile();
     if (this.mode === m) return;
     if (!this.ensureRunnable()) return;
     this.mode = m;
@@ -503,6 +510,10 @@ export class JobScreen {
       let chunks = 0;
       while (!run.finished) { run.run({ maxSteps: CH }); if (!run.finished) chunks++; yield; }
       if (!run.fault) { self.run = run; self.mode = 'idle'; self.onRunFinished(); return; }
+      if (chunks === 0 && run.result && run.result.steps === 0) {
+        // the fault happened while the deck was loading: there is no statement before it
+        self.run = run; self.mode = 'idle'; self.setBar(self.runBar(run.result, false)); return;
+      }
       // pass 2: count single statements in the last chunk
       run = self.session.startDeck(deck, { tracing: false });
       for (let c = 0; c < chunks; c++) { run.run({ maxSteps: CH }); yield; }
@@ -525,14 +536,18 @@ export class JobScreen {
   }
 
   // ================================================================= verify
+  /** an edit is waiting for its debounced compile: compile now, so we run what is on screen */
+  flushCompile() { if (this.compileTimer) { this.compile(); } }
+
   startVerify() {
     if (this.mode === 'verify') return;
     this.stop();
+    this.flushCompile();
     if (!this.session) return;
     if (!this.session.ok) { this.ensureRunnable(); toast('fix the compile errors first'); return; }
     this.deckResults = [];
     this.verify = this.session.verify();
-    this.verifySources = { ...this.sources };
+    this.verifySources = { ...this.session.sources };
     this.mode = 'verify';
     this.setBar({ kind: 'info', tag: 'VERIFYING', text: `running all ${this.session.decks.length} decks…  (Esc stops)` });
     this.loop();
@@ -571,8 +586,9 @@ export class JobScreen {
     const head = `${fromVerify ? 'VERIFY · ' : ''}DECK ${i + 1} '${name}'`;
     if (r.ok) return { kind: 'ok', tag: 'DECK ACCEPTED', text: `${head}: ${verdictText(r)}` };
     if (r.fault) {
+      const replay = r.steps > 0 ? [['to just before the fault', () => this.seekBeforeFault()]] : [];
       return { kind: 'fail', tag: 'FAULT', html: `${escapeHTML(head)}: <span class="where">${r.fault.routine}${r.fault.line ? ' line ' + r.fault.line : ''}</span> ${escapeHTML(r.fault.message)}`,
-        actions: [['to just before the fault', () => this.seekBeforeFault()], ['step from start', () => { this.resetDeck(); }]] };
+        actions: [...replay, ['step from start', () => { this.resetDeck(); }]] };
     }
     return { kind: 'fail', tag: 'NOT ACCEPTED', html: `${escapeHTML(head)}: ${escapeHTML(verdictText(r))}`,
       actions: [['step from start', () => this.resetDeck()], ['run to end', () => { this.resetDeck(); this.startMode('fast'); }]] };
@@ -580,7 +596,7 @@ export class JobScreen {
   runBar(r, tampered) {
     const b = this.deckBar(this.deck) || {};
     if (tampered) return { kind: 'info', tag: 'TAMPERED RUN', text: `${r.fault ? 'fault: ' + r.fault.message : verdictText(r)} — the immediate line changed this run, so it does not count. Verify scores fresh decks.` };
-    if (r.fault) return { ...b, actions: [['to just before the fault', () => this.seekBeforeFault()], ['restart deck', () => this.resetDeck()]] };
+    if (r.fault) return { ...b, actions: [...(r.steps > 0 ? [['to just before the fault', () => this.seekBeforeFault()]] : []), ['restart deck', () => this.resetDeck()]] };
     return b;
   }
 
@@ -622,6 +638,8 @@ export class JobScreen {
 
   immediate(text) {
     if (this.mode !== 'idle') this.stop();
+    this.flushCompile();
+    this.immCount = (this.immCount || 0) + 1;
     if (!this.run) { if (!this.ensureRunnable()) { this.tapeLine('imm-err', `› ${text}   — the program does not compile; fix it first`); return; } }
     let res;
     try { res = this.run.execImmediate(text); } catch (err) { res = { ok: false, error: { message: String(err.message || err) } }; }
@@ -719,6 +737,8 @@ export class JobScreen {
 
   // ================================================================= render
   render() {
+    // a selected caller frame may have returned
+    if (this.frameDepth !== null && (!this.run || this.frameDepth >= this.run.vm.stack.length - 1)) this.frameDepth = null;
     this.renderConsole();
     this.renderDecks();
     this.renderMemory();
@@ -726,9 +746,10 @@ export class JobScreen {
     this.paintExec();
   }
 
-  paintExec() {
+  paintExec(reveal = true) {
     const ed = this.editor;
     const before = ed.current;
+    this.reveal = reveal;
     this.paintExecInner();
     if (ed.current !== before) this.renderTabs();
   }
@@ -742,7 +763,7 @@ export class JobScreen {
     if (run.fault && run.finished) {
       const f = run.fault;
       this.ensureLibTab(f.routine);
-      ed.markLine(f.routine, f.line, 'line-fault', this.mode === 'idle');
+      ed.markLine(f.routine, f.line, 'line-fault', this.reveal && this.mode === 'idle');
       return;
     }
     const st = run.vm.callStack();
@@ -751,8 +772,8 @@ export class JobScreen {
     for (let d = 0; d < st.length; d++) {
       const fr = st[d];
       this.ensureLibTab(fr.routine);
-      if (d === st.length - 1) ed.markLine(fr.routine, fr.line, 'line-exec', d === depth && (this.mode === 'idle' || this.mode === 'run'));
-      else ed.markLine(fr.routine, fr.line, 'line-caller', d === depth && this.mode === 'idle');
+      if (d === st.length - 1) ed.markLine(fr.routine, fr.line, 'line-exec', this.reveal && d === depth && (this.mode === 'idle' || this.mode === 'run'));
+      else ed.markLine(fr.routine, fr.line, 'line-caller', this.reveal && d === depth && this.mode === 'idle');
     }
     const top = st[depth];
     if (top && !ed.has(top.routine) && (this.mode === 'idle' || this.mode === 'run')) {
@@ -847,14 +868,17 @@ export class JobScreen {
       const fr = run.frame(this.frameDepth ?? st.length - 1);
       if (fr) for (const a of fr.arrays) if (a.name !== a.array) alias.set(a.array, `${a.name} in ${fr.routine}`);
     }
-    this.mem.setData(mem.arrays, this.job.precision, alias, { stale: false });
+    if (!this.runIds) this.runIds = new WeakMap();
+    if (!this.runIds.has(run)) this.runIds.set(run, (this.runSeq = (this.runSeq || 0) + 1));
+    const key = `${this.runIds.get(run)}:${run.vm.steps}:${run.vm.cycles}:${this.immCount || 0}:${run.status}`;
+    this.mem.setData(mem.arrays, this.job.precision, alias, { stale: false, key });
   }
 
   renderRegisters() {
     const el = this.varsEl, sk = this.stackEl;
     el.innerHTML = ''; sk.innerHTML = '';
     const run = this.run;
-    if (!run) { el.append(h('span', { class: 'note' }, 'no run')); return; }
+    if (!run) { el.append(h('span', { class: 'note' }, 'no run')); this.regsInfo.textContent = ''; return; }
     const p = this.job.precision;
     const flash = new Set(this.scalarFlash || []);
     this.scalarFlash = null;

@@ -36,6 +36,12 @@ export function jobOpen(job) {
   return true;
 }
 
+/** Were these library versions ({jobId: version}) the current pins? */
+export function versionsCurrent(lv) {
+  for (const [jid, ver] of Object.entries(lv || {})) { const e = store.libEntry(jid); if (!e || e.version !== ver) return false; }
+  return true;
+}
+
 /** Library versions this job's accepted result was verified against are now different. */
 export function isStale(job) {
   const rec = store.jobRec(job.id);

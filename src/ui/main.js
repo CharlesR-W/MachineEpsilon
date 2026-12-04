@@ -19,7 +19,10 @@ class App {
     this.el.append(this.top, this.main);
     document.addEventListener('keydown', (e) => this.onKey(e), true);
     window.addEventListener('hashchange', () => this.route());
-    store.onChange(() => { if (this.screen instanceof JobScreen) this.renderTop(); });
+    store.onChange(() => {
+      if (this.screen instanceof JobScreen) this.renderTop();
+      else if (this.screen instanceof WallChart && !this.ov && !this.rerouting) { this.rerouting = true; queueMicrotask(() => { this.rerouting = false; this.route(); }); }
+    });
   }
 
   mount(node) { this.main.innerHTML = ''; this.main.append(node); }
@@ -71,11 +74,12 @@ class App {
       for (let k = 0; k < 3; k++) {
         const r = rec.slots[k].result;
         const cur = store.slotSources(job, k);
-        const fresh = r && r.hash === store.hashSources(cur);
+        const libOk = !r || P.versionsCurrent(r.libVersions);
+        const fresh = r && r.hash === store.hashSources(cur) && libOk;
         const mark = r ? (r.passed ? 'pass' : 'fail') : '';
         const pinned = lib && lib.from === 'player' && lib.slot === k;
         slots.append(h('button', { class: `btn small${k === sc.slot ? ' on' : ''}`, onclick: () => sc.setSlot(k),
-          title: `slot ${store.SLOT_NAMES[k]}${r ? ` — last verify ${r.passed ? 'accepted' : 'failed'}${fresh ? '' : ' (edited since)'}: TIME ${fmtInt(r.time)} SIZE ${r.size} ERROR ${fmtErr(r.error)}` : ' — not verified'}${pinned ? ' — pinned in the library' : ''}` },
+          title: `slot ${store.SLOT_NAMES[k]}${r ? ` — last verify ${r.passed ? 'accepted' : 'failed'}${fresh ? '' : libOk ? ' (edited since)' : ' (a library routine changed since)'}: TIME ${fmtInt(r.time)} SIZE ${r.size} ERROR ${fmtErr(r.error)}` : ' — not verified'}${pinned ? ' — pinned in the library' : ''}` },
           store.SLOT_NAMES[k], r ? h('span', { class: `mark ${mark}`, style: fresh ? {} : { opacity: 0.4 } }) : null, pinned ? h('span', { class: 'pin' }, '⚲') : null));
       }
       t.append(slots, h('button', { class: 'btn small', title: 'copy or clear slots', onclick: (e) => this.slotMenu(e, sc) }, '⋯'));
@@ -107,15 +111,21 @@ class App {
   overlay(sheet, onClose) {
     this.closeOverlay();
     const ov = h('div', { class: 'overlay', onmousedown: (e) => { if (e.target === ov) this.closeOverlay(); } }, sheet);
+    const prevFocus = document.activeElement;
+    if (prevFocus && prevFocus.blur) prevFocus.blur();
+    this.main.inert = true; this.top.inert = true;       // keys must not reach the editor underneath
     this.overlayRoot.append(ov);
-    this.ov = { el: ov, onClose };
+    sheet.tabIndex = -1; sheet.focus();
+    this.ov = { el: ov, onClose, prevFocus };
     return ov;
   }
   closeOverlay() {
     if (!this.ov) return false;
-    const { el, onClose } = this.ov;
+    const { el, onClose, prevFocus } = this.ov;
     this.ov = null;
     el.remove();
+    this.main.inert = false; this.top.inert = false;
+    if (prevFocus && prevFocus.focus && document.contains(prevFocus)) prevFocus.focus();
     if (onClose) onClose();
     return true;
   }
@@ -146,7 +156,7 @@ class App {
       if (k === js.slot) continue;
       const r = rec.slots[k].result;
       const fresh = r && r.hash === store.hashSources(store.slotSources(job, k));
-      cols.push({ label: `SLOT ${N[k]}`, r, edited: r && !fresh });
+      cols.push({ label: `SLOT ${N[k]}`, r, edited: r && !fresh, libStale: r && !P.versionsCurrent(r.libVersions) });
     }
     const cell = (c, key) => {
       if (!c.r) return h('td', { class: 'na' }, '—');
@@ -156,7 +166,7 @@ class App {
       return h('td', { class: `${c.cur ? 'cur' : ''}${over ? ' over' : ''}` }, txt);
     };
     const figs = h('table', { class: 'figs' },
-      h('tr', {}, h('th', {}, ''), ...cols.map((c) => h('th', { class: c.cur ? 'cur' : '' }, `${c.cur ? `SLOT ${N[js.slot]} · NOW` : c.label}`, c.r ? h('span', { class: 'edited' }, c.edited ? 'edited since' : c.r.passed ? 'accepted' : 'failed') : null)),
+      h('tr', {}, h('th', {}, ''), ...cols.map((c) => h('th', { class: c.cur ? 'cur' : '' }, `${c.cur ? `SLOT ${N[js.slot]} · NOW` : c.label}`, c.r ? h('span', { class: 'edited' }, c.edited ? 'edited since' : c.libStale ? 'library changed since' : c.r.passed ? 'accepted' : 'failed') : null)),
         h('th', {}, 'LIMIT'), h('th', {}, 'BUREAU')),
       ...[['TIME', 'time', 'cycles, all decks'], ['SIZE', 'size', 'statements'], ['ERROR', 'error', 'worst deck ÷ tolerance']].map(([lab, key, sub]) =>
         h('tr', {}, h('td', {}, lab, h('span', { class: 'edited' }, sub)), ...cols.map((c) => cell(c, key)),

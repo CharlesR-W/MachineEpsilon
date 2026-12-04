@@ -3,7 +3,7 @@
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
 const base = process.argv[2] || 'http://machineepsilon-4b55bb.localhost:8771/';
-const out = process.argv[3] || 'docs/screenshots';
+const out = process.argv[3] || (await import('node:os')).tmpdir() + '/machine-epsilon-shots';
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/home/crw/.local/bin/chromium', headless: true });
 const page = await (await browser.newContext({ viewport: { width: 1366, height: 768 } })).newPage();

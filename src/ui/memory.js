@@ -17,7 +17,9 @@ const C = {
 };
 
 // ---------------------------------------------------------------- colour maps
-function lerp(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+// colours are returned in a shared scratch triple (no allocation per cell): use them at once
+const TMP = [0, 0, 0];
+function lerp(a, b, t) { TMP[0] = a[0] + (b[0] - a[0]) * t; TMP[1] = a[1] + (b[1] - a[1]) * t; TMP[2] = a[2] + (b[2] - a[2]) * t; return TMP; }
 function ramp(stops, t) {
   if (!(t >= 0)) t = 0; if (t > 1) t = 1;
   for (let k = 1; k < stops.length; k++) {
@@ -60,9 +62,10 @@ const lum = (c) => (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255;
 
 // ---------------------------------------------------------------- cell data
 /** Read an array once: values, shadows, drift, existence, plus summary stats. */
-function readArray(A, p) {
+function readArray(A, p, prev) {
   const b = A.buf, N = b.size ?? b.rows * b.cols;
-  const vals = new Float64Array(N), sh = new Float64Array(N), dr = new Float64Array(N);
+  const reuse = prev && prev.N === N;
+  const vals = reuse ? prev.vals : new Float64Array(N), sh = reuse ? prev.sh : new Float64Array(N), dr = reuse ? prev.dr : new Float64Array(N);
   const ex = b.exists || null;
   let vmax = 0, smax = 0, lmin = Infinity, lmax = -Infinity, dmax = 0, diverged = 0;
   for (let k = 0; k < N; k++) {
@@ -123,15 +126,19 @@ export class MemoryPanel {
     this.raf = 0;
   }
 
-  setView(v) { this.view = v; this.dirty = true; this.request(); }
+  setView(v) { this.view = v; this.heatCache = new Map(); this.dirty = true; this.request(); }
 
   /** arrays: MemArray[]; alias: Map(memName -> 'U in backsolve') */
   setData(arrays, p, alias = new Map(), opts = {}) {
     const shapeKey = arrays.map((a) => `${a.name}:${a.rows}x${a.cols}`).join(',');
     if (shapeKey !== this.shapeKey) { this.layoutDirty = true; this.shapeKey = shapeKey; this.flashes.clear(); }
+    // new MemArray objects (a fresh run): rebind the blocks
+    if (arrays.length !== this.arrays.length || arrays.some((a, i) => a !== this.arrays[i])) this.layoutDirty = true;
+    const same = opts.key !== undefined && opts.key === this.dataKey && !this.layoutDirty;
+    this.dataKey = opts.key;
     this.arrays = arrays; this.p = p; this.alias = alias;
     this.stale = !!opts.stale;
-    this.dataDirty = true;
+    if (!same) this.dataDirty = true;
     this.dirty = true;
     this.request();
   }
@@ -229,7 +236,9 @@ export class MemoryPanel {
     if (this.dataDirty) {
       // a cell's text grew past its column (e.g. 1.23e-5): lay out again
       if (this.blocks.some((B) => B.mode === 'num' && textLen(B.A, this.p) > B.tl)) this.layout();
-      this.data = new Map(this.arrays.map((A) => [A.name, readArray(A, this.p)])); this.dataDirty = false; this.heatCache = new Map();
+      const old = this.data || new Map();
+      this.data = new Map(this.arrays.map((A) => [A.name, readArray(A, this.p, old.get(A.name))])); this.dataDirty = false; this.heatCache = new Map();
+      const sum = this.summary(); this.glmin = sum.lmin; this.glmax = sum.lmax;   // one LOG scale for every array
     }
     const ctx = this.ctx, now = performance.now();
     ctx.clearRect(0, 0, this.W, this.H);
@@ -328,7 +337,7 @@ export class MemoryPanel {
   cellColor(D, k) {
     const v = D.vals[k], p = this.p;
     if (this.view === 'drift') { const d = D.dr[k]; if (Number.isNaN(d)) return null; return driftColor(d, p); }
-    if (this.view === 'log') return logColor(v, D.lmin, D.lmax);
+    if (this.view === 'log') return logColor(v, this.glmin, this.glmax);
     return valueColor(v, D.vmax, false);
   }
 
@@ -370,10 +379,15 @@ export class MemoryPanel {
     const rows = B.rows, cols = B.cols;
     let img = this.heatCache.get(A.name + this.view);
     if (!img) {
-      const oc = document.createElement('canvas');
-      oc.width = cols; oc.height = rows;
-      const g = oc.getContext('2d');
-      const id = g.createImageData(cols, rows);
+      this.heatCanvases = this.heatCanvases || new Map();
+      let hc = this.heatCanvases.get(A.name);
+      if (!hc || hc.canvas.width !== cols || hc.canvas.height !== rows) {
+        const c = document.createElement('canvas'); c.width = cols; c.height = rows;
+        const g0 = c.getContext('2d');
+        hc = { canvas: c, g: g0, id: g0.createImageData(cols, rows) };
+        this.heatCanvases.set(A.name, hc);
+      }
+      const oc = hc.canvas, g = hc.g, id = hc.id;
       const px = id.data;
       const diverged = [];
       for (let k = 0; k < rows * cols; k++) {

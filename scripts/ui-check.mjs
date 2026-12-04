@@ -6,7 +6,7 @@ import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
 
 const base = process.argv[2] || 'http://machineepsilon-4b55bb.localhost:8771/';
-const out = process.argv[3] || 'docs/screenshots';
+const out = process.argv[3] || (await import('node:os')).tmpdir() + '/machine-epsilon-shots';
 mkdirSync(out, { recursive: true });
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/home/crw/.local/bin/chromium', headless: true });
@@ -43,6 +43,7 @@ ok(await page.$('.jobcard.open') !== null, 'wall chart shows an open job');
 await page.click('.jobcard.open');
 await page.waitForSelector('.jobscreen .CodeMirror');
 await wait(300);
+ok(/EMPTY/.test(await page.textContent('.failbar .tag').catch(() => '')), 'an empty starter routine is reported as empty, not as a fault');
 const job = await S(() => ({ id: window.__app.screen.job.id, routine: window.__app.screen.job.routines[0].name, params: window.__app.screen.job.routines[0].params.map((p) => p.name) }));
 console.log('job', job);
 
@@ -104,6 +105,27 @@ ok(/ACCEPTED/.test(await page.textContent('.scorecard .stamp')), 'verify accepte
 await shot('06-scorecard-pass');
 await page.keyboard.press('Escape');
 
+// an edit followed at once by F9 verifies the edited text, not the previous compile
+await S(() => window.__app.screen.editor.cm.setValue('s = 0\n'));
+await page.keyboard.press('F9');
+await page.waitForSelector('.scorecard', { timeout: 30000 });
+ok(/REJECTED/.test(await page.textContent('.scorecard .stamp')), 'verify right after an edit runs the edited program');
+await page.keyboard.press('Escape');
+await S(() => window.__app.screen.editor.cm.setValue('s = 0\nfor i = 1 to n\n  s = s + v[i]\n'));
+await wait(400);
+await page.keyboard.press('F9');
+await page.waitForSelector('.scorecard', { timeout: 30000 });
+await page.keyboard.press('Escape');
+
+// typing while the manual is open does not reach the editor
+await page.click('.CodeMirror');
+await page.keyboard.press('F1');
+await wait(150);
+await page.keyboard.type('zzz');
+await page.keyboard.press('Escape');
+await wait(100);
+ok(!/zzz/.test(await S(() => window.__app.screen.sources.total)), 'keys typed over the manual do not edit the program');
+
 // slot B: a failing program (wrong answer, no fault)
 await page.click('.slots .btn:nth-child(2)');
 await wait(200);
@@ -159,6 +181,11 @@ await page.click('.requisition .btn');
 await page.click('.dialog .btn.primary');
 await wait(600);
 ok(await S((id) => JSON.parse(localStorage.getItem('machine-epsilon.save.v1')).jobs[id].skipped, reqJob), 'requisitioned job recorded as skipped');
+
+// a malformed import is refused and the save is untouched
+const before = await S(() => localStorage.getItem('machine-epsilon.save.v1'));
+const refused = await S(async () => { const st = await import('./src/ui/store.js'); try { st.importJSON('{"version":1,"jobs":null}'); return false; } catch { return true; } });
+ok(refused && before === await S(() => localStorage.getItem('machine-epsilon.save.v1')), 'malformed import refused, save untouched');
 
 // reload: state persists
 await page.reload();
