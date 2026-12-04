@@ -213,8 +213,7 @@ b[i] &minus; (A[i,1]x[1] + &hellip; + A[i,n]x[n]), for i = 1 to m, as small as p
 and <code>z</code> (n numbers) are scratch arrays for your own use.`,
     accept: `for every column j of A, |A[:,j]&middot;(b &minus; A&middot;x)| &le; ${SURVEY_TOL} &times;
 |A| &times; |b|, computed from the A and b loaded and the x returned.`,
-    acceptPlain: `The misfits b &minus; A&middot;x must be at right angles to every column of A: each
-dot product A[:,j]&middot;(b &minus; A&middot;x) must be at most 0.001 &times; |A| &times; |b|. At
+    acceptPlain: `The misfits b &minus; A&middot;x must be at right angles to every column of A: each |A[:,j]&middot;(b &minus; A&middot;x)| must be at most 0.001 &times; |A| &times; |b|. At
 the best x these dot products are exactly 0.`,
     note: `You may call <code>gsolve(A, b, x)</code> (SMALL PIVOT: solves A&middot;x = b for a
 square A). Once accepted, this routine is filed in the library as
@@ -227,8 +226,8 @@ only up to a small misfit. We want the x that fits all the observations best.</p
   hints: [
     `<p>Look at the deck <em>one length, 4 readings</em>. A is a column of four 1s and b holds
 four measurements of one length: 10.24, 10.41, 10.33 and 10.18. There is one unknown, x[1], and
-the misfits are b[i] &minus; x[1]. The acceptance test requires that their sum (the dot product with
-the column of 1s) be 0. That happens when x[1] is the average of the readings, 10.29. A routine
+the misfits are b[i] &minus; x[1]. The acceptance test requires that their sum (the dot product with the column of 1s) be 0, to
+within the tolerance. It is exactly 0 when x[1] is the average of the readings, 10.29. A routine
 that solves only the first n rows returns 10.24 and fails.</p>`,
     `<p>The acceptance test is a set of n equations, one for each column j:
 A[:,j]&middot;(b &minus; A&middot;x) = 0. Each is linear in x[1], &hellip;, x[n]. Written out,
@@ -347,8 +346,7 @@ direction from the new ones.</p>`,
   hints: [
     `<p>Look at the deck <em>two columns</em>: A has columns (3, 4, 0) and (7, 1, 12). Scaling
 each column to length 1 is not enough, because their dot product is 3&middot;7 + 4&middot;1 = 25,
-so they are not at right angles. Q[:,1] can only be the first column scaled to length 1:
-(0.6, 0.8, 0), with R[1,1] = 5. Q[:,2] has to be built from the second column with its part along
+so they are not at right angles. Take Q[:,1] to be the first column scaled to length 1: (0.6, 0.8, 0), with R[1,1] = 5. Q[:,2] has to be built from the second column with its part along
 Q[:,1] removed.</p>`,
     `<p>For a column a and a vector q of length 1, the part of a along q is (q&middot;a)&middot;q,
 and a &minus; (q&middot;a)&middot;q is at right angles to q. On <em>two columns</em>,
@@ -428,7 +426,8 @@ Later jobs call it for matrices with nearly parallel columns.`,
 nearly in line with each other.</p>`,
   }),
   hints: [
-    `<p>Run the deck <em>three nearly parallel</em> with your SQUARE UP method. Its columns are
+    `<p>Run the deck <em>three nearly parallel</em> with the method of the SQUARE UP hints (each
+R[i,k] measured on the original column A[:,k]). Its columns are
 (1, e, 0, 0), (1, 0, e, 0) and (1, 0, 0, e) with e = 0.0041. When the run ends, type
 <code>dot(Q[:,2], Q[:,3])</code> on the immediate line. Columns at right angles give 0; here
 the result is about &minus;0.11.</p>`,
@@ -439,7 +438,8 @@ original column A[:,3], as if Q[:,1] and Q[:,2] were exactly at right angles. In
 are not, and no later step corrects the error.</p>`,
     `<p>Measure each part on what is left, not on the original column. Start with
 Q[:,k] = A[:,k]. For i = 1 to k &minus; 1, set R[i,k] = Q[:,i]&middot;Q[:,k] (the dot product with
-the current remainder) and then subtract R[i,k]&middot;Q[:,i] from Q[:,k]. In exact arithmetic
+the current remainder) and then subtract R[i,k]&middot;Q[:,i] from Q[:,k]. Finish as in SQUARE UP: R[k,k] is the length
+of what is left, and Q[:,k] is what is left divided by R[k,k]. In exact arithmetic
 this gives the same R as before. In 6 digits, each step also removes the error that the earlier steps left behind. This is the modified Gram&ndash;Schmidt process. Doing the whole removal a second
 time also works, at twice the cost.</p>`,
   ],
@@ -538,8 +538,8 @@ The coefficients go into the printed tables.</p>`,
   hints: [
     `<p>Suppose you filled A with the powers of t (A[i,j] = t[i]<sup>j&minus;1</sup>) and called
 <code>survey</code>. Then the deck <em>degree 7, 12 readings</em> fails: it holds 12 readings of
-20&middot;e<sup>t</sup> to be fitted with 8 coefficients, and c comes out wrong by about 0.6 %
-(0.1 % is allowed). The columns 1, t, t<sup>2</sup>, &hellip;, t<sup>7</sup> at points between
+20&middot;e<sup>t</sup> to be fitted with 8 coefficients, and c comes out wrong by more than the 0.1 % allowed (about 0.6 % with ordinary sums, and
+worse with sums in <code>acc</code>). The columns 1, t, t<sup>2</sup>, &hellip;, t<sup>7</sup> at points between
 &minus;1 and 1 are nearly parallel, like the deck <em>powers of t, 10 by 8</em> in NEARLY
 PARALLEL.</p>`,
     `<p><code>survey</code> forms the matrix G with G[j,k] = A[:,j]&middot;A[:,k]. G is much more
@@ -1054,7 +1054,7 @@ gives c = 0.6 and s = 0.8. In <code>rotate</code>, keep the old x[j] in a variab
 overwrite it: the new y[j] needs the old x[j].</p>`,
     `<p>If the machine stops with <em>overflow</em> on <em>entries near 10¹⁹⁹</em>
 (x[1] = 3&times;10<sup>199</sup>, y[1] = 4&times;10<sup>199</sup>), look at x[k]&middot;x[k]: it is
-about 10<sup>399</sup>, and the Mark III cannot hold numbers of 10<sup>300</sup> or more. On
+about 10<sup>399</sup>, and the Mark III cannot hold numbers much above 10<sup>300</sup>. On
 <em>entries near 10⁻¹⁹⁹</em> the squares are below 10<sup>&minus;300</sup> and become 0, so r
 comes out as 0: the division faults, or a test for r = 0 picks the wrong turn. In both decks r itself is an ordinary number
 (5&times;10<sup>199</sup> and 10<sup>&minus;199</sup>). Compute r without squaring numbers that
@@ -1069,7 +1069,7 @@ Givens rotations.</p>`,
   notes: {
     tips: [
       { id: 'overflow', on: 'fault', kind: 'overflow',
-        html: `Overflow: a result reached 10<sup>300</sup>, the largest size the Mark III can hold.
+        html: `Overflow: a result went above about 10<sup>300</sup>, the largest size the Mark III can hold.
 In this job that is usually x[k]&middot;x[k] or y[k]&middot;y[k] on a deck with very large
 entries.` },
     ],

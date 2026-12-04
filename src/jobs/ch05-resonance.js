@@ -15,8 +15,9 @@ from an eigenvalue of a symmetric matrix A (one with A[i,j] = A[j,i]). An eigenv
 v, by the factor &lambda;. That v is an eigenvector, and it gives the shape of the vibration. An n
 by n symmetric matrix has n eigenvalues (some may be equal), and its eigenvectors can be chosen
 at right angles to each other.</p>
-<p>Elimination cannot find an eigenvalue, because the equations (A &minus; &lambda;I)&middot;v = 0
-can only be written down once &lambda; is known. The methods in this chapter repeat a step until
+<p>The solvers of earlier chapters need every coefficient of the equations to be known. In
+(A &minus; &lambda;I)&middot;v = 0 the unknown &lambda; sits inside the coefficients, so they cannot
+be used directly. The methods in this chapter repeat a step until
 the answer stops changing.</p>`,
 };
 
@@ -377,7 +378,9 @@ quotient has about 6.</p>`,
 1. Stop when it has settled to the digits that the card asks for, even though v has not. Judge
 "settled" with care: on a slow deck lambda creeps, and the change in the last round understates
 how far it still has to go. A change below 10<sup>&minus;7</sup> &times; |lambda| between two
-rounds is a safe test; 3&times;10<sup>&minus;5</sup> is not.</p>`,
+rounds is a good test on these decks; 3&times;10<sup>&minus;5</sup> is too loose. Two equal quotients
+in a row can occasionally fool it, so also check that |A&middot;v &minus; lambda&middot;v| is within the
+card's 1 % of ‖A‖ before you stop.</p>`,
   ],
   notes: {
     tips: [
@@ -919,7 +922,8 @@ new second along (&minus;s, c); our gauges turn at most 45&deg; either way.</p>`
     `<p>Divide the shear by c<sup>2</sup> and write t = s/c. The condition becomes
 (1 &minus; t<sup>2</sup>)&middot;b + t&middot;(d &minus; a) = 0; that is, t<sup>2</sup> &minus; 2&tau;t &minus; 1 = 0 with &tau; = (d &minus; a)/(2b). Then
 c = 1/&radic;(1 + t<sup>2</sup>) and s = t&middot;c. Of the two roots, one has |t| &le; 1 (a turn
-of at most 45&deg;); the card forbids the other. Work <em>a = 3, b = 2, d = 0</em> in pencil:
+of at most 45&deg;); the card forbids the other. (When d = a the roots are 1 and &minus;1, turns of exactly
+45&deg;, and either is allowed.) Work <em>a = 3, b = 2, d = 0</em> in pencil:
 &tau; = &minus;0.75, the roots are t = 0.5 and t = &minus;2, so c = 0.894427 and s = 0.447214.
 When b = 0 the shear is already 0 and &tau; cannot be computed: c = 1, s = 0 meets the card.</p>`,
     `<p>Step through <em>a = 3, b = 0.0003, d = 1</em> with DRIFT on. Here &tau; = &minus;3333.33,
@@ -972,7 +976,7 @@ sum such as &tau; + &radic;(&tau;<sup>2</sup> + 1), the two terms cancelled to 0
     if (mem.c === undefined || mem.s === undefined) return { ok: false, message: 'c or s has no value: assign both' };
     const f = axesFigure(a, b, d, mem.c, mem.s);
     return verdict(Math.max(f.norm / AXES_NORM_TOL, f.shear / AXES_TOL, f.wide / AXES_TOL), 1, 'worst measure / its limit',
-      `|c² + s² − 1| = ${fmt(f.norm)}; shear / ‖A‖ = ${fmt(f.shear)}; |s| − c = ${fmt(f.wide)}`);
+      `|c² + s² − 1| = ${fmt(f.norm)}; shear / ‖A‖ = ${fmt(f.shear)}; max(0, |s| − c) = ${fmt(f.wide)}`);
   },
   limits: { cyclesPerTest: 500 },
   par: { cycles: 593, size: 8, error: 0.329 },
@@ -1105,7 +1109,7 @@ time.</p>`,
 off-diagonal sum of squares onto the diagonal; the other entries that it changes only exchange squares
 among themselves. So turn every pair (p, q) in order, and repeat these sweeps until the
 off-diagonal sum of squares is below about 10<sup>&minus;10</sup> times the sum of the squares of
-all of A. One sweep is not enough on a 6 by 6. Skip a pair whose A[p,q] is 0 or below
+all of A. One sweep is not enough on a 6 by 6. Skip a pair whose |A[p,q]| is 0 or below
 10<sup>&minus;15</sup>&middot;‖A‖: <code>axes</code> is promised only b = 0 or
 |b| &ge; 10<sup>&minus;30</sup>. Then read the eigenvalues off the diagonal.</p>`,
   ],
@@ -1246,13 +1250,12 @@ symmetric, in row 1 to the right of column 2. You cannot also clear A[2,1] as TR
 does: that needs a mirror acting on row 1, and applied on the right it would fill column 1 in
 again. So one line below the diagonal remains. Repeat on column 2 with rows 3 to n, and so
 on.</p>`,
-    `<p>This is Householder's reduction to tridiagonal form. For k = 1 to n &minus; 2: if A[k+2:n, k]
-is already all 0, set e[k] = A[k+1, k] and go on (<code>mirror</code> must not be handed a column
-of zeros). Otherwise call <code>mirror</code> on A[k+1:n, k] to get v, beta and alpha, and
+    `<p>This is Householder's reduction to tridiagonal form. For k = 1 to n &minus; 2: set d[k] = A[k,k]. If A[k+2:n, k]
+is already all 0, set e[k] = A[k+1, k] and go on to the next k (<code>mirror</code> must not be
+handed a column of zeros). Otherwise call <code>mirror</code> on A[k+1:n, k] to get v, beta and alpha, and
 replace the block B = A[k+1:n, k+1:n] by H&middot;B&middot;H without forming H: set
 w = beta&middot;B&middot;v, g = beta&middot;(w&middot;v)/2 and w = w &minus; g&middot;v; then
-H&middot;B&middot;H = B &minus; v&middot;w<sup>T</sup> &minus; w&middot;v<sup>T</sup>. Set
-e[k] = alpha and d[k] = A[k,k]. At the end, d[n&minus;1], d[n] and e[n&minus;1] come from the
+H&middot;B&middot;H = B &minus; v&middot;w<sup>T</sup> &minus; w&middot;v<sup>T</sup>. Set e[k] = alpha. At the end, d[n&minus;1], d[n] and e[n&minus;1] come from the
 last 2 by 2 block.</p>`,
   ],
   notes: {
@@ -1389,7 +1392,8 @@ Turn neighbouring axes, from the top down, to clear the line below the diagonal:
 (the turns) &times; (an upper triangular matrix). Multiply the two back in the reverse order. The
 result has the same eigenvalues, because the turns are now applied on both sides, and it again
 has only three diagonals. Repeat, and watch e[n&minus;1]: in the long run it shrinks each round.
-It may grow at first, and it never shrinks if two eigenvalues are equal and opposite.</p>`,
+It may grow at first, and it can stall when two eigenvalues are equal in size and opposite in
+sign.</p>`,
     `<p>e[n&minus;1] shrinks each round by about the ratio of the two eigenvalues smallest in size,
 which can be close to 1. Shift, as in NEAREST: work on T &minus; mu&middot;I instead, and add
 mu&middot;I back after multiplying in reverse order. With mu near an eigenvalue, e[n&minus;1]
