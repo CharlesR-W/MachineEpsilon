@@ -361,3 +361,100 @@ test('real literals and inputs are correctly rounded from their decimal text', (
   assert.deepEqual(r.mem.x, [0.16, 0.14]);
   assert.equal(fp.toText(fp.fromValue(0.155, 2)), '0.16');
 });
+
+test('acc at p = 7 uses 14 digits (BigInt path), checked against decimal.js', async () => {
+  const { default: Decimal } = await import('decimal.js');
+  const D14 = Decimal.clone({ precision: 14, rounding: Decimal.ROUND_HALF_EVEN });
+  const D7 = Decimal.clone({ precision: 7, rounding: Decimal.ROUND_HALF_EVEN });
+  const x = ['1.234567', '-7.654321', '3.141593', '2.718282', '1e-30'];
+  const y = ['9.876543', '1.111111', '-2.222222', '0.5', '1'];
+  const r = machine(`acc = 0
+for i = 1 to n
+  acc += x[i] * y[i]
+s = acc
+acc = 1.0 + x[5]
+t = acc`, { p: 7, params: [VEC('x', 'in'), VEC('y', 'in'), OUT('s'), OUT('t')], dims: { n: 5 }, inputs: { x, y } });
+  ok(r);
+  let acc = new D14(0);
+  for (let i = 0; i < 5; i++) acc = D14.add(acc, D14.mul(x[i], y[i]));
+  const want = new D7(acc).toSignificantDigits(7, Decimal.ROUND_HALF_EVEN);
+  const got = r.run.memory().scalars.find((v) => v.name === 's').text;
+  assert.ok(new Decimal(got).eq(want), `${got} vs ${want}`);
+  assert.equal(r.run.memory().scalars.find((v) => v.name === 't').text, '1.000000'); // 1 + 1e-30, no overflow of 2^53
+});
+
+test('regression: a routine named like a built-in (job 0.2 exports dot) is callable as a statement', () => {
+  const r = machine('dot(x, x, s)\nt = dot(x, x)', {
+    params: [VEC('x'), OUT('s'), OUT('t')], dims: { n: 2 }, inputs: { x: [1, 2] }, noRun: true,
+    extraRoutines: [{ name: 'dot', params: [VEC('u', 'in', ['m']), VEC('v', 'in', ['m']), OUT('r')] }],
+    sources: { dot: 'r = 0\nfor i = 1 to m\n  r = r + u[i] * v[i]' },
+  });
+  ok(r);
+  const res = r.run.execImmediate('dot(x, x, q)');   // routine on the immediate line
+  assert.equal(res.ok, true, JSON.stringify(res.error || res.fault));
+  assert.equal(r.run.execImmediate('dot(x, x)').value.text, '5.00'); // built-in on the immediate line
+  r.run.run();
+  assert.equal(text(r, 's'), '5.00');
+  assert.equal(text(r, 't'), '5.00');
+});
+
+test('regression: dot is always real: int vectors are converted and cost cycles; empty dot is real zero', () => {
+  const r = machine('s = dot(q, q)\ne = dot(q[2:1], q[2:1])', { params: [VEC('q', 'inout', ['n'], 'int'), OUT('s'), OUT('e')], dims: { n: 3 }, inputs: { q: [1000, 2, 3] } });
+  ok(r);
+  assert.equal(cyc(r), 5);
+  const sc = r.run.memory().scalars;
+  assert.equal(sc.find((v) => v.name === 's').text, '1000000'); // 1.00e6 + 4 + 9 at 3 digits
+  assert.equal(sc.find((v) => v.name === 'e').type, 'real');
+});
+
+test('regression: the job\'s declared dims are names in its routines even without array shapes', () => {
+  const r = machine('y = n * 2\nhelp(z)', {
+    params: [OUT('y', 'int'), OUT('z', 'int')], dims: { n: 4 },
+    extraRoutines: [{ name: 'help', params: [OUT('w', 'int')] }], sources: { help: 'w = n + 1' },
+  });
+  ok(r);
+  assert.equal(text(r, 'y'), '8');
+  assert.equal(text(r, 'z'), '5');   // a called routine sees job dims too (bound from the deck)
+  const bad = machine('y = m', { params: [OUT('y', 'int')], dims: { n: 4 } });
+  assert.match(bad.errors[0].message, /unknown name 'm'/);
+});
+
+test('regression: immediate-line compile errors come back as diagnostics and state is restored', () => {
+  const r = machine('y = 1.0\ny = y * 3.0', { params: [OUT('y')], noRun: true, tracing: false });
+  const run = r.run;
+  run.run({ maxSteps: 1 });
+  const res = run.execImmediate('1e301');
+  assert.equal(res.ok, false);
+  assert.match(res.error.message, /out of range/);
+  assert.equal(run.vm.tracing, false);
+  assert.equal(run.execImmediate('y * 2').ok, true);
+  assert.equal(run.vm.tracing, false);
+  assert.equal(run.vm.cycles, 0);
+  run.run();
+  assert.equal(run.status, 'done');
+});
+
+test('regression: native scalar handles: inout has value/shadow, int outputs must be integers', () => {
+  const seen = [];
+  const natives = {
+    f: { params: [{ name: 'k', kind: 'scalar', type: 'int', mode: 'inout' }, { name: 'z', kind: 'scalar', mode: 'inout' }], cost: 0,
+      run(io) { seen.push(io.args.k.value, io.args.z.value, io.args.z.shadow); io.args.k.set(io.args.k.value + 1); io.args.z.set(2.5, 2.4); } },
+    g: { params: [{ name: 'k', kind: 'scalar', type: 'int', mode: 'out' }], cost: 0, run(io) { io.args.k.set(1.5); } },
+  };
+  let r = machine('k = 2\nz = 1.5\nf(k, z)', { params: [OUT('k', 'int'), OUT('z')], natives });
+  ok(r);
+  assert.deepEqual(seen, [2, 1.5, 1.5]);
+  assert.equal(text(r, 'k'), '3');
+  assert.equal(r.run.memory().scalars.find((v) => v.name === 'z').shadow, 2.4);
+  r = machine('g(k)', { params: [OUT('k', 'int')], natives });
+  assert.equal(r.fault.kind, 'type');
+});
+
+test('regression: time slices stay near their budget even with long vector statements', () => {
+  const r = machine('for k = 1 to 100000\n  x[:] = (x * 1.1) + x + x\n  x[:] = 0.0', { params: [VEC('x')], dims: { n: 4096 }, noRun: true, tracing: false, limits: { stepsPerTest: 1e10 } });
+  r.run.run({ ms: 8 }); // warm up
+  const times = [];
+  for (let i = 0; i < 5; i++) { const t = performance.now(); r.run.run({ ms: 8 }); times.push(performance.now() - t); }
+  times.sort((a, b) => a - b);
+  assert.ok(times[2] < 20, `median slice ${times[2].toFixed(1)} ms for an 8 ms budget`);
+});

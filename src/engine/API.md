@@ -1,0 +1,668 @@
+# MACHINE EPSILON engine — API
+
+The engine is plain ES modules with no DOM dependency. It runs in the browser and under Node (`node --test test/`). Import everything from `src/engine/index.js`:
+
+```js
+import { JobSession, runJob, ref, makeRng, fp } from './src/engine/index.js';
+```
+
+Contents:
+
+1. [Quick start: define a job and run it](#1-quick-start)
+2. [Job definitions](#2-job-definitions) (for puzzle authors)
+3. [Running jobs](#3-running-jobs): `runJob`, `JobSession`, `DeckRun`, `Verify` (for the UI)
+4. [Inspecting a paused machine](#4-inspecting-a-paused-machine): positions, frames, memory, reads/writes, tape, immediate line
+5. [Faults and compile errors](#5-faults-and-compile-errors)
+6. [The order code](#6-the-order-code): semantics the engine implements
+7. [`ref.js`](#7-refjs-float64-helpers-and-the-prng): PRNG and float64 helpers for test generators and checks
+8. [Low-level modules](#8-low-level-modules): `fp`, `lang`, `vm`
+9. [Decisions](#9-decisions): where the design was silent and what the engine does
+
+---
+
+## 1. Quick start
+
+```js
+import { runJob, JobSession, ref } from './src/engine/index.js';
+
+const TRIANGLE = {
+  id: 'back-substitution',            // also the default PRNG seed
+  title: 'TRIANGLE', chapter: 1, order: 1,   // ignored by the engine, used by the UI
+  precision: 3,                       // digits, 1..7 (Mark I–IV = 3, 4, 6, 7)
+  features: [],                       // 'vector', 'acc'
+  library: [],                        // names of library routines callable here
+  dims: ['n'],
+  routines: [{
+    name: 'backsolve',
+    params: [
+      { name: 'U', kind: 'matrix', shape: ['n', 'n'], mode: 'in' },
+      { name: 'b', kind: 'vector', shape: ['n'],      mode: 'in' },
+      { name: 'x', kind: 'vector', shape: ['n'],      mode: 'out' },
+    ],
+    starter: '',
+  }],
+  tests(rng) {
+    const decks = [{ name: 'by hand', dims: { n: 3 },
+                     inputs: { U: [[2, 1, 1], [0, 4, 2], [0, 0, 5]], b: [7, 14, 15] } }];
+    for (let k = 0; k < 4; k++) {
+      const n = rng.int(3, 6);
+      const U = ref.zeros(n, n);
+      for (let i = 0; i < n; i++) for (let j = i; j < n; j++) U[i][j] = rng.uniform(-9, 9);
+      for (let i = 0; i < n; i++) U[i][i] = 5 + rng.uniform(0, 5);
+      decks.push({ name: `random ${k + 1}`, dims: { n }, inputs: { U, b: rng.vector(n, -10, 10) } });
+    }
+    return decks;
+  },
+  // mem: machine values after the run; info.loaded: the rounded inputs actually loaded
+  check(test, mem, info) {
+    const r = ref.scaledResidual(info.loaded.U, mem.x, info.loaded.b);
+    return { quantity: r, tolerance: 1e-2, label: 'scaled residual' };
+  },
+  limits: { cyclesPerTest: 1e4, cycles: null, size: null },
+  par: { cycles: 150, size: 5, error: 0.1 },   // shown by the UI; not used by the engine
+};
+
+const source = `for i = n downto 1
+  s = b[i]
+  for j = i+1 to n
+    s = s - U[i,j] * x[j]
+  x[i] = s / U[i,i]
+`;
+
+// Synchronous: compile, run every deck, aggregate (what Verify produces).
+const result = runJob(TRIANGLE, { backsolve: source });
+// result.passed === true; result.time (cycles), result.size === 5, result.error (≤ 1 passes)
+
+// A later job that calls the player's backsolve from the library:
+const ELIMINATE = { /* … */ library: ['backsolve'], /* … */ };
+runJob(ELIMINATE, { gauss: '…' }, { library: { backsolve: { source, job: TRIANGLE } } });
+
+// Steppable, for the UI:
+const session = new JobSession(TRIANGLE, { backsolve: source });
+if (!session.ok) console.log(session.errors);    // LangError list: {routine, line, col, message}
+const run = session.startDeck(0);                // paused at the first statement
+run.step();                                      // one statement
+run.state();                                     // position, cycles, reads/writes, tape, …
+run.execImmediate('U[1,1] * 2');                 // the immediate line
+run.run({ ms: 8 });                              // a time slice; repeat until run.finished
+run.result;                                      // the deck's verdict once finished
+```
+
+The full example (with ELIMINATE, nested libraries, a custom driver, natives) is in `test/runner.test.js`.
+
+---
+
+## 2. Job definitions
+
+A job is a plain object. Fields the engine reads (others, such as `title`, `brief`, `hints`, `chapter`, `order`, `par`, `solutions`, are for the UI and the curriculum suite and are ignored here):
+
+| field | type | meaning |
+|---|---|---|
+| `id` | string | required; default PRNG seed |
+| `seed` | any | optional PRNG seed (default `id`) |
+| `precision` | int 1..7 | significant digits p of the machine |
+| `features` | string[] | `'vector'` (slices, `dot`, vector expressions), `'acc'` (the 2p-digit accumulator) |
+| `disabled` | string[] | built-in functions disabled in this job, e.g. `['sqrt']`. Applies to library code called from this job too |
+| `library` | string[] | library routine names this job's routines may call |
+| `dims` | string[] | dimension names decks provide; usable as read-only ints in the job's routines even when no array shape mentions them |
+| `routines` | Routine[] | the routines the player writes (one editor tab each); `routines[0]` is what the default driver calls |
+| `memory` | Decl[] | optional explicit job memory; default is the union of all routines' params by name |
+| `natives` | `{name: Native}` | JS black-box routines, callable from the player's code |
+| `tests(rng)` | function → Deck[] | called once per `JobSession` with a seeded PRNG |
+| `*driver(ctx, test)` | generator | optional; default calls `routines[0]` |
+| `check(test, mem, info)` | function → verdict | acceptance test, float64 |
+| `limits` | object | `{ cyclesPerTest, stepsPerTest, cycles, size }` |
+
+`validateJob(job)` returns a list of problems (strings); `new JobSession` throws if there are any.
+
+### 2.1 Declarations (params and memory)
+
+```js
+{ name: 'A', kind: 'matrix', type: 'real', shape: ['n', 'n'], mode: 'inout', mask: 'lower' }
+```
+
+| key | values | default |
+|---|---|---|
+| `name` | identifier | required |
+| `kind` | `'matrix'`, `'vector'`, `'scalar'` | required |
+| `type` | `'real'`, `'int'` | `'real'` |
+| `shape` | matrix: 2 entries, vector: 1, scalar: none. Each entry is an integer, a dimension name `'n'`, or `'n+k'` / `'n-k'` | — |
+| `mode` | `'in'` read-only (arrays) / by value (scalars); `'out'`; `'inout'`; `'scratch'` (arrays only; same as `inout`, documents intent) | `'inout'` in `memory`, required in params |
+| `mask` | `'lower'` (only i ≥ j exists) or `'upper'` (only i ≤ j); matrices only | none |
+
+- **Arrays** bind by reference. `in` arrays are read-only inside the routine (static error to assign, runtime fault through any other path). Passing a read-only array to an `out`/`inout`/`scratch` parameter is an error.
+- **`in` scalars** are copied in. An `int` parameter given a real faults; a `real` parameter given an int converts it (rounded to p, free).
+- **`out` scalars** start with no value inside the routine; the caller must pass a plain variable name; on return the value is written back (converted to the declared type; a real into an `int` parameter faults). Returning without assigning an `out` scalar faults.
+- **`inout` scalars** are copied in and written back.
+- **`int` vectors** hold permutations and counters (integers within ±10⁹).
+- **Masks** on a job memory array mean the other triangle does not exist at all: touching it faults, `mem` shows it as 0. A mask on a routine parameter restricts that routine's view the same way, whatever was passed.
+- **Dimensions**: a routine's dimension names are the names used in its params' shapes plus its job's `dims`. Names in shapes are bound at each call from the actual argument shapes (`'n-1'` binds `n` to length+1); any others take the running deck's value (`test.dims`), and a call faults if the deck lacks it. They are read-only ints inside the routine. Inconsistent shapes fault ("shape mismatch").
+- **Memory**: the arrays and scalars that exist during a deck. Programs cannot allocate arrays; every array (including scratch) must be declared. With no `job.memory`, memory is the union of the routines' params by name (two routines declaring the same name differently is an error). Memory arrays start at zero (except inputs); memory scalars start with no value.
+
+### 2.2 Routines
+
+```js
+{ name: 'solve', params: [/* Decl */], starter: '' }
+```
+
+The player's source for a routine is its body only (the signature is the job's). Sources are passed as `{ routineName: text }`; a missing source falls back to `starter`, then to the empty body.
+
+### 2.3 Decks (`tests(rng)`)
+
+`tests(rng)` returns a non-empty array of decks:
+
+```js
+{
+  name: 'zero pivot',              // shown in the UI; defaults to 'deck k'
+  dims: { n: 3 },                  // every dimension memory shapes need
+  inputs: { A: [[0, 2], [1, 1]], b: [1, 2], k: 3 },   // memory name -> value
+  cycleCap: 5e4,                   // optional per-deck override of limits.cyclesPerTest
+  stepCap: 1e6,                    // optional per-deck override of limits.stepsPerTest
+  /* any other fields: available to driver, check and natives as `test` */
+}
+```
+
+Input values: matrices as arrays of rows, vectors as arrays, scalars as single values. Each real is a JS number or a decimal string, **read as decimal text** (a number through its shortest round-trip form, so `0.155` means 0.155) and correctly rounded to p digits, ties to even. Its shadow starts equal to the rounded value. Int inputs must be integers within ±10⁹. Masked-out cells are ignored. Inputs not given are zero (arrays) or unset (scalars). An unknown input name or a malformed shape throws an `Error` (an authoring bug); an input outside the exponent range faults the deck.
+
+The PRNG is seeded with `job.seed ?? job.id`, so decks are identical on every run and machine.
+
+### 2.4 `check(test, mem, info)`
+
+Runs in float64 after the driver finishes (and on demand while paused; see `checkNow`).
+
+- `test`: the deck object.
+- `mem`: plain data, **machine values as doubles**: matrices `number[][]` (rows, 0-based), vectors `number[]`, scalars `number` or `undefined` if never assigned. Nonexistent (masked) cells are 0.
+- `info`: `{ loaded, result, p, dims, cycles, steps, finished }`. `loaded` has the same shape as `mem`, taken just after the inputs were loaded and rounded (check contracts against this, §7.6). `result` is the driver's return value. `finished` is false when called from `checkNow` on a paused run.
+
+Return a verdict:
+
+```js
+{ quantity: 3.1e-4, tolerance: 1e-3, label: 'scaled residual', message: '' }   // error = quantity / tolerance
+{ error: 0.31, message: '…' }        // the normalised ERROR directly
+{ ok: false, message: 'x is not a permutation' }   // structural failure (error = Infinity)
+true / false                         // shorthand
+```
+
+Normalisation:
+
+- `error` if given; else `quantity / tolerance` if both are given (with `tolerance` 0: error 0 when `quantity` is 0, else Infinity); else 0, or Infinity when `ok === false`.
+- `error`, `quantity` and `tolerance` must be finite and ≥ 0 when present. A negative, NaN, infinite or non-numeric value makes the verdict **invalid**: the deck fails with `checkError: 'invalid check verdict: …'`. (So compute residuals with the scaled helpers in `ref.js`, which do not overflow.)
+- A deck is accepted when it did not fault, `ok !== false`, and `error ≤ 1`.
+- If `check` throws, the deck fails with `checkError` set (an authoring bug, reported in the deck message).
+
+### 2.5 Drivers
+
+The default driver is
+
+```js
+function* (ctx, test) { yield* ctx.call(job.routines[0].name); }
+```
+
+A custom driver is a generator method `*driver(ctx, test)` and must call routines with `yield* ctx.call(...)` so the UI can step through them. Its return value reaches `check` as `info.result`. The `ctx` object:
+
+| member | description |
+|---|---|
+| `ctx.test`, `ctx.p`, `ctx.dims` | the deck, the precision, the deck's dims |
+| `yield* ctx.call(name, bindings?)` | call a job routine, a routine in `job.library`, or a native. `bindings` maps param name → memory name (string), a `ctx.view(...)`, or for `in` scalars a number/string (rounded like an input). Unbound params use the memory item of the same name. `out` scalars must bind to memory scalars. |
+| `ctx.load(name, values)` | load values into a memory array/scalar, rounded like inputs (the shadow restarts at the rounded value) |
+| `ctx.read(name)` | plain copy of a memory array (machine values as doubles) or scalar |
+| `ctx.array(name)` | the `MemArray` inspector |
+| `ctx.view(name, rows?, cols?)` | a view to bind: `rows`/`cols` are an index, `[lo, hi]` (1-based, inclusive; `hi = lo − 1` is empty) or `null` (all). `ctx.view('B', null, 3)` is column 3 of B; `ctx.view('B', 2, null)` is row 2. A selection outside the array throws an `Error` (an authoring bug). |
+
+Driver code between calls runs instantly and costs nothing; each `ctx.call` counts one step (§7.3), and a native called by the driver obeys the deck's cycle and step caps. Faults inside a call (including binding errors such as shape mismatches) end the deck. Throwing a plain `Error` is an authoring bug and propagates.
+
+Example (factor once, solve several right-hand sides):
+
+```js
+*driver(ctx, test) {
+  yield* ctx.call('factor');
+  const xs = [];
+  for (const b of test.rhs) {
+    ctx.load('b', b);
+    yield* ctx.call('solve');
+    xs.push(ctx.read('x'));
+  }
+  return xs;            // -> info.result in check
+}
+```
+
+### 2.6 Natives
+
+```js
+natives: {
+  apply: {
+    params: [ { name: 'x', kind: 'vector', shape: ['n'], mode: 'in' },
+              { name: 'y', kind: 'vector', shape: ['n'], mode: 'out' } ],
+    cost: (io) => 5 * io.dims.n,          // or a number; the stated cost for the card
+    run(io) {
+      const { x, y } = io.args;
+      for (let i = 1; i <= x.length; i++) {
+        // compute from machine values, and separately from shadows
+        y.set(i, f(x, i, 'get'), f(x, i, 'shadow'));
+      }
+    },
+  },
+}
+```
+
+A native is called like a routine (`apply(u, w)`), with the same binding, shape and read-only checks. It costs `cost` cycles and one step. `io`:
+
+- `io.args[name]` for arrays: `{ rows, cols, length, type, get(i[, j]), shadow(i[, j]), set(i[, j], value, shadow = value) }`, 1-based. `get` returns the machine value as a double. `set` rounds `value` to p digits as decimal text (like inputs) and stores `shadow` unrounded. Writes to `in` arrays fault.
+- `io.args[name]` for scalars: `{ value, shadow }` (machine value as a double, and its shadow). For `out` and `inout` scalars the handle also has `set(value, shadow = value)`; an `out` scalar's `value` is `undefined` until set, an `inout` scalar's is the caller's value. `set` on an `int` parameter requires an integer within ±10⁹ (else a `type` fault); on a `real` one it rounds like inputs.
+- `io.dims` (bound dimensions), `io.p`, `io.test` (the deck), `io.fault(message)` raises a machine fault.
+
+Natives are callable from the job's own routines and from library routines running inside the job (the running job's natives win).
+
+### 2.7 Limits and scoring (§7.9)
+
+- `limits.cyclesPerTest`: hard cap per deck; exceeding it is the fault `cycle-cap`. Default: none (10⁹).
+- `limits.stepsPerTest`: unscored step cap per deck (§7.3); exceeding it is the fault `step-cap`, "machine stopped by operator". Default 5,000,000.
+- `limits.cycles`: TIME budget over all decks; exceeding it fails the job (no fault).
+- `limits.size`: SIZE budget; exceeding it fails the job.
+- TIME = cycles summed over all decks, including library routines and natives.
+- SIZE = statements in this job's own routines (library routines are not counted). Every statement counts 1 (assignment, `for`, `while`, `if`, each `else if`, `swap`, `break`, `return`, call); an `else` line and comments do not.
+- ERROR = max over decks of the normalised error. A faulted deck has error `Infinity`.
+- The job passes when there are no compile errors, every deck is accepted, ERROR ≤ 1, and TIME and SIZE are within their limits.
+
+### 2.8 Library
+
+`opts.library` maps a routine name to `{ source, job }`: the accepted (pinned) source of that routine and the job definition that declares it. Pinning and staleness are the UI's business; the engine resolves by name from this map.
+
+- A job may call the names in its own `library` list. A library routine may call its own job's routines and its own job's `library` list, resolved again from the map (so nested libraries work), and the running job's natives.
+- A library routine runs at the **running job's precision**, with its own job's features, and with its own job's disabled built-ins plus the running job's.
+- A missing entry is the compile error "library routine 'x' is not available". A requisitioned job simply has the bureau reference source in the map.
+- `session.libraryUsed` / `result.libraryUsed` list the library routines reachable from this job's routines (transitively), for staleness tracking.
+
+---
+
+## 3. Running jobs
+
+### 3.1 `runJob(job, sources, opts?) → Result`
+
+Compiles, runs every deck from fresh inputs without tracing, and aggregates. `opts = { library }`. Throws only for authoring bugs (invalid job, bad inputs, exceptions in drivers). The `Result`:
+
+```js
+{
+  passed: true,
+  errors: [ { routine, line, col, message } ],     // compile errors; no decks run if any
+  time: 1234,                // TIME
+  size: 5,                   // SIZE
+  error: 0.12,               // ERROR (Infinity if a deck faulted or no decks ran)
+  decks: [ DeckResult ],
+  failures: [ "deck 'zero pivot': fault: division by zero: 1.00 / 0", "TIME 1234 is over the limit of 1000" ],
+  limits: { cycles, size, cyclesPerTest },
+  libraryUsed: ['backsolve'],
+}
+```
+
+`DeckResult`:
+
+```js
+{
+  name, index,
+  ok,                        // accepted
+  error,                     // normalised error (Infinity on fault)
+  quantity, tolerance, label, message,   // from check (message = fault message on fault)
+  cycles, steps,
+  fault: null | Fault,       // see §5
+  checkError?: string,       // check threw
+}
+```
+
+### 3.2 `new JobSession(job, sources, opts?)`
+
+Validates the job, collects library routines, parses and checks all sources, and generates the decks.
+
+| member | description |
+|---|---|
+| `session.ok` | no compile errors |
+| `session.errors` | `LangError[]` (each has `routine`, `line`, `col`, `message`, and `toJSON()`) |
+| `session.decks` | the deck objects from `tests(rng)` |
+| `session.size` | SIZE of the current sources |
+| `session.libraryUsed` | reachable library routine names |
+| `session.p` | precision |
+| `session.startDeck(i, { tracing = true })` | a new `DeckRun` on deck i (fresh memory); throws if `!ok` |
+| `session.verify()` | a new `Verify` (all decks, fresh, untraced) |
+
+Make a new session whenever a source changes (editing stops the run, §7.3).
+
+### 3.3 `DeckRun`
+
+Created paused at the first statement of the first routine the driver calls (or already finished if the routine is empty or a fault happened while loading).
+
+| member | description |
+|---|---|
+| `status` | `'paused'`, `'done'` or `'faulted'` |
+| `finished` | `status !== 'paused'` |
+| `step()` | execute one statement; returns `state()` |
+| `run({ maxSteps, ms, breakpoints })` | run until finished, `maxSteps` statements, `ms` milliseconds (the clock is read between statements after about every 1000 units of work, counting steps including vector elements plus cycles, so a slice overruns by at most one statement and that much work), or a breakpoint (a `Set` of `'routine:line'` strings; a breakpoint stops *before* that line, but never on the statement the run resumes from, so calling `run` again continues past it). Returns the status. For Run/Fast use `ms: 8` per animation frame. |
+| `*stepper()` | generator: yields `state()` after every statement until finished |
+| `state()` | see §4.1 |
+| `frame(depth?)` | see §4.2 |
+| `memory()` | see §4.3 |
+| `checkNow()` | the job's check on the current memory, normalised (works while paused; for the live acceptance quantity, §7.4) |
+| `execImmediate(text)` | see §4.5 |
+| `snapshot()` | plain copy of memory (as `check` sees it) |
+| `loaded` | plain copy of memory just after inputs were loaded |
+| `result` | `DeckResult` once finished, else `null` |
+| `fault` | `Fault` or `null` |
+| `tampered` | true once the immediate line changed state |
+| `vm` | the underlying `VM` (advanced use) |
+
+Stopping a run is simply not calling it again. There are no callbacks or events: the UI drives the run and reads `state()` after each call.
+
+### 3.4 `Verify`
+
+```js
+const v = session.verify();
+function frame() { if (!v.advance(8)) requestAnimationFrame(frame); else show(v.result); }
+```
+
+| member | description |
+|---|---|
+| `advance(ms = 8)` | work for about `ms` (Infinity: to the end); returns `true` when done |
+| `done`, `result` | the `Result` of §3.1 once done |
+| `progress` | `{ deck, of }` |
+| `stop()` | abandon |
+
+Verify always builds fresh memory from the decks, so immediate-line experiments never affect a score.
+
+---
+
+## 4. Inspecting a paused machine
+
+Tracing (reads, writes, tape) is on by default in `startDeck`; pass `{ tracing: false }` for fast runs. Results are identical either way (tested).
+
+### 4.1 `run.state()`
+
+```js
+{
+  status: 'paused',
+  fault: null,
+  position: { routine: 'backsolve', line: 4, depth: 1 },   // the NEXT statement to execute; null when finished
+  stack: [ { routine: 'gauss', line: 17 }, { routine: 'backsolve', line: 4 } ],  // outermost first; callers show the call line
+  cycles: 812,              // TIME so far (scored)
+  steps: 1033,              // statements etc. so far (unscored)
+  access: {                 // the statement just executed (null when tracing is off)
+    reads:  [ { array: 'A', i: 2, j: 3, index: 5 } ],   // memory array name, 1-based base coordinates, flat index
+    writes: [ { array: 'x', i: 2, j: null, index: 1 } ],
+    scalars: ['s'],         // variables assigned (including loop variables and acc)
+  },
+  tape: [ TapeEntry ],      // real operations of the statement just executed (null when tracing is off)
+  tapeTruncated: false,     // more than 2000 operations in one statement
+  tampered: false,
+  result: null,             // DeckResult once finished
+}
+```
+
+Array names in `access` are **memory** array names (what the memory panel shows), even when the routine accessed them under a parameter name or through a slice.
+
+### 4.2 `run.frame(depth?)`
+
+`depth` 0 is the outermost routine; default the innermost. When nothing is running, it describes the memory frame (`routine: '(memory)'`).
+
+```js
+{
+  routine: 'backsolve',
+  line: 4,
+  scalars: [ { name, role, type, value, text, shadow } ],
+  arrays:  [ { name, kind, type, shape, readonly, array, view } ],
+  acc: null | { type: 'real', value, text, shadow },
+}
+```
+
+- `role`: `'dim'`, `'in'`, `'out'`, `'inout'`, `'local'`, `'memory'`.
+- `type`: `'int'`, `'real'`, or `null` (no value yet; then `value`/`shadow` are null and `text` is `'—'`).
+- `value`: the machine value as a double; `text`: its exact decimal text with all p digits (`'1.20'`); `shadow`: the float64 shadow (may be NaN/±Infinity if it diverged).
+- `arrays[].array` is the memory array the view points into; `shape` is the view's shape (`[rows, cols]` or `[n]`); `view` is the `View` object.
+- `acc` is present when the routine uses `acc`; its text shows 2p digits.
+
+### 4.3 `run.memory()` and `MemArray`
+
+```js
+{ arrays: [MemArray], scalars: [ { name, type, value, text, shadow } ], dims: { n: 3 } }
+```
+
+`MemArray` (one per memory array):
+
+| member | description |
+|---|---|
+| `name`, `kind`, `type`, `mask`, `mode`, `shape`, `rows`, `cols` | declaration (vectors: `cols = 1`) |
+| `exists(i, j?)` | false for masked-out cells |
+| `value(i, j?)` | machine value as a double (0 if masked out) |
+| `text(i, j?)` | exact decimal text, all p digits (`''` if masked out) |
+| `shadow(i, j?)` | float64 shadow (ints: the value) |
+| `drift(i, j?, p)` | the drift measure of §7.4: `|v − s| / max(|s|, 10^−p · max|s|)`; NaN if the shadow diverged (draw hatched) |
+| `values()`, `shadows()` | all cells row-major as `Float64Array` |
+| `toPlain()` | `number[][]` or `number[]` |
+| `buf` | the underlying `Buffer` (`m` Int32Array mantissas, `e` Int16Array exponents, `s` Float64Array shadows; int arrays: `iv`) |
+
+Indices are 1-based everywhere in this API except `toPlain()`/`mem` (0-based JS arrays) and flat `index`.
+
+### 4.4 Tape entries
+
+```js
+{ op: '*', a: '1.23', b: '4.56', exact: '5.6088', stored: '5.61', digits: 3, cost: 1, line: 4,
+  text: '1.23 × 4.56 = 5.6088 → 5.61' }
+```
+
+| `op` | meaning | `text` |
+|---|---|---|
+| `+ - * /` | arithmetic | `a ⊕ b = exact → stored` (× ÷ −) |
+| `sqrt` | square root | `√a = exact → stored` |
+| `< <= > >= == !=` | real comparison (`exact`/`stored` are `'true'`/`'false'`) | `a < b → true` |
+| `max`, `min` | real max/min | `max(a, b) = stored` |
+| `convert` | an int rounded on its way to a real (only when the rounding changed it) | `1234 → 1230` (p = 3) |
+| `round` | reading `acc` outside an acc statement rounded it | `acc 5.6088 → 5.61` |
+
+`exact` is the exact result. Non-terminating quotients and roots show 2P+2 significant digits (truncated) followed by `…`, where P is the precision of the operation (p, or 2p inside an acc statement). A truncated result never invents digits: when the cut falls before the decimal point it is written in scientific form (`1e9 ÷ 3` at p = 3 is `3.3333333e+8…`). `digits` is that P. `cost` is the cycles charged. Integer arithmetic is free and does not appear.
+
+### 4.5 The immediate line: `run.execImmediate(text)`
+
+Runs one simple statement (assignment, `swap`, call) or evaluates one expression against the paused state: the innermost frame, or memory when nothing is running (before, between or after calls). New variable names are created in that frame. Cycles and steps are **not** counted. A statement that changes state marks the run `tampered`. A call runs to completion.
+
+```js
+run.execImmediate('A[2,2] * 3')
+// { ok: true, value: { kind: 'scalar', type: 'real', value: 6.66, text: '6.66', shadow: 6.66 },
+//   tape: [TapeEntry], access: { reads, writes, scalars } }
+run.execImmediate('t = sqrt(2.0)')   // { ok: true, tape, access }   (t now shows in frame())
+run.execImmediate('x[1:3]')          // value: { kind: 'vector', items: [ {type, value, text, shadow} ] }
+run.execImmediate('A[1,1] < 0')      // value: { kind: 'boolean', value: false }
+run.execImmediate('y = ')            // { ok: false, error: LangError }
+run.execImmediate('1e301')           // { ok: false, error: LangError 'number 1e301 is out of range' }
+run.execImmediate('z = x[9]')        // { ok: false, fault: Fault }   (the run itself continues)
+```
+
+Loops and ifs are rejected ("the immediate line takes one simple statement or expression"). Errors are always returned, never thrown; afterwards the machine's tracing flag, caps, counters and `state().access`/`tape` (which still describe the last real statement) are restored. If the job declares a routine with a built-in's name (e.g. `dot`), `dot(x, y, s)` calls the routine when the argument count fits it, and `dot(x, y)` evaluates the built-in.
+
+---
+
+## 5. Faults and compile errors
+
+### 5.1 `Fault`
+
+```js
+{ kind: 'divide-by-zero', message: 'division by zero: 1.00 / 0', routine: 'gauss', line: 3,
+  stack: [ { routine: 'gauss', line: 3 } ] }
+```
+
+A fault ends the deck (it fails). `kind`:
+
+| kind | cause |
+|---|---|
+| `divide-by-zero` | real division by zero |
+| `sqrt-negative` | `sqrt` of a negative machine value |
+| `overflow` | a result above 9.99…×10³⁰⁰ (the "non-finite value" of §2.6) |
+| `underflow` | a nonzero result below 10⁻³⁰⁰ (no subnormals) |
+| `integer-overflow` | an integer value or intermediate outside ±10⁹ |
+| `index` | index or slice out of range; a cell that does not exist (mask) |
+| `type` | real index or loop bound, real stored into an int array, real passed to an int parameter, … |
+| `shape` | vector lengths differ, argument shapes inconsistent with the parameters |
+| `read-only` | write to a read-only array |
+| `unassigned` | a variable read before it has a value; an `out` parameter never assigned |
+| `cycle-cap` | more than `cyclesPerTest` cycles |
+| `step-cap` | "machine stopped by operator": more than `stepsPerTest` steps |
+| `call-depth` | more than 32 nested calls, or recursion at run time |
+| `native` | raised by a native via `io.fault` |
+
+Loading a deck's inputs can fault (`routine: '(load)'`). Faults raised while binding a driver call report the called routine.
+
+### 5.2 `LangError` (compile errors)
+
+`{ routine, line, col, message }` (1-based line and column, `toJSON()` gives the plain object). Parse errors stop at the first error in a routine; static checks report every error they find. Messages are written for players, for example:
+
+- `unexpected indentation (only the lines inside a for, while, if or else are indented)`
+- `expected an indented block after this 'for'`
+- `write A[i, j] for a matrix element, not A[i][j]`
+- `use '==' to compare` / `use '=' to assign ('==' compares)`
+- `there is no power operator; multiply instead`
+- `unknown name 'z'` / `unknown routine 'frobnicate'`
+- `solve takes 3 arguments (A, b, x), not 2`
+- `'sqrt' is disabled in this job`
+- `a slice needs the vector unit, which this job does not have`
+- `'U' is read-only in this routine (it is an 'in' parameter)`
+- `recursion is not allowed: a → b → a`
+- `library routine 'backsolve' is not available`
+
+The static checks: syntax; unknown names, routines and functions; argument counts and kinds (array vs scalar, vector vs matrix); `out` arguments must be variable names; feature gating (`vector`, `acc`); disabled built-ins; `break` outside a loop; assignment to dimensions, built-ins, routines or `in` arrays; passing a read-only array to a writable parameter; vectors stored in scalars; sub-matrix slices outside call arguments; conditions that are not comparisons; comparisons used as numbers; real literals out of range; integer literals above 10⁹; recursion in the call graph.
+
+---
+
+## 6. The order code
+
+This section states precisely what the engine does; the in-game manual can be written from it.
+
+**Lines and blocks.** One statement per line, `#` comments, blocks by indentation (a tab advances to the next multiple of 4 columns). The routine body may be uniformly indented. Statements: `lhs = expr` and `+= -= *= /=`; `for v = a to b` / `downto`; `while cond`; `if cond` / `else if cond` / `else`; `swap lhs, lhs`; `break`; `return`; `name(arg, …)`.
+
+**Numbers.** Integers are exact within ±10⁹; every integer value and intermediate outside that faults (`integer-overflow`). Reals are p-digit decimals, every operation computed exactly and rounded once, ties to even. Literals with `.` or an exponent (`0.5`, `1e-3`, `2.`) are reals, correctly rounded from their text at compile time; others are ints.
+
+**Types.** Variables take the type of the value last assigned (`s = 0` then `s = s + x[i]` makes `s` real). `int ∘ int → int` for `+ − *`; `/` is always real; mixing converts the int to a real rounded to p digits (free). Comparisons and `and`/`or`/`not` (short-circuit) give truth values, which may only be used in `if`/`while` conditions. Indices, slice bounds and loop bounds must be ints. Storing an int into a real array converts it; storing a real into an int array faults.
+
+**Built-ins** (expressions only): `sqrt(x)`, `abs(x)`, `sign(x)` (int ±1, `sign(0) = 1`), `max(a, b)`, `min(a, b)`, and with the vector unit `dot(u, v)` (always real). Routines are called only as statements and return results through `out` parameters; in statement position a declared routine wins over a built-in of the same name.
+
+**Costs (cycles, §2.2).** Real `+ − ×`: 1; real comparison (including int-vs-real): 1; real `max`/`min`: 1; real `/`: 4; `sqrt`: 8. Free: integer arithmetic and comparison, int↔real conversion, `abs`, unary minus, `sign`, assignment, `swap`, indexing, slicing, control flow, calls. Natives cost their stated cost. Statements assigning to `acc` cost the same per operation. `dot(u, v)` of length n is n multiplications and n − 1 additions (int elements are converted to reals first, so an int dot costs the same); vector expressions cost per element exactly as the scalar loop would.
+
+**Steps (unscored, §7.3).** One per executed statement, per loop-header evaluation (including the final test that leaves the loop), per call statement, per driver `ctx.call`; plus one per element for each vector store, vector swap and `dot`.
+
+**Loops.** `for i = a to b` evaluates `a` and `b` once (ints); an empty range runs zero times. Each iteration assigns the next counter value to `i`; assigning to `i` inside the body does not change the iteration. After the loop `i` holds the last value it was given (unchanged if the loop ran zero times). `break` leaves the innermost loop; `return` leaves the routine.
+
+**Shadows.** Every real carries a float64 shadow computed by the same operations without rounding (`max`/`min`/`abs`/negation apply to the shadow too; conversion from int gives the exact int). Literals and loaded inputs start with shadow = machine value. Control flow uses machine values only. `sign(x)` is an integer, machine-only observation: its result has no shadow of its own (like a branch, it follows the machine value). A NaN or infinite shadow never faults.
+
+**Vector unit** (feature `vector`). Slices `v[a:b]`, `A[i, a:b]`, `A[a:b, j]`, `:` for the whole range; `b < a` is an empty slice (bounds are checked only when non-empty). `A[a:b, c:d]` only as a call argument. A bare vector name is the whole vector in vector contexts; a bare matrix name only as a call argument. Bare array names may always be passed to routines (no feature needed). Vector expressions: `u ± v` (equal lengths or `shape` fault), `s * v`, `v * s`, `v / s`, `-v`. Assignment `slice = vecexpr`, `slice = scalar` (fill), compound forms, `swap slice, slice`. The right side is fully evaluated before anything is stored, so overlapping slices behave as copies.
+
+**Accumulator** (feature `acc`). `acc` is a register with 2p digits, one per routine activation, starting at 0. A statement that assigns to `acc` (including `acc += …`) is evaluated entirely at 2p digits: literals and ints are converted at 2p, products of p-digit numbers are exact, and `acc` itself is read unrounded. Reading `acc` in any other statement rounds it to p digits (free; shown on the tape as `round`). `acc` cannot be swapped, passed as an `out` argument or used as a loop variable.
+
+**Calls.** Arguments are checked and bound as in §2.1. No recursion (static error, and a run-time fault as a backstop); at most 32 nested calls.
+
+---
+
+## 7. `ref.js`: float64 helpers and the PRNG
+
+Exported as `ref` (namespace) from `index.js`; `makeRng` is also exported directly. Vectors are `number[]`, matrices `number[][]` (rows), 0-based.
+
+**PRNG** — `makeRng(seed)` (sfc32 seeded by a hash of `String(seed)`; identical sequences everywhere):
+
+| method | result |
+|---|---|
+| `next()` | uniform in [0, 1), 53 random bits |
+| `uniform(lo = 0, hi = 1)` | uniform real in [lo, hi) |
+| `int(lo, hi)` | uniform integer in [lo, hi], inclusive |
+| `normal(mu = 0, sigma = 1)` | normal deviate (Box–Muller) |
+| `choice(arr)`, `shuffle(arr)` | random element; in-place shuffle (returns arr) |
+| `vector(n, lo = -1, hi = 1)`, `matrix(r, c = r, lo = -1, hi = 1)` | uniform random arrays |
+| `fork(label)` | an independent generator derived from this one |
+
+**Linear algebra** (all float64):
+
+| function | result |
+|---|---|
+| `zeros(n)`, `zeros(r, c)`, `identity(n)`, `copy(A)`, `column(A, j)` | constructors |
+| `dot(x, y)`, `add(x, y)`, `sub(x, y)`, `scale(a, x)` | vector arithmetic |
+| `norm1(x)`, `norm2(x)` (overflow-safe), `normInf(x)`, `relError(x, y)` = ‖x−y‖∞/‖y‖∞ | vector norms |
+| `transpose(A)`, `matvec(A, x)`, `matmul(A, B)`, `matsub(A, B)` | matrix arithmetic |
+| `matNorm1(A)`, `matNormInf(A)`, `normFro(A)`, `maxAbs(A)` | matrix norms |
+| `residual(A, x, b)` | b − Ax |
+| `scaledResidual(A, x, b)` | ‖b − Ax‖∞ / (‖A‖∞‖x‖∞ + ‖b‖∞), computed on scaled copies so it never under- or overflows (any finite inputs; 0 when A or x is zero and b is zero, 1 when only b is nonzero) |
+| `orthogonalityError(Q)` | ‖QᵀQ − I‖_F |
+| `lu(A)` | `{ LU, perm, sign }`, partial pivoting; throws if exactly singular |
+| `solve(A, b)` | dense solve (GEPP) |
+| `solveUpper(U, b)`, `solveLower(L, b, unit = false)` | triangular solves |
+| `inverse(A)`, `det(A)`, `cond1(A)` (Infinity if singular) | |
+| `symEig(A)` | `{ values (ascending), vectors }`: cyclic Jacobi on A scaled to max |aᵢⱼ| = 1 (robust from 1e-300 to 1e300); column k of `vectors` is the unit eigenvector for `values[k]`; uses the symmetric part of A |
+
+---
+
+## 8. Low-level modules
+
+Most code needs only §§1–7. These are exported for tests, tools and advanced UI use.
+
+### 8.1 `fp` (exact decimal arithmetic)
+
+A real is `Real { m, e, s }`: value m × 10^e with m an integer normalised to P digits (10^(P−1) ≤ |m| < 10^P), zero is (0, 0), s is the shadow. Treat Reals as immutable.
+
+| export | description |
+|---|---|
+| `add(a, b, P)`, `sub`, `mul`, `div`, `sqrt(a, P)` | exact, rounded once to P digits, ties to even; P ≤ 7 uses float64 integers, larger P uses BigInt. Throw `MachineFault` (`divide-by-zero`, `sqrt-negative`, `overflow`, `underflow`) |
+| `fast`, `big` | the two implementations `{ add, sub, mul, div, sqrt }` (for differential tests) |
+| `neg(a)`, `abs(a)`, `cmp(a, b)` (−1/0/1, exact for any normalisation), `round(a, P)` | |
+| `fromInt(n, P)` | int → real (shadow = n) |
+| `fromString(text, P)`, `fromValue(x, P)` | correctly rounded from decimal text / a number via its shortest text (shadow = rounded value) |
+| `toNumber(a)` | nearest double |
+| `toText(a)` | exact decimal text with all mantissa digits: positional for exponents −7…14 (`'0.000123'`, `'1.20'`, `'12300'`), scientific otherwise (`'1.23e-8'`, `'4.5e+20'`) |
+| `exactText(op, a, b, P)` | the exact result for the tape (`op` in `+ - * / sqrt`) |
+| `ZERO`, `MAX_FAST_P` (7), `MAX_P` (14), `EXP_LIMIT` (300), `MachineFault` | |
+
+### 8.2 `lang`
+
+`tokenize(src)`, `parse(src, { allowExpr })` → statement AST (nodes carry `line`, `col`), `analyze(ast, env)` → `{ errors, locals, dims, calls }` (annotates expression nodes with `.shape`: `'s'`, `'v'`, `'m'`, `'b'`), `countStatements(ast)`, `LangError`, `BUILTINS`, `KEYWORDS`, `INT_LIMIT`.
+
+### 8.3 `vm`
+
+`prepareProgram({ p, routines: [{ name, params, source, features, disabled, callables }], natives })` → program with `errors`; `new VM(program, { cycleCap, stepCap, tracing, test })`; `vm.invoke(name, args, callerFrame, line)`; `vm.run(maxSteps, deadline, breakpoints)` → `'paused' | 'done' | 'fault'`; `vm.position()`, `vm.callStack()`, `vm.frameInfo(depth)`, `vm.lastAccess()`, `vm.execImmediate(text)`, `vm.cycles`, `vm.steps`, `vm.tape`, `vm.fault`. `Buffer`, `View`, `Frame`, `describeValue(v)`, `DEFAULT_STEP_CAP`, `DEFAULT_CYCLE_CAP`, `MAX_DEPTH`. The runner wraps all of this; prefer `JobSession`.
+
+---
+
+## 9. Decisions
+
+Where DESIGN.md is silent or ambiguous, the engine does the following.
+
+**Arithmetic**
+1. The exponent limit is on the scientific exponent: machine values lie in [10⁻³⁰⁰, 9.99…×10³⁰⁰]. Results above fault `overflow`; nonzero results below fault `underflow` (no subnormals, no flush to zero).
+2. Addition: the float64 path computes exactly whenever the exponent gap is ≤ p+1 (< 10¹⁵ < 2⁵³) and returns the larger operand unchanged when the gap is ≥ p+2, which provably equals rounding with a p+2-digit alignment and sticky digit (the smaller operand is below a hundredth of the larger's last place). The literal p+2-with-sticky rule would need 10^(2p+2) = 10¹⁶ > 2⁵³ at p = 7. The BigInt path implements the sticky rule literally; both are differential-tested against decimal.js.
+3. Division rounds from the integer quotient of m₁·10^(P+1) by m₂ with the remainder as a sticky bit; square root from the integer root of a 2P−1 or 2P digit integer with the remainder test "round up iff N − r² > r" (ties are impossible).
+4. JS number inputs (and native outputs) are read through their shortest round-trip decimal text, then correctly rounded: `0.155` at 2 digits is 0.16, although the double is slightly below 0.155. Strings are accepted for exact decimal input.
+5. Literals' and inputs' shadows equal the rounded machine value; an int converted to a real has the exact int as its shadow.
+6. Display text keeps all p digits (`1.20`), positional for exponents −7…14, scientific otherwise.
+7. Tape: a non-terminating exact result shows 2P+2 truncated digits and `…`, where P is the precision of that operation (so 4p+2 inside acc statements); scientific form when the cut precedes the decimal point.
+
+**Language**
+8. Variables are dynamically typed (take the type of the last assigned value). Truth values cannot be stored. `and`/`or` short-circuit (skipped comparisons cost nothing).
+9. `sign` returns an int. `abs` and negation apply to the shadow. Real `max`/`min` cost 1 and pick by machine value; the shadow is max/min of the shadows (the unrounded program would compute that). Int-only `max`/`min` are free.
+10. A mixed int/real comparison is a real comparison (int rounded to p, 1 cycle).
+11. `dot` of length n costs 2n − 1 (no addition to an initial zero), accumulating left to right. It is always real (§2.4 says `dot(u, v) → real`): int elements are converted and cost like reals; `dot` of empty vectors is the real 0.
+12. Routines are called only as statements; built-ins only inside expressions; in statement position a declared routine resolves before a built-in. Hence a library routine named `dot` (job 0.2 exports one) and the vector built-in `dot()` coexist: `dot(x, y, s)` on its own line is the routine, `s = dot(x, y)` is the built-in. (On the immediate line, where a bare expression is also allowed, the argument count decides.)
+13. `for`: hidden counter; the loop variable keeps the last value assigned; assigning it in the body does not affect iteration. Loop bounds are ints (thus within ±10⁹).
+14. Slices with b < a are empty; bounds are checked only for non-empty slices. Bare array names: whole vector in vector contexts; passing bare array names to routines needs no feature (Chapter 1 calls `backsolve(A, b, x)` before the vector unit exists).
+15. `acc` is per routine activation (a callee cannot clobber the caller's), starts at 0, and is not allowed as a loop variable, swap operand or `out` argument. Acc statements cost the same as ordinary ones.
+16. SIZE counts statements as in §2.7; `else` lines are not statements.
+17. A tab advances to the next multiple of 4 columns. A uniformly indented body is accepted.
+18. Integer literals above 10⁹ are compile errors (the message suggests a real literal); real literals out of range are compile errors.
+
+**Arrays and calls**
+19. Param modes are `in`, `out`, `inout` and `scratch` (arrays; behaves as `inout`). Out arrays are not cleared on a call; memory starts at zero. `out` scalars start unassigned and must be assigned before returning; `inout` scalars copy in and out.
+20. No scratch is allocated automatically: callers pass every array, so a job's declared storage is the whole truth (§7.8).
+21. A routine's dimension names are the names in its params' shapes (bound from argument shapes at each call) plus its job's `dims` (taken from the running deck when no argument fixes them). Shape entries may be `n`, `n+k`, `n-k` or an integer.
+22. Masks exist at two levels: memory arrays (cells that do not exist at all) and parameters (the routine may use only that triangle of what it was given; sub-matrices shift the diagonal accordingly).
+23. Read-only violations are caught statically when the routine writes its own `in` array or passes it to a writable parameter; run-time checks remain for everything else.
+24. Recursion is a static error over the whole call graph (including library routines); a run-time depth limit of 32 remains.
+
+**Runner**
+25. Memory is `job.memory` if given, else the union of all routines' params by name (inconsistent declarations are an error). The default driver binds `routines[0]`'s params to the memory items of the same names.
+26. Library routines run at the running job's precision, with their own job's features, and with the union of their own and the running job's disabled built-ins (so a library routine cannot smuggle `sqrt` into NO ROOTS). Their callable names are their own job's routines, their own job's library list (resolved from the same map), and the running job's natives. Library routines do not count toward SIZE.
+27. `check` may return `{ quantity, tolerance, label }` so the UI can show the acceptance quantity itself; ERROR = quantity / tolerance; tolerance 0 accepts only quantity 0; negative or non-finite values make the verdict invalid (deck fails with `checkError`). A faulted deck has ERROR = Infinity.
+28. `limits.cyclesPerTest` is a per-deck cap that faults; `limits.cycles` and `limits.size` are budgets that fail the job without a fault. Default step cap 5,000,000 per deck; default cycle cap 10⁹.
+29. The immediate line counts no cycles or steps and marks the run `tampered`; Verify always starts from fresh inputs, so only Verify results should be scored or pinned.
+30. Decks are generated once per `JobSession`, from `makeRng(job.seed ?? job.id)`.
+31. Step counting: see §6. A breakpoint never stops on the statement a run resumes from.
+32. `sign(x)` is an integer, machine-only observation with no shadow of its own (coordinator's decision).
+33. Time slices: the clock is read between statements only, after about 1000 units of work (steps + cycles); one statement is never interrupted, and its work is bounded by the array sizes involved.

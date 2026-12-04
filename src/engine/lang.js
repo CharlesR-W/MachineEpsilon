@@ -328,7 +328,8 @@ export function parse(src, opts = {}) {
       const second = p.peek(1);
       if (second && second.t === 'op' && second.v === '(') {
         // routine call statement, or (immediate only) an expression statement
-        if (opts.allowExpr && first.v in BUILTINS) {
+        // on the immediate line, a built-in name is an expression unless the job declares a routine of that name
+        if (opts.allowExpr && first.v in BUILTINS && !(opts.routines && opts.routines.has(first.v))) {
           const e = p.expr(); p.expectEnd('expression');
           return { type: 'expr', expr: e, line, col };
         }
@@ -654,9 +655,10 @@ export function analyze(body, env) {
       case 'return': break;
       case 'call': {
         calls.add(s.name);
-        if (s.name in BUILTINS) { E(`'${s.name}' is a built-in function; use its value in an expression, like y = ${s.name}(...)`, s); break; }
         if (s.name === routine) { E(`a routine cannot call itself`, s); break; }
         const c = env.callables.get(s.name);
+        // statement position resolves declared routines first (a library routine may be called 'dot')
+        if (!c && s.name in BUILTINS) { E(`'${s.name}' is a built-in function; use its value in an expression, like y = ${s.name}(...)`, s); break; }
         if (!c) {
           if (arrays.has(s.name)) E(`use square brackets to index an array: ${s.name}[...]`, s);
           else E(`unknown routine '${s.name}'`, s);

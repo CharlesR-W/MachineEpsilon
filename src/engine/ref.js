@@ -124,9 +124,16 @@ export function maxAbs(A) { return normInf(Array.isArray(A[0]) ? A.flat() : A); 
 export function residual(A, x, b) { return b.map((bi, i) => bi - dot(A[i], x)); }
 /** normwise backward error ‖b − Ax‖∞ / (‖A‖∞ ‖x‖∞ + ‖b‖∞) */
 export function scaledResidual(A, x, b) {
-  const den = matNormInf(A) * normInf(x) + normInf(b);
-  const r = normInf(residual(A, x, b));
-  return den === 0 ? r : r / den;
+  // Work with A/‖A‖max and x/‖x‖∞ so no product under- or overflows; the
+  // ratio is unchanged by the scaling.
+  const sA = maxAbs(A), sx = normInf(x), nb = normInf(b);
+  if (sA === 0 || sx === 0) return nb === 0 ? 0 : 1;      // Ax = 0: ratio is ‖b‖/‖b‖
+  const As = A.map((row) => row.map((v) => v / sA));
+  const xs = x.map((v) => v / sx);
+  const bs = b.map((v) => v / sA / sx);
+  if (!bs.every(Number.isFinite)) return 1;                // ‖b‖ ≫ ‖A‖‖x‖: ratio → 1
+  const den = matNormInf(As) * normInf(xs) + normInf(bs);  // ≥ 1
+  return normInf(residual(As, xs, bs)) / den;
 }
 /** ‖QᵀQ − I‖_F */
 export function orthogonalityError(Q) {
@@ -187,7 +194,11 @@ export function solveLower(L, b, unit = false) {
  */
 export function symEig(A, { tol = 1e-15, maxSweeps = 100 } = {}) {
   const n = A.length;
-  const a = A.map((row, i) => row.map((v, j) => 0.5 * (v + A[j][i])));
+  // scale to max |a_ij| = 1 so squares neither underflow nor overflow; rescale the values at the end
+  let scl = 0;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) scl = Math.max(scl, Math.abs(A[i][j]));
+  if (scl === 0 || !Number.isFinite(scl)) scl = 1;
+  const a = A.map((row, i) => row.map((v, j) => 0.5 * (v / scl) + 0.5 * (A[j][i] / scl)));
   const V = identity(n);
   for (let sweep = 0; sweep < maxSweeps; sweep++) {
     let off = 0, tot = 0;
@@ -215,7 +226,7 @@ export function symEig(A, { tol = 1e-15, maxSweeps = 100 } = {}) {
   }
   const order = [...Array(n).keys()].sort((i, j) => a[i][i] - a[j][j]);
   return {
-    values: order.map((i) => a[i][i]),
+    values: order.map((i) => a[i][i] * scl),
     vectors: V.map((row) => order.map((i) => row[i])),
   };
 }

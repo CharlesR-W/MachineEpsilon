@@ -6,7 +6,7 @@
 
 import * as fp from './fp.js';
 import { Real, MachineFault } from './fp.js';
-import { parse, analyze, parseShapeEntry, countStatements, LangError, INT_LIMIT } from './lang.js';
+import { parse, analyze, parseShapeEntry, countStatements, LangError, INT_LIMIT, BUILTINS } from './lang.js';
 
 export { MachineFault };
 
@@ -15,6 +15,7 @@ export const DEFAULT_STEP_CAP = 5_000_000;
 export const DEFAULT_CYCLE_CAP = 1e9;
 export const MAX_DEPTH = 32;
 const TAPE_MAX = 2000;
+const WORK_PER_CHECK = 1000;
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 function fault(kind, msg) { throw new MachineFault(kind, msg); }
@@ -138,7 +139,7 @@ export function prepareProgram(spec) {
       analysis = analyze(ast, {
         name: r.name, params: r.params,
         features: new Set(r.features || []), disabled: new Set(r.disabled || []),
-        callables,
+        callables, extraDims: r.dims || [],
       });
       for (const e of analysis.errors) errors.push(e);
     } catch (e) {
@@ -395,8 +396,12 @@ export class VM {
       }
     }
     for (const [d, slot] of routine.dimSlot) {
-      if (!dims.has(d)) fault('shape', `dimension ${d} of ${name} could not be determined from its arguments`);
-      f.vars[slot] = dims.get(d);
+      // dimensions not fixed by argument shapes come from the deck (job.dims)
+      if (!dims.has(d)) {
+        const dd = this.test && this.test.dims;
+        if (!dd || !Number.isInteger(dd[d])) fault('shape', `dimension ${d} of ${name} could not be determined from its arguments or the deck`);
+        f.vars[slot] = dd[d];
+      } else f.vars[slot] = dims.get(d);
     }
     this.stack.push(f);
     return f;
@@ -428,14 +433,25 @@ export class VM {
     params.forEach((p, k) => {
       const b = bound[k];
       if (p.kind === 'scalar') {
-        if (p.mode === 'in') args[p.name] = { value: typeof b === 'number' ? b : fp.toNumber(b), shadow: typeof b === 'number' ? b : b.s };
-        else args[p.name] = {
+        const view = (v) => (v === undefined ? { value: undefined, shadow: undefined }
+          : { value: typeof v === 'number' ? v : fp.toNumber(v), shadow: typeof v === 'number' ? v : v.s });
+        if (p.mode === 'in') { args[p.name] = view(b); return; }
+        // out / inout: a handle with the current value (undefined for out until set) and set()
+        const handle = {
+          ...view(p.mode === 'inout' ? b.frame.vars[b.slot] : undefined),
           set(value, shadow = value) {
-            const r = (p.type || 'real') === 'int' ? value : fp.fromValue(value, vm.p);
-            if (typeof r !== 'number') r.s = shadow;
+            let r;
+            if ((p.type || 'real') === 'int') {
+              if (!Number.isInteger(value) || Math.abs(value) > INT_LIMIT) fault('type', `native ${name} gave its int parameter '${p.name}' the value ${value}`);
+              r = value;
+            } else { r = fp.fromValue(value, vm.p); r.s = shadow; }
             b.frame.vars[b.slot] = r;
+            handle.value = typeof r === 'number' ? r : fp.toNumber(r);
+            handle.shadow = typeof r === 'number' ? r : r.s;
+            if (vm.tracing) vm.noteVar(b.frame, b.name);
           },
         };
+        args[p.name] = handle;
         return;
       }
       args[p.name] = nativeArray(vm, b);
@@ -444,6 +460,9 @@ export class VM {
     const cost = typeof native.cost === 'function' ? native.cost(io) : (native.cost || 0);
     native.run(io);
     this.cycles += cost;
+    // caps apply here too, so natives called directly by a driver are bounded
+    if (this.cycles > this.cycleCap) fault('cycle-cap', `cycle limit exceeded (${this.cycleCap} cycles for this deck)`);
+    if (this.steps > this.stepCap) fault('step-cap', `machine stopped by operator (more than ${this.stepCap} steps)`);
     return null;
   }
 
@@ -459,13 +478,20 @@ export class VM {
     const stack = this.stack;
     let n = 0;
     this.ran = 0;
+    // The clock is read between statements once about WORK_PER_CHECK units of
+    // work (steps, including vector elements, plus cycles) have been done, so a
+    // time slice overruns by at most one statement plus that much work.
+    let nextCheck = deadline === Infinity ? Infinity : this.steps + this.cycles + WORK_PER_CHECK;
     while (stack.length > 0) {
       const f = stack[stack.length - 1];
       const op = f.code[f.pc];
       if (op.step) {
         if (n >= maxSteps) return 'paused';
         if (n > 0 && breakpoints !== null && breakpoints.has(f.routine.name + ':' + op.line)) return 'paused';
-        if ((n & 255) === 255 && deadline !== Infinity && now() > deadline) return 'paused';
+        if (this.steps + this.cycles >= nextCheck) {
+          if (now() > deadline) return 'paused';
+          nextCheck = this.steps + this.cycles + WORK_PER_CHECK;
+        }
         n++;
         this.ran = n;
         this.steps++;
@@ -561,7 +587,13 @@ export class VM {
     if (!f) return { ok: false, error: new LangError('nothing to run against', 1, 1) };
     let ast;
     try {
-      ast = parse(src, { allowExpr: true });
+      const routinesHere = f.routine.info.callables || new Map();
+      ast = parse(src, { allowExpr: true, routines: new Set(routinesHere.keys()) });
+      // a routine sharing a built-in's name (e.g. dot): an argument count that does not fit the routine means the built-in
+      const s0 = ast[0];
+      if (ast.length === 1 && s0.type === 'call' && s0.name in BUILTINS && routinesHere.get(s0.name).params.length !== s0.args.length) {
+        ast = parse(src, { allowExpr: true });
+      }
     } catch (e) { if (e instanceof LangError) return { ok: false, error: e }; throw e; }
     if (ast.length !== 1) return { ok: false, error: new LangError(ast.length ? 'type one statement at a time' : 'nothing to run', 1, 1) };
     const s = ast[0];
@@ -587,12 +619,17 @@ export class VM {
         f.vars.push(undefined);
       }
     }
-    const saved = { cycles: this.cycles, steps: this.steps, tracing: this.tracing, cap: this.stepCap };
-    this.tracing = true;
-    this.beginStep({ line: 0 });
+    const saved = {
+      cycles: this.cycles, steps: this.steps, tracing: this.tracing, stepCap: this.stepCap, cycleCap: this.cycleCap,
+      reads: this.reads, writes: this.writes, varWrites: this.varWrites, tape: this.tape, tapeTruncated: this.tapeTruncated, curLine: this.curLine,
+    };
     let result;
     const depth = this.stack.length;
     try {
+      this.tracing = true;
+      this.cycleCap = Infinity;
+      this.stepCap = this.steps + DEFAULT_STEP_CAP;
+      this.beginStep({ line: 0 });
       const c = new Compiler(this, r, f.extra);
       if (s.type === 'expr') {
         const shape = s.expr.shape;
@@ -614,8 +651,7 @@ export class VM {
         while (pc >= 0 && pc < ops.length - 1) {
           pc = ops[pc].exec(f, ops[pc]);
           // a call pushed a frame: run it to completion
-          if (this.stack.length > depth && depth >= 0) {
-            this.stepCap = this.steps + DEFAULT_STEP_CAP;
+          if (this.stack.length > depth) {
             const st = this.runNested(depth);
             if (st) { result = { ok: false, fault: st }; break; }
           }
@@ -623,14 +659,14 @@ export class VM {
         if (!result) result = { ok: true };
       }
     } catch (e) {
-      if (e instanceof MachineFault) {
-        while (this.stack.length > depth) this.stack.pop();
-        result = { ok: false, fault: { kind: e.kind, message: e.message, routine: r.name, line: 0 } };
-      } else throw e;
+      while (this.stack.length > depth) this.stack.pop();
+      if (e instanceof MachineFault) result = { ok: false, fault: { kind: e.kind, message: e.message, routine: r.name, line: 0 } };
+      else if (e instanceof LangError) result = { ok: false, error: e }; // e.g. a literal out of range
+      else throw e;
+    } finally {
+      if (result) { result.tape = this.tape; result.access = this.lastAccess(); }
+      Object.assign(this, saved);
     }
-    result.tape = this.tape;
-    result.access = this.lastAccess();
-    this.cycles = saved.cycles; this.steps = saved.steps; this.tracing = saved.tracing; this.stepCap = saved.cap;
     return result;
   }
   runNested(depth) {
@@ -1199,9 +1235,10 @@ function dotProduct(vm, u, w, P) {
   if (u.length !== w.length) fault('shape', `dot: vector lengths differ (${u.length} and ${w.length})`);
   const n = u.length;
   vm.steps += n;
-  if (n === 0) return 0;
-  let s = vm.arith('*', u[0], w[0], P);
-  for (let k = 1; k < n; k++) s = vm.arith('+', s, vm.arith('*', u[k], w[k], P), P);
+  // dot is always real (§2.4): int elements are converted (rounded to P) and every operation costs
+  if (n === 0) return new Real(0, 0, 0);
+  let s = vm.rop('*', u[0], w[0], P);
+  for (let k = 1; k < n; k++) s = vm.rop('+', s, vm.rop('*', u[k], w[k], P), P);
   return s;
 }
 

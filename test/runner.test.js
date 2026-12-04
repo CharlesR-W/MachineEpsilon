@@ -311,3 +311,57 @@ test('ref helpers: solve, inverse, cond, symmetric eigen-solver, rng determinism
   assert.deepEqual([r1.next(), r1.int(1, 6), r1.normal()], [r2.next(), r2.int(1, 6), r2.normal()]);
   assert.notEqual(makeRng('y').next(), makeRng('x').next());
 });
+
+test('regression: ref.scaledResidual and ref.symEig are robust to extreme scales', () => {
+  assert.equal(ref.scaledResidual([[1e200, 1e200]], [1e200, -1e200], [0]), 0);
+  assert.ok(ref.scaledResidual([[1e-160, 0], [0, 1e-160]], [1e-140, 2e-140], [1e-300, 2e-300]) < 1e-14);
+  assert.ok(Math.abs(ref.scaledResidual([[1e-200]], [1e-200], [1e-300]) - 1) < 1e-12); // Ax underflows: residual is all of b
+  for (const s of [1e-200, 1e200, 1]) {
+    const { values, vectors } = ref.symEig([[0, s], [s, 0]]);
+    assert.ok(Math.abs(values[0] + s) <= 1e-14 * s && Math.abs(values[1] - s) <= 1e-14 * s, `scale ${s}: ${values}`);
+    assert.ok(ref.orthogonalityError(vectors) < 1e-14);
+  }
+  assert.deepEqual(ref.symEig([[0, 0], [0, 0]]).values, [0, 0]);
+});
+
+test('regression: natives called by a driver obey the per-deck caps and count steps', () => {
+  const job = {
+    id: 'nat', precision: 3, natives: { burn: { params: [], cost: 1000, run() {} } }, limits: { cyclesPerTest: 2500 },
+    routines: [{ name: 'main', params: [] }], tests: () => [{}],
+    *driver(ctx) { for (let i = 0; i < 5; i++) yield* ctx.call('burn'); }, check: () => true,
+  };
+  const r = runJob(job, { main: '' });
+  assert.equal(r.decks[0].fault.kind, 'cycle-cap');
+  assert.equal(r.decks[0].fault.routine, 'burn');
+  const ok = runJob({ ...job, limits: {} }, { main: '' });
+  assert.equal(ok.decks[0].cycles, 5000);
+  assert.equal(ok.decks[0].steps, 5);
+});
+
+test('regression: ctx.view rejects out-of-range selections instead of aliasing neighbours', () => {
+  const job = {
+    id: 'view', precision: 3, memory: [{ name: 'A', kind: 'matrix', shape: ['n', 'n'] }, { name: 'v', kind: 'vector', shape: ['n'] }],
+    routines: [{ name: 'main', params: [{ name: 'x', kind: 'vector', shape: ['m'], mode: 'inout' }] }],
+    tests: () => [{ dims: { n: 2 } }], check: () => true,
+  };
+  const bad = [['A', 3, null], ['A', null, [2, 3]], ['A', 0, null], ['v', [1, 3]], ['v', 1, 1]];
+  for (const [name, rows, cols] of bad) {
+    assert.throws(() => runJob({ ...job, *driver(ctx) { yield* ctx.call('main', { x: ctx.view(name, rows, cols ?? null) }); } }, { main: 'x[1] = 5.0' }), /view:/);
+  }
+  const good = runJob({ ...job, *driver(ctx) { yield* ctx.call('main', { x: ctx.view('A', null, 2) }); return ctx.read('A'); }, check: (t, mem) => mem.A[0][1] === 5 }, { main: 'x[1] = 5.0' });
+  assert.equal(good.passed, true);
+});
+
+test('regression: check verdicts: tolerance 0 and invalid values are explicit', () => {
+  const base = { id: 'chk', precision: 3, routines: [{ name: 'main', params: [] }], tests: () => [{}] };
+  const deck = (verdict) => runJob({ ...base, check: () => verdict }, { main: 'y = 1' }).decks[0];
+  assert.equal(deck({ quantity: 1, tolerance: 0 }).ok, false);
+  assert.equal(deck({ quantity: 1, tolerance: 0 }).error, Infinity);
+  assert.equal(deck({ quantity: 0, tolerance: 0 }).ok, true);
+  for (const v of [{ quantity: -1, tolerance: 1 }, { quantity: NaN, tolerance: 1 }, { quantity: Infinity, tolerance: 1 }, { error: -0.5 }, { quantity: 1, tolerance: -1 }, { error: 'x' }]) {
+    const d = deck(v);
+    assert.equal(d.ok, false, JSON.stringify(v));
+    assert.match(d.checkError, /invalid check verdict/);
+  }
+  assert.equal(deck({ quantity: 2, tolerance: 4 }).error, 0.5);
+});

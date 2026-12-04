@@ -37,10 +37,14 @@ export const ZERO = Object.freeze(new Real(0, 0, 0));
 
 /** Number of decimal digits of a positive integer n < 10^16 held in a double. */
 export function ndig(n) {
-  let d = Math.floor(Math.log10(n)) + 1;
-  if (d < 1) d = 1;
-  if (d <= 22 && n >= P10[d]) d++;
-  else if (d > 1 && n < P10[d - 1]) d--;
+  if (n < 1e8) {
+    if (n < 1e4) return n < 1e2 ? (n < 10 ? 1 : 2) : (n < 1e3 ? 3 : 4);
+    return n < 1e6 ? (n < 1e5 ? 5 : 6) : (n < 1e7 ? 7 : 8);
+  }
+  if (n < 1e12) return n < 1e10 ? (n < 1e9 ? 9 : 10) : (n < 1e11 ? 11 : 12);
+  if (n < 1e16) return n < 1e14 ? (n < 1e13 ? 13 : 14) : (n < 1e15 ? 15 : 16);
+  let d = 17;
+  while (d <= 22 && n >= P10[d]) d++;
   return d;
 }
 
@@ -239,17 +243,16 @@ function divBig(a, b, P) {
   return finishBig(sa * sb < 0, q, ea - eb - (P + 1), P, r !== 0n, s);
 }
 export function isqrtBig(N) {
+  if (N < 0n) throw new RangeError('isqrtBig: negative');
   if (N < 2n) return N;
-  let x = BigInt(Math.floor(Math.sqrt(Number(N))));
-  // Newton iteration to the exact floor.
+  // Newton's method from a proven upper bound decreases monotonically to floor(sqrt(N)).
+  const bits = N.toString(2).length;
+  let x = 1n << BigInt(Math.ceil(bits / 2));
   for (;;) {
     const y = (x + N / x) >> 1n;
-    if (y >= x) { if (x * x <= N) break; x = y; continue; }
+    if (y >= x) return x;
     x = y;
   }
-  while (x * x > N) x -= 1n;
-  while ((x + 1n) * (x + 1n) <= N) x += 1n;
-  return x;
 }
 function sqrtBig(a, P) {
   const s = Math.sqrt(a.s);
@@ -381,9 +384,11 @@ export function toNumber(x) {
  * Format sign/digits/exponent: value = 0.d1d2… no — value = d1.d2d3… × 10^E.
  * Positional for -7 <= E < 15, scientific otherwise.
  */
-export function formatDigits(neg, ds, E) {
+export function formatDigits(neg, ds, E, sci = false) {
   let out;
-  if (E >= 0 && E < 15) {
+  if (sci) {
+    out = ds[0] + (ds.length > 1 ? '.' + ds.slice(1) : '') + 'e' + (E < 0 ? '-' : '+') + Math.abs(E);
+  } else if (E >= 0 && E < 15) {
     if (ds.length > E + 1) out = ds.slice(0, E + 1) + '.' + ds.slice(E + 1);
     else out = ds + '0'.repeat(E + 1 - ds.length);
   } else if (E < 0 && E >= -7) {
@@ -467,5 +472,9 @@ function gcd(a, b) { while (b) { [a, b] = [b, a % b]; } return a; }
 function truncText(neg, q, e, nd) {
   let ds = q.toString();
   if (ds.length > nd) { e += ds.length - nd; ds = ds.slice(0, nd); }
-  return formatDigits(neg, ds, e + ds.length - 1);
+  const E = e + ds.length - 1;
+  // never pad a truncated result with zeros: if the cut falls before the
+  // decimal point, use scientific notation (3.33333333e+8…)
+  if (E >= ds.length - 1 && e > 0) return formatDigits(neg, ds, E, true);
+  return formatDigits(neg, ds, E);
 }

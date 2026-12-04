@@ -102,7 +102,7 @@ function collectRoutines(job, sources, library) {
     have.add(r.name);
     list.push({
       name: r.name, params: r.params || [], source: sources[r.name] ?? r.starter ?? '',
-      features: job.features || [], disabled, owner: job.id, library: false,
+      features: job.features || [], disabled, owner: job.id, library: false, dims: job.dims || [],
       callables: [...own, ...nativeNames, ...(job.library || [])],
     });
   }
@@ -123,7 +123,7 @@ function collectRoutines(job, sources, library) {
       features: ljob.features || [],
       // the running job's disabled built-ins apply to library code too
       disabled: [...new Set([...(ljob.disabled || []), ...disabled])],
-      owner: ljob.id, library: true,
+      owner: ljob.id, library: true, dims: ljob.dims || [],
       callables: [...siblings, ...nativeNames, ...(ljob.library || [])],
     });
     for (const n of [...siblings, ...(ljob.library || [])]) if (!have.has(n)) {
@@ -211,15 +211,23 @@ export class MemArray {
 
 // ---------------------------------------------------------------- check
 
+/**
+ * Normalise a check verdict. error = verdict.error, else quantity / tolerance
+ * (tolerance 0: error 0 if quantity is 0, else Infinity), else 0 or Infinity
+ * from ok. Negative, NaN or infinite error/quantity/tolerance values make the
+ * verdict invalid: the deck fails with checkError set.
+ */
 function normalizeCheck(c) {
   if (c === true || c === false) c = { ok: c };
-  if (!c || typeof c !== 'object') return { ok: false, error: Infinity, message: 'check returned nothing' };
+  if (!c || typeof c !== 'object') return invalid('check returned nothing');
+  const bad = (v) => v !== undefined && v !== null && (typeof v !== 'number' || !Number.isFinite(v) || v < 0);
+  for (const k of ['error', 'quantity', 'tolerance']) if (bad(c[k])) return invalid(`${k} is ${c[k]}`, c);
   let error = c.error;
   if (error === undefined || error === null) {
-    if (typeof c.quantity === 'number' && typeof c.tolerance === 'number' && c.tolerance > 0) error = c.quantity / c.tolerance;
-    else error = c.ok === false ? Infinity : 0;
+    if (typeof c.quantity === 'number' && typeof c.tolerance === 'number') {
+      error = c.tolerance > 0 ? c.quantity / c.tolerance : (c.quantity === 0 ? 0 : Infinity);
+    } else error = c.ok === false ? Infinity : 0;
   }
-  if (Number.isNaN(error)) error = Infinity;
   return {
     ok: c.ok !== false && error <= 1,
     error,
@@ -228,6 +236,10 @@ function normalizeCheck(c) {
     label: c.label ?? null,
     message: c.message ?? '',
   };
+}
+function invalid(why, c = {}) {
+  const msg = `invalid check verdict: ${why}`;
+  return { ok: false, error: Infinity, quantity: null, tolerance: null, label: c.label ?? null, message: msg, checkError: msg };
 }
 
 // --------------------------------------------------------------- session
@@ -404,13 +416,19 @@ export class DeckRun {
       view(name, rows = null, cols = null) {
         const V = run.views.get(name);
         if (!V) throw new Error(`view: no memory array '${name}'`);
+        const range = (sel, n, what) => {
+          const [lo, hi] = sel === null ? [1, n] : typeof sel === 'number' ? [sel, sel] : sel;
+          if (!Number.isInteger(lo) || !Number.isInteger(hi) || lo < 1 || hi > n || hi < lo - 1)
+            throw new Error(`view: ${what} ${JSON.stringify(sel)} is out of range for '${name}' (size ${n})`);
+          return [lo, hi];
+        };
         if (!V.isMatrix) {
+          if (cols !== null) throw new Error(`view: '${name}' is a vector; give only rows`);
           if (rows === null) return V;
-          const [lo, hi] = typeof rows === 'number' ? [rows, rows] : rows;
+          const [lo, hi] = range(rows, V.n0, 'rows');
           return new View(V.buf, (lo - 1) * V.s0, hi - lo + 1, V.s0, 1, 1, false, false, -Infinity, Infinity, `${name}[${lo}:${hi}]`);
         }
-        const R = rows === null ? [1, V.n0] : typeof rows === 'number' ? [rows, rows] : rows;
-        const C = cols === null ? [1, V.n1] : typeof cols === 'number' ? [cols, cols] : cols;
+        const R = range(rows, V.n0, 'rows'), C = range(cols, V.n1, 'cols');
         const off = (R[0] - 1) * V.s0 + (C[0] - 1) * V.s1;
         if (typeof rows === 'number') return new View(V.buf, off, C[1] - C[0] + 1, V.s1, 1, 1, false, false, -Infinity, Infinity, `${name}[${rows}, :]`);
         if (typeof cols === 'number') return new View(V.buf, off, R[1] - R[0] + 1, V.s0, 1, 1, false, false, -Infinity, Infinity, `${name}[:, ${cols}]`);
@@ -441,7 +459,13 @@ export class DeckRun {
           if (typeof b !== 'string' || !run.scalarNames.includes(b)) throw new Error(`driver: out parameter '${p.name}' of ${name} must be bound to a memory scalar`);
           return { frame: run.root, slot: run.root.routine.varSlot.get(b), name: b };
         });
-        run.vm.invoke(name, args, run.root, 0);
+        run.vm.steps += 1; // a call is a step (§7.3)
+        try {
+          run.vm.invoke(name, args, run.root, 0);
+        } catch (e) {
+          if (e instanceof MachineFault && !e.routine) e.routine = name;
+          throw e;
+        }
         if (run.vm.active) yield CALL;
       },
     };
@@ -465,7 +489,7 @@ export class DeckRun {
         if (e instanceof MachineFault) {
           const st = vm.callStack();
           vm.stack.length = 0;
-          this.finishFault({ kind: e.kind, message: e.message, routine: st.length ? st[st.length - 1].routine : '(driver)', line: st.length ? st[st.length - 1].line : 0, stack: st });
+          this.finishFault({ kind: e.kind, message: e.message, routine: st.length ? st[st.length - 1].routine : (e.routine || '(driver)'), line: st.length ? st[st.length - 1].line : 0, stack: st });
           return;
         }
         throw e;

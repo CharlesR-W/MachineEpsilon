@@ -241,3 +241,28 @@ test('display text', () => {
   assert.equal(t('-4.5e20', 2), '-4.5e+20');
   assert.equal(t('0', 3), '0');
 });
+
+test('regression: isqrtBig is exact and fast for huge arguments; acc sqrt tape does not hang', () => {
+  const rng = makeRng('isqrt');
+  const t0 = Date.now();
+  for (let it = 0; it < 2000; it++) {
+    let N = 0n;
+    const digits = rng.int(1, 90);
+    for (let k = 0; k < digits; k++) N = N * 10n + BigInt(rng.int(0, 9));
+    if (it % 3 === 0) { const r = N; N = r * r + BigInt(rng.int(-1, 1)) * (r > 0n ? 1n : 0n); if (N < 0n) N = 0n; }
+    const r = fp.isqrtBig(N);
+    assert.ok(r * r <= N && (r + 1n) * (r + 1n) > N, `isqrt(${N})`);
+  }
+  assert.equal(fp.exactText('sqrt', fp.fromString('1', 14), null, 14), '1');
+  assert.equal(fp.exactText('sqrt', fp.fromString('2', 14), null, 14), '1.41421356237309504880168872420…');
+  assert.ok(Date.now() - t0 < 2000);
+});
+
+test('regression: truncated tape results never invent digits (scientific when the cut precedes the point)', () => {
+  const v = (t) => fp.fromString(t, 3);
+  assert.equal(fp.exactText('/', v('1e9'), v('3'), 3), '3.3333333e+8…');
+  assert.equal(fp.exactText('/', v('2e5'), v('3'), 3), '66666.666…');
+  assert.equal(fp.exactText('/', v('1e7'), v('3'), 3), '3333333.3…');
+  assert.equal(fp.exactText('/', v('1e8'), v('3'), 3), '33333333…');
+  assert.equal(fp.exactText('/', v('1e9'), v('8'), 3), '125000000');
+});

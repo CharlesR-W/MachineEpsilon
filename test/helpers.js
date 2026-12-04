@@ -19,6 +19,7 @@ export function makeJob(opts = {}) {
   return {
     id: opts.id || 'test-job',
     precision: opts.p ?? 3,
+    dims: Object.keys(opts.dims || {}),
     features: opts.features ?? ['vector', 'acc'],
     disabled: opts.disabled || [],
     library: opts.jobLibrary || [],
