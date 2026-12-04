@@ -112,6 +112,8 @@ A job is a plain object. Fields the engine reads (others, such as `title`, `brie
 | `*driver(ctx, test)` | generator | optional; default calls `routines[0]` |
 | `check(test, mem, info)` | function → verdict | acceptance test, float64 |
 | `limits` | object | `{ cyclesPerTest, stepsPerTest, cycles, size }` |
+| `exports` | string[] | routine names this job issues to the library once solved or requisitioned; default all its routine names. Must name the job's routines. Read via `jobExports(job)` |
+| `reference` | `{ routine: source }` | the bureau reference sources issued when the job is requisitioned; default `solutions.intended.sources`. Read via `jobReference(job)` |
 
 `validateJob(job)` returns a list of problems (strings); `new JobSession` throws if there are any.
 
@@ -309,6 +311,12 @@ Compiles, runs every deck from fresh inputs without tracing, and aggregates. `op
 }
 ```
 
+### 3.1a Library helpers
+
+- `jobExports(job)`: the routine names the job issues to the library (`job.exports` or all routine names).
+- `jobReference(job)`: the bureau reference sources (`job.reference` or `job.solutions.intended.sources` or `{}`).
+- `libraryEntries(job, sources?)`: `{ name: { source, job } }` for each exported routine, ready to merge into `opts.library`; uses `sources[name]` (the player's accepted source) when given, else the reference.
+
 ### 3.2 `new JobSession(job, sources, opts?)`
 
 Validates the job, collects library routines, parses and checks all sources, and generates the decks.
@@ -330,23 +338,28 @@ Make a new session whenever a source changes (editing stops the run, §7.3).
 
 Created paused at the first statement of the first routine the driver calls (or already finished if the routine is empty or a fault happened while loading).
 
+After a fault the call stack is **kept**: `state().position` is the faulting statement, `state().stack`, `frame(depth)` (variables, arrays, `acc`) and the immediate line all describe the machine at the moment of the fault, whether or not tracing was on. Nothing further runs.
+
 | member | description |
 |---|---|
 | `status` | `'paused'`, `'done'` or `'faulted'` |
 | `finished` | `status !== 'paused'` |
 | `step()` | execute one statement; returns `state()` |
-| `run({ maxSteps, ms, breakpoints })` | run until finished, `maxSteps` statements, `ms` milliseconds (the clock is read between statements after about every 1000 units of work, counting steps including vector elements plus cycles, so a slice overruns by at most one statement and that much work), or a breakpoint (a `Set` of `'routine:line'` strings; a breakpoint stops *before* that line, but never on the statement the run resumes from, so calling `run` again continues past it). Returns the status. For Run/Fast use `ms: 8` per animation frame. |
+| `run({ maxSteps, ms, breakpoints, untilStatement })` | run until finished, `maxSteps` statements, `untilStatement` (stop once that many statements have executed in this deck, i.e. `statements === untilStatement`; to stop just before a fault from an earlier run, pass `fault.statement - 1`), `ms` milliseconds (the clock is read between statements after about every 1000 units of work, counting steps including vector elements plus cycles, so a slice overruns by at most one statement and that much work), or a breakpoint (a `Set` of `'routine:line'` strings; a breakpoint stops *before* that line, but never on the statement the run resumes from, so calling `run` again continues past it). Returns the status (unchanged for compatibility); `run.ran` then holds the number of statements this call executed. For Run/Fast use `ms: 8` per animation frame. |
+| `ran` | statements executed by the last `step()`/`run()` call |
+| `statements` | statements executed so far in this deck (also `state().statements`) |
+| `tracing`, `setTracing(on)` | whether reads, writes and the tape are recorded; switch it at any time between calls (e.g. off for Run/Fast, on for Step). Switching clears the last statement's trace. Results are identical either way. |
 | `*stepper()` | generator: yields `state()` after every statement until finished |
 | `state()` | see §4.1 |
 | `frame(depth?)` | see §4.2 |
 | `memory()` | see §4.3 |
 | `checkNow()` | the job's check on the current memory, normalised (works while paused; for the live acceptance quantity, §7.4) |
-| `execImmediate(text)` | see §4.5 |
+| `execImmediate(text, { stepCap })` | see §4.5 |
 | `snapshot()` | plain copy of memory (as `check` sees it) |
 | `loaded` | plain copy of memory just after inputs were loaded |
 | `result` | `DeckResult` once finished, else `null` |
 | `fault` | `Fault` or `null` |
-| `tampered` | true once the immediate line changed state |
+| `tampered` | true once a successful immediate-line statement changed state |
 | `vm` | the underlying `VM` (advanced use) |
 
 Stopping a run is simply not calling it again. There are no callbacks or events: the UI drives the run and reads `state()` after each call.
@@ -379,10 +392,12 @@ Tracing (reads, writes, tape) is on by default in `startDeck`; pass `{ tracing: 
 {
   status: 'paused',
   fault: null,
-  position: { routine: 'backsolve', line: 4, depth: 1 },   // the NEXT statement to execute; null when finished
+  position: { routine: 'backsolve', line: 4, depth: 1 },   // the NEXT statement to execute; the faulting one after a fault; null when done
   stack: [ { routine: 'gauss', line: 17 }, { routine: 'backsolve', line: 4 } ],  // outermost first; callers show the call line
   cycles: 812,              // TIME so far (scored)
-  steps: 1033,              // statements etc. so far (unscored)
+  steps: 1033,              // steps so far (unscored; statements, calls, vector elements)
+  statements: 1001,         // statements executed so far
+  ran: 1,                   // statements executed by the last step()/run() call
   access: {                 // the statement just executed (null when tracing is off)
     reads:  [ { array: 'A', i: 2, j: 3, index: 5 } ],   // memory array name, 1-based base coordinates, flat index
     writes: [ { array: 'x', i: 2, j: null, index: 1 } ],
@@ -433,6 +448,7 @@ Array names in `access` are **memory** array names (what the memory panel shows)
 | `text(i, j?)` | exact decimal text, all p digits (`''` if masked out) |
 | `shadow(i, j?)` | float64 shadow (ints: the value) |
 | `drift(i, j?, p)` | the drift measure of §7.4: `|v − s| / max(|s|, 10^−p · max|s|)`; NaN if the shadow diverged (draw hatched) |
+| `driftAll(p)` | drift of every cell in one pass, row-major `Float64Array`, same scale as `drift` (max over existing cells); NaN where the shadow diverged; 0 for int arrays and nonexistent cells |
 | `values()`, `shadows()` | all cells row-major as `Float64Array` |
 | `toPlain()` | `number[][]` or `number[]` |
 | `buf` | the underlying `Buffer` (`m` Int32Array mantissas, `e` Int16Array exponents, `s` Float64Array shadows; int arrays: `iv`) |
@@ -459,7 +475,7 @@ Indices are 1-based everywhere in this API except `toPlain()`/`mem` (0-based JS 
 
 ### 4.5 The immediate line: `run.execImmediate(text)`
 
-Runs one simple statement (assignment, `swap`, call) or evaluates one expression against the paused state: the innermost frame, or memory when nothing is running (before, between or after calls). New variable names are created in that frame. Cycles and steps are **not** counted. A statement that changes state marks the run `tampered`. A call runs to completion.
+Runs one simple statement (assignment, `swap`, call) or evaluates one expression against the paused state: the innermost frame, or memory when nothing is running (before, between or after calls). New variable names are created in that frame. Cycles, steps and statements are **not** counted. A call runs to completion, bounded by `opts.stepCap` (default 200,000 steps, `IMMEDIATE_STEP_CAP`); beyond that it fails with a `step-cap` fault ("machine stopped by operator … nothing was changed"). **A line that fails changes nothing**: memory, variables and `acc` are restored to how they were. A successful statement that changes state marks the run `tampered`.
 
 ```js
 run.execImmediate('A[2,2] * 3')
@@ -483,7 +499,8 @@ Loops and ifs are rejected ("the immediate line takes one simple statement or ex
 
 ```js
 { kind: 'divide-by-zero', message: 'division by zero: 1.00 / 0', routine: 'gauss', line: 3,
-  stack: [ { routine: 'gauss', line: 3 } ] }
+  stack: [ { routine: 'gauss', line: 3 } ],
+  statement: 412 }   // number of the faulting statement in this deck (1-based); absent for load faults
 ```
 
 A fault ends the deck (it fails). `kind`:
@@ -660,7 +677,8 @@ Where DESIGN.md is silent or ambiguous, the engine does the following.
 26. Library routines run at the running job's precision, with their own job's features, and with the union of their own and the running job's disabled built-ins (so a library routine cannot smuggle `sqrt` into NO ROOTS). Their callable names are their own job's routines, their own job's library list (resolved from the same map), and the running job's natives. Library routines do not count toward SIZE.
 27. `check` may return `{ quantity, tolerance, label }` so the UI can show the acceptance quantity itself; ERROR = quantity / tolerance; tolerance 0 accepts only quantity 0; negative or non-finite values make the verdict invalid (deck fails with `checkError`). A faulted deck has ERROR = Infinity.
 28. `limits.cyclesPerTest` is a per-deck cap that faults; `limits.cycles` and `limits.size` are budgets that fail the job without a fault. Default step cap 5,000,000 per deck; default cycle cap 10⁹.
-29. The immediate line counts no cycles or steps and marks the run `tampered`; Verify always starts from fresh inputs, so only Verify results should be scored or pinned.
+29. The immediate line counts no cycles, steps or statements; a successful state-changing line marks the run `tampered`, a failed line is undone; calls from it are capped at 200,000 steps by default. Verify always starts from fresh inputs, so only Verify results should be scored or pinned.
+34. A fault keeps the call stack for inspection (§3.3); `state().position` is then the faulting statement rather than null.
 30. Decks are generated once per `JobSession`, from `makeRng(job.seed ?? job.id)`.
 31. Step counting: see §6. A breakpoint never stops on the statement a run resumes from.
 32. `sign(x)` is an integer, machine-only observation with no shadow of its own (coordinator's decision).

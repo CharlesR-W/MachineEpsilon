@@ -56,7 +56,36 @@ export function validateJob(job) {
     for (const prm of d.params || []) checkDecl(prm, `native ${n} param`);
   }
   try { memoryDecls(job); } catch (e) { probs.push(e.message); }
+  const names = new Set((job.routines || []).map((r) => r.name));
+  if (job.exports !== undefined) {
+    if (!Array.isArray(job.exports)) probs.push('job.exports must be an array of routine names');
+    else for (const n of job.exports) if (!names.has(n)) probs.push(`job.exports: '${n}' is not one of the job's routines`);
+  }
+  if (job.reference !== undefined && (typeof job.reference !== 'object' || job.reference === null || Object.values(job.reference).some((v) => typeof v !== 'string')))
+    probs.push('job.reference must map routine names to source text');
   return probs;
+}
+
+/** Routine names a solved (or requisitioned) job issues to the library: job.exports, default all its routines. */
+export function jobExports(job) {
+  return job.exports ? [...job.exports] : job.routines.map((r) => r.name);
+}
+
+/** Sources of the bureau reference routines: job.reference, default job.solutions.intended.sources (or {}). */
+export function jobReference(job) {
+  return job.reference ?? (job.solutions && job.solutions.intended && job.solutions.intended.sources) ?? {};
+}
+
+/**
+ * Library entries this job contributes, ready for opts.library:
+ * { name: { source, job } } for each exported routine, from `sources`
+ * (the player's accepted sources) or, when absent, the reference.
+ */
+export function libraryEntries(job, sources = null) {
+  const ref = jobReference(job);
+  const out = {};
+  for (const n of jobExports(job)) out[n] = { source: (sources && sources[n]) ?? ref[n] ?? '', job };
+  return out;
 }
 
 /** The job's memory: job.memory if given, else the union of routine params by name. */
@@ -168,9 +197,29 @@ export class MemArray {
     const b = this.buf; if (!b.isReal) return 0;
     const k = this.index(i, j), v = this.valueAt(k), s = b.s[k];
     if (!Number.isFinite(s)) return NaN;
-    let amax = 0; for (let t = 0; t < b.size; t++) if (Number.isFinite(b.s[t])) amax = Math.max(amax, Math.abs(b.s[t]));
+    let amax = 0; for (let t = 0; t < b.size; t++) if (Number.isFinite(b.s[t]) && (!b.exists || b.exists[t])) amax = Math.max(amax, Math.abs(b.s[t]));
     const den = Math.max(Math.abs(s), 10 ** -p * amax);
     return den === 0 ? (v === 0 ? 0 : Infinity) : Math.abs(v - s) / den;
+  }
+  /**
+   * Drift of every cell in one pass (row-major Float64Array), with the §7.4
+   * scale |v − s| / max(|s|, 10^-p · max|s|): NaN where the shadow diverged,
+   * 0 for int arrays and for cells that do not exist.
+   */
+  driftAll(p) {
+    const b = this.buf, n = b.size, out = new Float64Array(n);
+    if (!b.isReal) return out;
+    let amax = 0;
+    for (let k = 0; k < n; k++) { const s = b.s[k]; if (Number.isFinite(s) && (!b.exists || b.exists[k])) amax = Math.max(amax, Math.abs(s)); }
+    const floor = 10 ** -p * amax;
+    for (let k = 0; k < n; k++) {
+      if (b.exists && !b.exists[k]) continue;
+      const s = b.s[k];
+      if (!Number.isFinite(s)) { out[k] = NaN; continue; }
+      const v = this.valueAt(k), den = Math.max(Math.abs(s), floor);
+      out[k] = den === 0 ? (v === 0 ? 0 : Infinity) : Math.abs(v - s) / den;
+    }
+    return out;
   }
   /** all machine values, row-major, as a Float64Array */
   values() { const out = new Float64Array(this.buf.size); for (let k = 0; k < out.length; k++) out[k] = this.valueAt(k); return out; }
@@ -477,10 +526,12 @@ export class DeckRun {
   pump(maxSteps, deadline, breakpoints) {
     let left = maxSteps;
     const vm = this.vm;
+    this.ran = 0;
     for (;;) {
       if (vm.active) {
         const st = vm.run(left, deadline, breakpoints);
         left -= vm.ran;
+        this.ran += vm.ran;
         if (st === 'fault') { this.finishFault(vm.fault); return; }
         if (st === 'paused') { this.status = 'paused'; return; }
       }
@@ -488,8 +539,7 @@ export class DeckRun {
       try { r = this.gen.next(); } catch (e) {
         if (e instanceof MachineFault) {
           const st = vm.callStack();
-          vm.stack.length = 0;
-          this.finishFault({ kind: e.kind, message: e.message, routine: st.length ? st[st.length - 1].routine : (e.routine || '(driver)'), line: st.length ? st[st.length - 1].line : 0, stack: st });
+          this.finishFault({ kind: e.kind, message: e.message, routine: st.length ? st[st.length - 1].routine : (e.routine || '(driver)'), line: st.length ? st[st.length - 1].line : 0, stack: st, statement: vm.statements });
           return;
         }
         throw e;
@@ -499,17 +549,28 @@ export class DeckRun {
   }
 
   /** Execute one statement. */
-  step() { if (!this.finished) this.pump(1, Infinity, null); return this.state(); }
+  step() { this.ran = 0; if (!this.finished) this.pump(1, Infinity, null); return this.state(); }
   /**
-   * Run until done, a fault, maxSteps statements, the time budget (ms), or a
-   * breakpoint (Set of 'routine:line'). Returns the status.
+   * Run until done, a fault, maxSteps statements, untilStatement (stop once
+   * that many statements have executed in this deck), the time budget (ms),
+   * or a breakpoint (Set of 'routine:line'). Returns the status; this.ran is
+   * the number of statements this call executed.
    */
-  run({ maxSteps = Infinity, ms = Infinity, breakpoints = null } = {}) {
+  run({ maxSteps = Infinity, ms = Infinity, breakpoints = null, untilStatement = Infinity } = {}) {
+    this.ran = 0;
     if (this.finished) return this.status;
+    const limit = Math.min(maxSteps, untilStatement - this.vm.statements);
+    if (limit <= 0) return this.status;
     const deadline = ms === Infinity ? Infinity : now() + ms;
-    this.pump(maxSteps, deadline, breakpoints);
+    this.pump(limit, deadline, breakpoints);
     return this.status;
   }
+  /** Statements executed so far in this deck. */
+  get statements() { return this.vm.statements; }
+  /** Whether reads, writes and the tape are being recorded. */
+  get tracing() { return this.vm.tracing; }
+  /** Switch tracing on or off at any time (e.g. off for Run/Fast, on for Step). */
+  setTracing(on) { this.vm.setTracing(on); }
   /** Generator interface: yields this.state() after every statement until finished. */
   *stepper() {
     while (!this.finished) { this.pump(1, Infinity, null); yield this.state(); }
@@ -522,7 +583,7 @@ export class DeckRun {
   finishFault(fl) {
     this.status = 'faulted';
     this.fault = fl;
-    this.vm.stack.length = 0;
+    // the call stack is kept: position, frames and registers at the fault stay inspectable
     this.result = this.makeResult(fl);
   }
   makeResult(fl) {
@@ -554,6 +615,8 @@ export class DeckRun {
       stack: vm.callStack(),
       cycles: vm.cycles,
       steps: vm.steps,
+      statements: vm.statements,
+      ran: this.ran,
       access: vm.tracing ? vm.lastAccess() : null,
       tape: vm.tracing ? vm.tape : null,
       tapeTruncated: vm.tapeTruncated,
@@ -571,11 +634,14 @@ export class DeckRun {
       dims: { ...this.test.dims },
     };
   }
-  /** Run one statement or expression against the paused state (marks the run as tampered unless it is a pure expression). */
-  execImmediate(src) {
-    const res = this.vm.execImmediate(src);
+  /**
+   * Run one statement or expression against the paused state. opts.stepCap
+   * bounds a routine call (default 200,000 steps). A line that fails changes
+   * nothing; one that succeeds and is not a pure expression marks the run tampered.
+   */
+  execImmediate(src, opts = {}) {
+    const res = this.vm.execImmediate(src, opts);
     if (res.ok && !res.value) this.tampered = true;
-    if (!res.ok && res.fault) this.tampered = true;
     return res;
   }
 }

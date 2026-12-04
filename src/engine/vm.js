@@ -16,6 +16,7 @@ export const DEFAULT_CYCLE_CAP = 1e9;
 export const MAX_DEPTH = 32;
 const TAPE_MAX = 2000;
 const WORK_PER_CHECK = 1000;
+export const IMMEDIATE_STEP_CAP = 200_000;
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 function fault(kind, msg) { throw new MachineFault(kind, msg); }
@@ -184,6 +185,7 @@ export class VM {
     this.test = opts.test ?? null;
     this.cycles = 0;
     this.steps = 0;
+    this.statements = 0; // statements executed so far (each counts one step)
     this.stack = [];
     this.fault = null;
     this.reads = [];
@@ -495,6 +497,7 @@ export class VM {
         n++;
         this.ran = n;
         this.steps++;
+        this.statements++;
         if (this.tracing) this.beginStep(op);
       }
       try {
@@ -510,6 +513,11 @@ export class VM {
     }
     return 'done';
   }
+  /** Switch tracing on or off between statements (clears the last statement's trace). */
+  setTracing(on) {
+    this.tracing = !!on;
+    this.reads = []; this.writes = []; this.varWrites = []; this.tape = []; this.tapeTruncated = false;
+  }
   beginStep(op) {
     this.reads = []; this.writes = []; this.varWrites = []; this.tape = []; this.tapeTruncated = false;
     this.curLine = op.line;
@@ -518,6 +526,7 @@ export class VM {
     this.fault = {
       kind: e.kind, message: e.message, routine: f.routine.name, line: op.line,
       stack: this.callStack(),
+      statement: this.statements, // the faulting statement's number (1-based); stop at statement - 1 to land just before it
     };
   }
 
@@ -582,7 +591,7 @@ export class VM {
    * Does not count cycles or steps. Returns
    * { ok, value?, tape, access, error? (LangError), fault? }.
    */
-  execImmediate(src, ctx) {
+  execImmediate(src, opts = {}) {
     const f = this.stack.length ? this.stack[this.stack.length - 1] : this.root;
     if (!f) return { ok: false, error: new LangError('nothing to run against', 1, 1) };
     let ast;
@@ -619,7 +628,9 @@ export class VM {
         f.vars.push(undefined);
       }
     }
+    const memo = this.snapshotState();
     const saved = {
+      statements: this.statements,
       cycles: this.cycles, steps: this.steps, tracing: this.tracing, stepCap: this.stepCap, cycleCap: this.cycleCap,
       reads: this.reads, writes: this.writes, varWrites: this.varWrites, tape: this.tape, tapeTruncated: this.tapeTruncated, curLine: this.curLine,
     };
@@ -628,7 +639,9 @@ export class VM {
     try {
       this.tracing = true;
       this.cycleCap = Infinity;
-      this.stepCap = this.steps + DEFAULT_STEP_CAP;
+      const cap = opts.stepCap ?? IMMEDIATE_STEP_CAP;
+      this.immediateCap = cap;
+      this.stepCap = this.steps + cap;
       this.beginStep({ line: 0 });
       const c = new Compiler(this, r, f.extra);
       if (s.type === 'expr') {
@@ -665,9 +678,25 @@ export class VM {
       else throw e;
     } finally {
       if (result) { result.tape = this.tape; result.access = this.lastAccess(); }
+      // a line that fails changes nothing: memory, variables and acc go back to how they were
+      if (!result || !result.ok) this.restoreState(memo);
       Object.assign(this, saved);
     }
     return result;
+  }
+  /** Copy every buffer and variable reachable from the stack and the memory frame. */
+  snapshotState() {
+    const frames = this.root ? [...this.stack, this.root] : [...this.stack];
+    const bufs = new Set();
+    for (const f of frames) for (const V of f.arrays) if (V) bufs.add(V.buf);
+    return {
+      frames: frames.map((f) => ({ f, vars: f.vars.slice(), acc: f.acc })),
+      bufs: [...bufs].map((b) => (b.isReal ? { b, m: b.m.slice(), e: b.e.slice(), s: b.s.slice() } : { b, iv: b.iv.slice() })),
+    };
+  }
+  restoreState(memo) {
+    for (const { f, vars, acc } of memo.frames) { for (let k = 0; k < vars.length; k++) f.vars[k] = vars[k]; f.acc = acc; }
+    for (const x of memo.bufs) { if (x.iv) x.b.iv.set(x.iv); else { x.b.m.set(x.m); x.b.e.set(x.e); x.b.s.set(x.s); } }
   }
   runNested(depth) {
     // run frames above `depth` to completion; return a fault description or null
@@ -678,7 +707,7 @@ export class VM {
       if (op.step) this.steps++;
       try {
         f.pc = op.exec(f);
-        if (this.steps > this.stepCap) fault('step-cap', 'machine stopped by operator (immediate call ran too long)');
+        if (this.steps > this.stepCap) fault('step-cap', `machine stopped by operator (the immediate line ran more than ${this.immediateCap} steps; nothing was changed)`);
       } catch (e) {
         if (e instanceof MachineFault) {
           const fl = { kind: e.kind, message: e.message, routine: f.routine.name, line: op.line };

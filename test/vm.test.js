@@ -469,3 +469,103 @@ test('regression: time slices stay near their budget even with long vector state
   times.sort((a, b) => a - b);
   assert.ok(times[2] < 20, `median slice ${times[2].toFixed(1)} ms for an 8 ms budget`);
 });
+
+// ---------------------------------------------------------------- UI API additions
+
+test('UI: immediate calls are bounded by a small step cap and a failed line changes nothing', () => {
+  const r = machine('y = 1.0', {
+    params: [VEC('x'), OUT('y')], dims: { n: 2 }, inputs: { x: [1, 2] }, noRun: true,
+    extraRoutines: [{ name: 'spin', params: [VEC('v', 'inout', ['m'])] }],
+    sources: { spin: 'v[1] = 9.0\ni = 0\nwhile i >= 0\n  i = i + 1 - 1' },
+  });
+  const run = r.run;
+  const steps0 = run.state().steps;
+  const t = performance.now();
+  let res = run.execImmediate('spin(x)');
+  assert.ok(performance.now() - t < 2000);
+  assert.equal(res.ok, false);
+  assert.equal(res.fault.kind, 'step-cap');
+  assert.match(res.fault.message, /200000 steps; nothing was changed/);
+  assert.equal(run.arrays.get('x').text(1), '1.00');   // the callee's write was undone
+  assert.equal(run.state().steps, steps0);
+  assert.equal(run.state().position.line, 1);
+  assert.equal(run.tampered, false);
+  res = run.execImmediate('spin(x)', { stepCap: 50 });
+  assert.match(res.fault.message, /more than 50 steps/);
+  res = run.execImmediate('x[1] = 1.0 / 0');            // any failed line restores
+  assert.equal(res.fault.kind, 'divide-by-zero');
+  run.run();
+  assert.equal(run.status, 'done');
+});
+
+test('UI: tracing can be switched on a running deck', () => {
+  const r = machine('y = 1.0\ny = y * 2.0\ny = y * 3.0', { params: [OUT('y')], noRun: true, tracing: false });
+  const run = r.run;
+  assert.equal(run.tracing, false);
+  assert.equal(run.step().tape, null);
+  run.setTracing(true);
+  assert.equal(run.tracing, true);
+  const st = run.step();
+  assert.equal(st.tape[0].text, '1.00 × 2.00 = 2 → 2.00');
+  run.setTracing(false);
+  assert.equal(run.step().access, null);
+});
+
+test('UI: after a fault the stack, frames and registers stay inspectable (fast runs too)', () => {
+  for (const tracing of [false, true]) {
+    const r = machine('k = 3\nacc = 2.5\ninner(x, k)', {
+      params: [VEC('x')], dims: { n: 3 }, inputs: { x: [1, 0, 2] }, tracing,
+      extraRoutines: [{ name: 'inner', params: [VEC('v', 'inout', ['m']), IN('j', 'int')] }],
+      sources: { inner: 't = 7\nacc = 1.25\nv[1] = v[1] / v[2]' },
+    });
+    assert.equal(r.run.status, 'faulted');
+    const st = r.run.state();
+    assert.deepEqual(st.position, { routine: 'inner', line: 3, depth: 1 });
+    assert.deepEqual(st.stack, [{ routine: 'main', line: 3 }, { routine: 'inner', line: 3 }]);
+    const inner = r.run.frame();
+    assert.equal(inner.routine, 'inner');
+    assert.equal(inner.scalars.find((s) => s.name === 't').text, '7');
+    assert.equal(inner.acc.text, '1.25000');
+    assert.equal(r.run.frame(0).acc.text, '2.50000');
+    assert.equal(r.run.frame(0).scalars.find((s) => s.name === 'k').text, '3');
+    assert.equal(r.run.run(), 'faulted');               // nothing more runs
+    assert.equal(r.run.execImmediate('v[1] + 1.0').value.text, '2.00'); // the bench works at the fault
+  }
+});
+
+test('UI: statement counts and run-until-statement land just before a fault', () => {
+  const src = 'for i = 1 to 5\n  y = 10.0 / x[i]';
+  const opts = { params: [VEC('x', 'in', ['n']), OUT('y')], dims: { n: 5 }, inputs: { x: [1, 2, 3, 0, 5] } };
+  const fast = machine(src, { ...opts, tracing: false });
+  const k = fast.run.fault.statement;
+  assert.equal(k, 8);                                   // header,body ×3, header, faulting body
+  assert.equal(fast.run.state().statements, 8);
+  const again = machine(src, { ...opts, noRun: true });
+  assert.equal(again.run.run({ untilStatement: k - 1 }), 'paused');
+  assert.equal(again.run.ran, 7);
+  assert.equal(again.run.statements, 7);
+  assert.deepEqual(again.run.state().position, { routine: 'main', line: 2, depth: 0 });
+  assert.equal(again.run.run({ untilStatement: k - 1 }), 'paused');   // already there: no-op
+  assert.equal(again.run.ran, 0);
+  const st = again.run.step();
+  assert.equal(st.status, 'faulted');
+  assert.equal(st.ran, 1);
+  assert.equal(again.run.run({ maxSteps: 3 }), 'faulted');
+  assert.equal(again.run.ran, 0);
+});
+
+test('UI: MemArray.driftAll gives every cell\'s drift in one pass, matching drift()', () => {
+  const r = machine('c = (1000.0 + 1.0) - 1000.0\nx[1] = c\nx[2] = 1.0 / 3.0\nx[3] = sqrt(-0.0)', { params: [VEC('x')], dims: { n: 4 }, inputs: { x: [0, 0, 0, 7] } });
+  const A = r.run.arrays.get('x');
+  const all = A.driftAll(3);
+  assert.equal(all.length, 4);
+  for (let i = 1; i <= 4; i++) {
+    const d = A.drift(i, 1, 3);
+    if (Number.isNaN(d)) assert.ok(Number.isNaN(all[i - 1])); else assert.equal(all[i - 1], d);
+  }
+  assert.equal(all[0], 1);                              // machine 0, shadow 1: no correct digits
+  assert.ok(all[1] > 0 && all[1] < 1e-2);
+  assert.equal(all[3], 0);
+  const L = machine('L[2, 1] = 1.0 / 3.0', { params: [MAT('L', 'inout', ['n', 'n'], { mask: 'lower' })], dims: { n: 2 } }).run.arrays.get('L');
+  assert.equal(L.driftAll(3)[1], 0);                    // the cell that does not exist
+});

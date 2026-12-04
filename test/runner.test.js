@@ -365,3 +365,21 @@ test('regression: check verdicts: tolerance 0 and invalid values are explicit', 
   }
   assert.equal(deck({ quantity: 2, tolerance: 4 }).error, 0.5);
 });
+
+test('UI: job.exports and job.reference are accepted and resolved', async () => {
+  const { jobExports, jobReference, libraryEntries } = await import('../src/engine/index.js');
+  const job = { ...TRIANGLE, id: 'tri-x', solutions: { intended: { sources: { backsolve: BACKSOLVE_GOOD }, expect: 'pass' } } };
+  assert.deepEqual(validateJob(job), []);
+  assert.deepEqual(jobExports(job), ['backsolve']);
+  assert.deepEqual(jobReference(job), { backsolve: BACKSOLVE_GOOD });
+  const withRef = { ...job, exports: ['backsolve'], reference: { backsolve: BACKSOLVE_BAD } };
+  assert.deepEqual(validateJob(withRef), []);
+  assert.deepEqual(jobReference(withRef), { backsolve: BACKSOLVE_BAD });
+  assert.equal(libraryEntries(withRef).backsolve.source, BACKSOLVE_BAD);
+  assert.equal(libraryEntries(withRef, { backsolve: 'x[1] = 0' }).backsolve.source, 'x[1] = 0');
+  assert.match(validateJob({ ...job, exports: ['nope'] })[0], /not one of the job's routines/);
+  assert.match(validateJob({ ...job, reference: { backsolve: 3 } })[0], /job.reference/);
+  // a requisitioned TRIANGLE: the reference stands in for the library routine
+  const res = runJob(ELIMINATE, { gauss: GAUSS_PIVOT }, { library: libraryEntries(job) });
+  assert.equal(res.passed, true);
+});
