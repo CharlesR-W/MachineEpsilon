@@ -35,23 +35,23 @@ const P = 7;                                       // Mark IV; 7 is the engine's
 export const chapter = { id: 'ch8', number: 8, title: 'Krylov', machine: 'Mark IV', precision: P,
   intro: `<p>Shown in the notes of the chapter's first job and on the job board.</p>` };
 
-export const basis = {
-  id: 'basis', chapter: 8, order: 1, title: 'BASIS',   // id: campaign-unique, PRNG seed, save key
+export const span = {
+  id: 'span', chapter: 8, order: 1, title: 'SPAN',     // id: campaign-unique, PRNG seed, save key
   // optional: true,                                // a ★ job, not required
   brief: card({ … }),                               // §2.1
   hints: [`<p>…</p>`, `<p>…</p>`, `<p>…</p>`],      // 2 or 3 memos, §2.3
   notes: { syntax: [ … ], tips: [ … ] },            // optional, §2.2
   precision: P, features: ['vector', 'acc'], library: ['inner', 'matvec'], dims: ['n', 'k'],
-  routines: [{ name: 'krylovbasis', params: [matrix('A', 'in'), matrix('Q', 'out', ['n', 'k'])], starter: '' }],
+  routines: [{ name: 'spanbasis', params: [matrix('A', 'in'), matrix('Q', 'out', ['n', 'k'])], starter: '' }],
   natives: { … },                                   // optional costed black boxes, API.md §2.6
   tests(rng) { return [ … ]; },                     // decks, §2.4
   check(test, mem, info) { return verdict(…); },    // §2.5
   limits: { cyclesPerTest: 40000 },
   par: { cycles: 0, size: 0, error: 0 },            // §3.2
-  reference: { krylovbasis: `# Bureau standard routine: …\n…` },   // §3.3
+  reference: { spanbasis: `# Bureau standard routine: …\n…` },   // §3.3
   solutions: { intended: …, naive: …, … },          // §3.1
 };
-export const jobs = [basis /* , … */];
+export const jobs = [span /* , … */];
 ```
 
 - Chapter fields `id number title machine precision intro` are required; each job's `precision`
@@ -90,7 +90,7 @@ field. Every value is an HTML string except `reference`.
 
 | Field | Req. | What it holds |
 |---|---|---|
-| `ret` | yes | The task, one sentence with symbols. Starts with **Set, Solve, Find, Write or Overwrite** (the only verbs the test accepts). Stands alone: the collapsed card shows only title, `ret` and `budget`, so never "as above" or "as in BAND". |
+| `ret` | yes | The task, one sentence with symbols. Starts with **Set, Solve, Find, Write or Overwrite** (the only verbs the test accepts). Stands alone: the folded card keeps only title, `ret`, `budget` and the acceptance rule, so never "as above" or "as in BAND". |
 | `given` | yes | Every array: shape, size limits, magnitude range of every number, what may be overwritten, what arrives holding old numbers ("write every entry"). The input family, stated exactly. |
 | `accept` | yes | The exact acceptance formula `check` computes. |
 | `acceptPlain` | yes (tests) | One plain sentence saying what `accept` means, in the words of the check's `label`. |
@@ -113,9 +113,9 @@ Keys `syntax` and `tips` only. `steps` exist only on the guided jobs 0.0, 0.2 an
 **Syntax box**, for every job that introduces syntax or a feature the player has not met:
 `html` is one or two sentences; `code` is plain text, 1–4 lines, never the job's answer, and
 must compile in the named routine (`routine`, default the first) with the job's parameters,
-features and library (tested). `manual` is one of `MANUAL_SECTION_IDS`: `intro numbers shadow
-sheet names arith arrays control builtins calls vector acc timing faults console scoring`. New
-ids are `'<jobId>:<name>'`. From 6.1 RELAX:
+features and library (tested). `manual` is one of `MANUAL_SECTION_IDS` (`src/ui/manual-sections.js`: `intro
+numbers shadow sheet names arith arrays control builtins calls vector acc timing faults console
+scoring bulletins`). New ids are `'<jobId>:<name>'`, unique across the campaign. From 6.1 RELAX:
 
 ```js
 { id: 'relax:apply', manual: 'calls',
@@ -127,7 +127,8 @@ your own routines.`,
 
 **Tips**: one-off analyst messages shown when a condition matches. Events, their fields and the
 fault kinds are in INTERFACES §2.2; `source` is a regex string matched against the player's
-code, every other field is compared with `===`. Ids are unique in the job and stable (saved).
+code, `count` is a minimum, every other field is compared with `===`. Ids are unique in the job
+and stable (saved). `checkPlayerText` (§6.2) requires a known `kind` on every `on: 'fault'` tip.
 
 ```js
 tips: [
@@ -154,10 +155,13 @@ number in a memo ("about 14 cycles per row") must be what the engine produces (�
   player can follow by hand beats a random 40×40. Random decks stop special-casing.
 - **Names** (ONBOARDING §6.5): lowercase words saying what is in the deck, ≤ 24 characters,
   unique in the job, not starting with a digit or a control word (`run return step for if while
-  fast reset verify`), none of the retired words `figure table sheet nought`. Random decks are
-  `random, n = 12`. In text, write deck names as `<em>deck name</em>` and use `<em>` for nothing
-  else: the tests treat every `<em>` as a deck name.
-- Every number on a deck loads exactly at the job's precision: build them with `round(x, P)`.
+  fast reset verify`), none of the retired words `figure(s) table(s) sheet nought(s)`. Random decks are
+  `random, n = 12` (`random, x = 1234` for scalar inputs). In text, write deck names as
+  `<em>deck name</em>` and use `<em>` for nothing else: the tests read `<em>` as a deck name.
+  `checkPlayerText` accepts in memos only decks of your own chapter, so do not emphasise another
+  chapter's deck.
+- Every number on a deck loads exactly at the job's precision: build them with `round(x, P)`,
+  and keep nonzero numbers between 10⁻³⁰⁰ and 10³⁰⁰ (smaller ones load as 0).
 - Include a deck whose outputs arrive holding old numbers (`inputs: { …, x: [9, 9, 9] }`), or a
   routine that only works on blank output passes here and breaks a later caller.
 - For each tempting half-repair (a fixed threshold, a guard for one special case, scaling by the
@@ -169,7 +173,8 @@ Return `verdict(quantity, tolerance, label, message?, { percent })` from `util.j
 "‹label› is ‹quantity›; allowed ‹tolerance›. ‹message›", so `label` is a noun phrase in the
 words of `acceptPlain`, never a formula: `'in the worst equation, the difference between the two
 sides, in % of that equation\'s size,'`. `percent: true` when the card states the limit in %.
-Keep `explain` at its default: from 0.4 on every message must carry the ERROR clause. Structural
+Keep `explain` at its default: from 0.4 on every numeric verdict's message must carry the ERROR
+clause, and `verdict()` adds it only when `tolerance > 0`, so never use a zero tolerance. Structural
 failures are `{ ok: false, label, message }` in the card's words ("x is not a permutation of 1 to
 n"). No e-notation; format numbers with `fmtMeasure`. `sizedError` handles an all-zero scale.
 
@@ -201,8 +206,10 @@ solutions: {
 
 - `intended` passes with ERROR ≤ 0.5 and uses at most 70 % of every cap: each deck's `cycleCap`
   (else `limits.cyclesPerTest`), `limits.cycles`, `limits.size`.
-- `naive` is what a player writes first. Where the job has a twist it fails on the named deck by
-  a clear margin: a fault, or ERROR ≥ 3 on that deck.
+- `naive` is what a player writes first. Where the job has a twist it fails on the named deck.
+- Every solution must compile. Every failing solution with `failsOn` (naive or not) must fail
+  that deck by a clear margin: a fault, or ERROR ≥ 3 there. A TIME or SIZE rejection of the
+  whole run does not count as failing a deck.
 - Alternatives: plausible other methods with their expected outcome. A sound alternative that
   passes is fine (DESIGN §7.7); force a lesson through the contract (what is returned, storage,
   budget), never an accuracy claim. Calibrate a budget meant to force an idea against a control
@@ -213,8 +220,8 @@ solutions: {
 ### 3.2 `par`
 
 `par` is the intended solution's `{ cycles, size, error }`: cycles and size exactly, error within
-5·10⁻⁴. Write zeros, run the suite, copy the figures from the failure message. The UI calls these
-the target figures. Changing a deck or the intended source changes par.
+5·10⁻⁴. Write zeros, run the suite, copy the figures from the failure message. The UI shows
+`cycles` and `size` as targets next to TIME and SIZE. Changing a deck or the intended source changes par.
 
 ### 3.3 The Bureau's stand-in (`job.reference`)
 
@@ -243,8 +250,10 @@ routine names; `exports: []` for none), `test/curriculum-bureau.test.js` checks:
 - Routines never allocate: scratch is a parameter. Design parameter lists for later callers.
 - The family on the card covers every later caller, and the owning job has decks at the
   extremes callers reach. Test it: `calls(jobId, routine)` in `test/helpers-ch04.js` returns the
-  arguments each deck of a caller hands the routine (see "RANK K hands rankone only plates
-  within its card" in `test/curriculum-ch07.test.js`).
+  arguments a caller hands the routine (see "RANK K hands rankone only plates within its card"
+  in `test/curriculum-ch07.test.js`). It records every stop at the routine's line 1, so it is
+  right only when line 1 is a plain statement: a comment there means no records, a loop header
+  one record per iteration. Ask the owner if your routine needs otherwise.
 - Composition: a job with a non-empty `library` must pass when a routine it reaches is replaced
   by another passing solution of its owner job. At least one routine it reaches needs such an
   alternative (a passing non-intended solution whose `sources` include it), or the test fails
@@ -259,8 +268,9 @@ a minimal reproduction; do not work round it with a private copy.
 
 **A new control (unlock id)**, by the owner or a designated UI agent, one change at a time: add
 `{ id, at: '<first job using it>', note: '<one sentence>' }` to `UNLOCKS` in `src/ui/unlocks.js`
-in campaign order (or `on:` with a new `UNLOCK_TRIGGERS` entry; `anchor` if the coach mark
-belongs elsewhere); put `data-ui="<id>"` on the control and `data-ui-gate="<id>"` on anything
+in campaign order (or `on:` with a new `UNLOCK_TRIGGERS` entry plus the UI code that calls
+`unlocksForTrigger()` when the condition first holds; `anchor` if the coach mark belongs
+elsewhere). No job may introduce more than three controls with notes (`test/unlocks.test.js`); put `data-ui="<id>"` on the control and `data-ui-gate="<id>"` on anything
 else it hides; extend `test/unlocks.test.js` and, if it should be asserted, the milestones in
 `scripts/ui-campaign-check.mjs`; record it in INTERFACES §3. Job data names an unlock id only as
 a step's `point`, and chapter agents write no steps.
@@ -299,7 +309,8 @@ Every other agent leaves `src/engine/` alone, even for a one-line fix.
 5. **Accept or reject each edit** for technical accuracy and STYLE.md; apply accepted ones by hand.
 6. **Tests green again**, then §7.
 
-Extract a chapter's player-facing text (for steps 3 and 4):
+Extract a chapter's main prose (for steps 3 and 4; also review by eye the deck names, any
+native `costText`, and the check messages from the runs below):
 
 ```sh
 node --input-type=module -e "
@@ -382,12 +393,12 @@ checked and found correct. Say "no findings" for a category rather than inventin
 | `src/engine/` with `API.md` and engine tests | owner, or the one memory-hierarchy agent (§4) |
 | `src/ui/`, `scripts/`, `index.html`, `styles/` | owner or a designated UI agent |
 | `src/jobs/card.js`, `util.js`, `library.js`; `docs/`; `DESIGN.md` | owner |
-| earlier chapters' files; `test/curriculum-bureau.test.js`, `test/curriculum-text.test.js`, `test/helpers*.js` | owner |
+| earlier chapters' files; `test/curriculum-bureau.test.js`, `test/curriculum-text.test.js`; the existing `test/helpers*.js` | owner |
 
 **Merge conflicts.** `index.js` keeps `chapters` and `jobs` on one line each, so any two chapter
 branches conflict there. Make exactly the three additions, in numeric order, and change nothing
 else (no reformatting). Same for `FAMILY`: one new line after its last entry line, as
-`id: [largest dimension, smallest nonzero size, largest size]`, e.g. `basis: [40, 1e-3, 1e3],`.
+`id: [largest dimension, smallest nonzero size, largest size]`, e.g. `span: [40, 1e-3, 1e3],`.
 Whoever merges keeps every chapter's lines, in numeric order.
 
 Your chapter test file starts from this, then adds one test per job that every deck lies in the
@@ -396,32 +407,54 @@ checks of §3.4:
 
 ```js
 import { test } from 'node:test';
-import { checkPlayerText } from './helpers-ch04.js';   // deck names, acceptPlain, notes keys,
-import { jobs as CH8 } from '../src/jobs/ch08-krylov.js';   // syntax compiles, tips, method names
+import assert from 'node:assert/strict';
+import { cardText } from '../src/jobs/card.js';
+import { checkPlayerText } from './helpers-ch04.js';
+import { jobs as CH8 } from '../src/jobs/ch08-krylov.js';
 const METHOD_NAMES = [/krylov/i, /arnoldi/i, /lanczos/i, /gmres/i, /minres/i];
+
+test('chapter 8: no method named in a title, card or early memo', () => {
+  for (const job of CH8) for (const re of METHOD_NAMES) {
+    assert.ok(!re.test(job.title) && !re.test(cardText(job.brief)), `${job.id}: title or card names ${re}`);
+    job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${job.id}: memo ${i + 1} names ${re}`));
+  }
+});
+// deck names, acceptPlain, notes keys, syntax compiles, tip fault kinds, method names in syntax and tips
 test('chapter 8: player text', () => checkPlayerText(CH8, METHOD_NAMES));
 ```
 
-The shared suites enforce §1–3 campaign-wide: `test/curriculum.test.js` (index, decks, families,
-solutions, par and margins, composition), `test/curriculum-bureau.test.js` (§3.3) and
-`test/curriculum-text.test.js` (syntax, deck names in text, `ret` verbs, check messages). When
-one fails, read the assertion there before changing anything. `checkPlayerText` is stricter
-than `curriculum-text.test.js`: it allows `<em>` only around deck names.
+Routine names appear on the card, so none may match your `METHOD_NAMES`.
+
+The shared suites check much of §1–3 campaign-wide: `test/curriculum.test.js` (index, decks,
+families, solutions, par and margins, composition), `test/curriculum-bureau.test.js` (§3.3),
+`test/curriculum-text.test.js` (syntax compiles, deck names in text, `ret` verbs, check
+messages). They do not check that syntax ids are unique across the campaign or that tip
+conditions use real events and fields (INTERFACES §2.7); the Chapter 0–1 test does
+(`test/curriculum-ch00-ch01.test.js`, "notes follow INTERFACES §2"), so copy those checks for
+your jobs. When a test fails, read its assertion before changing anything.
 
 ## 7. Definition of done
 
 - [ ] `npm test` passes in your worktree, rebased on the current `rework-onboarding`.
-- [ ] `npm run ui-check` passes (about 2.5 minutes). It includes `scripts/ui-campaign-check.mjs`,
-      which plays the whole campaign in headless Chromium with every intended solution, yours included.
-- [ ] Screenshots of one of your jobs, accepted, at 1366×768 and 900×420, looked at by you
-      (card readable, task line visible, memory drawn, nothing overlapping):
+- [ ] The four UI checks pass (about 2.5 minutes; `npm run ui-check` runs the same scripts but
+      rewrites the owner's screenshots in `docs/rework/ui-shots/`, so give each a scratch
+      directory instead). `ui-campaign-check.mjs` plays the whole campaign in headless Chromium
+      with every intended solution, yours included:
+      `D=<scratch dir>; node scripts/ui-check.mjs $D && node scripts/ui-fixture-check.mjs $D &&
+      node scripts/ui-campaign-check.mjs && node scripts/ui-layout-check.mjs $D`
+- [ ] Screenshots of one of your jobs after an accepted run, at 1366×768 and 900×420, looked at
+      by you (card readable, task line visible, memory drawn, nothing overlapping). FAST (F6)
+      checks without animation; at 900×420 the card opens as a drawer over the program:
 
   ```sh
   node --input-type=module -e "
   import { start } from './scripts/ui-lib.mjs';
   const t = await start({ outDir: '<scratch dir>' });
   await t.open('#board'); await t.job('<job id>'); await t.solve();
-  await t.page.click('[data-ui=run]'); await t.idle();
+  await t.page.keyboard.press('F6'); await t.idle(180000);
+  t.ok((await t.status()).text.startsWith('Accepted'), 'accepted');
+  await t.shot('<job id>-accepted-1366x768', { width: 1366, height: 768 });
+  await t.page.getByRole('button', { name: 'Back to the program' }).click();
   await t.shot('<job id>-1366x768', { width: 1366, height: 768 });
   await t.shot('<job id>-900x420', { width: 900, height: 420 });
   await t.done();"
