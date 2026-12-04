@@ -1,0 +1,113 @@
+four joints              n   4 nz 14 kappa 7.3e+1 float64 shift 0.008 f64 iters: cg 4 shifted IC 4
+truss 1                  n 112 nz 1280 kappa 3.6e+4 float64 shift 0.002 f64 iters: cg 143 shifted IC 22
+truss 2                  n 112 nz 1360 kappa 1.4e+4 float64 shift 0.008 f64 iters: cg 125 shifted IC 18
+truss 3                  n 112 nz 1408 kappa 2.4e+4 float64 shift 0.016 f64 iters: cg 120 shifted IC 21
+truss 4 (factor exists)  n 112 nz 1280 kappa 3.9e+4 float64 shift 0 f64 iters: cg 137 shifted IC 15
+truss 5                  n 112 nz 1384 kappa 2.2e+4 float64 shift 0.008 f64 iters: cg 129 shifted IC 29
+wide truss 6 x 14        n 156 nz 1800 kappa 2.3e+5 float64 shift 0 f64 iters: cg 384 shifted IC 37
+rounded exact solution four joints              true |r|/|b| 1.58e-5 balance 8.10e-7
+rounded exact solution truss 1                  true |r|/|b| 5.20e-4 balance 1.33e-6
+rounded exact solution truss 2                  true |r|/|b| 9.40e-5 balance 4.12e-7
+rounded exact solution truss 3                  true |r|/|b| 9.88e-5 balance 7.27e-7
+rounded exact solution truss 4 (factor exists)  true |r|/|b| 9.09e-4 balance 3.34e-7
+rounded exact solution truss 5                  true |r|/|b| 6.54e-4 balance 9.74e-7
+rounded exact solution wide truss 6 x 14        true |r|/|b| 5.11e-3 balance 9.20e-7
+
+own factor, shift on breakdown (intended): passed false 
+   four joints              ok false cycles       845 steps 1586 per unknown    211 true |r|/|b| 1.68e-3 balance 1.37e-4 unit 1.68e-3 
+   truss 1                  ok false cycles    194778 steps 279003 per unknown   1739 true |r|/|b| 4.17e-3 balance 1.22e-4 unit 3.89e-3 
+   truss 2                  ok false cycles    153395 steps 334124 per unknown   1370 true |r|/|b| 4.58e-3 balance 1.14e-4 unit 3.07e-3 
+   truss 3                  ok false cycles    176806 steps 304853 per unknown   1579 true |r|/|b| 6.97e-3 balance 2.76e-4 unit 4.70e-3 
+   truss 4 (factor exists)  ok false cycles     82245 steps 111395 per unknown    734 true |r|/|b| 7.82e-3 balance 9.41e-6 unit 4.21e-3 
+   truss 5                  ok false cycles    293013 steps 361117 per unknown   2616 true |r|/|b| 6.08e-3 balance 2.83e-5 unit 3.27e-3 
+   wide truss 6 x 14        ok false cycles    365700 steps 395912 per unknown   2344 true |r|/|b| 3.73e-2 balance 1.67e-5 unit 1.25e-2 
+
+factor once, no shift: passed false 
+   four joints              ok false cycles        99 steps 263 per unknown     25 true |r|/|b| NaN balance 1.37e-4 unit 1.68e-3 division by zero: 0.197194 / 0
+   truss 1                  ok false cycles      7963 steps 37923 per unknown     71 true |r|/|b| NaN balance 1.22e-4 unit 3.89e-3 division by zero: -2.02132 / 0
+   truss 2                  ok false cycles      9354 steps 46568 per unknown     84 true |r|/|b| NaN balance 1.14e-4 unit 3.07e-3 division by zero: 1.18753 / 0
+   truss 3                  ok false cycles      4866 steps 23743 per unknown     43 true |r|/|b| NaN balance 2.76e-4 unit 4.70e-3 division by zero: -0.349555 / 0
+   truss 4 (factor exists)  ok false cycles     82245 steps 111393 per unknown    734 true |r|/|b| 7.82e-3 balance 9.41e-6 unit 4.21e-3 
+   truss 5                  ok false cycles      2979 steps 13395 per unknown     27 true |r|/|b| NaN balance 2.83e-5 unit 3.27e-3 division by zero: -3.71283 / 0
+   wide truss 6 x 14        ok false cycles    365700 steps 395910 per unknown   2344 true |r|/|b| 3.73e-2 balance 1.67e-5 unit 1.25e-2 
+
+tiny pivot on breakdown: passed false 
+   four joints              ok true  cycles      1099 steps 1209 per unknown    275 true |r|/|b| 2.59e-4 balance 2.39e-5 unit 2.59e-4 
+   truss 1                  ok false cycles      6909 steps 39476 per unknown     62 true |r|/|b| NaN balance 1.22e-4 unit 3.89e-3 overflow: the size of the result rounds 
+   truss 2                  ok false cycles  22400392 steps 21447807 per unknown 200004 true |r|/|b| 1.11e+0 balance 2.09e-1 unit 1.01e+0 
+   truss 3                  ok false cycles      5176 steps 31275 per unknown     46 true |r|/|b| NaN balance 2.76e-4 unit 4.70e-3 overflow: the size of the result rounds 
+   truss 4 (factor exists)  ok false cycles     82245 steps 111393 per unknown    734 true |r|/|b| 7.82e-3 balance 9.41e-6 unit 4.21e-3 
+   truss 5                  ok false cycles      3749 steps 22002 per unknown     33 true |r|/|b| NaN balance 2.83e-5 unit 3.27e-3 overflow: the size of the result rounds 
+   wide truss 6 x 14        ok false cycles    365700 steps 395910 per unknown   2344 true |r|/|b| 3.73e-2 balance 1.67e-5 unit 1.25e-2 
+
+original diagonal on breakdown: passed false 
+   four joints              ok true  cycles       693 steps 822 per unknown    173 true |r|/|b| 1.96e-5 balance 9.26e-7 unit 1.96e-5 
+   truss 1                  ok false cycles    175104 steps 199979 per unknown   1563 true |r|/|b| 4.79e-3 balance 1.08e-4 unit 3.53e-3 
+   truss 2                  ok false cycles    138486 steps 170182 per unknown   1236 true |r|/|b| 5.33e-3 balance 1.70e-4 unit 4.50e-3 
+   truss 3                  ok false cycles    126920 steps 161284 per unknown   1133 true |r|/|b| 9.18e-3 balance 3.04e-4 unit 6.18e-3 
+   truss 4 (factor exists)  ok false cycles     82245 steps 111393 per unknown    734 true |r|/|b| 7.82e-3 balance 9.41e-6 unit 4.21e-3 
+   truss 5                  ok false cycles    661929 steps 671823 per unknown   5910 true |r|/|b| 9.95e-3 balance 2.58e-5 unit 4.08e-3 
+   wide truss 6 x 14        ok false cycles    365700 steps 395910 per unknown   2344 true |r|/|b| 3.73e-2 balance 1.67e-5 unit 1.25e-2 
+
+always shift 0.1: passed false 
+   four joints              ok true  cycles       693 steps 821 per unknown    173 true |r|/|b| 6.05e-5 balance 3.07e-6 unit 6.05e-5 
+   truss 1                  ok false cycles    225105 steps 247669 per unknown   2010 true |r|/|b| 9.23e-3 balance 3.70e-5 unit 3.57e-3 
+   truss 2                  ok false cycles    168338 steps 198712 per unknown   1503 true |r|/|b| 3.58e-3 balance 7.89e-5 unit 2.16e-3 
+   truss 3                  ok false cycles    226435 steps 256507 per unknown   2022 true |r|/|b| 5.86e-3 balance 1.18e-4 unit 2.93e-3 
+   truss 4 (factor exists)  ok false cycles    167961 steps 193149 per unknown   1500 true |r|/|b| 9.10e-3 balance 7.33e-6 unit 4.56e-3 
+   truss 5                  ok false cycles    200830 steps 230848 per unknown   1793 true |r|/|b| 7.32e-3 balance 2.82e-5 unit 3.35e-3 
+   wide truss 6 x 14        ok false cycles    636105 steps 653841 per unknown   4078 true |r|/|b| 3.56e-2 balance 9.30e-6 unit 1.24e-2 
+
+always shift 0.01: passed false 
+   four joints              ok false cycles       558 steps 692 per unknown    140 true |r|/|b| 1.74e-3 balance 8.70e-5 unit 1.74e-3 
+   truss 1                  ok false cycles    146532 steps 172726 per unknown   1308 true |r|/|b| 7.78e-3 balance 9.09e-5 unit 4.42e-3 
+   truss 2                  ok false cycles    116097 steps 148781 per unknown   1037 true |r|/|b| 5.84e-3 balance 1.29e-4 unit 3.55e-3 
+   truss 3                  ok false cycles      5009 steps 24497 per unknown     45 true |r|/|b| NaN balance 1.18e-4 unit 2.93e-3 division by zero: -0.994419 / 0
+   truss 4 (factor exists)  ok false cycles     96531 steps 125019 per unknown    862 true |r|/|b| 9.27e-3 balance 1.11e-5 unit 5.60e-3 
+   truss 5                  ok false cycles    200830 steps 230848 per unknown   1793 true |r|/|b| 9.88e-3 balance 2.25e-5 unit 4.14e-3 
+   wide truss 6 x 14        ok false cycles    375715 steps 405463 per unknown   2408 true |r|/|b| 4.30e-2 balance 5.04e-6 unit 1.35e-2 
+
+always shift 0.03: passed false 
+   four joints              ok false cycles       558 steps 692 per unknown    140 true |r|/|b| 3.61e-3 balance 1.79e-4 unit 3.61e-3 
+   truss 1                  ok false cycles    167961 steps 193165 per unknown   1500 true |r|/|b| 5.54e-3 balance 4.66e-5 unit 2.80e-3 
+   truss 2                  ok false cycles    116097 steps 148781 per unknown   1037 true |r|/|b| 6.35e-3 balance 1.51e-4 unit 4.69e-3 
+   truss 3                  ok false cycles    157540 steps 190582 per unknown   1407 true |r|/|b| 4.97e-3 balance 1.42e-4 unit 3.03e-3 
+   truss 4 (factor exists)  ok false cycles    117960 steps 145458 per unknown   1053 true |r|/|b| 7.86e-3 balance 8.74e-6 unit 4.02e-3 
+   truss 5                  ok false cycles    163035 steps 194703 per unknown   1456 true |r|/|b| 4.48e-3 balance 1.07e-5 unit 1.76e-3 
+   wide truss 6 x 14        ok false cycles    455835 steps 481887 per unknown   2922 true |r|/|b| 4.19e-2 balance 9.01e-6 unit 1.39e-2 
+
+symmetric Gauss-Seidel helper: passed false 
+   four joints              ok true  cycles       588 steps 673 per unknown    147 true |r|/|b| 4.56e-5 balance 2.26e-6 unit 4.56e-5 
+   truss 1                  ok false cycles    383691 steps 396395 per unknown   3426 true |r|/|b| 9.61e-3 balance 6.45e-5 unit 4.39e-3 
+   truss 2                  ok false cycles    371119 steps 389711 per unknown   3314 true |r|/|b| 6.48e-3 balance 4.44e-5 unit 3.16e-3 
+   truss 3                  ok false cycles    434304 steps 452642 per unknown   3878 true |r|/|b| 3.42e-3 balance 7.49e-5 unit 1.62e-3 
+   truss 4 (factor exists)  ok false cycles    355119 steps 368983 per unknown   3171 true |r|/|b| 8.39e-3 balance 9.64e-6 unit 4.57e-3 
+   truss 5                  ok false cycles    353242 steps 373836 per unknown   3154 true |r|/|b| 7.40e-3 balance 2.54e-5 unit 3.71e-3 
+   wide truss 6 x 14        ok false cycles   1118857 steps 1110439 per unknown   7172 true |r|/|b| 3.99e-2 balance 8.06e-6 unit 1.40e-2 
+
+Jacobi (mislabelled: diagonal of a modified factor): passed false 
+   four joints              ok true  cycles       533 steps 612 per unknown    133 true |r|/|b| 7.73e-5 balance 3.67e-6 unit 7.73e-5 
+   truss 1                  ok false cycles   1300262 steps 1171817 per unknown  11609 true |r|/|b| 1.53e-2 balance 8.73e-5 unit 5.70e-3 
+   truss 2                  ok false cycles    930352 steps 856788 per unknown   8307 true |r|/|b| 9.64e-3 balance 1.47e-4 unit 5.54e-3 
+   truss 3                  ok false cycles   1252368 steps 1145228 per unknown  11182 true |r|/|b| 7.62e-3 balance 1.01e-4 unit 3.99e-3 
+   truss 4 (factor exists)  ok false cycles    902343 steps 823365 per unknown   8057 true |r|/|b| 9.00e-3 balance 9.55e-6 unit 5.42e-3 
+   truss 5                  ok false cycles    874590 steps 809778 per unknown   7809 true |r|/|b| 1.15e-2 balance 6.33e-5 unit 5.81e-3 
+   wide truss 6 x 14        ok false cycles   5256461 steps 4652239 per unknown  33695 true |r|/|b| 1.43e-1 balance 2.31e-5 unit 4.56e-2 
+
+true Jacobi (divide by A[i,i]): passed false 
+   four joints              ok true  cycles       435 steps 550 per unknown    109 true |r|/|b| 1.18e-4 balance 5.35e-6 unit 1.18e-4 
+   truss 1                  ok false cycles    541635 steps 820366 per unknown   4836 true |r|/|b| 7.88e-3 balance 4.37e-5 unit 3.65e-3 
+   truss 2                  ok false cycles    457538 steps 701345 per unknown   4085 true |r|/|b| 7.52e-3 balance 6.98e-5 unit 3.78e-3 
+   truss 3                  ok false cycles    596454 steps 919605 per unknown   5325 true |r|/|b| 8.91e-3 balance 1.22e-4 unit 4.04e-3 
+   truss 4 (factor exists)  ok false cycles    467532 steps 708387 per unknown   4174 true |r|/|b| 9.68e-3 balance 7.38e-6 unit 4.20e-3 
+   truss 5                  ok false cycles    480654 steps 739101 per unknown   4292 true |r|/|b| 1.01e-2 balance 4.55e-5 unit 4.32e-3 
+   wide truss 6 x 14        ok false cycles   1649369 steps 2499544 per unknown  10573 true |r|/|b| 8.50e-2 balance 1.25e-5 unit 2.86e-2 
+
+plain CG: passed false 
+   four joints              ok true  cycles       355 steps 370 per unknown     89 true |r|/|b| 5.77e-5 balance 2.63e-6 unit 5.77e-5 
+   truss 1                  ok false cycles    673363 steps 654910 per unknown   6012 true |r|/|b| 8.60e-3 balance 1.18e-4 unit 5.77e-3 
+   truss 2                  ok false cycles    489191 steps 476354 per unknown   4368 true |r|/|b| 8.23e-3 balance 3.02e-4 unit 7.30e-3 
+   truss 3                  ok false cycles    554882 steps 540641 per unknown   4954 true |r|/|b| 9.07e-3 balance 6.66e-4 unit 9.27e-3 
+   truss 4 (factor exists)  ok false cycles    630342 steps 613077 per unknown   5628 true |r|/|b| 1.21e-2 balance 5.93e-5 unit 9.92e-3 
+   truss 5                  ok false cycles    544379 steps 530246 per unknown   4861 true |r|/|b| 9.34e-3 balance 7.60e-5 unit 6.37e-3 
+   wide truss 6 x 14        ok false cycles   2417174 steps 2350309 per unknown  15495 true |r|/|b| 9.06e-2 balance 1.21e-5 unit 2.78e-2 
