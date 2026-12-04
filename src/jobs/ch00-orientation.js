@@ -174,6 +174,15 @@ only when n = 4. Use a loop up to <code>n</code>.` },
   },
   limits: { cyclesPerTest: 1e4 },
   par: { cycles: 61, size: 3, error: 0.096 },
+  reference: { total: `# Bureau standard routine: adds the column down, then up again as a check, and enters the mean of the two footings
+s = 0
+for i = 1 to n
+  s = s + v[i]
+t = 0
+for i = n downto 1
+  t = t + v[i]
+s = (s + t) * 0.5
+` },
   solutions: {
     intended: { sources: { total: `s = 0\nfor i = 1 to n\n  s = s + v[i]\n` }, expect: 'pass' },
     'no start value': { sources: { total: `for i = 1 to n\n  s = s + v[i]\n` }, expect: 'fail', failsOn: 'the numbers 1 to 4' },
@@ -265,6 +274,12 @@ the exact result, then the 3-digit number that was stored.`,
   },
   limits: { cyclesPerTest: 1e4 },
   par: { cycles: 88, size: 3, error: 0.139 },
+  reference: { inner: `# Bureau standard routine: tests each quantity and each price for zero before multiplying
+s = 0
+for i = 1 to n
+  if x[i] != 0 and y[i] != 0
+    s = s + x[i] * y[i]
+` },
   solutions: {
     intended: { sources: { inner: `s = 0\nfor i = 1 to n\n  s = s + x[i] * y[i]\n` }, expect: 'pass' },
     'first term then the rest': { sources: { inner: `s = x[1] * y[1]\nfor i = 2 to n\n  s += x[i] * y[i]\n` }, expect: 'pass' },
@@ -353,6 +368,14 @@ arrays: every array you may use is shown in memory. `,
   },
   limits: { cyclesPerTest: 1e4 },
   par: { cycles: 146, size: 5, error: 0.301 },
+  reference: { matvec: `# Bureau standard routine: tests every entry of A for zero before multiplying, as for a sparse table
+for i = 1 to m
+  s = 0
+  for j = 1 to n
+    if A[i,j] != 0
+      s = s + A[i,j] * x[j]
+  y[i] = s
+` },
   solutions: {
     intended: { sources: { matvec: `for i = 1 to m\n  s = 0\n  for j = 1 to n\n    s = s + A[i,j] * x[j]\n  y[i] = s\n` }, expect: 'pass' },
     'accumulates into y': { sources: { matvec: `for i = 1 to m\n  for j = 1 to n\n    y[i] = y[i] + A[i,j] * x[j]\n` }, expect: 'fail', failsOn: 'old numbers in y' },
@@ -449,6 +472,13 @@ memory to DRIFT, and STEP through <code>e = sqrt(x * x + 1) - x</code>.` },
   },
   limits: { cyclesPerTest: 1e3 },
   par: { cycles: 165, size: 1, error: 0.101 },
+  reference: { excess: `# Bureau standard routine: takes x outside the square root when x > 1, against overflow of x * x
+if x > 1
+  t = 1 / x
+  e = 1 / (x * sqrt(1 + t * t) + x)
+else
+  e = 1 / (sqrt(x * x + 1) + x)
+` },
   solutions: {
     intended: { sources: { excess: `e = 1 / (sqrt(x * x + 1) + x)\n` }, expect: 'pass' },
     naive: { sources: { excess: `e = sqrt(x * x + 1) - x\n` }, expect: 'fail', failsOn: 'x = 40' },
@@ -554,6 +584,19 @@ loop can do at most 6 cycles of arithmetic per entry.` },
   },
   limits: {},
   par: { cycles: 4088, size: 7, error: 0.273 },
+  reference: { ledger: `# Bureau standard routine: carries a correction as Accounts do, skips blank lines, and forms each correction from the larger term
+s = 0
+c = 0
+for i = 1 to n
+  if v[i] != 0
+    y = v[i] - c
+    t = s + y
+    if abs(s) >= abs(y)
+      c = (t - s) - y
+    else
+      c = (t - y) - s
+    s = t
+` },
   solutions: {
     intended: { sources: { ledger: `s = 0\nc = 0\nfor i = 1 to n\n  y = v[i] - c\n  t = s + y\n  c = (t - s) - y\n  s = t\n` }, expect: 'pass' },
     naive: { sources: { ledger: `s = 0\nfor i = 1 to n\n  s = s + v[i]\n` }, expect: 'fail', failsOn: 'pence after pounds' },
