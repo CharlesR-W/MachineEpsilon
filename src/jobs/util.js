@@ -68,11 +68,11 @@ export function fmtMeasure(x, sig = 2) {
 
 /**
  * The clause that ties a deck's measure to the ERROR figure (ERROR = measure ÷ allowed; the
- * figure on the result panel is the largest over all decks). `q` and `t` are as displayed.
+ * figure on the result panel is the largest over all decks).
  */
-function errorClause(q, t, error) {
+function errorClause(error) {
   const ratio = error > 1 && Number(error.toPrecision(2)) <= 1 ? 'more than 1' : fmtMeasure(error);
-  const what = t === 1 ? `ERROR for this deck is the same number, ${ratio}` : `ERROR for this deck is ${fmtMeasure(q)} ÷ ${fmtMeasure(t)} = ${ratio}`;
+  const what = `ERROR for this deck (the measure ÷ the allowed amount) is ${ratio}`;
   return error <= 1 ? `${what}; the ERROR figure is the largest over all decks` : `${what}; 1 or less passes`;
 }
 
@@ -94,7 +94,7 @@ export function verdict(quantity, tolerance, label, message = '', { percent = fa
   const out = { quantity: quantity * k, tolerance: tolerance * k, label, message };
   if (tolerance > 0) {
     out.error = quantity / tolerance;
-    if (explain) out.message = [message, errorClause(out.quantity, out.tolerance, out.error)].filter(Boolean).join('. ');
+    if (explain) out.message = [message, errorClause(out.error)].filter(Boolean).join('. ');
   }
   return out;
 }

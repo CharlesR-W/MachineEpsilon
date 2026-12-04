@@ -239,7 +239,7 @@ r[i] = acc                  ${c('rounded to p digits here')}</pre>
   { id: 'scoring', title: '15. Scores, slots, hints and the Menu', html: `
 <h3>Scores</h3>
 <table><tr><th>figure</th><th>meaning</th></tr>
-<tr><td>ERROR</td><td>the job's acceptance measure on the worst deck, divided by what the card allows. 1 or less passes. Hover over a deck in the deck list, or read the result panel, to see one deck's measure and its ERROR, for example “… is 0.47; allowed 2. ERROR for this deck is 0.47 ÷ 2 = 0.23”.</td></tr>
+<tr><td>ERROR</td><td>the job's acceptance measure on the worst deck, divided by what the card allows. 1 or less passes. Hover over a deck in the deck list, or read the result panel, to see one deck's measure and its ERROR, for example “… is 0.47; allowed 2. ERROR for this deck (the measure ÷ the allowed amount) is 0.23”.</td></tr>
 <tr><td>TIME</td><td>cycles over all decks, library calls included (section 12)</td></tr>
 <tr><td>SIZE</td><td>statements in your own routines (section 3)</td></tr></table>
 <p>ERROR is shown to 2 significant digits. A value above 1 that would round to 1.0 is shown as “&gt; 1”. A deck that faults shows the fault instead of an ERROR figure. Most jobs set no limit on TIME or SIZE. The result panel shows the Bureau's own figures for comparison, and a limit column when the job has a limit.</p>
