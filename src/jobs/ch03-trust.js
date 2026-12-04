@@ -406,7 +406,7 @@ for a second test after an <code>if</code>.`,
   limits: { cyclesPerTest: 2e4 },
   par: { cycles: 2284, size: 17, error: 0.336 },
   reference: {
-    refine: `# Bureau standard routine: always makes four corrections, needed or not
+    refine: `# Bureau standard routine: makes four corrections, needed or not, stopping early only when the residual is exactly zero
 for i = 1 to n
   F[i, :] = A[i, :]
 factor(F, p)
