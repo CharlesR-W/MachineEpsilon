@@ -62,11 +62,12 @@ const TRIANGLE = {
   par: { cycles: 150, size: 5, error: 0.1 },   // shown by the UI; not used by the engine
 };
 
-const source = `for i = n downto 1
-  s = b[i]
-  for j = i+1 to n
-    s = s - U[i,j] * x[j]
-  x[i] = s / U[i,i]
+// The routine's body only: the UI shows the generated line `def backsolve(U, b, x):` above it (§6.10).
+const source = `for i in range(n - 1, -1, -1):
+    s = b[i]
+    for j in range(i + 1, n):
+        s -= U[i, j] * x[j]
+    x[i] = s / U[i, i]
 `;
 
 // Synchronous: compile, run every deck, aggregate (what Verify produces).
@@ -83,7 +84,7 @@ if (!session.ok) console.log(session.errors);    // LangError list: {routine, li
 const run = session.startDeck(0);                // paused at the first statement
 run.step();                                      // one statement
 run.state();                                     // position, cycles, reads/writes, tape, …
-run.execImmediate('U[1,1] * 2');                 // the immediate line
+run.execImmediate('U[0, 0] * 2');                // the immediate line
 run.run({ ms: 8 });                              // a time slice; repeat until run.finished
 run.result;                                      // the deck's verdict once finished
 ```
@@ -105,6 +106,7 @@ A job is a plain object. Fields the engine reads (others, such as `title`, `brie
 | `disabled` | string[] | built-in functions disabled in this job, e.g. `['sqrt']`. Applies to library code called from this job too |
 | `library` | string[] | library routine names this job's routines may call |
 | `dims` | string[] | dimension names decks provide; usable as read-only ints in the job's routines even when no array shape mentions them |
+| `dimText` | `{name: string}` | optional; how the signature line describes a job dimension that no array shape fixes, e.g. `{ m: 'cells along a side of the plate' }` gives `m = cells along a side of the plate` (§6.10). Without it the line says `m given` |
 | `routines` | Routine[] | the routines the player writes (one editor tab each); `routines[0]` is what the default driver calls |
 | `memory` | Decl[] | optional explicit job memory; default is the union of all routines' params by name |
 | `natives` | `{name: Native}` | JS black-box routines, callable from the player's code |
@@ -129,13 +131,13 @@ A job is a plain object. Fields the engine reads (others, such as `title`, `brie
 | `kind` | `'matrix'`, `'vector'`, `'scalar'` | required |
 | `type` | `'real'`, `'int'` | `'real'` |
 | `shape` | matrix: 2 entries, vector: 1, scalar: none. Each entry is an integer, a dimension name `'n'`, or `'n+k'` / `'n-k'` | — |
-| `mode` | `'in'` read-only (arrays) / by value (scalars); `'out'`; `'inout'`; `'scratch'` (arrays only; same as `inout`, documents intent) | `'inout'` in `memory`, required in params |
+| `mode` | `'in'` read-only (arrays) / by value (scalars); `'out'` (for a scalar: a result, §6.1); `'inout'` (arrays and memory scalars only); `'scratch'` (arrays only; same as `inout`, documents intent) | `'inout'` in `memory`, required in params |
 | `mask` | `'lower'` (only i ≥ j exists) or `'upper'` (only i ≤ j); matrices only | none |
 
 - **Arrays** bind by reference. `in` arrays are read-only inside the routine (static error to assign, runtime fault through any other path). Passing a read-only array to an `out`/`inout`/`scratch` parameter is an error.
 - **`in` scalars** are copied in. An `int` parameter given a real faults; a `real` parameter given an int converts it (rounded to p, free).
-- **`out` scalars** start with no value inside the routine; the caller must pass a plain variable name; on return the value is written back (converted to the declared type; a real into an `int` parameter faults). Returning without assigning an `out` scalar faults.
-- **`inout` scalars** are copied in and written back.
+- **`out` scalars** are the routine's **results** (§6.1, §6.9). In the order code they are not parameters or variables: the routine hands them back with `return s`, and a caller receives them as `s = inner(x, y)`. A real returned into an `int` result faults `type`; an int returned into a real one is converted. A routine with results that reaches the end of its body without `return` faults `unassigned`. A driver's `ctx.call` stores them in memory scalars (§2.5).
+- **`inout` scalars** exist only in job memory (`job.memory`). A routine or native parameter cannot be an `inout` scalar (`validateJob` reports it): write an `in` scalar plus an `out` scalar of another name.
 - **`int` vectors** hold permutations and counters (integers within ±10⁹).
 - **Masks** on a job memory array mean the other triangle does not exist at all: touching it faults, `mem` shows it as 0. A mask on a routine parameter restricts that routine's view the same way, whatever was passed.
 - **Dimensions**: a routine's dimension names are the names used in its params' shapes plus its job's `dims`. Names in shapes are bound at each call from the actual argument shapes (`'n-1'` binds `n` to length+1); any others take the running deck's value (`test.dims`), and a call faults if the deck lacks it. They are read-only ints inside the routine. Inconsistent shapes fault ("shape mismatch").
@@ -147,7 +149,7 @@ A job is a plain object. Fields the engine reads (others, such as `title`, `brie
 { name: 'solve', params: [/* Decl */], starter: '' }
 ```
 
-The player's source for a routine is its body only (the signature is the job's). Sources are passed as `{ routineName: text }`; a missing source falls back to `starter`, then to the empty body.
+The player's source for a routine is its body only (the signature is the job's; the UI shows it as a generated `def` line above the editor, from `signature(job, name)`, §6.10). Line 1 is the body's first line. Sources are passed as `{ routineName: text }`; a missing source falls back to `starter` (order code, written like any body), then to the empty body. Routine names may not be built-in function names, keywords or `acc` (§6.1).
 
 ### 2.3 Decks (`tests(rng)`)
 
@@ -164,7 +166,7 @@ The player's source for a routine is its body only (the signature is the job's).
 }
 ```
 
-Input values: matrices as arrays of rows, vectors as arrays, scalars as single values. Each real is a JS number or a decimal string, **read as decimal text** (a number through its shortest round-trip form, so `0.155` means 0.155) and correctly rounded to p digits, ties to even. Its shadow starts equal to the rounded value. Int inputs must be integers within ±10⁹. Masked-out cells are ignored. Inputs not given are zero (arrays) or unset (scalars). An unknown input name or a malformed shape throws an `Error` (an authoring bug); an input above 9.99…×10³⁰⁰ faults the deck (`overflow`); one below 10⁻³⁰⁰ loads as 0.
+Input values: matrices as arrays of rows, vectors as arrays, scalars as single values. Each real is a JS number or a decimal string, **read as decimal text** (a number through its shortest round-trip form, so `0.155` means 0.155) and correctly rounded to p digits, ties to even. Its shadow starts equal to the rounded value. Int inputs must be integers within ±10⁹; index data in them (permutations, index lists) is 0-based (§6.16). Masked-out cells are ignored. Inputs not given are zero (arrays) or unset (scalars). An unknown input name or a malformed shape throws an `Error` (an authoring bug); an input above 9.99…×10³⁰⁰ faults the deck (`overflow`); one below 10⁻³⁰⁰ loads as 0.
 
 The PRNG is seeded with `job.seed ?? job.id`, so decks are identical on every run and machine.
 
@@ -207,11 +209,11 @@ A custom driver is a generator method `*driver(ctx, test)` and must call routine
 | `ctx.test`, `ctx.p`, `ctx.dims` | the deck, the precision, the deck's dims |
 | `ctx.cycles`, `ctx.steps` | read-only: the scored cycles and the steps used so far in this deck (the same counts the `DeckResult` reports; the immediate line adds none) |
 | `ctx.fail(message)` | end the deck now as **failed** with this message (not a fault; `check` is not run). It throws, so nothing after it in the driver runs. |
-| `yield* ctx.call(name, bindings?)` | call a job routine, a routine in `job.library`, or a native. `bindings` maps param name → memory name (string), a `ctx.view(...)`, or for `in` scalars a number/string (rounded like an input). Unbound params use the memory item of the same name. `out` scalars must bind to memory scalars. |
+| `yield* ctx.call(name, bindings?)` | call a job routine, a routine in `job.library`, or a native. `bindings` maps param name → memory name (string), a `ctx.view(...)`, or for `in` scalars a number/string (rounded like an input). Unbound params use the memory item of the same name. `out` scalars (the routine's results) must bind to memory scalars; they are stored there when the routine returns (§6.9). |
 | `ctx.load(name, values)` | load values into a memory array/scalar, rounded like inputs (the shadow restarts at the rounded value) |
 | `ctx.read(name)` | plain copy of a memory array (machine values as doubles) or scalar |
 | `ctx.array(name)` | the `MemArray` inspector |
-| `ctx.view(name, rows?, cols?)` | a view to bind: `rows`/`cols` are an index, `[lo, hi]` (1-based, inclusive; `hi = lo − 1` is empty) or `null` (all). `ctx.view('B', null, 3)` is column 3 of B; `ctx.view('B', 2, null)` is row 2. A selection outside the array throws an `Error` (an authoring bug). |
+| `ctx.view(name, rows?, cols?)` | a view to bind: `rows`/`cols` are, per axis, a 0-based index, a half-open `[lo, hi)` pair (`[lo, lo]` is empty) or `null` (all), as §6.16 says. `ctx.view('B', null, 2)` is column 2 of B (its third column, `B[:, 2]`); `ctx.view('B', 1, null)` is row 1 (`B[1, :]`); `ctx.view('x', [0, 3])` is `x[0:3]`. A selection outside the array throws an `Error` (an authoring bug). |
 
 To enforce a rule of the job's own, such as "at most N cycles after the factorisation", read `ctx.cycles` around the calls and call `ctx.fail(...)`; the deck result then has `ok: false`, `error: Infinity`, `fault: null`, `message` and `driverFailure` set to the message, and the run's status is `'done'`. (A driver can also hand facts to `check` through its return value, but `ctx.fail` gives the message directly and skips `check`.) The deck cap `limits.cyclesPerTest` still bounds a runaway call.
 
@@ -242,7 +244,7 @@ natives: {
     cost: (io) => 5 * io.dims.n,          // or a number; the stated cost for the card
     run(io) {
       const { x, y } = io.args;
-      for (let i = 1; i <= x.length; i++) {
+      for (let i = 0; i < x.length; i++) {
         // compute from machine values, and separately from shadows
         y.set(i, f(x, i, 'get'), f(x, i, 'shadow'));
       }
@@ -251,11 +253,13 @@ natives: {
 }
 ```
 
-A native is called like a routine (`apply(u, w)`), with the same binding, shape and read-only checks. It costs `cost` cycles and one step. `io`:
+A native is called like a routine, with the same binding, shape and read-only checks: `apply(u, w)`, or `t = name(x)` for a native with a result (an `out` scalar param). It costs `cost` cycles and one step. `io`:
 
-- `io.args[name]` for arrays: `{ rows, cols, length, type, get(i[, j]), shadow(i[, j]), set(i[, j], value, shadow = value) }`, 1-based. `get` returns the machine value as a double. `set` rounds `value` to p digits as decimal text (like inputs) and stores `shadow` unrounded. Writes to `in` arrays fault.
-- `io.args[name]` for scalars: `{ value, shadow }` (machine value as a double, and its shadow). For `out` and `inout` scalars the handle also has `set(value, shadow = value)`; an `out` scalar's `value` is `undefined` until set, an `inout` scalar's is the caller's value. `set` on an `int` parameter requires an integer within ±10⁹ (else a `type` fault); on a `real` one it rounds like inputs.
-- `io.dims` (bound dimensions), `io.p`, `io.test` (the deck), `io.fault(message)` raises a machine fault.
+- `io.args[name]` for arrays: `{ rows, cols, length, type, get(i[, j]), shadow(i[, j]), set(i[, j], value, shadow = value) }`, **0-based** into the argument as the native sees it (a slice argument starts at its own 0; §6.16). `get` returns the machine value as a double. `set` rounds `value` to p digits as decimal text (like inputs) and stores `shadow` unrounded. Writes to `in` arrays fault. A native that returns indices (in an int array) returns 0-based ones.
+- `io.args[name]` for `in` scalars: `{ value, shadow }` (machine value as a double, and its shadow).
+- `io.args[name]` for results (`out` scalars): a handle `{ value, shadow, set(value, shadow = value) }`; `value` is `undefined` until set. `set` **stages** the result: `set` on an `int` result requires an integer within ±10⁹ (else a `type` fault); on a `real` one it rounds like inputs. The caller's targets are assigned only after `run` has returned, every result has a value, and the cost has been charged and the cycle and step caps checked (§6.9). A native that finishes without setting every result faults `native` ("native norm did not give a value for s"), an authoring bug. What `run` wrote into arrays stays written whatever happens after.
+- Native parameters cannot be `inout` scalars (`validateJob` reports it).
+- `io.dims` (bound dimensions), `io.p`, `io.test` (the deck), `io.fault(message)` raises a machine fault (kind `native`).
 
 Natives are callable from the job's own routines and from library routines running inside the job (the running job's natives win).
 
@@ -266,7 +270,7 @@ Natives are callable from the job's own routines and from library routines runni
 - `limits.cycles`: TIME budget over all decks; exceeding it fails the job (no fault).
 - `limits.size`: SIZE budget; exceeding it fails the job.
 - TIME = cycles summed over all decks, including library routines and natives.
-- SIZE = statements in this job's own routines (library routines are not counted). Every statement counts 1 (assignment, `for`, `while`, `if`, each `else if`, `swap`, `break`, `return`, call); an `else` line and comments do not.
+- SIZE = statements in this job's own routines (library routines are not counted). Every statement counts 1 (assignment, swap, `for`, `while`, `if`, each `elif`, `break`, `continue`, `return`, call); `else:` lines, comments, `pass` and the final return (§6.9) do not (§6.12).
 - ERROR = max over decks of the normalised error. A faulted deck has error `Infinity`.
 - The job passes when there are no compile errors, every deck is accepted, ERROR ≤ 1, and TIME and SIZE are within their limits.
 
@@ -360,7 +364,8 @@ After a fault the call stack is **kept**: `state().position` is the faulting sta
 | `memory()` | see §4.3 |
 | `endFrame()` | `{ routine, scalars }`: the job routine's variables (locals included) as they were when it returned, traced or not; `null` before that. For showing a finished routine's variables greyed |
 | `checkNow()` | the job's check on the current memory, normalised (works while paused; for the live acceptance quantity, §7.4) |
-| `checkLive()` | the check as it would come out if the routine stopped now: memory plus every `out` scalar the outermost routine has assigned so far. Returns `{ waiting: [names] }` while a memory scalar still has no value |
+| `checkLive()` | the check as it would come out if the routine stopped now: memory plus the provisional previews of the outermost routine's results (`previews()`). Returns `{ waiting: [names] }` while a memory scalar still has no value |
+| `previews()` | `{ memoryName: value \| undefined }`: while the outermost routine runs, a provisional value for each of its results, by the memory scalar the result is bound to, taken from the variable its final return names in that position (`undefined`: waiting). Display only, labelled provisional; the value that counts is the one returned (§6.9). Empty when no routine is running |
 | `execImmediate(text, { stepCap })` | see §4.5 |
 | `snapshot()` | plain copy of memory (as `check` sees it) |
 | `loaded` | plain copy of memory just after inputs were loaded |
@@ -402,16 +407,16 @@ Tracing (reads, writes, tape) is on by default in `startDeck`; pass `{ tracing: 
 {
   status: 'paused',
   fault: null,
-  position: { routine: 'backsolve', line: 4, depth: 1 },   // the NEXT statement to execute; the faulting one after a fault; null when done
+  position: { routine: 'backsolve', line: 4, depth: 1 },   // the NEXT statement to execute; the faulting one after a fault; null when done. Lines are 1-based; line 1 is the body's first line
   stack: [ { routine: 'gauss', line: 17 }, { routine: 'backsolve', line: 4 } ],  // outermost first; callers show the call line
   cycles: 812,              // TIME so far (scored)
   steps: 1033,              // steps so far (unscored; statements, calls, vector elements)
   statements: 1001,         // statements executed so far
   ran: 1,                   // statements executed by the last step()/run() call
   access: {                 // the statement just executed (null when tracing is off)
-    reads:  [ { array: 'A', i: 2, j: 3, index: 5 } ],   // memory array name, 1-based base coordinates, flat index
-    writes: [ { array: 'x', i: 2, j: null, index: 1 } ],
-    scalars: ['s'],         // variables assigned (including loop variables and acc)
+    reads:  [ { array: 'A', i: 1, j: 2, index: 5 } ],   // memory array name, 0-based coordinates in it (A[1, 2]), flat index
+    writes: [ { array: 'x', i: 1, j: null, index: 1 } ],
+    scalars: ['s'],         // variables assigned (including loop variables, acc, and a call's result targets)
   },
   tape: [ TapeEntry ],      // real operations of the statement just executed (null when tracing is off)
   tapeTruncated: false,     // more than 2000 operations in one statement
@@ -436,7 +441,7 @@ Array names in `access` are **memory** array names (what the memory panel shows)
 }
 ```
 
-- `role`: `'dim'`, `'in'`, `'out'`, `'inout'`, `'local'`, `'memory'`.
+- `role`: `'dim'`, `'in'`, `'local'`, `'memory'`. A routine's results are not variables (§6.1), so they have no entry here while it runs; see `previews()` (§3.3).
 - `type`: `'int'`, `'real'`, or `null` (no value yet; then `value`/`shadow` are null and `text` is `'—'`).
 - `value`: the machine value as a double; `text`: its exact decimal text with all p digits (`'1.20'`); `shadow`: the float64 shadow (may be NaN/±Infinity if it diverged).
 - `arrays[].array` is the memory array the view points into; `shape` is the view's shape (`[rows, cols]` or `[n]`); `view` is the `View` object.
@@ -463,7 +468,7 @@ Array names in `access` are **memory** array names (what the memory panel shows)
 | `toPlain()` | `number[][]` or `number[]` |
 | `buf` | the underlying `Buffer` (`m` Int32Array mantissas, `e` Int16Array exponents, `s` Float64Array shadows; int arrays: `iv`) |
 
-Indices are 1-based everywhere in this API except `toPlain()`/`mem` (0-based JS arrays) and flat `index`.
+Indices are 0-based everywhere in this API, as in the order code (§6.16): `value(i, j)` and the others, `state().access`, `toPlain()`/`mem`, and flat `index`. Only source line and column numbers are 1-based.
 
 ### 4.4 Tape entries
 
@@ -485,21 +490,22 @@ Indices are 1-based everywhere in this API except `toPlain()`/`mem` (0-based JS 
 
 ### 4.5 The immediate line: `run.execImmediate(text)`
 
-Runs one simple statement (assignment, `swap`, call) or evaluates one expression against the paused state: the innermost frame, or memory when nothing is running (before, between or after calls). New variable names are created in that frame. Cycles, steps and statements are **not** counted. A call runs to completion, bounded by `opts.stepCap` (default 200,000 steps, `IMMEDIATE_STEP_CAP`); beyond that it fails with a `step-cap` fault ("machine stopped by operator … nothing was changed"). **A line that fails changes nothing**: memory, variables and `acc` are restored to how they were. A successful statement that changes state marks the run `tampered`.
+Runs one simple statement (an assignment, including augmented and slice assignment; a swap `a, b = b, a`; a call, with its results assigned as in `t = inner(x, y)`) or evaluates one expression against the paused state (§6.13): the innermost frame, or memory when nothing is running (before, between or after calls). New variable names are created in that frame. Cycles, steps and statements are **not** counted. A call runs to completion, bounded by `opts.stepCap` (default 200,000 steps, `IMMEDIATE_STEP_CAP`); beyond that it fails with a `step-cap` fault ("machine stopped by operator … nothing was changed"). **A line that fails changes nothing**: memory, variables and `acc` are restored to how they were. A successful statement that changes state marks the run `tampered`.
 
 ```js
-run.execImmediate('A[2,2] * 3')
+run.execImmediate('A[1, 1] * 3')
 // { ok: true, value: { kind: 'scalar', type: 'real', value: 6.66, text: '6.66', shadow: 6.66 },
 //   tape: [TapeEntry], access: { reads, writes, scalars } }
 run.execImmediate('t = sqrt(2.0)')   // { ok: true, tape, access }   (t now shows in frame())
-run.execImmediate('x[1:3]')          // value: { kind: 'vector', items: [ {type, value, text, shadow} ] }
-run.execImmediate('A[1,1] < 0')      // value: { kind: 'boolean', value: false }
+run.execImmediate('x[0:3]')          // value: { kind: 'vector', items: [ {type, value, text, shadow} ] }  (x[0], x[1], x[2])
+run.execImmediate('A[0, 0] < 0')     // value: { kind: 'boolean', value: false }
+run.execImmediate('s = inner(x, y)') // { ok: true, tape, access }   (a call with its result assigned)
 run.execImmediate('y = ')            // { ok: false, error: LangError }
 run.execImmediate('1e301')           // { ok: false, error: LangError 'number 1e301 is out of range' }
 run.execImmediate('z = x[9]')        // { ok: false, fault: Fault }   (the run itself continues)
 ```
 
-Loops and ifs are rejected ("the immediate line takes one simple statement or expression"). Errors are always returned, never thrown; afterwards the machine's tracing flag, caps, counters and `state().access`/`tape` (which still describe the last real statement) are restored. If the job declares a routine with a built-in's name (e.g. `dot`), `dot(x, y, s)` calls the routine when the argument count fits it, and `dot(x, y)` evaluates the built-in.
+Block headers (`for`, `while`, `if`, …), `return`, `break`, `continue` and `pass` are rejected ("the immediate line takes one simple statement or expression"). Errors are always returned, never thrown; afterwards the machine's tracing flag, caps, counters and `state().access`/`tape` (which still describe the last real statement) are restored. A routine or native cannot share a built-in's name (§6.1), so `dot(x, y)` is always the built-in and a call is never ambiguous.
 
 ---
 
@@ -517,40 +523,47 @@ A fault ends the deck (it fails). `kind`:
 
 | kind | cause |
 |---|---|
-| `divide-by-zero` | real division by zero |
+| `divide-by-zero` | real division by zero; `//` or `%` by zero |
 | `sqrt-negative` | `sqrt` of a negative machine value |
-| `overflow` | a result above 9.99…×10³⁰⁰ (the "non-finite value" of §2.6) |
+| `overflow` | a result above 9.99…×10³⁰⁰ (the "non-finite value" of DESIGN §2.6) |
 | `integer-overflow` | an integer value or intermediate outside ±10⁹ |
-| `index` | index or slice out of range; a cell that does not exist (mask) |
-| `type` | real index or loop bound, real stored into an int array, real passed to an int parameter, … |
+| `index` | index or slice bound out of range, including any negative index or bound (§6.4, §6.5); a cell that does not exist (mask) |
+| `type` | real index, slice bound or `range` argument; `range` step 0; a real operand of `//` or `%`; real stored into an int array; real passed to an int parameter or returned as an int result, … |
 | `shape` | vector lengths differ, argument shapes inconsistent with the parameters |
 | `read-only` | write to a read-only array |
-| `unassigned` | a variable read before it has a value; an `out` parameter never assigned |
+| `unassigned` | a variable read before it has a value; a routine with results that reaches the end of its body without `return` |
 | `cycle-cap` | more than `cyclesPerTest` cycles |
 | `step-cap` | "machine stopped by operator": more than `stepsPerTest` steps |
 | `call-depth` | more than 32 nested calls, or recursion at run time |
-| `native` | raised by a native via `io.fault` |
+| `native` | raised by a native via `io.fault`; a native that finished without setting every result |
 
 Loading a deck's inputs can fault (`routine: '(load)'`). Faults raised while binding a driver call report the called routine.
 
 ### 5.2 `LangError` (compile errors)
 
-`{ routine, line, col, message }` (1-based line and column, `toJSON()` gives the plain object). Parse errors stop at the first error in a routine; static checks report every error they find. Messages are written for players, for example:
+`{ routine, line, col, message }` (1-based line and column; line 1 is the body's first line, the generated def line is not numbered; `toJSON()` gives the plain object). Parse errors stop at the first error in a routine; static checks report every error they find. Messages are written for players and say what to write instead (§6.14 lists the Python habits they catch), for example:
 
-- `unexpected indentation (only the lines inside a for, while, if or else are indented)`
-- `expected an indented block after this 'for'`
-- `write A[i, j] for a matrix element, not A[i][j]`
-- `use '==' to compare` / `use '=' to assign ('==' compares)`
-- `there is no power operator; multiply instead`
-- `unknown name 'z'` / `unknown routine 'frobnicate'`
+- `unexpected indentation: indent a line only when it belongs to the if, elif, else, while or for line above it (that line ends with ':')`
+- `expected an indented block after this 'for' line: indent the lines that belong to it (write pass for none)`
+- `end the for line with ':'`
+- `write a matrix entry as A[i, j] (one pair of brackets, with a comma), not A[i][j]`
+- `'=' assigns; to compare two numbers write '=='` / `use '=' to assign; '==' is only for comparisons in an if, elif or while`
+- `there is no power operator '**': multiply instead, like x * x for x squared`
+- `write elif instead of else if`
+- `write for i in range(n): — indices count from 0, so range(n) gives 0, 1, …, n - 1` (the old `for i = 1 to n`)
+- `write a swap as a, b = b, a` / `there is no div(a, b): write a // b`
+- `unknown name 'z': it is not a parameter or a dimension, and no line of this routine assigns to it. Assign it first, as in z = 0`
+- `unknown routine 'frobnicate'; this job does not let you call any routines`
 - `solve takes 3 arguments (A, b, x), not 2`
-- `'sqrt' is disabled in this job`
-- `a slice needs the vector unit, which this job does not have`
-- `'U' is read-only in this routine (it is an 'in' parameter)`
+- `inner returns t: keep it, as in t = inner(…)` / `call inner on a line of its own: write t = inner(…), then use t`
+- `inner must hand back s: end it with return s`
+- `'sqrt' is disabled in this job; compute it another way`
+- `a slice needs the vector unit, which this job does not have; use a for loop over the entries instead`
+- `'U' is read-only: it is an input (an 'in' parameter), so this routine cannot change it`
 - `recursion is not allowed: a → b → a`
 - `library routine 'backsolve' is not available`
 
-The static checks: syntax; unknown names, routines and functions; argument counts and kinds (array vs scalar, vector vs matrix); `out` arguments must be variable names; feature gating (`vector`, `acc`); disabled built-ins; `break` outside a loop; assignment to dimensions, built-ins, routines or `in` arrays; passing a read-only array to a writable parameter; vectors stored in scalars; sub-matrix slices outside call arguments; conditions that are not comparisons; comparisons used as numbers; real literals out of range; integer literals above 10⁹; recursion in the call graph.
+The static checks: syntax (§6.2–§6.8, including every rejection of §6.14); unknown names, routines and functions; argument counts and kinds (array vs scalar, vector vs matrix); a call's results go into plain variables, exactly one per result, and a call is a statement of its own; `return` values against the routine's results (§6.9); feature gating (`vector`, `acc`); disabled built-ins; `break` and `continue` outside a loop; assignment to dimensions, built-ins, routines, reserved names, bare array names or `in` arrays; passing a read-only array to a writable parameter; arrays stored in variables; sub-matrix slices outside call arguments; conditions that are not comparisons; comparisons used as numbers; real literals out of range; integer literals above 10⁹; recursion in the call graph.
 
 ---
 
@@ -1185,7 +1198,7 @@ A real is `Real { m, e, s }`: value m × 10^e with m an integer normalised to P 
 
 ### 8.2 `lang`
 
-`tokenize(src)`, `parse(src, { allowExpr })` → statement AST (nodes carry `line`, `col`), `analyze(ast, env)` → `{ errors, locals, dims, calls }` (annotates expression nodes with `.shape`: `'s'`, `'v'`, `'m'`, `'b'`), `countStatements(ast)`, `LangError`, `BUILTINS`, `KEYWORDS`, `INT_LIMIT`.
+`tokenize(src)`, `parse(src, { allowExpr })` → statement AST of a routine body (nodes carry `line`, `col`; statements `assign`, `swap`, `call` with its result targets, `for` over `range`, `while`, `if` with its `elif` branches, `break`, `continue`, `pass`, `return`), `analyze(ast, env)` → `{ errors, locals, dims, calls }` (annotates expression nodes with `.shape`: `'s'`, `'v'`, `'m'`, `'b'`, and marks the final return `.final`), `finalReturn(ast)` (the final return of §6.9, or null), `countStatements(ast)` (SIZE, §6.12), `LangError`, `BUILTINS`, `KEYWORDS`, `RESERVED` (every name that cannot name a variable, routine or parameter, §6.8), `INT_LIMIT`.
 
 ### 8.3 `vm`
 
@@ -1195,7 +1208,7 @@ A real is `Real { m, e, s }`: value m × 10^e with m an integer normalised to P 
 
 ## 9. Decisions
 
-Where DESIGN.md is silent or ambiguous, the engine does the following.
+Where DESIGN.md is silent or ambiguous, the engine does the following. These decisions were made for the first, BASIC-like order code; where the Python-style order code of §6 changed one, the entry says so and §6 is what holds.
 
 **Arithmetic**
 1. The exponent limit is on the scientific exponent: nonzero machine values lie in [10⁻³⁰⁰, 9.99…×10³⁰⁰]. Results above fault `overflow`. Results whose rounded value is below 10⁻³⁰⁰ flush to zero (no subnormals, no fault; coordinator's decision): the machine value and the tape's stored value are 0, the shadow keeps the unrounded float64 value. The same applies to literals and inputs.
@@ -1211,16 +1224,16 @@ Where DESIGN.md is silent or ambiguous, the engine does the following.
 9. `sign` returns an int. `abs` and negation apply to the shadow. Real `max`/`min` cost 1 and pick by machine value; the shadow is max/min of the shadows (the unrounded program would compute that). Int-only `max`/`min` are free.
 10. A mixed int/real comparison is a real comparison (int rounded to p, 1 cycle).
 11. `dot` of length n costs 2n − 1 (no addition to an initial zero), accumulating left to right. It is always real (§2.4 says `dot(u, v) → real`): int elements are converted and cost like reals; `dot` of empty vectors is the real 0.
-12. Routines are called only as statements; built-ins only inside expressions; in statement position a declared routine resolves before a built-in. Hence a library routine named `dot` (job 0.2 exports one) and the vector built-in `dot()` coexist: `dot(x, y, s)` on its own line is the routine, `s = dot(x, y)` is the built-in. (On the immediate line, where a bare expression is also allowed, the argument count decides.)
-13. `for`: hidden counter; the loop variable keeps the last value assigned; assigning it in the body does not affect iteration. Loop bounds are ints (thus within ±10⁹).
-14. Slices with b < a are empty; bounds are checked only for non-empty slices. Bare array names: whole vector in vector contexts; passing bare array names to routines needs no feature (Chapter 1 calls `backsolve(A, b, x)` before the vector unit exists).
-15. `acc` is per routine activation (a callee cannot clobber the caller's), starts at 0, and is not allowed as a loop variable, swap operand or `out` argument. Acc statements cost the same as ordinary ones.
-16. SIZE counts statements as in §2.7; `else` lines are not statements.
-17. A tab advances to the next multiple of 4 columns. A uniformly indented body is accepted.
-18. Integer literals above 10⁹ are compile errors (the message suggests a real literal); real literals out of range are compile errors.
+12. Routines are called only as statements; built-ins only inside expressions; in statement position a declared routine resolves before a built-in. Hence a library routine named `dot` (job 0.2 exports one) and the vector built-in `dot()` coexist: `dot(x, y, s)` on its own line is the routine, `s = dot(x, y)` is the built-in. (On the immediate line, where a bare expression is also allowed, the argument count decides.) *(Superseded by §6.1 and §6.9: a routine or native may not be named like a built-in, and job 0.2 exports `inner`; a routine is still called only as a statement, its results received as `t = inner(x, y)`.)*
+13. `for`: hidden counter; the loop variable keeps the last value assigned; assigning it in the body does not affect iteration. Loop bounds are ints (thus within ±10⁹). *(Kept by §6.8 for `for i in range(…)`, which adds a step argument and the fault for a step of 0.)*
+14. Slices with b < a are empty; bounds are checked only for non-empty slices. Bare array names: whole vector in vector contexts; passing bare array names to routines needs no feature (Chapter 1 calls `backsolve(A, b, x)` before the vector unit exists). *(Changed by §6.5: slices are half-open and 0-based, and bounds are checked whenever a slice is evaluated, empty or not. Bare array names are unchanged.)*
+15. `acc` is per routine activation (a callee cannot clobber the caller's), starts at 0, and is not allowed as a loop variable, swap operand or `out` argument. Acc statements cost the same as ordinary ones. *(Restated by §6.11: `acc` cannot receive a call's result, since there are no `out` arguments; it may be returned.)*
+16. SIZE counts statements as in §2.7; `else` lines are not statements. *(Extended by §6.12: `pass` and the final return are not counted either.)*
+17. A tab advances to the next multiple of 4 columns. A uniformly indented body is accepted. *(Kept by §6.1–§6.2.)*
+18. Integer literals above 10⁹ are compile errors (the message suggests a real literal); real literals out of range are compile errors. *(Kept by §6.3.)*
 
 **Arrays and calls**
-19. Param modes are `in`, `out`, `inout` and `scratch` (arrays; behaves as `inout`). Out arrays are not cleared on a call; memory starts at zero. `out` scalars start unassigned and must be assigned before returning; `inout` scalars copy in and out.
+19. Param modes are `in`, `out`, `inout` and `scratch` (arrays; behaves as `inout`). Out arrays are not cleared on a call; memory starts at zero. `out` scalars start unassigned and must be assigned before returning; `inout` scalars copy in and out. *(Changed by §6.1 and §6.9: `out` scalars are results, given by `return`; routine and native parameters cannot be `inout` scalars.)*
 20. No scratch is allocated automatically: callers pass every array, so a job's declared storage is the whole truth (§7.8).
 21. A routine's dimension names are the names in its params' shapes (bound from argument shapes at each call) plus its job's `dims` (taken from the running deck when no argument fixes them). Shape entries may be `n`, `n+k`, `n-k` or an integer.
 22. Masks exist at two levels: memory arrays (cells that do not exist at all) and parameters (the routine may use only that triangle of what it was given; sub-matrices shift the diagonal accordingly).
@@ -1238,5 +1251,5 @@ Where DESIGN.md is silent or ambiguous, the engine does the following.
 32. `sign(x)` is an integer, machine-only observation with no shadow of its own (coordinator's decision).
 33. Time slices: the clock is read between statements only, after about 1000 units of work (steps + cycles); one statement is never interrupted, and its work is bounded by the array sizes involved.
 34. A fault keeps the call stack for inspection (§3.3); `state().position` is then the faulting statement rather than null.
-35. `div`/`mod` are floored (Python's convention, `mod` takes the sign of `b`), free, and int-only at run time (types are dynamic, so a real argument is a `type` fault rather than a compile error). Like the other built-ins they become reserved names, and jobs may disable them.
+35. `div`/`mod` are floored (Python's convention, `mod` takes the sign of `b`), free, and int-only at run time (types are dynamic, so a real argument is a `type` fault rather than a compile error). Like the other built-ins they become reserved names, and jobs may disable them. *(Superseded by §6.6–§6.7: the operators `//` and `%` replace them, with the same floored, free, int-only behaviour; `div(a, b)` and `mod(a, b)` are compile errors naming the operator.)*
 36. `ctx.fail(message)` is a failure, not a fault: there is no faulting statement, so `fault` stays null and `state().position` is wherever the machine stopped (normally null, after the last call returned). `checkNow()` on such a run returns the same failure.

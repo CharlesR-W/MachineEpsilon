@@ -67,15 +67,31 @@ export const jobs = [span /* , … */];
 - Declarations: `{ name, kind, type: 'real'|'int', shape, mode: 'in'|'out'|'inout'|'scratch',
   mask? }`. Programs cannot allocate, so declare every scratch array. Shapes take dimension
   names and `'n+1'`. Integer arithmetic and indexing are free, so CSR storage costs only its real
-  arithmetic. This runs today (`rowstart` int n+1, `col` int nnz, `val` real nnz; 6 cycles for nnz = 3):
+  arithmetic. This runs today (`rowstart` int n+1, `col` int nnz, `val` real nnz, all index
+  data 0-based: row i's entries are `val[rowstart[i]]` to `val[rowstart[i + 1] - 1]`, with
+  `rowstart[0] = 0` and `rowstart[n] = nnz`; 6 cycles for nnz = 3):
 
+  ```python
+  for i in range(n):
+      s = 0
+      for k in range(rowstart[i], rowstart[i + 1]):
+          s += val[k] * x[col[k]]
+      y[i] = s
   ```
-  for i = 1 to n
-    s = 0
-    for k = rowstart[i] to rowstart[i+1] - 1
-      s += val[k] * x[col[k]]
-    y[i] = s
-  ```
+- Everything that holds an index is 0-based (API.md §6.16): deck data such as permutations and
+  index lists, natives' `io.args[name].get/shadow/set(i[, j])` and any indices a native returns,
+  `ctx.view` in drivers, and indices in cards, memos and check messages (`x[0]`, `A[2, 0]`). A
+  native's results (`out` scalars) are staged by `set` and reach the caller when `run` returns;
+  a native that leaves one unset faults `native` (API.md §2.6).
+- Write all order code (solutions, `reference`, `starter`, syntax `code`) in the language of
+  API.md §6: the routine's body only, under the generated `def` line; results come back by
+  `return s`. §6.14 lists where it differs from Python on purpose.
+- Dimensions are shown to the player in the signature line (`def solve(A, b, x):` with
+  `n = len(b); …`, from `signature(job, routine)`). A dimension fixed by an array length is
+  described from it. A job dimension that no array shape mentions (listed only in `dims`) shows
+  as `m given` unless the job sets `dimText`, as ch06 does:
+  `dimText: { m: 'cells along a side of the plate' }` shows `m = cells along a side of the
+  plate`. Either way the card's `given` names every dimension and says what it is.
 
 **Register** in `src/jobs/index.js` with two lines: `import * as ch8 from './ch08-krylov.js';`
 and `  ch8,` in the `modules` list (one per line; order there does not matter, chapters are
@@ -92,15 +108,15 @@ field. Every value is an HTML string except `reference`.
 
 | Field | Req. | What it holds |
 |---|---|---|
-| `ret` | yes | The task, one sentence with symbols. Starts with **Set, Solve, Find, Write or Overwrite** (the only verbs the test accepts). Stands alone: the folded card keeps only title, `ret`, `budget` and the acceptance rule, so never "as above" or "as in BAND". |
-| `given` | yes | Every array: shape, size limits, magnitude range of every number, what may be overwritten, what arrives holding old numbers ("write every entry"). The input family, stated exactly. |
+| `ret` | yes | The task, one sentence with symbols. Starts with **Set, Solve, Find, Write, Overwrite or Return** (the only verbs the test accepts; **Return** for a routine's results, "Return `lam`, …"). Stands alone: the folded card keeps only title, `ret`, `budget` and the acceptance rule, so never "as above" or "as in BAND". |
+| `given` | yes | Every array: shape, size limits, magnitude range of every number, what may be overwritten, what arrives holding old numbers ("write every entry"). The input family, stated exactly. Names every dimension the routine uses and says what it is ("<code>n</code> is the length of <code>x</code>"), matching the signature line the player sees above the editor (API.md §6.10). |
 | `accept` | yes | The exact acceptance formula `check` computes. |
 | `acceptPlain` | yes (tests) | One plain sentence saying what `accept` means, in the words of the check's `label`. |
 | `budget` | when a limit is meant to be met | Every limit to meet: `limits.cycles`, `limits.size`, a per-deck `cycleCap` with its formula, a `cyclesPerTest` the text treats as a requirement. If a sensible intended solution could come within 3× of the cap, it is a budget; a pure runaway guard is not stated. |
-| `note` | with a library | "You may call `x` and `y`. Once accepted, this routine is filed in the library as `name(A, b, x)`." |
+| `note` | with a library | "You may call `x` and `y`. Once accepted, this routine is filed in the library as `name(A, b, x)`." For a routine with results, write the call as the caller writes it: `lam = dominant(A, v, w)`. |
 | `from` | yes | Client line: "Bridge Office, continuous girders". |
 | `body` | yes | 2–4 sentences of story in `<p>`. Never adds a requirement. |
-| `acceptedNote` | no | One sentence for the Accepted panel: "Filed in the library as `bandsolve(A, b, x)`." |
+| `acceptedNote` | no | One sentence for the Accepted panel: "Filed in the library as `bandsolve(A, b, x)`." (or `s = inner(x, y)`). |
 | `reference` | no | Exact answers for hand-written decks only: `{ 'three items': { s: '8.634' } }`. Not the Bureau routine (that is `job.reference`). |
 
 The contract (DESIGN §7.6) is complete: what is returned, the input family with dimension and
@@ -135,7 +151,7 @@ and stable (saved). `checkPlayerText` (§6.2) requires a known `kind` on every `
 ```js
 tips: [
   { id: 'over-limit', on: 'fault', kind: 'cycle-cap', html: `This deck allows 25&middot;n cycles. …` },
-  { id: 'band-routine', on: 'checked', accepted: false, source: 'bandsolve', html: `…` },
+  { id: 'band-routine', on: 'checked', accepted: false, source: '(^|\\n)[ \\t]*bandsolve\\s*\\(', html: `…` },
 ],
 ```
 
@@ -177,13 +193,13 @@ words of `acceptPlain`, never a formula: `'in the worst equation, the difference
 sides, in % of that equation\'s size,'`. `percent: true` when the card states the limit in %.
 Keep `explain` at its default: from 0.4 on every numeric verdict's message must carry the ERROR
 clause, and `verdict()` adds it only when `tolerance > 0`, so never use a zero tolerance. Structural
-failures are `{ ok: false, label, message }` in the card's words ("x is not a permutation of 1 to
-n"). No e-notation; format numbers with `fmtMeasure`. `sizedError` handles an all-zero scale.
+failures are `{ ok: false, label, message }` in the card's words ("p does not list each of the
+numbers 0 to n − 1 once"). Indices in messages are 0-based and written the player's way: `x[0]`, `A[2, 0]`. No e-notation; format numbers with `fmtMeasure`. `sizedError` handles an all-zero scale.
 
 ### 2.6 STYLE.md in ten lines
 
 1. Instruction first, flavour after; deleting every flavour sentence loses no requirement.
-2. Define each term on first use ("the pivot (the number you divide by, A[k,k])") or do not use it.
+2. Define each term on first use ("the pivot (the number you divide by, A[k, k])") or do not use it.
 3. One word per thing: number/entry, matrix, vector, zero, significant digits, row exchange.
 4. Concrete numbers, not abstractions: "n ≤ 40", "at most 25 cycles per unknown", a 2×2 example.
 5. Name a deck and say what is in it: "the deck *tiny corner* (a 2×2 whose top-left entry is 0.0001)".
@@ -247,15 +263,16 @@ routine names; `exports: []` for none), `test/curriculum-bureau.test.js` checks:
 ### 3.4 Library routines
 
 - The routine's name is its library name; `note` and `acceptedNote` give its call signature. A
-  later job lists it in `library` and calls it as a statement, `inner(x, y, s)`. It runs at the
-  caller's precision with its own job's features.
+  later job lists it in `library` and calls it as a statement of its own: `backsolve(U, b, x)`,
+  or `s = inner(x, y)` for a routine with results (one variable per result, in order). It runs at
+  the caller's precision with its own job's features.
 - Routines never allocate: scratch is a parameter. Design parameter lists for later callers.
 - The family on the card covers every later caller, and the owning job has decks at the
   extremes callers reach. Test it: `calls(jobId, routine)` in `test/helpers-ch04.js` returns the
   arguments a caller hands the routine (see "RANK K hands rankone only plates within its card"
-  in `test/curriculum-ch07.test.js`). It records every stop at the routine's line 1, so it is
-  right only when line 1 is a plain statement: a comment there means no records, a loop header
-  one record per iteration. Ask the owner if your routine needs otherwise.
+  in `test/curriculum-ch07.test.js`). It stops at the routine's first statement and records each
+  call once, with the arguments as they are on entry. Ask the owner if your routine needs
+  otherwise.
 - Composition: a job with a non-empty `library` must pass when a routine it reaches is replaced
   by another passing solution of its owner job. At least one routine it reaches needs such an
   alternative (a passing non-intended solution whose `sources` include it), or the test fails
@@ -264,8 +281,8 @@ routine names; `exports: []` for none), `test/curriculum-bureau.test.js` checks:
 ## 4. New language features, controls, manual sections and engine changes
 
 Chapter agents do not edit `src/engine/`, `src/ui/`, `src/jobs/card.js`, `util.js` or
-`docs/rework/`. Most chapters need none of them: int arrays, array-valued indices, `div`/`mod`,
-the vector unit, `acc` and costed `natives` exist. If you need more, report it to the owner with
+`docs/rework/`. Most chapters need none of them: int arrays, array-valued indices, `//` and `%`,
+the vector unit, `acc`, results returned by routines and costed `natives` exist. If you need more, report it to the owner with
 a minimal reproduction; do not work round it with a private copy.
 
 **A new control (unlock id)**, by the owner or a designated UI agent, one change at a time: add
@@ -375,15 +392,15 @@ checked and found correct. Say "no findings" for a category rather than inventin
 
 ### 6.1 Set-up
 
-- One agent per chapter, each in its own worktree and branch from `rework-onboarding`:
-  `git worktree add .claude/worktrees/ch08 -b ch08-krylov rework-onboarding` (or the Agent
+- One agent per chapter, each in its own worktree and branch from `master`:
+  `git worktree add .claude/worktrees/ch08 -b ch08-krylov master` (or the Agent
   tool's `isolation: "worktree"`), then link the packages:
   `ln -s /home/crw/Programming/MachineEpsilon/node_modules .claude/worktrees/ch08/node_modules`.
 - Run your own subagents (Codex, Gemini, others) in the **foreground**. A background grandchild
   reports to the top-level session, not to you, and you never see its result.
 - Commit only your own files; end messages with
   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Do not merge into
-  `rework-onboarding` unless the owner says so.
+  `master` unless the owner says so.
 
 ### 6.2 Who owns what
 
@@ -428,14 +445,18 @@ Routine names appear on the card, so none may match your `METHOD_NAMES`.
 The shared suites check much of §1–3 campaign-wide: `test/curriculum.test.js` (index, decks,
 families, solutions, par and margins, composition), `test/curriculum-bureau.test.js` (§3.3),
 `test/curriculum-text.test.js` (syntax compiles, deck names in text, `ret` verbs, check
-messages). They do not check that syntax ids are unique across the campaign or that tip
+messages). `test/migration-baseline.test.js` is the gate for the change of order code (API.md
+§6.15): it holds every job's `par`, its list of solutions, and each solution's and Bureau
+routine's figures and final memory, deck by deck, to baselines frozen on the old code
+(`test/fixtures/order-code-*.json`). A job it has no baseline for (any job written after the
+change) is skipped; never edit the fixtures to make a job pass. The suites do not check that syntax ids are unique across the campaign or that tip
 conditions use real events and fields (INTERFACES §2.7); the Chapter 0–1 test does
 (`test/curriculum-ch00-ch01.test.js`, "notes follow INTERFACES §2"), so copy those checks for
 your jobs. When a test fails, read its assertion before changing anything.
 
 ## 7. Definition of done
 
-- [ ] `npm test` passes in your worktree, rebased on the current `rework-onboarding`.
+- [ ] `npm test` passes in your worktree, rebased on the current `master`.
 - [ ] The four UI checks pass (about 2.5 minutes; `npm run ui-check` runs the same scripts but
       rewrites the owner's screenshots in `docs/rework/ui-shots/`, so give each a scratch
       directory instead). `ui-campaign-check.mjs` plays the whole campaign in headless Chromium

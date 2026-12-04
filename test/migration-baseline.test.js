@@ -62,9 +62,10 @@ function compare(label, job, sources, library, base, state) {
 }
 
 for (const job of jobs) {
-  test(`migration baseline: ${job.id} ${job.title || ''}`, () => {
+  // a job written after the order-code change has nothing to be compared with
+  const skip = BASE[job.id] ? false : 'no frozen baseline: the job was added after the order-code change';
+  test(`migration baseline: ${job.id} ${job.title || ''}`, { skip }, () => {
     const base = BASE[job.id], state = STATE[job.id];
-    assert.ok(base, `no baseline for job ${job.id}`);
     assert.deepEqual(job.par, base.par, 'par');
     assert.deepEqual(Object.keys(job.solutions || {}).sort(), Object.keys(base.solutions).sort(), 'listed solutions');
     for (const [name, sol] of Object.entries(job.solutions || {})) compare(`${job.id}/${name}`, job, sol.sources, referenceLibrary, base.solutions[name], state.solutions[name]);
