@@ -1,0 +1,619 @@
+// runner.js — runs a job definition against player sources (DESIGN §4.1, §7).
+//
+//   const session = new JobSession(job, sources, { library });
+//   session.errors        // compile errors (LangError list), empty if OK
+//   const run = session.startDeck(0);   // steppable DeckRun for the UI
+//   const v = session.verify();         // time-sliced Verify: v.advance(8)
+//   runJob(job, sources, { library })   // synchronous: everything at once
+
+import * as fp from './fp.js';
+import { MachineFault } from './fp.js';
+import { parseShapeEntry, LangError } from './lang.js';
+import { prepareProgram, VM, Buffer, View, Frame, makeRootRoutine, describeValue, DEFAULT_STEP_CAP, DEFAULT_CYCLE_CAP } from './vm.js';
+import { makeRng } from './ref.js';
+
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+const KINDS = new Set(['matrix', 'vector', 'scalar']);
+const MODES = new Set(['in', 'out', 'inout', 'scratch']);
+
+// ----------------------------------------------------------- validation
+
+/** Check a job definition; returns a list of problems (strings). */
+export function validateJob(job) {
+  const probs = [];
+  if (!job || typeof job !== 'object') return ['job must be an object'];
+  if (!job.id) probs.push('job.id is required');
+  const p = job.precision;
+  if (!Number.isInteger(p) || p < 1 || p > 7) probs.push(`job.precision must be an integer 1..7, got ${p}`);
+  if (!Array.isArray(job.routines) || job.routines.length === 0) probs.push('job.routines must be a non-empty array');
+  if (typeof job.tests !== 'function') probs.push('job.tests(rng) must be a function');
+  if (typeof job.check !== 'function') probs.push('job.check(test, mem, info) must be a function');
+  for (const f of job.features || []) if (f !== 'vector' && f !== 'acc') probs.push(`unknown feature '${f}'`);
+  const checkDecl = (d, where) => {
+    if (!d.name || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(d.name)) probs.push(`${where}: bad name '${d.name}'`);
+    if (!KINDS.has(d.kind)) probs.push(`${where} ${d.name}: kind must be matrix, vector or scalar`);
+    if (d.type && d.type !== 'real' && d.type !== 'int') probs.push(`${where} ${d.name}: type must be real or int`);
+    if (d.mode && !MODES.has(d.mode)) probs.push(`${where} ${d.name}: mode must be in, out, inout or scratch`);
+    if (d.kind === 'scalar' && d.mode === 'scratch') probs.push(`${where} ${d.name}: scalars cannot be scratch`);
+    if (d.mask && d.mask !== 'lower' && d.mask !== 'upper') probs.push(`${where} ${d.name}: mask must be 'lower' or 'upper'`);
+    if (d.mask && d.kind !== 'matrix') probs.push(`${where} ${d.name}: only matrices can have a mask`);
+    const want = d.kind === 'matrix' ? 2 : d.kind === 'vector' ? 1 : 0;
+    if ((d.shape || []).length !== want) probs.push(`${where} ${d.name}: a ${d.kind} needs a shape of length ${want}`);
+    for (const s of d.shape || []) { try { parseShapeEntry(s); } catch (e) { probs.push(`${where} ${d.name}: ${e.message}`); } }
+  };
+  for (const r of job.routines || []) {
+    if (!r.name) probs.push('every routine needs a name');
+    const seen = new Set();
+    for (const prm of r.params || []) {
+      checkDecl(prm, `routine ${r.name} param`);
+      if (seen.has(prm.name)) probs.push(`routine ${r.name}: duplicate param ${prm.name}`);
+      seen.add(prm.name);
+    }
+  }
+  for (const d of job.memory || []) checkDecl(d, 'memory');
+  for (const [n, d] of Object.entries(job.natives || {})) {
+    if (typeof d.run !== 'function') probs.push(`native ${n}: run(io) must be a function`);
+    for (const prm of d.params || []) checkDecl(prm, `native ${n} param`);
+  }
+  try { memoryDecls(job); } catch (e) { probs.push(e.message); }
+  return probs;
+}
+
+/** The job's memory: job.memory if given, else the union of routine params by name. */
+export function memoryDecls(job) {
+  if (job.memory) return job.memory.map((d) => ({ type: 'real', mode: 'inout', ...d }));
+  const out = new Map();
+  for (const r of job.routines) {
+    for (const prm of r.params || []) {
+      const d = { type: 'real', ...prm };
+      const prev = out.get(d.name);
+      if (!prev) { out.set(d.name, d); continue; }
+      const same = prev.kind === d.kind && prev.type === d.type && (prev.mask || null) === (d.mask || null)
+        && JSON.stringify((prev.shape || []).map(String)) === JSON.stringify((d.shape || []).map(String));
+      if (!same) throw new Error(`memory: routines declare '${d.name}' differently; give job.memory explicitly or rename`);
+    }
+  }
+  return [...out.values()];
+}
+
+function shapeOf(decl, dims, where) {
+  return (decl.shape || []).map((s) => {
+    const se = parseShapeEntry(s);
+    if (se.sym === null) return se.off;
+    if (!(se.sym in dims)) throw new Error(`${where}: deck has no dimension '${se.sym}' (needed by ${decl.name})`);
+    return dims[se.sym] + se.off;
+  });
+}
+
+// ------------------------------------------------------------- library
+
+/**
+ * Collect every routine the job can reach: its own routines, its library,
+ * and library routines' own libraries, transitively.
+ * library: { routineName: { source, job } }.
+ */
+function collectRoutines(job, sources, library) {
+  const list = [];
+  const have = new Set();
+  const disabled = [...(job.disabled || [])];
+  const nativeNames = Object.keys(job.natives || {});
+  const own = job.routines.map((r) => r.name);
+  for (const r of job.routines) {
+    have.add(r.name);
+    list.push({
+      name: r.name, params: r.params || [], source: sources[r.name] ?? r.starter ?? '',
+      features: job.features || [], disabled, owner: job.id, library: false,
+      callables: [...own, ...nativeNames, ...(job.library || [])],
+    });
+  }
+  const queue = [...(job.library || [])];
+  const missing = [];
+  while (queue.length) {
+    const name = queue.shift();
+    if (have.has(name) || nativeNames.includes(name)) continue;
+    const entry = library[name];
+    if (!entry) { missing.push(name); continue; }
+    const ljob = entry.job;
+    const decl = ljob && ljob.routines && ljob.routines.find((r) => r.name === name);
+    if (!decl) { missing.push(name); continue; }
+    have.add(name);
+    const siblings = ljob.routines.map((r) => r.name);
+    list.push({
+      name, params: decl.params || [], source: entry.source ?? '',
+      features: ljob.features || [],
+      // the running job's disabled built-ins apply to library code too
+      disabled: [...new Set([...(ljob.disabled || []), ...disabled])],
+      owner: ljob.id, library: true,
+      callables: [...siblings, ...nativeNames, ...(ljob.library || [])],
+    });
+    for (const n of [...siblings, ...(ljob.library || [])]) if (!have.has(n)) {
+      // siblings are needed only if called; enqueue those present in the library map
+      if (library[n]) queue.push(n);
+    }
+  }
+  return { list, missing };
+}
+
+// --------------------------------------------------------------- memory
+
+/** Inspection wrapper around one memory array (for the UI and natives). */
+export class MemArray {
+  constructor(buf, decl) { this.buf = buf; this.decl = decl; }
+  get name() { return this.buf.name; }
+  get kind() { return this.buf.kind; }
+  get type() { return this.buf.type; }
+  get mask() { return this.buf.mask; }
+  get mode() { return this.decl.mode || 'inout'; }
+  get shape() { return this.buf.kind === 'matrix' ? [this.buf.rows, this.buf.cols] : [this.buf.rows]; }
+  get rows() { return this.buf.rows; }
+  get cols() { return this.buf.cols; }
+  index(i, j = 1) { return (i - 1) * this.buf.cols + (j - 1); }
+  exists(i, j = 1) { const b = this.buf; return !b.exists || b.exists[this.index(i, j)] === 1; }
+  /** machine value as a double (0 for cells that do not exist) */
+  value(i, j = 1) { return this.valueAt(this.index(i, j)); }
+  valueAt(k) {
+    const b = this.buf;
+    if (b.exists && !b.exists[k]) return 0;
+    return b.isReal ? fp.toNumber({ m: b.m[k], e: b.e[k] }) : b.iv[k];
+  }
+  /** exact decimal text of the machine value, e.g. "1.20" ('' for cells that do not exist) */
+  text(i, j = 1) {
+    const b = this.buf, k = this.index(i, j);
+    if (b.exists && !b.exists[k]) return '';
+    return b.isReal ? fp.toText({ m: b.m[k], e: b.e[k] }) : String(b.iv[k]);
+  }
+  shadow(i, j = 1) { const b = this.buf, k = this.index(i, j); return b.isReal ? b.s[k] : b.iv[k]; }
+  /** |v - s| / max(|s|, 10^-p · max|s| over the array) — the drift measure of DESIGN §7.4 (NaN if the shadow diverged) */
+  drift(i, j = 1, p) {
+    const b = this.buf; if (!b.isReal) return 0;
+    const k = this.index(i, j), v = this.valueAt(k), s = b.s[k];
+    if (!Number.isFinite(s)) return NaN;
+    let amax = 0; for (let t = 0; t < b.size; t++) if (Number.isFinite(b.s[t])) amax = Math.max(amax, Math.abs(b.s[t]));
+    const den = Math.max(Math.abs(s), 10 ** -p * amax);
+    return den === 0 ? (v === 0 ? 0 : Infinity) : Math.abs(v - s) / den;
+  }
+  /** all machine values, row-major, as a Float64Array */
+  values() { const out = new Float64Array(this.buf.size); for (let k = 0; k < out.length; k++) out[k] = this.valueAt(k); return out; }
+  /** all shadows, row-major (for int arrays, the values) */
+  shadows() { return this.buf.isReal ? Float64Array.from(this.buf.s) : Float64Array.from(this.buf.iv); }
+  /** plain JS: number[][] for a matrix, number[] for a vector (0-based) */
+  toPlain() {
+    const b = this.buf;
+    if (b.kind === 'matrix') return Array.from({ length: b.rows }, (_, r) => Array.from({ length: b.cols }, (_, c) => this.valueAt(r * b.cols + c)));
+    return Array.from({ length: b.rows }, (_, r) => this.valueAt(r));
+  }
+  /** load plain JS values (rounded to p digits like inputs) */
+  load(values, p) {
+    const b = this.buf;
+    const put = (k, x, where) => {
+      if (b.exists && !b.exists[k]) return;
+      if (x === undefined || x === null) x = 0;
+      if (b.isReal) { const r = fp.fromValue(x, p); b.m[k] = r.m; b.e[k] = r.e; b.s[k] = r.s; }
+      else {
+        const n = Number(x);
+        if (!Number.isInteger(n) || Math.abs(n) > 1e9) throw new Error(`input ${b.name}${where}: ${x} is not an integer within ±10^9`);
+        b.iv[k] = n;
+      }
+    };
+    if (b.kind === 'matrix') {
+      if (!Array.isArray(values) || values.length !== b.rows) throw new Error(`input ${b.name}: expected ${b.rows} rows`);
+      values.forEach((row, r) => {
+        if (!Array.isArray(row) || row.length !== b.cols) throw new Error(`input ${b.name}: row ${r + 1} should have ${b.cols} entries`);
+        row.forEach((x, c) => put(r * b.cols + c, x, `[${r + 1}, ${c + 1}]`));
+      });
+    } else {
+      if (!Array.isArray(values) && !ArrayBuffer.isView(values)) throw new Error(`input ${b.name}: expected an array`);
+      if (values.length !== b.rows) throw new Error(`input ${b.name}: expected ${b.rows} entries, got ${values.length}`);
+      for (let r = 0; r < b.rows; r++) put(r, values[r], `[${r + 1}]`);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- check
+
+function normalizeCheck(c) {
+  if (c === true || c === false) c = { ok: c };
+  if (!c || typeof c !== 'object') return { ok: false, error: Infinity, message: 'check returned nothing' };
+  let error = c.error;
+  if (error === undefined || error === null) {
+    if (typeof c.quantity === 'number' && typeof c.tolerance === 'number' && c.tolerance > 0) error = c.quantity / c.tolerance;
+    else error = c.ok === false ? Infinity : 0;
+  }
+  if (Number.isNaN(error)) error = Infinity;
+  return {
+    ok: c.ok !== false && error <= 1,
+    error,
+    quantity: c.quantity ?? null,
+    tolerance: c.tolerance ?? null,
+    label: c.label ?? null,
+    message: c.message ?? '',
+  };
+}
+
+// --------------------------------------------------------------- session
+
+export class JobSession {
+  /**
+   * job: job definition; sources: { routineName: bodyText };
+   * opts: { library: { name: { source, job } } }
+   */
+  constructor(job, sources = {}, opts = {}) {
+    const probs = validateJob(job);
+    if (probs.length) throw new Error(`job ${job && job.id}: ${probs.join('; ')}`);
+    this.job = job;
+    this.sources = sources;
+    this.library = opts.library || {};
+    this.p = job.precision;
+    this.memDecls = memoryDecls(job);
+    const { list, missing } = collectRoutines(job, sources, this.library);
+    this.program = prepareProgram({ p: this.p, routines: list, natives: job.natives || {} });
+    this.errors = missing.map((m) => new LangError(`library routine '${m}' is not available`, 1, 1, job.routines[0].name));
+    this.errors.push(...this.program.errors);
+    // literal range errors surface when compiling
+    if (!this.errors.length) {
+      try { new VM(this.program); } catch (e) { if (e instanceof LangError) this.errors.push(e); else throw e; }
+    }
+    // keep only errors that belong to this job's own routines up front, but report library ones too
+    this.size = job.routines.reduce((s, r) => s + (this.program.routines.get(r.name)?.size || 0), 0);
+    this.libraryUsed = this.reachableLibrary();
+    const rng = makeRng(job.seed ?? job.id);
+    this.decks = job.tests(rng);
+    if (!Array.isArray(this.decks) || !this.decks.length) throw new Error(`job ${job.id}: tests(rng) must return a non-empty array`);
+    this.decks.forEach((t, i) => { if (!t.name) t.name = `deck ${i + 1}`; if (!t.dims) t.dims = {}; if (!t.inputs) t.inputs = {}; });
+  }
+  get ok() { return this.errors.length === 0; }
+  /** Library routines reachable from the job's own routines (transitively). */
+  reachableLibrary() {
+    const seen = new Set();
+    const stack = this.job.routines.map((r) => r.name);
+    const own = new Set(stack);
+    while (stack.length) {
+      const n = stack.pop();
+      const info = this.program.routines.get(n);
+      if (!info || !info.analysis) continue;
+      for (const c of info.analysis.calls) {
+        if (!info.callables.has(c) || !this.program.routines.has(c)) continue;
+        if (!own.has(c) && !seen.has(c)) { seen.add(c); stack.push(c); }
+      }
+    }
+    return [...seen];
+  }
+  /** Start a steppable run of deck i. opts: { tracing = true } */
+  startDeck(i, opts = {}) {
+    if (!this.ok) throw new Error('cannot run: the program has errors');
+    return new DeckRun(this, i, opts);
+  }
+  /** Time-sliced verification of every deck (fresh inputs, no tracing). */
+  verify() {
+    return new Verify(this);
+  }
+}
+
+// --------------------------------------------------------------- deck run
+
+const CALL = Symbol('call');
+
+export class DeckRun {
+  constructor(session, index, opts = {}) {
+    this.session = session;
+    this.index = index;
+    const job = session.job;
+    const test = session.decks[index];
+    if (!test) throw new Error(`no deck ${index}`);
+    this.test = test;
+    this.p = session.p;
+    const limits = job.limits || {};
+    this.vm = new VM(session.program, {
+      cycleCap: test.cycleCap ?? limits.cyclesPerTest ?? DEFAULT_CYCLE_CAP,
+      stepCap: test.stepCap ?? limits.stepsPerTest ?? DEFAULT_STEP_CAP,
+      tracing: opts.tracing !== false,
+      test,
+    });
+    this.status = 'paused';
+    this.fault = null;
+    this.result = null;
+    this.tampered = false;
+    this.driverResult = undefined;
+    this.authorError = null;
+
+    // memory
+    this.arrays = new Map();   // name -> MemArray
+    this.views = new Map();    // name -> View (writable)
+    const scalars = [];
+    for (const d of session.memDecls) {
+      if (d.kind === 'scalar') { scalars.push(d.name); continue; }
+      const shape = shapeOf(d, test.dims, `deck '${test.name}'`);
+      const buf = new Buffer(d.name, d.kind, d.type || 'real', shape[0], d.kind === 'matrix' ? shape[1] : 1, d.mask || null);
+      this.arrays.set(d.name, new MemArray(buf, d));
+      this.views.set(d.name, View.whole(buf));
+    }
+    this.scalarNames = scalars;
+    const rootInfo = {
+      name: '(memory)', params: [], features: job.features || [], disabled: job.disabled || [],
+      callables: new Map([...session.program.sigs].filter(([n]) => job.routines.some((r) => r.name === n) || (job.library || []).includes(n) || (job.natives && n in job.natives))),
+    };
+    const rootR = makeRootRoutine(rootInfo, this.views, scalars, Object.keys(test.dims));
+    const root = new Frame(rootR);
+    for (const [name, V] of this.views) root.arrays[rootR.arraySlot.get(name)] = V;
+    for (const [d, v] of Object.entries(test.dims)) root.vars[rootR.varSlot.get(d)] = v;
+    this.root = root;
+    this.vm.root = root;
+
+    // inputs
+    try {
+      for (const [name, val] of Object.entries(test.inputs)) this.loadValue(name, val);
+    } catch (e) {
+      if (e instanceof MachineFault) { this.finishFault({ kind: e.kind, message: `loading inputs: ${e.message}`, routine: '(load)', line: 0, stack: [] }); this.loaded = this.snapshot(); return; }
+      throw e;
+    }
+    this.loaded = this.snapshot();
+
+    // driver
+    const ctx = this.makeCtx();
+    this.ctx = ctx;
+    const driver = job.driver ? job.driver.bind(job) : function* (c) { yield* c.call(job.routines[0].name); };
+    this.gen = driver(ctx, test);
+    this.pump(0, Infinity, null);
+  }
+
+  loadValue(name, val) {
+    const p = this.p;
+    if (this.arrays.has(name)) { this.arrays.get(name).load(val, p); return; }
+    if (this.scalarNames.includes(name)) {
+      const decl = this.session.memDecls.find((d) => d.name === name);
+      let v;
+      if ((decl.type || 'real') === 'int') {
+        v = Number(val);
+        if (!Number.isInteger(v) || Math.abs(v) > 1e9) throw new Error(`input ${name}: ${val} is not an integer within ±10^9`);
+      } else v = fp.fromValue(val, p);
+      this.root.vars[this.root.routine.varSlot.get(name)] = v;
+      return;
+    }
+    throw new Error(`deck '${this.test.name}': input '${name}' is not in the job's memory`);
+  }
+
+  snapshot() {
+    const out = {};
+    for (const [n, a] of this.arrays) out[n] = a.toPlain();
+    for (const n of this.scalarNames) {
+      const v = this.root.vars[this.root.routine.varSlot.get(n)];
+      out[n] = v === undefined ? undefined : typeof v === 'number' ? v : fp.toNumber(v);
+    }
+    return out;
+  }
+
+  makeCtx() {
+    const run = this;
+    const job = this.session.job;
+    return {
+      test: this.test, p: this.p, dims: this.test.dims,
+      /** plain JS copy of a memory array or scalar (machine values as doubles) */
+      read(name) {
+        if (run.arrays.has(name)) return run.arrays.get(name).toPlain();
+        const v = run.root.vars[run.root.routine.varSlot.get(name)];
+        return v === undefined ? undefined : typeof v === 'number' ? v : fp.toNumber(v);
+      },
+      /** load values into a memory array or scalar, rounded like inputs */
+      load(name, values) { run.loadValue(name, values); },
+      /** MemArray inspector for a memory array */
+      array(name) { return run.arrays.get(name); },
+      /**
+       * A view of a memory array for binding: rows/cols are an index (number),
+       * [lo, hi] (inclusive, 1-based) or null for all. view('B', null, 3) is column 3.
+       */
+      view(name, rows = null, cols = null) {
+        const V = run.views.get(name);
+        if (!V) throw new Error(`view: no memory array '${name}'`);
+        if (!V.isMatrix) {
+          if (rows === null) return V;
+          const [lo, hi] = typeof rows === 'number' ? [rows, rows] : rows;
+          return new View(V.buf, (lo - 1) * V.s0, hi - lo + 1, V.s0, 1, 1, false, false, -Infinity, Infinity, `${name}[${lo}:${hi}]`);
+        }
+        const R = rows === null ? [1, V.n0] : typeof rows === 'number' ? [rows, rows] : rows;
+        const C = cols === null ? [1, V.n1] : typeof cols === 'number' ? [cols, cols] : cols;
+        const off = (R[0] - 1) * V.s0 + (C[0] - 1) * V.s1;
+        if (typeof rows === 'number') return new View(V.buf, off, C[1] - C[0] + 1, V.s1, 1, 1, false, false, -Infinity, Infinity, `${name}[${rows}, :]`);
+        if (typeof cols === 'number') return new View(V.buf, off, R[1] - R[0] + 1, V.s0, 1, 1, false, false, -Infinity, Infinity, `${name}[:, ${cols}]`);
+        return new View(V.buf, off, R[1] - R[0] + 1, V.s0, C[1] - C[0] + 1, V.s1, true, false, -Infinity, Infinity, `${name}[sub]`);
+      },
+      /**
+       * Call a routine (yield* ctx.call(name, bindings)). bindings map a param
+       * name to a memory name, a ctx.view(...), or (for 'in' scalars) a number
+       * or string. Unbound params use the memory item of the same name.
+       */
+      *call(name, bindings = {}) {
+        const sig = run.session.program.sigs.get(name);
+        const callable = job.routines.some((r) => r.name === name) || (job.library || []).includes(name) || (job.natives && name in job.natives);
+        if (!sig || !callable) throw new Error(`driver: unknown routine '${name}'`);
+        const args = sig.params.map((p) => {
+          const b = Object.prototype.hasOwnProperty.call(bindings, p.name) ? bindings[p.name] : p.name;
+          if (p.kind !== 'scalar') {
+            if (b instanceof View) return b;
+            const V = run.views.get(b);
+            if (!V) throw new Error(`driver: no memory array '${b}' for parameter '${p.name}' of ${name}`);
+            return V;
+          }
+          if (p.mode === 'in') {
+            if (typeof b === 'string' && run.scalarNames.includes(b)) return run.root.vars[run.root.routine.varSlot.get(b)];
+            if (typeof b === 'number' && Number.isInteger(b) && (p.type || 'real') === 'int') return b;
+            return fp.fromValue(b, run.p);
+          }
+          if (typeof b !== 'string' || !run.scalarNames.includes(b)) throw new Error(`driver: out parameter '${p.name}' of ${name} must be bound to a memory scalar`);
+          return { frame: run.root, slot: run.root.routine.varSlot.get(b), name: b };
+        });
+        run.vm.invoke(name, args, run.root, 0);
+        if (run.vm.active) yield CALL;
+      },
+    };
+  }
+
+  // ------------------------------------------------------------- execution
+  get finished() { return this.status === 'done' || this.status === 'faulted'; }
+
+  pump(maxSteps, deadline, breakpoints) {
+    let left = maxSteps;
+    const vm = this.vm;
+    for (;;) {
+      if (vm.active) {
+        const st = vm.run(left, deadline, breakpoints);
+        left -= vm.ran;
+        if (st === 'fault') { this.finishFault(vm.fault); return; }
+        if (st === 'paused') { this.status = 'paused'; return; }
+      }
+      let r;
+      try { r = this.gen.next(); } catch (e) {
+        if (e instanceof MachineFault) {
+          const st = vm.callStack();
+          vm.stack.length = 0;
+          this.finishFault({ kind: e.kind, message: e.message, routine: st.length ? st[st.length - 1].routine : '(driver)', line: st.length ? st[st.length - 1].line : 0, stack: st });
+          return;
+        }
+        throw e;
+      }
+      if (r.done) { this.driverResult = r.value; this.finish(); return; }
+    }
+  }
+
+  /** Execute one statement. */
+  step() { if (!this.finished) this.pump(1, Infinity, null); return this.state(); }
+  /**
+   * Run until done, a fault, maxSteps statements, the time budget (ms), or a
+   * breakpoint (Set of 'routine:line'). Returns the status.
+   */
+  run({ maxSteps = Infinity, ms = Infinity, breakpoints = null } = {}) {
+    if (this.finished) return this.status;
+    const deadline = ms === Infinity ? Infinity : now() + ms;
+    this.pump(maxSteps, deadline, breakpoints);
+    return this.status;
+  }
+  /** Generator interface: yields this.state() after every statement until finished. */
+  *stepper() {
+    while (!this.finished) { this.pump(1, Infinity, null); yield this.state(); }
+  }
+
+  finish() {
+    this.status = 'done';
+    this.result = this.makeResult(null);
+  }
+  finishFault(fl) {
+    this.status = 'faulted';
+    this.fault = fl;
+    this.vm.stack.length = 0;
+    this.result = this.makeResult(fl);
+  }
+  makeResult(fl) {
+    const base = { name: this.test.name, index: this.index, cycles: this.vm.cycles, steps: this.vm.steps, fault: fl };
+    if (fl) return { ...base, ok: false, error: Infinity, quantity: null, tolerance: null, label: null, message: fl.message };
+    const c = this.checkNow();
+    if (c.checkError) return { ...base, ok: false, error: Infinity, quantity: null, tolerance: null, label: null, message: `check failed: ${c.checkError}`, checkError: c.checkError };
+    return { ...base, ...c };
+  }
+  /** Run the job's check on the current memory (works while paused). */
+  checkNow() {
+    const job = this.session.job;
+    const info = { loaded: this.loaded, result: this.driverResult, p: this.p, dims: this.test.dims, cycles: this.vm.cycles, steps: this.vm.steps, finished: this.finished };
+    try {
+      return normalizeCheck(job.check(this.test, this.snapshot(), info));
+    } catch (e) {
+      return { ok: false, error: Infinity, message: String(e && e.message || e), checkError: String(e && e.message || e) };
+    }
+  }
+
+  // ------------------------------------------------------------ inspection
+  /** Snapshot for the UI after a step. */
+  state() {
+    const vm = this.vm;
+    return {
+      status: this.status,
+      fault: this.fault,
+      position: vm.position(),
+      stack: vm.callStack(),
+      cycles: vm.cycles,
+      steps: vm.steps,
+      access: vm.tracing ? vm.lastAccess() : null,
+      tape: vm.tracing ? vm.tape : null,
+      tapeTruncated: vm.tapeTruncated,
+      tampered: this.tampered,
+      result: this.result,
+    };
+  }
+  /** Frame description: depth 0 = outermost routine; default innermost; 'root' = memory scalars. */
+  frame(depth) { return this.vm.stack.length ? this.vm.frameInfo(depth ?? this.vm.stack.length - 1) : this.vm.frameInfo('root'); }
+  /** Memory arrays (MemArray) and scalars of the job. */
+  memory() {
+    return {
+      arrays: [...this.arrays.values()],
+      scalars: this.scalarNames.map((n) => ({ name: n, ...describeValue(this.root.vars[this.root.routine.varSlot.get(n)]) })),
+      dims: { ...this.test.dims },
+    };
+  }
+  /** Run one statement or expression against the paused state (marks the run as tampered unless it is a pure expression). */
+  execImmediate(src) {
+    const res = this.vm.execImmediate(src);
+    if (res.ok && !res.value) this.tampered = true;
+    if (!res.ok && res.fault) this.tampered = true;
+    return res;
+  }
+}
+
+// ----------------------------------------------------------------- verify
+
+export class Verify {
+  constructor(session) {
+    this.session = session;
+    this.i = 0;
+    this.decks = [];
+    this.current = null;
+    this.done = false;
+    this.stopped = false;
+    this.result = null;
+    if (!session.ok) { this.done = true; this.result = aggregate(session, []); }
+  }
+  get progress() { return { deck: this.i, of: this.session.decks.length }; }
+  /** Work for about `ms` milliseconds (Infinity: to the end). Returns true when finished. */
+  advance(ms = 8) {
+    if (this.done || this.stopped) return this.done;
+    const deadline = ms === Infinity ? Infinity : now() + ms;
+    while (!this.done) {
+      if (!this.current) this.current = new DeckRun(this.session, this.i, { tracing: false });
+      this.current.run({ ms: deadline === Infinity ? Infinity : Math.max(0, deadline - now()) });
+      if (this.current.finished) {
+        this.decks.push(this.current.result);
+        this.current = null;
+        this.i++;
+        if (this.i >= this.session.decks.length) { this.done = true; this.result = aggregate(this.session, this.decks); }
+      }
+      if (deadline !== Infinity && now() >= deadline) break;
+    }
+    return this.done;
+  }
+  stop() { this.stopped = true; this.current = null; }
+}
+
+function aggregate(session, decks) {
+  const job = session.job;
+  const limits = job.limits || {};
+  const time = decks.reduce((s, d) => s + d.cycles, 0);
+  const error = decks.length ? Math.max(...decks.map((d) => d.error)) : Infinity;
+  const failures = [];
+  if (session.errors.length) failures.push('the program has errors');
+  for (const d of decks) if (!d.ok) failures.push(`deck '${d.name}': ${d.fault ? `fault: ${d.fault.message}` : d.message || 'not accepted'}`);
+  if (limits.cycles != null && time > limits.cycles) failures.push(`TIME ${time} is over the limit of ${limits.cycles}`);
+  if (limits.size != null && session.size > limits.size) failures.push(`SIZE ${session.size} is over the limit of ${limits.size}`);
+  return {
+    passed: failures.length === 0,
+    errors: session.errors.map((e) => e.toJSON()),
+    time, size: session.size, error,
+    decks, failures,
+    limits: { cycles: limits.cycles ?? null, size: limits.size ?? null, cyclesPerTest: limits.cyclesPerTest ?? null },
+    libraryUsed: session.libraryUsed,
+  };
+}
+
+/** Synchronous: compile, run every deck, aggregate. */
+export function runJob(job, sources = {}, opts = {}) {
+  const session = new JobSession(job, sources, opts);
+  const v = session.verify();
+  v.advance(Infinity);
+  return v.result;
+}

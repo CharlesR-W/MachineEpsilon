@@ -1,0 +1,1208 @@
+// vm.js — the EPSILON machine: compiles analysed routines to closures and
+// runs them on an explicit stack, one statement per step (DESIGN §2, §7.3–7.5).
+//
+// One implementation serves stepping and fast runs: tracing (reads, writes,
+// tape) is a flag. Execution pauses only at statement boundaries.
+
+import * as fp from './fp.js';
+import { Real, MachineFault } from './fp.js';
+import { parse, analyze, parseShapeEntry, countStatements, LangError, INT_LIMIT } from './lang.js';
+
+export { MachineFault };
+
+const COST = { '+': 1, '-': 1, '*': 1, '/': 4, sqrt: 8, cmp: 1, max: 1, min: 1 };
+export const DEFAULT_STEP_CAP = 5_000_000;
+export const DEFAULT_CYCLE_CAP = 1e9;
+export const MAX_DEPTH = 32;
+const TAPE_MAX = 2000;
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+function fault(kind, msg) { throw new MachineFault(kind, msg); }
+
+// ------------------------------------------------------------------ arrays
+
+/** Flat storage for one array. Real arrays: Int32 mantissa, Int16 exponent, Float64 shadow. */
+export class Buffer {
+  constructor(name, kind, type, rows, cols, mask = null) {
+    this.name = name; this.kind = kind; this.type = type;
+    this.rows = rows; this.cols = cols;
+    const size = rows * cols;
+    this.size = size;
+    this.isReal = type === 'real';
+    if (this.isReal) { this.m = new Int32Array(size); this.e = new Int16Array(size); this.s = new Float64Array(size); }
+    else this.iv = new Float64Array(size);
+    this.mask = mask;
+    this.exists = null;
+    if (mask) {
+      this.exists = new Uint8Array(size);
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+        this.exists[r * cols + c] = (mask === 'lower' ? r >= c : mask === 'upper' ? r <= c : true) ? 1 : 0;
+      }
+    }
+  }
+  /** 1-based base coordinates of flat index k */
+  coords(k) { return this.kind === 'matrix' ? [Math.floor(k / this.cols) + 1, (k % this.cols) + 1] : [k + 1]; }
+  label(k) { return `${this.name}[${this.coords(k).join(', ')}]`; }
+}
+
+/** A strided view of a buffer. Vectors use n0/s0 only. dlo/dhi bound (i - j) for matrix views. */
+export class View {
+  constructor(buf, off, n0, s0, n1, s1, isMatrix, readonly, dlo, dhi, label) {
+    this.buf = buf; this.off = off; this.n0 = n0; this.s0 = s0; this.n1 = n1; this.s1 = s1;
+    this.isMatrix = isMatrix; this.readonly = readonly; this.dlo = dlo; this.dhi = dhi; this.label = label;
+  }
+  get shape() { return this.isMatrix ? [this.n0, this.n1] : [this.n0]; }
+  get type() { return this.buf.type; }
+  static whole(buf, label = buf.name, readonly = false) {
+    const mat = buf.kind === 'matrix';
+    return new View(buf, 0, buf.rows, mat ? buf.cols : 1, mat ? buf.cols : 1, 1, mat, readonly, -Infinity, Infinity, label);
+  }
+  derive({ readonly = this.readonly, mask = null, label = this.label } = {}) {
+    let dlo = this.dlo, dhi = this.dhi;
+    if (mask === 'lower') dlo = Math.max(dlo, 0);
+    else if (mask === 'upper') dhi = Math.min(dhi, 0);
+    return new View(this.buf, this.off, this.n0, this.s0, this.n1, this.s1, this.isMatrix, readonly, dlo, dhi, label);
+  }
+}
+
+function idxText(i) { return typeof i === 'number' ? String(i) : fp.toText(i); }
+
+function addr1(V, i) {
+  if (typeof i !== 'number') fault('type', `index must be an integer, got ${idxText(i)}`);
+  if (i < 1 || i > V.n0) fault('index', `index out of range: ${V.label}[${i}], but ${V.label} has ${V.n0} element${V.n0 === 1 ? '' : 's'}`);
+  const k = V.off + (i - 1) * V.s0;
+  if (V.buf.exists !== null && V.buf.exists[k] === 0) fault('index', `${V.label}[${i}] does not exist (it is ${V.buf.label(k)}, outside the stored ${V.buf.mask} triangle)`);
+  return k;
+}
+function addr2(V, i, j) {
+  if (typeof i !== 'number' || typeof j !== 'number') fault('type', `index must be an integer, got ${idxText(typeof i !== 'number' ? i : j)}`);
+  if (i < 1 || i > V.n0 || j < 1 || j > V.n1) fault('index', `index out of range: ${V.label}[${i}, ${j}], but ${V.label} is ${V.n0}×${V.n1}`);
+  const d = i - j;
+  if (d < V.dlo || d > V.dhi) fault('index', `${V.label}[${i}, ${j}] does not exist here (only the ${V.dlo > -Infinity ? 'lower' : 'upper'} triangle may be used)`);
+  const k = V.off + (i - 1) * V.s0 + (j - 1) * V.s1;
+  if (V.buf.exists !== null && V.buf.exists[k] === 0) fault('index', `${V.label}[${i}, ${j}] does not exist (only the ${V.buf.mask} triangle of ${V.buf.name} is stored)`);
+  return k;
+}
+
+function rangeOf(lo, hi, n, label, which) {
+  if (typeof lo !== 'number' || typeof hi !== 'number') fault('type', `slice bounds must be integers`);
+  if (hi < lo) return null; // empty
+  if (lo < 1 || hi > n) fault('index', `slice ${lo}:${hi} is out of range for ${label}${which} (size ${n})`);
+  return [lo, hi];
+}
+
+// ------------------------------------------------------------------- frames
+
+export class Frame {
+  constructor(routine) {
+    this.routine = routine;
+    this.code = routine.code;
+    this.pc = 0;
+    this.vars = new Array(routine.nSlots);
+    this.arrays = new Array(routine.nArrays);
+    this.acc = null;
+    this.outs = null;
+    this.callerLine = 0;
+    this.extra = null; // names added by the immediate line: Map name -> slot
+  }
+}
+
+class Op {
+  constructor(line, step) { this.line = line; this.step = step; this.next = -1; this.alt = -1; this.exec = null; this.kind = ''; }
+}
+
+// ----------------------------------------------------------------- program
+
+/**
+ * Parse and statically check a set of routines.
+ * spec = {
+ *   p,                                 // machine precision (1..7)
+ *   routines: [{ name, params, source, features, disabled, callables: [names], owner }],
+ *   natives: { name: { params, cost, run } },
+ * }
+ * Returns { p, routines: Map name -> info, natives, errors: LangError[] }.
+ */
+export function prepareProgram(spec) {
+  const errors = [];
+  const routines = new Map();
+  const natives = spec.natives || {};
+  const sigs = new Map();
+  for (const r of spec.routines) sigs.set(r.name, { params: r.params, kind: 'routine' });
+  for (const [n, d] of Object.entries(natives)) if (!sigs.has(n)) sigs.set(n, { params: d.params, kind: 'native' });
+  for (const r of spec.routines) {
+    const callables = new Map();
+    for (const n of r.callables || []) if (sigs.has(n) && n !== r.name) callables.set(n, sigs.get(n));
+    let ast = null, analysis = null;
+    try {
+      ast = parse(r.source || '');
+      analysis = analyze(ast, {
+        name: r.name, params: r.params,
+        features: new Set(r.features || []), disabled: new Set(r.disabled || []),
+        callables,
+      });
+      for (const e of analysis.errors) errors.push(e);
+    } catch (e) {
+      if (e instanceof LangError) { e.routine = r.name; errors.push(e); } else throw e;
+    }
+    routines.set(r.name, { ...r, ast, analysis, callables, size: ast ? countStatements(ast) : 0 });
+  }
+  // recursion through the call graph is not allowed
+  const state = new Map();
+  const visit = (n, path) => {
+    if (state.get(n) === 1) {
+      const cyc = path.slice(path.indexOf(n)).concat(n);
+      const info = routines.get(path[path.length - 1]);
+      const err = new LangError(`recursion is not allowed: ${cyc.join(' → ')}`, 1, 1, info.name);
+      if (!errors.some((x) => x.message === err.message)) errors.push(err);
+      return;
+    }
+    if (state.get(n) === 2) return;
+    state.set(n, 1);
+    const info = routines.get(n);
+    if (info && info.analysis) for (const c of info.analysis.calls) if (routines.has(c) && info.callables.has(c)) visit(c, path.concat(n));
+    state.set(n, 2);
+  };
+  for (const n of routines.keys()) visit(n, []);
+  return { p: spec.p, routines, natives, errors, sigs };
+}
+
+// ---------------------------------------------------------------------- VM
+
+export class VM {
+  /**
+   * program: from prepareProgram (must have no errors).
+   * opts: { cycleCap, stepCap, tracing, test, features (for the memory-level immediate line) }
+   */
+  constructor(program, opts = {}) {
+    this.program = program;
+    this.p = program.p;
+    this.P2 = 2 * program.p;
+    this.cycleCap = opts.cycleCap ?? DEFAULT_CYCLE_CAP;
+    this.stepCap = opts.stepCap ?? DEFAULT_STEP_CAP;
+    this.tracing = !!opts.tracing;
+    this.test = opts.test ?? null;
+    this.cycles = 0;
+    this.steps = 0;
+    this.stack = [];
+    this.fault = null;
+    this.reads = [];
+    this.writes = [];
+    this.varWrites = [];
+    this.tape = [];
+    this.tapeTruncated = false;
+    this.curLine = 0;
+    this.compiled = new Map();
+    this.root = null; // memory-level frame (set by the runner)
+    for (const [name, info] of program.routines) this.compiled.set(name, compileRoutine(this, info));
+  }
+
+  // ---------------------------------------------------------- arithmetic
+  conv(n, P) {
+    const r = fp.fromInt(n, P);
+    if (this.tracing && fp.cmp(r, new Real(n, 0, n)) !== 0) this.tapePush({ op: 'convert', a: String(n), exact: String(n), stored: fp.toText(r), digits: P, cost: 0 });
+    return r;
+  }
+  toR(x, P) { return typeof x === 'number' ? this.conv(x, P) : x; }
+  rop(op, a, b, P) {
+    const x = typeof a === 'number' ? this.conv(a, P) : a;
+    const y = typeof b === 'number' ? this.conv(b, P) : b;
+    let r;
+    try {
+      switch (op) {
+        case '+': r = fp.add(x, y, P); break;
+        case '-': r = fp.sub(x, y, P); break;
+        case '*': r = fp.mul(x, y, P); break;
+        default: r = fp.div(x, y, P); break;
+      }
+    } catch (e) {
+      if (e instanceof MachineFault && e.kind === 'divide-by-zero') e.message = `division by zero: ${fp.toText(x)} / 0`;
+      throw e;
+    }
+    this.cycles += COST[op];
+    if (this.tracing) this.tapeOp(op, x, y, r, P);
+    return r;
+  }
+  rsqrt(a, P) {
+    const x = typeof a === 'number' ? this.conv(a, P) : a;
+    if (x.m < 0) fault('sqrt-negative', `square root of a negative number: sqrt(${fp.toText(x)})`);
+    const r = fp.sqrt(x, P);
+    this.cycles += COST.sqrt;
+    if (this.tracing) this.tapeOp('sqrt', x, null, r, P);
+    return r;
+  }
+  /** generic scalar arithmetic for ints and reals (used element-wise by vector ops) */
+  arith(op, a, b, P) {
+    if (op !== '/' && typeof a === 'number' && typeof b === 'number') {
+      const r = op === '+' ? a + b : op === '-' ? a - b : a * b;
+      if (r > INT_LIMIT || r < -INT_LIMIT) intOverflow(a, op, b);
+      return r;
+    }
+    return this.rop(op, a, b, P);
+  }
+  cmp(op, a, b, P) {
+    let c;
+    if (typeof a === 'number' && typeof b === 'number') c = a < b ? -1 : a > b ? 1 : 0;
+    else {
+      const x = typeof a === 'number' ? this.conv(a, P) : a;
+      const y = typeof b === 'number' ? this.conv(b, P) : b;
+      c = fp.cmp(x, y);
+      this.cycles += COST.cmp;
+      if (this.tracing) {
+        const res = cmpResult(op, c);
+        this.tapePush({ op, a: fp.toText(x), b: fp.toText(y), exact: String(res), stored: String(res), digits: P, cost: 1 });
+      }
+    }
+    return cmpResult(op, c);
+  }
+  maxmin(op, a, b, P) {
+    if (typeof a === 'number' && typeof b === 'number') return op === 'max' ? Math.max(a, b) : Math.min(a, b);
+    const x = typeof a === 'number' ? this.conv(a, P) : a;
+    const y = typeof b === 'number' ? this.conv(b, P) : b;
+    const c = fp.cmp(x, y);
+    const pick = (op === 'max' ? c >= 0 : c <= 0) ? x : y;
+    // the shadow is the same function of the shadows (DESIGN §2.1)
+    const s = op === 'max' ? Math.max(x.s, y.s) : Math.min(x.s, y.s);
+    const r = new Real(pick.m, pick.e, s);
+    this.cycles += COST[op];
+    if (this.tracing) this.tapePush({ op, a: fp.toText(x), b: fp.toText(y), exact: fp.toText(pick), stored: fp.toText(pick), digits: P, cost: 1 });
+    return r;
+  }
+  accRead(f) {
+    const a = f.acc;
+    if (a === null) return new Real(0, 0, 0);
+    const r = fp.round(a, this.p);
+    if (this.tracing && r !== a && fp.cmp(r, a) !== 0) this.tapePush({ op: 'round', a: fp.toText(a), exact: fp.toText(a), stored: fp.toText(r), digits: this.p, cost: 0 });
+    return r;
+  }
+
+  // -------------------------------------------------------------- tracing
+  tapeOp(op, x, y, r, P) {
+    this.tapePush({ op, a: fp.toText(x), b: y ? fp.toText(y) : null, exact: fp.exactText(op, x, y, P), stored: fp.toText(r), digits: P, cost: COST[op] });
+  }
+  tapePush(entry) {
+    if (this.tape.length >= TAPE_MAX) { this.tapeTruncated = true; return; }
+    entry.line = this.curLine;
+    entry.text = tapeText(entry);
+    this.tape.push(entry);
+  }
+  noteRead(buf, k) { this.reads.push(buf, k); }
+  noteWrite(buf, k) { this.writes.push(buf, k); }
+  noteVar(f, name) { this.varWrites.push(name); }
+
+  // ---------------------------------------------------------------- memory
+  read(V, k) {
+    if (this.tracing) this.noteRead(V.buf, k);
+    const b = V.buf;
+    return b.isReal ? new Real(b.m[k], b.e[k], b.s[k]) : b.iv[k];
+  }
+  store(V, k, val) {
+    if (V.readonly) fault('read-only', `${V.label} is read-only here`);
+    const b = V.buf;
+    if (b.isReal) {
+      const r = typeof val === 'number' ? this.conv(val, this.p) : val;
+      b.m[k] = r.m; b.e[k] = r.e; b.s[k] = r.s;
+    } else {
+      if (typeof val !== 'number') fault('type', `cannot store the real number ${fp.toText(val)} in the integer array ${V.label}`);
+      b.iv[k] = val;
+    }
+    if (this.tracing) this.noteWrite(b, k);
+  }
+  readVec(V) {
+    const n = V.n0, out = new Array(n);
+    if (V.isMatrix) fault('shape', `${V.label} is a matrix, not a vector`);
+    for (let t = 0; t < n; t++) {
+      const k = V.off + t * V.s0;
+      if (V.buf.exists !== null && V.buf.exists[k] === 0) fault('index', `${V.label}[${t + 1}] does not exist (only the ${V.buf.mask} triangle of ${V.buf.name} is stored)`);
+      out[t] = this.read(V, k);
+    }
+    return out;
+  }
+  writeVec(V, vals) {
+    if (V.readonly) fault('read-only', `${V.label} is read-only here`);
+    for (let t = 0; t < V.n0; t++) {
+      const k = V.off + t * V.s0;
+      if (V.buf.exists !== null && V.buf.exists[k] === 0) fault('index', `${V.label}[${t + 1}] does not exist (only the ${V.buf.mask} triangle of ${V.buf.name} is stored)`);
+    }
+    for (let t = 0; t < V.n0; t++) this.store(V, V.off + t * V.s0, vals[t]);
+    this.steps += V.n0;
+  }
+
+  // ----------------------------------------------------------------- calls
+  /**
+   * Call a routine or native. args align with callee params:
+   *   array param -> View; 'in' scalar -> value (int or Real);
+   *   'out'/'inout' scalar -> { frame, slot, name }.
+   */
+  invoke(name, args, caller, line) {
+    const routine = this.compiled.get(name);
+    const native = routine ? null : this.program.natives[name];
+    if (!routine && !native) fault('type', `unknown routine '${name}'`);
+    const params = routine ? routine.params : native.params;
+    if (this.stack.length >= MAX_DEPTH) fault('call-depth', `call depth exceeded (more than ${MAX_DEPTH} nested calls)`);
+    for (const fr of this.stack) if (fr.routine === routine && routine) fault('call-depth', `recursion is not allowed: ${name} is already running`);
+    // bind dimensions and check shapes
+    const dims = new Map(), dimFrom = new Map();
+    const bound = new Array(params.length);
+    for (let k = 0; k < params.length; k++) {
+      const p = params[k], a = args[k];
+      if (p.kind === 'scalar') continue;
+      if (!(a instanceof View)) fault('type', `argument '${p.name}' of ${name} must be an array`);
+      const wantMat = p.kind === 'matrix';
+      if (a.isMatrix !== wantMat) fault('shape', `argument '${p.name}' of ${name} must be a ${p.kind}, got a ${a.isMatrix ? 'matrix' : 'vector'}`);
+      const ptype = p.type || 'real';
+      if (a.buf.type !== ptype) fault('type', `argument '${p.name}' of ${name} must be a ${ptype} ${p.kind}, got ${a.buf.type === 'int' ? 'an int' : 'a real'} ${p.kind}`);
+      if (a.readonly && p.mode !== 'in') fault('read-only', `${a.label} is read-only, but ${name} may write to its '${p.name}'`);
+      const shape = a.shape;
+      (p.shape || []).forEach((entry, d) => {
+        const se = parseShapeEntry(entry);
+        const actual = shape[d];
+        if (se.sym === null) {
+          if (actual !== se.off) fault('shape', `shape mismatch: ${name} needs '${p.name}' of size ${se.off} in dimension ${d + 1}, got ${actual}`);
+          return;
+        }
+        const val = actual - se.off;
+        if (dims.has(se.sym)) {
+          if (dims.get(se.sym) !== val) fault('shape', `shape mismatch in call to ${name}: ${se.sym} is ${dims.get(se.sym)} from '${dimFrom.get(se.sym)}' but ${val} from '${p.name}'`);
+        } else { dims.set(se.sym, val); dimFrom.set(se.sym, p.name); }
+      });
+      bound[k] = a.derive({ readonly: a.readonly || p.mode === 'in', mask: p.mask || null, label: p.name });
+    }
+    for (const [d, v] of dims) if (v < 0) fault('shape', `shape mismatch in call to ${name}: ${d} would be ${v}`);
+    // scalars
+    for (let k = 0; k < params.length; k++) {
+      const p = params[k], a = args[k];
+      if (p.kind !== 'scalar') continue;
+      if (p.mode === 'in') bound[k] = this.coerceScalar(a, p, name);
+      else bound[k] = a; // reference
+    }
+    if (native) return this.runNative(name, native, params, bound, dims, caller, line);
+    const f = new Frame(routine);
+    f.callerLine = line;
+    f.acc = null;
+    for (let k = 0; k < params.length; k++) {
+      const p = params[k];
+      if (p.kind !== 'scalar') { f.arrays[routine.arraySlot.get(p.name)] = bound[k]; continue; }
+      const slot = routine.varSlot.get(p.name);
+      if (p.mode === 'in') f.vars[slot] = bound[k];
+      else {
+        const ref = bound[k];
+        if (!f.outs) f.outs = [];
+        f.outs.push({ slot, ref, name: p.name, type: p.type || 'real' });
+        if (p.mode === 'inout') {
+          const v = ref.frame.vars[ref.slot];
+          f.vars[slot] = v === undefined ? undefined : this.coerceScalar(v, p, name);
+        }
+      }
+    }
+    for (const [d, slot] of routine.dimSlot) {
+      if (!dims.has(d)) fault('shape', `dimension ${d} of ${name} could not be determined from its arguments`);
+      f.vars[slot] = dims.get(d);
+    }
+    this.stack.push(f);
+    return f;
+  }
+  coerceScalar(v, p, name) {
+    if (v === undefined) fault('unassigned', `argument '${p.name}' of ${name} has no value`);
+    if ((p.type || 'real') === 'int') {
+      if (typeof v !== 'number') fault('type', `argument '${p.name}' of ${name} must be an integer, got ${fp.toText(v)}`);
+      return v;
+    }
+    return typeof v === 'number' ? this.conv(v, this.p) : v;
+  }
+  doReturn(f) {
+    if (f.outs) {
+      for (const o of f.outs) {
+        let v = f.vars[o.slot];
+        if (v === undefined) fault('unassigned', `out parameter '${o.name}' of ${f.routine.name} was never given a value`);
+        if (o.type === 'int') { if (typeof v !== 'number') fault('type', `out parameter '${o.name}' of ${f.routine.name} must be an integer, got ${fp.toText(v)}`); }
+        else if (typeof v === 'number') v = this.conv(v, this.p);
+        o.ref.frame.vars[o.ref.slot] = v;
+        if (this.tracing) this.noteVar(o.ref.frame, o.ref.name);
+      }
+    }
+    this.stack.pop();
+  }
+  runNative(name, native, params, bound, dims, caller, line) {
+    const vm = this;
+    const args = {};
+    params.forEach((p, k) => {
+      const b = bound[k];
+      if (p.kind === 'scalar') {
+        if (p.mode === 'in') args[p.name] = { value: typeof b === 'number' ? b : fp.toNumber(b), shadow: typeof b === 'number' ? b : b.s };
+        else args[p.name] = {
+          set(value, shadow = value) {
+            const r = (p.type || 'real') === 'int' ? value : fp.fromValue(value, vm.p);
+            if (typeof r !== 'number') r.s = shadow;
+            b.frame.vars[b.slot] = r;
+          },
+        };
+        return;
+      }
+      args[p.name] = nativeArray(vm, b);
+    });
+    const io = { args, dims: Object.fromEntries(dims), p: this.p, test: this.test, fault: (msg) => fault('native', msg) };
+    const cost = typeof native.cost === 'function' ? native.cost(io) : (native.cost || 0);
+    native.run(io);
+    this.cycles += cost;
+    return null;
+  }
+
+  // ------------------------------------------------------------------- run
+  get active() { return this.stack.length > 0; }
+
+  /**
+   * Execute up to maxSteps statements (Infinity allowed). Stops early when the
+   * call stack empties ('done'), on a fault ('fault'), when deadline (ms, from
+   * performance.now()) passes, or at a breakpoint. Returns 'paused' | 'done' | 'fault'.
+   */
+  run(maxSteps = Infinity, deadline = Infinity, breakpoints = null) {
+    const stack = this.stack;
+    let n = 0;
+    this.ran = 0;
+    while (stack.length > 0) {
+      const f = stack[stack.length - 1];
+      const op = f.code[f.pc];
+      if (op.step) {
+        if (n >= maxSteps) return 'paused';
+        if (n > 0 && breakpoints !== null && breakpoints.has(f.routine.name + ':' + op.line)) return 'paused';
+        if ((n & 255) === 255 && deadline !== Infinity && now() > deadline) return 'paused';
+        n++;
+        this.ran = n;
+        this.steps++;
+        if (this.tracing) this.beginStep(op);
+      }
+      try {
+        f.pc = op.exec(f);
+        if (op.step) {
+          if (this.cycles > this.cycleCap) fault('cycle-cap', `cycle limit exceeded (${this.cycleCap} cycles for this deck)`);
+          if (this.steps > this.stepCap) fault('step-cap', `machine stopped by operator (more than ${this.stepCap} steps)`);
+        }
+      } catch (e) {
+        if (e instanceof MachineFault) { this.setFault(e, f, op); return 'fault'; }
+        throw e;
+      }
+    }
+    return 'done';
+  }
+  beginStep(op) {
+    this.reads = []; this.writes = []; this.varWrites = []; this.tape = []; this.tapeTruncated = false;
+    this.curLine = op.line;
+  }
+  setFault(e, f, op) {
+    this.fault = {
+      kind: e.kind, message: e.message, routine: f.routine.name, line: op.line,
+      stack: this.callStack(),
+    };
+  }
+
+  // ------------------------------------------------------------ inspection
+  /** [{ routine, line }] from outermost to innermost; line of the next statement (or of the call, for callers). */
+  callStack() {
+    const out = [];
+    for (let d = 0; d < this.stack.length; d++) {
+      const f = this.stack[d];
+      const line = d === this.stack.length - 1 ? f.code[f.pc].line : this.stack[d + 1].callerLine;
+      out.push({ routine: f.routine.name, line });
+    }
+    return out;
+  }
+  position() {
+    if (!this.stack.length) return null;
+    const f = this.stack[this.stack.length - 1];
+    return { routine: f.routine.name, line: f.code[f.pc].line, depth: this.stack.length - 1 };
+  }
+  /** Describe a frame (default: innermost; depth 0 = outermost; 'root' = memory). */
+  frameInfo(depth = this.stack.length - 1) {
+    const f = depth === 'root' ? this.root : this.stack[depth];
+    if (!f) return null;
+    const r = f.routine;
+    const scalars = [];
+    const names = [...r.varSlot.keys()].concat(f.extra ? [...f.extra.keys()] : []);
+    for (const name of names) {
+      const slot = r.varSlot.has(name) ? r.varSlot.get(name) : f.extra.get(name);
+      scalars.push({ name, role: r.roles.get(name) || 'local', ...describeValue(f.vars[slot]) });
+    }
+    const arrays = [];
+    for (const [name, slot] of r.arraySlot) {
+      const V = f.arrays[slot];
+      if (!V) continue;
+      arrays.push({ name, kind: V.isMatrix ? 'matrix' : 'vector', type: V.buf.type, shape: V.shape, readonly: V.readonly, array: V.buf.name, view: V });
+    }
+    return {
+      routine: r.name,
+      line: depth === 'root' ? null : (f === this.stack[this.stack.length - 1] ? f.code[f.pc].line : this.stack[depth + 1].callerLine),
+      scalars, arrays,
+      acc: r.usesAcc || f.acc ? describeValue(f.acc || new Real(0, 0, 0)) : null,
+    };
+  }
+  /** Reads and writes of the statement just executed (tracing only), in base-array coordinates. */
+  lastAccess() {
+    const conv = (list) => {
+      const out = [];
+      for (let t = 0; t < list.length; t += 2) {
+        const b = list[t], k = list[t + 1];
+        const c = b.coords(k);
+        out.push({ array: b.name, i: c[0], j: c[1] ?? null, index: k });
+      }
+      return out;
+    };
+    return { reads: conv(this.reads), writes: conv(this.writes), scalars: [...new Set(this.varWrites)] };
+  }
+
+  // --------------------------------------------------------- immediate line
+  /**
+   * Execute one statement (or evaluate one expression) against the paused
+   * state: the innermost frame, or the memory frame if nothing is running.
+   * Does not count cycles or steps. Returns
+   * { ok, value?, tape, access, error? (LangError), fault? }.
+   */
+  execImmediate(src, ctx) {
+    const f = this.stack.length ? this.stack[this.stack.length - 1] : this.root;
+    if (!f) return { ok: false, error: new LangError('nothing to run against', 1, 1) };
+    let ast;
+    try {
+      ast = parse(src, { allowExpr: true });
+    } catch (e) { if (e instanceof LangError) return { ok: false, error: e }; throw e; }
+    if (ast.length !== 1) return { ok: false, error: new LangError(ast.length ? 'type one statement at a time' : 'nothing to run', 1, 1) };
+    const s = ast[0];
+    if (s.body || s.branches) return { ok: false, error: new LangError('the immediate line takes one simple statement or expression (no loops or ifs)', 1, s.col) };
+    if (s.type === 'break' || s.type === 'return') return { ok: false, error: new LangError(`'${s.type}' cannot be used on the immediate line`, 1, s.col) };
+    const r = f.routine;
+    const extraScalars = new Set([...r.varSlot.keys(), ...(f.extra ? f.extra.keys() : [])]);
+    const info = r.info;
+    const params = info.params;
+    const callables = info.callables || new Map();
+    const an = analyze(ast, {
+      name: r.name, params,
+      features: new Set(info.features || []), disabled: new Set(info.disabled || []),
+      callables, extraScalars,
+      extraArrays: r.extraArrays, extraDims: r.dimNames,
+    });
+    if (an.errors.length) return { ok: false, error: an.errors[0] };
+    // new local names get slots in this frame only
+    for (const n of an.locals) {
+      if (!r.varSlot.has(n) && !(f.extra && f.extra.has(n))) {
+        if (!f.extra) f.extra = new Map();
+        f.extra.set(n, f.vars.length);
+        f.vars.push(undefined);
+      }
+    }
+    const saved = { cycles: this.cycles, steps: this.steps, tracing: this.tracing, cap: this.stepCap };
+    this.tracing = true;
+    this.beginStep({ line: 0 });
+    let result;
+    const depth = this.stack.length;
+    try {
+      const c = new Compiler(this, r, f.extra);
+      if (s.type === 'expr') {
+        const shape = s.expr.shape;
+        if (shape === 'v') {
+          const v = c.vx(s.expr, false)(f);
+          result = { ok: true, value: { kind: 'vector', items: v.map(describeValue) } };
+        } else if (shape === 'b') {
+          result = { ok: true, value: { kind: 'boolean', value: c.cond(s.expr)(f) } };
+        } else {
+          result = { ok: true, value: { kind: 'scalar', ...describeValue(c.sx(s.expr, false)(f)) } };
+        }
+      } else {
+        const ops = [];
+        c.stmt(s, ops, null);
+        const ret = new Op(0, false); ret.exec = () => -1;
+        ops.push(ret);
+        link(ops);
+        let pc = 0;
+        while (pc >= 0 && pc < ops.length - 1) {
+          pc = ops[pc].exec(f, ops[pc]);
+          // a call pushed a frame: run it to completion
+          if (this.stack.length > depth && depth >= 0) {
+            this.stepCap = this.steps + DEFAULT_STEP_CAP;
+            const st = this.runNested(depth);
+            if (st) { result = { ok: false, fault: st }; break; }
+          }
+        }
+        if (!result) result = { ok: true };
+      }
+    } catch (e) {
+      if (e instanceof MachineFault) {
+        while (this.stack.length > depth) this.stack.pop();
+        result = { ok: false, fault: { kind: e.kind, message: e.message, routine: r.name, line: 0 } };
+      } else throw e;
+    }
+    result.tape = this.tape;
+    result.access = this.lastAccess();
+    this.cycles = saved.cycles; this.steps = saved.steps; this.tracing = saved.tracing; this.stepCap = saved.cap;
+    return result;
+  }
+  runNested(depth) {
+    // run frames above `depth` to completion; return a fault description or null
+    const stack = this.stack;
+    while (stack.length > depth) {
+      const f = stack[stack.length - 1];
+      const op = f.code[f.pc];
+      if (op.step) this.steps++;
+      try {
+        f.pc = op.exec(f);
+        if (this.steps > this.stepCap) fault('step-cap', 'machine stopped by operator (immediate call ran too long)');
+      } catch (e) {
+        if (e instanceof MachineFault) {
+          const fl = { kind: e.kind, message: e.message, routine: f.routine.name, line: op.line };
+          while (stack.length > depth) stack.pop();
+          return fl;
+        }
+        throw e;
+      }
+    }
+    return null;
+  }
+}
+
+function cmpResult(op, c) {
+  switch (op) {
+    case '<': return c < 0;
+    case '<=': return c <= 0;
+    case '>': return c > 0;
+    case '>=': return c >= 0;
+    case '==': return c === 0;
+    default: return c !== 0;
+  }
+}
+
+function intOverflow(a, op, b) {
+  fault('integer-overflow', `integer overflow: ${a} ${op} ${b} is beyond ±10^9`);
+}
+
+const SYM = { '+': '+', '-': '−', '*': '×', '/': '÷' };
+function tapeText(t) {
+  switch (t.op) {
+    case 'sqrt': return `√${t.a} = ${t.exact} → ${t.stored}`;
+    case 'convert': return `${t.a} → ${t.stored}`;
+    case 'round': return `acc ${t.a} → ${t.stored}`;
+    case 'max': case 'min': return `${t.op}(${t.a}, ${t.b}) = ${t.stored}`;
+    case '<': case '<=': case '>': case '>=': case '==': case '!=':
+      return `${t.a} ${t.op} ${t.b} → ${t.stored}`;
+    default: return `${t.a} ${SYM[t.op]} ${t.b} = ${t.exact} → ${t.stored}`;
+  }
+}
+
+/** { type: 'int'|'real'|null, value (number), text, shadow } for a scalar value */
+export function describeValue(v) {
+  if (v === undefined || v === null) return { type: null, value: null, text: '—', shadow: null };
+  if (typeof v === 'number') return { type: 'int', value: v, text: String(v), shadow: v };
+  return { type: 'real', value: fp.toNumber(v), text: fp.toText(v), shadow: v.s };
+}
+
+function nativeArray(vm, V) {
+  const at = (i, j) => (V.isMatrix ? addr2(V, i, j) : addr1(V, i));
+  const val = (k) => { const x = vm.read(V, k); return typeof x === 'number' ? x : fp.toNumber(x); };
+  const sh = (k) => { const x = vm.read(V, k); return typeof x === 'number' ? x : x.s; };
+  return {
+    rows: V.n0, cols: V.isMatrix ? V.n1 : 1, length: V.n0, type: V.buf.type,
+    get: (i, j) => val(at(i, j)),
+    shadow: (i, j) => sh(at(i, j)),
+    set(i, a, b, c) {
+      // vector: set(i, value, shadow?)   matrix: set(i, j, value, shadow?)
+      let k, value, shadow;
+      if (V.isMatrix) { k = at(i, a); value = b; shadow = c === undefined ? b : c; }
+      else { k = at(i); value = a; shadow = b === undefined ? a : b; }
+      if (V.buf.isReal) {
+        const r = fp.fromValue(value, vm.p);
+        r.s = shadow;
+        vm.store(V, k, r);
+      } else {
+        if (!Number.isInteger(value) || Math.abs(value) > INT_LIMIT) fault('type', `native wrote a non-integer to ${V.label}`);
+        vm.store(V, k, value);
+      }
+    },
+  };
+}
+
+// --------------------------------------------------------------- compiler
+
+function link(ops) {
+  // default fall-through, then jump threading
+  for (let i = 0; i < ops.length; i++) if (ops[i].next === -1) ops[i].next = i + 1;
+  const resolve = (pc) => {
+    let guard = 0;
+    while (pc >= 0 && pc < ops.length && ops[pc].kind === 'jump' && guard++ < ops.length) pc = ops[pc].next;
+    return pc;
+  };
+  for (const op of ops) { op.next = resolve(op.next); if (op.alt !== -1) op.alt = resolve(op.alt); }
+}
+
+function compileRoutine(vm, info) {
+  const r = {
+    name: info.name, params: info.params, info,
+    varSlot: new Map(), arraySlot: new Map(), dimSlot: new Map(), roles: new Map(),
+    nSlots: 0, nArrays: 0, code: null, usesAcc: false,
+    dimNames: new Set(), extraArrays: null,
+  };
+  for (const p of info.params) {
+    if (p.kind === 'scalar') { r.varSlot.set(p.name, r.nSlots++); r.roles.set(p.name, p.mode === 'in' ? 'in' : p.mode); }
+    else r.arraySlot.set(p.name, r.nArrays++);
+  }
+  for (const d of info.analysis.dims) { r.dimSlot.set(d, r.nSlots); r.varSlot.set(d, r.nSlots++); r.roles.set(d, 'dim'); r.dimNames.add(d); }
+  for (const l of info.analysis.locals) if (!r.varSlot.has(l)) r.varSlot.set(l, r.nSlots++);
+  const c = new Compiler(vm, r, null);
+  const ops = [];
+  c.block(info.ast, ops, null);
+  const lastLine = lastLineOf(info.ast) || 1;
+  const ret = new Op(lastLine, false);
+  ret.kind = 'return';
+  ret.exec = (f) => { vm.doReturn(f); return 0; };
+  ops.push(ret);
+  link(ops);
+  r.code = ops;
+  r.nSlots = Math.max(r.nSlots, c.slotCount());
+  return r;
+}
+
+function lastLineOf(stmts) {
+  let L = 0;
+  for (const s of stmts || []) {
+    L = Math.max(L, s.line);
+    if (s.body) L = Math.max(L, lastLineOf(s.body));
+    if (s.branches) for (const b of s.branches) L = Math.max(L, lastLineOf(b.body));
+    if (s.elseBody) L = Math.max(L, lastLineOf(s.elseBody));
+  }
+  return L;
+}
+
+/** Builds a memory-level pseudo routine for the immediate line when nothing is running. */
+export function makeRootRoutine(info, arrays, scalars, dims) {
+  const r = {
+    name: '(memory)', params: [], info,
+    varSlot: new Map(), arraySlot: new Map(), dimSlot: new Map(), roles: new Map(),
+    nSlots: 0, nArrays: 0, code: [], usesAcc: false, dimNames: new Set(), extraArrays: new Map(),
+  };
+  for (const [name, V] of arrays) { r.arraySlot.set(name, r.nArrays++); r.extraArrays.set(name, { kind: V.isMatrix ? 'matrix' : 'vector', type: V.buf.type, mode: 'inout' }); }
+  for (const name of scalars) { r.varSlot.set(name, r.nSlots++); r.roles.set(name, 'memory'); }
+  for (const d of dims) { r.varSlot.set(d, r.nSlots++); r.roles.set(d, 'dim'); r.dimNames.add(d); }
+  const end = new Op(0, false); end.exec = () => 0;
+  r.code = [end];
+  return r;
+}
+
+class Compiler {
+  constructor(vm, routine, extra) {
+    this.vm = vm; this.r = routine; this.extra = extra;
+    this.hidden = routine.nSlots;
+    this.p = vm.p; this.P2 = vm.P2;
+  }
+  slotCount() { return this.hidden; }
+  newHidden() { return this.hidden++; }
+  varSlot(name) {
+    if (this.r.varSlot.has(name)) return this.r.varSlot.get(name);
+    if (this.extra && this.extra.has(name)) return this.extra.get(name);
+    throw new Error(`internal: no slot for ${name}`);
+  }
+
+  block(stmts, ops, loop) { for (const s of stmts) this.stmt(s, ops, loop); }
+
+  stmt(s, ops, loop) {
+    const vm = this.vm;
+    switch (s.type) {
+      case 'assign': return this.assign(s, ops);
+      case 'swap': return this.swap(s, ops);
+      case 'call': return this.call(s, ops);
+      case 'break': {
+        const op = new Op(s.line, true);
+        op.exec = () => op.next;
+        loop.breaks.push(op);
+        ops.push(op);
+        return;
+      }
+      case 'return': {
+        const op = new Op(s.line, true);
+        op.exec = (f) => { vm.doReturn(f); return 0; };
+        ops.push(op);
+        return;
+      }
+      case 'while': {
+        const test = new Op(s.line, true);
+        const C = this.cond(s.cond);
+        test.exec = (f) => (C(f) ? test.next : test.alt);
+        ops.push(test);
+        const L = { breaks: [] };
+        this.block(s.body, ops, L);
+        const back = new Op(s.line, false); back.kind = 'jump';
+        back.next = ops.indexOf(test);
+        back.exec = () => back.next;
+        ops.push(back);
+        test.alt = ops.length;
+        for (const b of L.breaks) b.next = ops.length;
+        return;
+      }
+      case 'for': {
+        const From = this.sx(s.from, false), To = this.sx(s.to, false);
+        const vslot = this.varSlot(s.var), cslot = this.newHidden(), hslot = this.newHidden();
+        const down = s.down, name = s.var;
+        const init = new Op(s.line, true);
+        init.exec = (f) => {
+          const lo = From(f), hi = To(f);
+          if (typeof lo !== 'number' || typeof hi !== 'number') fault('type', `loop bounds must be integers, got ${describeValue(typeof lo !== 'number' ? lo : hi).text}`);
+          if (down ? lo < hi : lo > hi) return init.alt;
+          f.vars[cslot] = lo; f.vars[hslot] = hi; f.vars[vslot] = lo;
+          if (vm.tracing) vm.noteVar(f, name);
+          return init.next;
+        };
+        ops.push(init);
+        const L = { breaks: [] };
+        const bodyStart = ops.length;
+        this.block(s.body, ops, L);
+        const nxt = new Op(s.line, true);
+        nxt.exec = (f) => {
+          const c = f.vars[cslot] + (down ? -1 : 1);
+          if (down ? c < f.vars[hslot] : c > f.vars[hslot]) return nxt.alt;
+          f.vars[cslot] = c; f.vars[vslot] = c;
+          if (vm.tracing) vm.noteVar(f, name);
+          return bodyStart;
+        };
+        nxt.next = bodyStart;
+        ops.push(nxt);
+        init.alt = ops.length; nxt.alt = ops.length;
+        for (const b of L.breaks) b.next = ops.length;
+        return;
+      }
+      case 'if': {
+        const jumps = [];
+        let prevTest = null;
+        for (const br of s.branches) {
+          const t = new Op(br.line, true);
+          const C = this.cond(br.cond);
+          t.exec = (f) => (C(f) ? t.next : t.alt);
+          if (prevTest) prevTest.alt = ops.length;
+          ops.push(t);
+          this.block(br.body, ops, loop);
+          const j = new Op(br.line, false); j.kind = 'jump'; j.exec = () => j.next;
+          ops.push(j); jumps.push(j);
+          prevTest = t;
+        }
+        prevTest.alt = ops.length;
+        if (s.elseBody) this.block(s.elseBody, ops, loop);
+        for (const j of jumps) j.next = ops.length;
+        return;
+      }
+      default: throw new Error('internal: unknown statement ' + s.type);
+    }
+  }
+
+  // ---------------------------------------------------------- assignment
+  assign(s, ops) {
+    const vm = this.vm;
+    const op = new Op(s.line, true);
+    const t = s.target;
+    const bop = s.op === '=' ? null : s.op[0];
+    if (s.acc) {
+      this.r.usesAcc = true;
+      const P = this.P2;
+      const R = this.sx(s.expr, true);
+      op.exec = (f) => {
+        let v = R(f);
+        if (bop) v = vm.arith(bop, f.acc || new Real(0, 0, 0), v, P);
+        v = typeof v === 'number' ? vm.conv(v, P) : fp.round(v, P);
+        f.acc = v;
+        if (vm.tracing) vm.noteVar(f, 'acc');
+        return op.next;
+      };
+    } else if (s.vector) {
+      const TV = this.viewRef(t);
+      const vecRhs = s.expr.shape === 'v';
+      const R = vecRhs ? this.vx(s.expr, false) : this.sx(s.expr, false);
+      const P = this.p;
+      op.exec = (f) => {
+        const V = TV(f);
+        if (V.readonly) fault('read-only', `${V.label} is read-only here`);
+        const n = V.n0;
+        let vals;
+        if (vecRhs) {
+          vals = R(f);
+          if (vals.length !== n) fault('shape', `vector lengths differ: ${n} on the left, ${vals.length} on the right`);
+        } else { const x = R(f); vals = new Array(n).fill(x); }
+        if (bop) {
+          const old = vm.readVec(V);
+          for (let k = 0; k < n; k++) vals[k] = vm.arith(bop, old[k], vals[k], P);
+        }
+        vm.writeVec(V, vals);
+        return op.next;
+      };
+    } else if (t.type === 'name') {
+      const slot = this.varSlot(t.name), name = t.name;
+      const R = this.sx(s.expr, false);
+      const P = this.p;
+      if (!bop) op.exec = (f) => { f.vars[slot] = R(f); if (vm.tracing) vm.noteVar(f, name); return op.next; };
+      else {
+        const isDiv = bop === '/';
+        op.exec = (f) => {
+          const old = f.vars[slot];
+          if (old === undefined) unassigned(name);
+          const v = R(f);
+          f.vars[slot] = isDiv ? vm.rop('/', old, v, P) : vm.arith(bop, old, v, P);
+          if (vm.tracing) vm.noteVar(f, name);
+          return op.next;
+        };
+      }
+    } else {
+      // element
+      const A = this.addrFn(t);
+      const R = this.sx(s.expr, false);
+      const P = this.p;
+      op.exec = (f) => {
+        const [V, k] = A(f);
+        let v = R(f);
+        if (bop) v = bop === '/' ? vm.rop('/', vm.read(V, k), v, P) : vm.arith(bop, vm.read(V, k), v, P);
+        vm.store(V, k, v);
+        return op.next;
+      };
+    }
+    ops.push(op);
+  }
+
+  swap(s, ops) {
+    const vm = this.vm;
+    const op = new Op(s.line, true);
+    if (s.vector) {
+      const A = this.viewRef(s.a), B = this.viewRef(s.b);
+      op.exec = (f) => {
+        const VA = A(f), VB = B(f);
+        if (VA.n0 !== VB.n0) fault('shape', `cannot swap vectors of different lengths (${VA.n0} and ${VB.n0})`);
+        const a = vm.readVec(VA), b = vm.readVec(VB);
+        vm.writeVec(VA, b); vm.writeVec(VB, a);
+        return op.next;
+      };
+    } else {
+      const get = (t) => {
+        if (t.type === 'name') {
+          const slot = this.varSlot(t.name), name = t.name;
+          return {
+            read: (f) => { const v = f.vars[slot]; if (v === undefined) unassigned(name); return v; },
+            loc: () => null,
+            write: (f, _l, v) => { f.vars[slot] = v; if (vm.tracing) vm.noteVar(f, name); },
+          };
+        }
+        const A = this.addrFn(t);
+        return { loc: A, read: null, write: (f, l, v) => vm.store(l[0], l[1], v) };
+      };
+      const X = get(s.a), Y = get(s.b);
+      op.exec = (f) => {
+        const lx = X.loc(f), ly = Y.loc(f);
+        const vx = lx ? vm.read(lx[0], lx[1]) : X.read(f);
+        const vy = ly ? vm.read(ly[0], ly[1]) : Y.read(f);
+        X.write(f, lx, vy); Y.write(f, ly, vx);
+        return op.next;
+      };
+    }
+    ops.push(op);
+  }
+
+  call(s, ops) {
+    const vm = this.vm;
+    const op = new Op(s.line, true);
+    op.kind = 'call';
+    const sig = this.r.info.callables.get(s.name);
+    const argFns = sig.params.map((p, k) => {
+      const a = s.args[k];
+      if (p.kind !== 'scalar') return this.viewRef(a);
+      if (p.mode === 'in') return this.sx(a, false);
+      const slot = this.varSlot(a.name), name = a.name;
+      return (f) => ({ frame: f, slot, name });
+    });
+    const name = s.name;
+    op.exec = (f) => {
+      const args = argFns.map((g) => g(f));
+      vm.invoke(name, args, f, op.line);
+      return op.next;
+    };
+    ops.push(op);
+  }
+
+  // ------------------------------------------------------ array references
+  /** closure (f) => View for a bare array name or a slice expression */
+  viewRef(node) {
+    const vm = this.vm;
+    const slot = this.r.arraySlot.get(node.name);
+    if (slot === undefined) throw new Error('internal: no array ' + node.name);
+    if (node.type === 'name') return (f) => f.arrays[slot];
+    const parts = node.parts.map((p) => (p.type === 'at' ? { t: 'at', e: this.sx(p.expr, false) }
+      : p.type === 'range' ? { t: 'range', lo: this.sx(p.lo, false), hi: this.sx(p.hi, false) } : { t: 'all' }));
+    const label = node.name;
+    return (f) => {
+      const V = f.arrays[slot];
+      if (!V.isMatrix) {
+        const p0 = parts[0];
+        if (p0.t === 'all') return V;
+        const rg = rangeOf(p0.lo(f), p0.hi(f), V.n0, V.label, '');
+        if (!rg) return new View(V.buf, V.off, 0, V.s0, 1, 1, false, V.readonly, -Infinity, Infinity, `${label}[slice]`);
+        return new View(V.buf, V.off + (rg[0] - 1) * V.s0, rg[1] - rg[0] + 1, V.s0, 1, 1, false, V.readonly, -Infinity, Infinity, `${label}[${rg[0]}:${rg[1]}]`);
+      }
+      const [p0, p1] = parts;
+      const ev = (p, n, which) => {
+        if (p.t === 'at') { const i = p.e(f); if (typeof i !== 'number') fault('type', `index must be an integer, got ${idxText(i)}`); if (i < 1 || i > n) fault('index', `index ${i} is out of range for ${V.label}${which} (size ${n})`); return [i, i, true]; }
+        if (p.t === 'all') return n === 0 ? null : [1, n, false];
+        const rg = rangeOf(p.lo(f), p.hi(f), n, V.label, which);
+        return rg ? [rg[0], rg[1], false] : null;
+      };
+      const R = ev(p0, V.n0, ' rows'), C = ev(p1, V.n1, ' columns');
+      const isRowFixed = R && R[2], isColFixed = C && C[2];
+      if (isRowFixed || isColFixed) {
+        // a vector view (row or column slice)
+        if (!R || !C) return new View(V.buf, V.off, 0, 1, 1, 1, false, V.readonly, -Infinity, Infinity, `${label}[slice]`);
+        // check the view-level triangle restriction over the whole slice
+        const dmin = R[0] - C[1], dmax = R[1] - C[0];
+        if (dmin < V.dlo || dmax > V.dhi) fault('index', `${label}[${R[0]}${R[0] !== R[1] ? ':' + R[1] : ''}, ${C[0]}${C[0] !== C[1] ? ':' + C[1] : ''}] reaches outside the triangle that may be used here`);
+        const off = V.off + (R[0] - 1) * V.s0 + (C[0] - 1) * V.s1;
+        if (isRowFixed) return new View(V.buf, off, C[1] - C[0] + 1, V.s1, 1, 1, false, V.readonly, -Infinity, Infinity, `${label}[${R[0]}, ${C[0]}:${C[1]}]`);
+        return new View(V.buf, off, R[1] - R[0] + 1, V.s0, 1, 1, false, V.readonly, -Infinity, Infinity, `${label}[${R[0]}:${R[1]}, ${C[0]}]`);
+      }
+      if (!R || !C) return new View(V.buf, V.off, R ? R[1] - R[0] + 1 : 0, V.s0, C ? C[1] - C[0] + 1 : 0, V.s1, true, V.readonly, -Infinity, Infinity, `${label}[slice]`);
+      const shift = R[0] - C[0];
+      return new View(V.buf, V.off + (R[0] - 1) * V.s0 + (C[0] - 1) * V.s1, R[1] - R[0] + 1, V.s0, C[1] - C[0] + 1, V.s1, true, V.readonly,
+        V.dlo - shift, V.dhi - shift, `${label}[${R[0]}:${R[1]}, ${C[0]}:${C[1]}]`);
+    };
+  }
+
+  /** closure (f) => [View, flatIndex] for an element target */
+  addrFn(node) {
+    const slot = this.r.arraySlot.get(node.name);
+    if (node.parts.length === 1) {
+      const I = this.sx(node.parts[0].expr, false);
+      return (f) => { const V = f.arrays[slot]; return [V, addr1(V, I(f))]; };
+    }
+    const I = this.sx(node.parts[0].expr, false), J = this.sx(node.parts[1].expr, false);
+    return (f) => { const V = f.arrays[slot]; return [V, addr2(V, I(f), J(f))]; };
+  }
+
+  // ----------------------------------------------------------- expressions
+  cond(node) {
+    const vm = this;
+    switch (node.type) {
+      case 'cmp': {
+        const L = this.sx(node.left, false), R = this.sx(node.right, false), op = node.op, P = this.p, m = this.vm;
+        return (f) => m.cmp(op, L(f), R(f), P);
+      }
+      case 'logic': {
+        const L = vm.cond(node.left), R = vm.cond(node.right);
+        return node.op === 'and' ? (f) => L(f) && R(f) : (f) => L(f) || R(f);
+      }
+      case 'not': { const E = vm.cond(node.expr); return (f) => !E(f); }
+      default: throw new Error('internal: not a condition');
+    }
+  }
+
+  /** scalar expression; wide = evaluate at 2p (acc statements) */
+  sx(node, wide) {
+    const vm = this.vm;
+    const P = wide ? this.P2 : this.p;
+    switch (node.type) {
+      case 'int': { const v = node.value; return () => v; }
+      case 'real': {
+        let r;
+        try { r = fp.fromString(node.text, P); } catch (e) { throw new LangError(`number ${node.text} is out of range`, node.line, node.col, this.r.name); }
+        return () => r;
+      }
+      case 'acc':
+        this.r.usesAcc = true;
+        if (wide) return (f) => f.acc || new Real(0, 0, 0);
+        return (f) => vm.accRead(f);
+      case 'name': {
+        const slot = this.varSlot(node.name), name = node.name;
+        return (f) => { const v = f.vars[slot]; if (v === undefined) unassigned(name); return v; };
+      }
+      case 'index': {
+        const slot = this.r.arraySlot.get(node.name);
+        if (node.parts.length === 1) {
+          const I = this.sx(node.parts[0].expr, false);
+          return (f) => {
+            const V = f.arrays[slot];
+            const k = addr1(V, I(f));
+            if (vm.tracing) vm.noteRead(V.buf, k);
+            const b = V.buf;
+            return b.isReal ? new Real(b.m[k], b.e[k], b.s[k]) : b.iv[k];
+          };
+        }
+        const I = this.sx(node.parts[0].expr, false), J = this.sx(node.parts[1].expr, false);
+        return (f) => {
+          const V = f.arrays[slot];
+          const k = addr2(V, I(f), J(f));
+          if (vm.tracing) vm.noteRead(V.buf, k);
+          const b = V.buf;
+          return b.isReal ? new Real(b.m[k], b.e[k], b.s[k]) : b.iv[k];
+        };
+      }
+      case 'neg': {
+        const E = this.sx(node.expr, wide);
+        return (f) => { const v = E(f); return typeof v === 'number' ? (v === 0 ? 0 : -v) : fp.neg(v); };
+      }
+      case 'bin': {
+        const L = this.sx(node.left, wide), R = this.sx(node.right, wide);
+        switch (node.op) {
+          case '+': return (f) => { const a = L(f), b = R(f); if (typeof a === 'number' && typeof b === 'number') { const r = a + b; if (r > INT_LIMIT || r < -INT_LIMIT) intOverflow(a, '+', b); return r; } return vm.rop('+', a, b, P); };
+          case '-': return (f) => { const a = L(f), b = R(f); if (typeof a === 'number' && typeof b === 'number') { const r = a - b; if (r > INT_LIMIT || r < -INT_LIMIT) intOverflow(a, '-', b); return r; } return vm.rop('-', a, b, P); };
+          case '*': return (f) => { const a = L(f), b = R(f); if (typeof a === 'number' && typeof b === 'number') { const r = a * b; if (r > INT_LIMIT || r < -INT_LIMIT) intOverflow(a, '*', b); return r === 0 ? 0 : r; } return vm.rop('*', a, b, P); };
+          default: return (f) => vm.rop('/', L(f), R(f), P);
+        }
+      }
+      case 'func': {
+        const name = node.name;
+        if (name === 'dot') {
+          const U = this.vx(node.args[0], wide), W = this.vx(node.args[1], wide);
+          return (f) => dotProduct(vm, U(f), W(f), P);
+        }
+        const args = node.args.map((a) => this.sx(a, wide));
+        const A = args[0], B = args[1];
+        switch (name) {
+          case 'sqrt': return (f) => vm.rsqrt(A(f), P);
+          case 'abs': return (f) => { const v = A(f); return typeof v === 'number' ? Math.abs(v) : fp.abs(v); };
+          case 'sign': return (f) => { const v = A(f); return (typeof v === 'number' ? v : v.m) >= 0 ? 1 : -1; };
+          case 'max': return (f) => vm.maxmin('max', A(f), B(f), P);
+          case 'min': return (f) => vm.maxmin('min', A(f), B(f), P);
+          default: throw new Error('internal: builtin ' + name);
+        }
+      }
+      default: throw new Error('internal: not a scalar expression: ' + node.type);
+    }
+  }
+
+  /** vector expression -> closure returning an array of values */
+  vx(node, wide) {
+    const vm = this.vm;
+    const P = wide ? this.P2 : this.p;
+    switch (node.type) {
+      case 'name': case 'index': {
+        const VR = this.viewRef(node);
+        return (f) => vm.readVec(VR(f));
+      }
+      case 'neg': {
+        const E = this.vx(node.expr, wide);
+        return (f) => E(f).map((v) => (typeof v === 'number' ? (v === 0 ? 0 : -v) : fp.neg(v)));
+      }
+      case 'bin': {
+        const op = node.op;
+        const lv = node.left.shape === 'v', rv = node.right.shape === 'v';
+        const L = lv ? this.vx(node.left, wide) : this.sx(node.left, wide);
+        const R = rv ? this.vx(node.right, wide) : this.sx(node.right, wide);
+        return (f) => {
+          const a = L(f), b = R(f);
+          if (lv && rv) {
+            if (a.length !== b.length) fault('shape', `vector lengths differ: ${a.length} and ${b.length}`);
+            return a.map((x, k) => vm.arith(op, x, b[k], P));
+          }
+          if (lv) return a.map((x) => (op === '/' ? vm.rop('/', x, b, P) : vm.arith(op, x, b, P)));
+          return b.map((y) => vm.arith(op, a, y, P));
+        };
+      }
+      default: throw new Error('internal: not a vector expression: ' + node.type);
+    }
+  }
+}
+
+function dotProduct(vm, u, w, P) {
+  if (u.length !== w.length) fault('shape', `dot: vector lengths differ (${u.length} and ${w.length})`);
+  const n = u.length;
+  vm.steps += n;
+  if (n === 0) return 0;
+  let s = vm.arith('*', u[0], w[0], P);
+  for (let k = 1; k < n; k++) s = vm.arith('+', s, vm.arith('*', u[k], w[k], P), P);
+  return s;
+}
+
+function unassigned(name) { fault('unassigned', `'${name}' has no value yet`); }

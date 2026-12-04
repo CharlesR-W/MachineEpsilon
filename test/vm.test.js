@@ -1,0 +1,363 @@
+// VM semantics: types, costs, slices, acc, calls, faults, stepping.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { machine, OUT, IN, VEC, MAT } from './helpers.js';
+import { fp } from '../src/engine/index.js';
+
+const text = (r, name) => {
+  const f = r.run.memory().scalars.find((s) => s.name === name);
+  return f ? f.text : undefined;
+};
+const cyc = (r) => r.run.vm.cycles;
+function ok(r) { assert.equal(r.errors.length, 0, r.errors.map((e) => `${e.line}:${e.message}`).join('\n')); assert.equal(r.fault, null, r.fault && r.fault.message); }
+
+test('types: ints stay ints, / is real, mixed rounds the int, s = 0 becomes real', () => {
+  const r = machine(`a = 7 / 2
+b = 2 + 3 * 4
+c = 1234 + 0.0
+s = 0
+for i = 1 to n
+  s = s + x[i]
+d = s`, { params: [OUT('a'), OUT('b', 'int'), OUT('c'), OUT('d'), VEC('x', 'in')], dims: { n: 3 }, inputs: { x: [0.1, 0.2, 0.3] } });
+  ok(r);
+  assert.equal(text(r, 'a'), '3.50');
+  assert.equal(text(r, 'b'), '14');
+  assert.equal(text(r, 'c'), '1230');
+  assert.equal(text(r, 'd'), '0.600');
+  // costs: 7/2 -> 4; 1234 + 0.0 -> 1; s = 0 + x (int+real) and two more adds -> 3
+  assert.equal(cyc(r), 8);
+});
+
+test('costs follow §2.2', () => {
+  const cases = [
+    ['y = 1.0 + 2.0', 1], ['y = 1.0 - 2.0', 1], ['y = 1.0 * 2.0', 1], ['y = 1.0 / 2.0', 4], ['y = sqrt(2.0)', 8],
+    ['y = max(1.0, 2.0)', 1], ['y = min(1, 2)', 0], ['y = abs(-1.5)', 0], ['y = -(1.5)', 0], ['y = sign(-1.5) * 1.0', 1],
+    ['y = 3 * 4 + 2 - 1', 0], ['k = 1\nif k < 2\n  y = 1.0', 0], ['if 1.0 < 2\n  y = 1.0\nelse\n  y = 2.0', 1],
+    ['y = dot(x, x)', 5], ['x[1:3] = 2.0 * x[1:3]', 3], ['x[:] = x + x', 3], ['x[1:3] += 2.0 * x[1:3]', 6],
+    ['y = 1.0\nswap x[1], x[2]', 0], ['acc = x[1] * x[2] + x[3]\ny = acc', 2],
+  ];
+  for (const [src, want] of cases) {
+    const r = machine(src + '\ny = 0', { params: [VEC('x'), OUT('y')], dims: { n: 3 }, inputs: { x: [1, 2, 3] } });
+    ok(r);
+    assert.equal(cyc(r), want, src);
+  }
+});
+
+test('integer overflow faults before the value is formed; repeated squaring does not hang', () => {
+  let r = machine('x = 2\nwhile 1 < 2\n  x = x * x', { params: [] });
+  assert.equal(r.fault.kind, 'integer-overflow');
+  assert.equal(r.fault.line, 3);
+  r = machine('x = 1000000000\nx = x + 1', {});
+  assert.equal(r.fault.kind, 'integer-overflow');
+  r = machine('x = -1000000000 - 1', {});
+  assert.equal(r.fault.kind, 'integer-overflow');
+  r = machine('y = 999999999 + 1\nz = -y', { params: [OUT('y', 'int')] });
+  ok(r);
+  assert.equal(text(r, 'y'), '1000000000');
+  // the real path squares until the exponent passes 300
+  r = machine('x = 2.0\nwhile 1 < 2\n  x = x * x', {});
+  assert.equal(r.fault.kind, 'overflow');
+});
+
+test('step cap stops an integer-only infinite loop ("machine stopped by operator")', () => {
+  const r = machine('i = 0\nwhile i >= 0\n  i = i + 1 - 1', { limits: { stepsPerTest: 10000 } });
+  assert.equal(r.fault.kind, 'step-cap');
+  assert.match(r.fault.message, /machine stopped by operator/);
+  assert.equal(r.run.vm.cycles, 0);
+  assert.ok(r.run.vm.steps > 10000 && r.run.vm.steps <= 10001);
+});
+
+test('cycle cap', () => {
+  const r = machine('y = 1.0\nwhile 1 < 2\n  y = y * 1.0', { limits: { cyclesPerTest: 100 } });
+  assert.equal(r.fault.kind, 'cycle-cap');
+  assert.equal(r.fault.line, 3);
+});
+
+test('faults report kind, routine and line', () => {
+  const p = { params: [VEC('x'), MAT('A', 'inout', ['n', 'n']), VEC('q', 'inout', ['n'], 'int')], dims: { n: 2 }, inputs: { x: [1, -1] } };
+  const cases = [
+    ['y = 1.0\ny = x[1] / 0', 'divide-by-zero', 2],
+    ['y = sqrt(x[2])', 'sqrt-negative', 1],
+    ['y = x[3]', 'index', 1],
+    ['y = A[0, 1]', 'index', 1],
+    ['y = x[1.0]', 'type', 1],
+    ['q[1] = 0.5', 'type', 1],
+    ['y = z\nz = 1', 'unassigned', 1],
+    ['x[1:2] = x[1:1]', 'shape', 1],
+    ['y = x[2:3]', null, 0],
+  ];
+  for (const [src, kind, line] of cases) {
+    const r = machine(src, p);
+    if (kind === null) { assert.ok(r.errors.length || r.fault, src); continue; }
+    assert.equal(r.errors.length, 0, src + ' ' + r.errors.map((e) => e.message));
+    assert.ok(r.fault, `expected fault for ${src}`);
+    assert.equal(r.fault.kind, kind, src + ': ' + r.fault.message);
+    assert.equal(r.fault.line, line, src);
+    assert.equal(r.fault.routine, 'main');
+  }
+  const r = machine('for i = 1 to 2.0\n  y = 1', p);
+  assert.equal(r.fault.kind, 'type');
+  const s = machine('y = 1e-200\ny = y * y', p);
+  assert.equal(s.fault.kind, 'underflow');
+  // storing an int into a real array converts (rounds) it
+  const t = machine('x[1] = 12345', p);
+  ok(t);
+  assert.equal(t.run.arrays.get('x').text(1), '12300');
+});
+
+test('ties to even in machine operations, shadows track unrounded values', () => {
+  const r = machine(`a = 1.25 * 1.0
+b = 1.35 * 1.0
+c = (1000.0 + 1.0) - 1000.0
+d = max(c, 0.5)
+e = 2.0 / 3.0`, { p: 2, params: [OUT('a'), OUT('b'), OUT('c'), OUT('d'), OUT('e')] });
+  ok(r);
+  // literals are rounded to 2 digits first: 1.25 -> 1.2, 1.35 -> 1.4
+  assert.equal(text(r, 'a'), '1.2');
+  assert.equal(text(r, 'b'), '1.4');
+  const sc = r.run.memory().scalars;
+  const c = sc.find((s) => s.name === 'c'), d = sc.find((s) => s.name === 'd');
+  assert.equal(c.text, '0'); assert.equal(c.shadow, 1);   // 1000 + 1 = 1001 -> 1000 at 2 digits
+  assert.equal(d.text, '0.50'); assert.equal(d.shadow, 1); // shadow is max of shadows
+  assert.equal(text(r, 'e'), '0.67');
+});
+
+test('slices and aliasing: right side evaluated before storing', () => {
+  const r = machine(`x[2:n] = x[1:n-1]
+A[1, :] = A[:, 1]
+swap A[2, :], A[3, :]
+y[1:0] = 5.0
+swap x[1], x[n]`, {
+    params: [VEC('x'), VEC('y'), MAT('A')], dims: { n: 3 },
+    inputs: { x: [1, 2, 3], A: [[1, 2, 3], [4, 5, 6], [7, 8, 9]] },
+  });
+  ok(r);
+  assert.deepEqual(r.mem.x, [2, 1, 1]);
+  assert.deepEqual(r.mem.A, [[1, 4, 7], [7, 8, 9], [4, 5, 6]]);
+  assert.deepEqual(r.mem.y, [0, 0, 0]);
+});
+
+test('acc: 2p-digit evaluation, exact products, rounding on read, per activation', () => {
+  const r = machine(`acc = x[1] * x[2]
+a = acc
+acc -= 5.6
+b = acc
+c = x[1] * x[2] - 5.6
+inner(d)`, {
+    p: 3, params: [VEC('x', 'in'), OUT('a'), OUT('b'), OUT('c'), OUT('d')], dims: { n: 2 }, inputs: { x: [1.23, 4.56] },
+    extraRoutines: [{ name: 'inner', params: [OUT('r')] }],
+    sources: { inner: 'r = acc' },
+  });
+  ok(r);
+  assert.equal(text(r, 'a'), '5.61');    // 5.6088 rounded on read
+  assert.equal(text(r, 'b'), '0.00880'); // exact 5.6088 - 5.6
+  assert.equal(text(r, 'c'), '0.0100');  // 5.61 - 5.60 without acc
+  assert.equal(text(r, 'd'), '0');       // a fresh routine sees its own acc
+});
+
+test('calls: arrays by reference, in scalars by value, out scalars written back', () => {
+  const r = machine(`k = 2
+t = 1.5
+scale(x, k, t, s)
+h = k
+scale(x[2:3], 1, t, s2)`, {
+    params: [VEC('x'), OUT('s'), OUT('s2'), OUT('h', 'int')], dims: { n: 3 }, inputs: { x: [1, 2, 3] },
+    extraRoutines: [{ name: 'scale', params: [VEC('v', 'inout', ['m']), IN('j', 'int'), IN('f'), OUT('total')] }],
+    jobLibrary: [],
+    sources: { scale: `total = 0\nfor i = 1 to m\n  v[i] = v[i] * f\n  total = total + v[i]\nj = 99` },
+  });
+  ok(r);
+  assert.deepEqual(r.mem.x, [1.5, 4.5, 6.75]);
+  assert.equal(text(r, 's'), '9.00');
+  assert.equal(text(r, 's2'), '11.2'); // 4.50*1.5 = 6.75 -> 6.75; 3.00*1.5=4.50; 6.75+4.50 = 11.25 -> 11.2 (ties to even)
+  assert.equal(text(r, 'h'), '2');
+});
+
+test('calls: shape binding, mismatches, read-only, out never assigned', () => {
+  const extra = [{ name: 'f', params: [MAT('M', 'in', ['m', 'm']), VEC('v', 'out', ['m'])] }];
+  let r = machine('f(A, x)', { params: [MAT('A'), VEC('x', 'inout', ['k'])], dims: { n: 3, k: 2 }, extraRoutines: extra, sources: { f: 'v[1] = M[1,1]' } });
+  assert.equal(r.fault.kind, 'shape');
+  assert.match(r.fault.message, /m is 3 from 'M' but 2 from 'v'/);
+  r = machine('f(A[1:2, 2:3], x)', { params: [MAT('A'), VEC('x', 'inout', ['k'])], dims: { n: 3, k: 2 }, inputs: { A: [[1, 2, 3], [4, 5, 6], [7, 8, 9]] }, extraRoutines: extra, sources: { f: 'v[1] = M[2,1]\nv[2] = M[1,2]' } });
+  ok(r);
+  assert.deepEqual(r.mem.x, [5, 3]);
+  r = machine('f(A, x)', { params: [MAT('A'), VEC('x')], dims: { n: 2 }, extraRoutines: extra, sources: { f: 'M[1,1] = 1.0' } });
+  assert.match(r.errors[0].message, /read-only/);
+  r = machine('g(y)', { params: [], extraRoutines: [{ name: 'g', params: [OUT('o')] }], sources: { g: 'z = 1' } });
+  assert.equal(r.fault.kind, 'unassigned');
+  assert.match(r.fault.message, /out parameter 'o' of g was never given a value/);
+  // int param given a real
+  r = machine('h(1.5)', { params: [], extraRoutines: [{ name: 'h', params: [IN('i', 'int')] }], sources: { h: 'z = i' } });
+  assert.equal(r.fault.kind, 'type');
+  // recursion is rejected statically
+  r = machine('a()', { params: [], extraRoutines: [{ name: 'a', params: [] }, { name: 'b', params: [] }], sources: { a: 'b()', b: 'a()' } });
+  assert.match(r.errors[0].message, /recursion is not allowed/);
+});
+
+test('break and return', () => {
+  const r = machine(`c = 0
+for i = 1 to 10
+  for j = 1 to 10
+    if j > 2
+      break
+    c = c + 1
+  if i == 4
+    break
+d = i
+return
+d = 99`, { params: [OUT('c', 'int'), OUT('d', 'int')] });
+  ok(r);
+  assert.equal(text(r, 'c'), '8');
+  assert.equal(text(r, 'd'), '4');
+});
+
+test('for loops: bounds once, downto, empty ranges, loop variable keeps last value', () => {
+  const r = machine(`n2 = 3
+c = 0
+for i = 1 to n2
+  n2 = 10
+  c = c + 1
+for k = 3 downto 1
+  last = k
+for e = 5 to 4
+  c = 100`, { params: [OUT('c', 'int'), OUT('last', 'int')] });
+  ok(r);
+  assert.equal(text(r, 'c'), '3');
+  assert.equal(text(r, 'last'), '1');
+});
+
+test('masks: only the stored triangle exists', () => {
+  const p = { params: [MAT('L', 'inout', ['n', 'n'], { mask: 'lower' })], dims: { n: 3 } };
+  let r = machine('L[3, 1] = 2.0\ny = L[2, 2]', p);
+  ok(r);
+  r = machine('y = L[1, 2]', p);
+  assert.equal(r.fault.kind, 'index');
+  assert.match(r.fault.message, /does not exist/);
+  r = machine('y = dot(L[2, 1:2], L[2, 1:2])', p);
+  ok(r);
+  r = machine('y = dot(L[2, :], L[2, :])', p);
+  assert.equal(r.fault.kind, 'index');
+});
+
+test('vector feature: dot accumulates left to right in p digits', () => {
+  const r = machine('y = dot(x, w)', { params: [VEC('x'), VEC('w'), OUT('y')], dims: { n: 3 }, inputs: { x: [1, 1, 1], w: [1000, 0.4, 0.4] } });
+  ok(r);
+  // 1000 + 0.4 -> 1000; + 0.4 -> 1000 (left to right at 3 digits)
+  assert.equal(text(r, 'y'), '1000');
+  assert.equal(r.run.memory().scalars.find((s) => s.name === 'y').shadow, 1000.8);
+});
+
+test('natives: cost, values and shadows', () => {
+  const natives = {
+    twice: {
+      params: [VEC('u', 'in', ['n']), VEC('w', 'out', ['n'])], cost: (io) => 3 * io.dims.n,
+      run(io) { const { u, w } = io.args; for (let i = 1; i <= u.length; i++) w.set(i, 2 * u.get(i), 2 * u.shadow(i)); },
+    },
+  };
+  const r = machine('twice(x, y)', { params: [VEC('x'), VEC('y')], dims: { n: 2 }, inputs: { x: [1.234, 2] }, natives, jobLibrary: [] });
+  // natives are callable from the job's routines
+  ok(r);
+  assert.deepEqual(r.mem.y, [2.46, 4]);
+  assert.equal(cyc(r), 6);
+});
+
+test('stepping: positions, call stack, reads, writes and tape', () => {
+  const r = machine(`for i = 1 to 2
+  y[i] = x[i] * 2.5
+helper(y)`, {
+    params: [VEC('x'), VEC('y')], dims: { n: 2 }, inputs: { x: [1.11, 2] }, noRun: true,
+    extraRoutines: [{ name: 'helper', params: [VEC('v', 'inout', ['m'])] }], sources: { helper: 'v[1] = v[1] + 1.0' },
+  });
+  const run = r.run;
+  let st = run.state();
+  assert.deepEqual(st.position, { routine: 'main', line: 1, depth: 0 });
+  st = run.step();                     // for header
+  assert.equal(st.position.line, 2);
+  st = run.step();                     // y[1] = x[1] * 2.5
+  assert.deepEqual(st.access.reads, [{ array: 'x', i: 1, j: null, index: 0 }]);
+  assert.deepEqual(st.access.writes, [{ array: 'y', i: 1, j: null, index: 0 }]);
+  assert.equal(st.tape.length, 1);
+  assert.equal(st.tape[0].text, '1.11 × 2.50 = 2.775 → 2.78');
+  assert.equal(st.cycles, 1);
+  assert.equal(st.position.line, 1);   // back to the loop header
+  run.step(); run.step();              // header, body
+  st = run.step();                     // header exits the loop
+  assert.equal(st.position.line, 3);
+  st = run.step();                     // the call
+  assert.deepEqual(st.position, { routine: 'helper', line: 1, depth: 1 });
+  assert.deepEqual(st.stack, [{ routine: 'main', line: 3 }, { routine: 'helper', line: 1 }]);
+  const fr = run.frame();
+  assert.equal(fr.routine, 'helper');
+  assert.equal(fr.arrays[0].array, 'y');
+  st = run.step();
+  assert.equal(st.status, 'done');
+  assert.deepEqual(run.snapshot().y, [3.78, 5]);
+  // the generator interface
+  const r2 = machine('y = 1.0\ny = y + 1.0\ny = y * 3.0', { params: [OUT('y')], noRun: true });
+  const lines = [...r2.run.stepper()].map((s) => s.position && s.position.line);
+  assert.deepEqual(lines, [2, 3, null]);
+});
+
+test('execImmediate runs a statement or evaluates an expression against the paused state', () => {
+  const r = machine('y = x[1]\ny = y + 1.0', { params: [VEC('x'), OUT('y')], dims: { n: 2 }, inputs: { x: [2, 3] }, noRun: true });
+  const run = r.run;
+  run.step();
+  let res = run.execImmediate('y * 3');
+  assert.equal(res.ok, true);
+  assert.equal(res.value.text, '6.00');
+  assert.equal(res.tape[0].text, '2.00 × 3 = 6 → 6.00'.replace('3 =', '3.00 =') );
+  assert.equal(run.state().cycles, 0); // immediate work is not counted
+  res = run.execImmediate('x[2] = y / 3.0');
+  assert.equal(res.ok, true);
+  assert.equal(run.arrays.get('x').text(2), '0.667');
+  assert.equal(run.state().tampered, true);
+  res = run.execImmediate('t = sqrt(2.0)');
+  assert.ok(run.frame().scalars.some((s) => s.name === 't' && s.text === '1.41'));
+  res = run.execImmediate('y = ');
+  assert.equal(res.ok, false); assert.ok(res.error.message);
+  res = run.execImmediate('z = x[5]');
+  assert.equal(res.ok, false); assert.equal(res.fault.kind, 'index');
+  res = run.execImmediate('for i = 1 to 2');
+  assert.equal(res.ok, false);
+  run.run();
+  assert.equal(run.status, 'done');
+  // after the run, the immediate line works on job memory
+  res = run.execImmediate('x[1] + x[2]');
+  assert.equal(res.value.text, '2.67');
+});
+
+test('breakpoints and time-sliced running', () => {
+  const r = machine('s = 0\nfor i = 1 to 100\n  s = s + 1\n  t = s', { params: [], noRun: true });
+  const st = r.run.run({ breakpoints: new Set(['main:4']) });
+  assert.equal(st, 'paused');
+  assert.equal(r.run.state().position.line, 4);
+  r.run.run({ maxSteps: 2 });
+  assert.equal(r.run.state().position.line, 3);
+  r.run.run();
+  assert.equal(r.run.status, 'done');
+});
+
+test('fast and traced runs are observably identical', () => {
+  const src = `for i = 1 to n
+  acc = 0
+  for j = 1 to n
+    acc += A[i,j] * x[j]
+  y[i] = sqrt(abs(acc)) / 3.0 - x[i]
+y[1:n-1] += 0.5 * y[2:n]`;
+  const opts = { p: 4, params: [MAT('A'), VEC('x'), VEC('y')], dims: { n: 5 }, inputs: { A: [[1, 2, 3, 4, 5], [2, 3, 4, 5, 6], [7, 1, 2, 3, 4], [3, 3, 3, 9, 1], [0.1, 0.2, 0.3, 0.4, 0.5]], x: [0.11, 0.22, 0.333, 0.4444, 0.55555] } };
+  const a = machine(src, { ...opts, tracing: false }), b = machine(src, { ...opts, tracing: true });
+  ok(a); ok(b);
+  assert.deepEqual(a.mem, b.mem);
+  assert.equal(a.run.vm.cycles, b.run.vm.cycles);
+  assert.equal(a.run.vm.steps, b.run.vm.steps);
+  assert.deepEqual(Array.from(a.run.arrays.get('y').shadows()), Array.from(b.run.arrays.get('y').shadows()));
+});
+
+test('real literals and inputs are correctly rounded from their decimal text', () => {
+  const bad = machine('b = 2.5e-301 * 1e10', { p: 2 });
+  assert.match(bad.errors[0].message, /out of range/);
+  const r = machine('a = 0.155', { p: 2, params: [OUT('a'), VEC('x')], dims: { n: 2 }, inputs: { x: [0.155, '0.145'] } });
+  assert.equal(text(r, 'a'), '0.16');
+  assert.deepEqual(r.mem.x, [0.16, 0.14]);
+  assert.equal(fp.toText(fp.fromValue(0.155, 2)), '0.16');
+});
