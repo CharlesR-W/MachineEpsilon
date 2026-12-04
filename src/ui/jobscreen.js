@@ -43,6 +43,7 @@ export class JobScreen {
     this.history = []; this.histPos = 0;
     this.speed = Math.min(SPEEDS.length - 1, store.settings().speed ?? 2);
     this.raf = 0; this.compileTimer = 0; this.errTimer = 0; this.editTimer = 0;
+    this.saveGen = store.saveGeneration();
     this.freshUnlocks = P.visit(job).filter((id) => this.applies(id));      // unlock notes to show on this visit
     this.usedUnlocks = new Set();
     this.tutorial = new Tutorial(job.notes, this.rec.notes, { accepted: this.rec.solved, guided: store.settings().guidedSteps !== false });
@@ -157,7 +158,7 @@ export class JobScreen {
 
   destroy() {
     this.abort();
-    store.introduce(this.freshUnlocks);
+    if (this.saveGen === store.saveGeneration()) store.introduce(this.freshUnlocks);       // not into a save loaded or reset since
     document.getElementById('tooltip').hidden = true;
     cancelAnimationFrame(this.raf); cancelAnimationFrame(this.coachRaf);
     clearTimeout(this.compileTimer); clearTimeout(this.errTimer); clearTimeout(this.editTimer);
@@ -407,7 +408,9 @@ export class JobScreen {
     this.sources = store.slotSources(this.job, k);
     for (const r of this.job.routines) this.editor.setText(r.name, this.sources[r.name]);
     this.marks = []; this.last = null; this.hidePanel();
+    this.editor.clearErrors(); this.errorsShown = false; this.status = null;
     this.compile();
+    this.emit('restart', { deck: this.deckName });
     this.use('slots');
     this.app.renderTop();
   }
@@ -416,6 +419,8 @@ export class JobScreen {
   onEdit(routine, text) {
     this.sources[routine] = text;
     store.setSlotSource(this.job.id, this.slot, routine, text);
+    // the edit throws away whatever run was on screen: for the notes that is a restart
+    const hadRun = this.run && !this.display && this.session && this.session.size > 0 && (this.run.statements > 0 || this.run.finished);
     this.abort();
     this.marks = []; this.last = null; this.hidePanel();
     this.editor.clearLines();
@@ -426,6 +431,7 @@ export class JobScreen {
     clearTimeout(this.editTimer); this.editTimer = setTimeout(() => this.emit('edit'), 400);
     if (this.status && this.status.kind !== 'ready') this.setReady();
     this.renderDecks(); this.renderFigures();
+    if (hadRun) { this.emit('restart', { deck: this.deckName }); }
   }
 
   /** an edit is waiting for its debounced compile: compile now, so we run what is on screen */
@@ -467,7 +473,7 @@ export class JobScreen {
   /** Load the selected deck: memory shows its inputs and nothing has run (the Ready state). */
   freshRun() {
     this.mode = 'idle';
-    this.frameDepth = null; this.stepping = false; this.stepCount = 0; this.scalarWrites = null;
+    this.frameDepth = null; this.stepping = false; this.stepCount = 0; this.scalarWrites = null; this.paused = false;
     this.run = null; this.display = false;
     if (this.session) {
       try {
@@ -573,7 +579,7 @@ export class JobScreen {
     if (m === 'fast') this.use('fast');
     if (!this.rec.ran) { store.markRan(this.job.id); this.renderCard(); }
     this.hidePanel();
-    const resume = !this.run.finished && !this.display && this.run.statements > 0;     // a pause: go on from where it is
+    const resume = !this.run.finished && !this.display && (this.run.statements > 0 || this.paused);     // a pause: go on from where it is
     if (!resume) { this.freshRun(); this.marks = []; }
     this.mode = m;
     this.stepping = m === 'run';
@@ -591,7 +597,8 @@ export class JobScreen {
     if (was === 'idle') return;
     this.abort();
     if (was === 'check') { this.marks = []; this.setStatus('ready', 'Stopped before every deck was checked. Nothing was judged.'); this.render(); return; }
-    this.stepping = true;
+    if (was === 'seek') { this.freshRun(); this.setReady(); return; }
+    this.stepping = true; this.paused = true;
     const pos = this.run.vm.position();
     this.pausedStatus('Stopped. ');
     this.render();
@@ -617,7 +624,7 @@ export class JobScreen {
     const t0 = performance.now();
     if (this.seeker) {
       const r = this.seeker.next();          // each step of the seeker is one engine slice of under 8 ms
-      if (r.done) { this.seeker = null; this.render(); return; }
+      if (r.done) { this.seeker = null; this.mode = 'idle'; this.render(); return; }
       this.loop();
       return;
     }
@@ -667,7 +674,7 @@ export class JobScreen {
       this.mode = 'idle';
       this.deckFinished(how);
     } else if (hitBp) {
-      this.mode = 'idle'; this.stepping = true;
+      this.mode = 'idle'; this.stepping = true; this.paused = true;
       const pos = run.vm.position();
       this.pausedStatus('Breakpoint. ');
       this.render();
@@ -798,6 +805,7 @@ export class JobScreen {
     const deck = this.deck, target = this.run.fault.statement - 1, self = this;
     this.hidePanel();
     this.setStatus('running', 'Running the deck again up to the statement before the fault…');
+    this.mode = 'seek';
     this.seeker = (function* () {
       const run = self.session.startDeck(deck, { tracing: false });
       while (!run.finished && run.statements < target) { run.run({ untilStatement: target, ms: FRAME_MS - 1 }); yield; }
@@ -897,7 +905,7 @@ export class JobScreen {
     // other slots, and the version in the library
     const rec = this.rec, N = store.SLOT_NAMES, lib = store.libEntry(job.id);
     const cols = [{ label: `Slot ${N[this.slot]} (this one)`, f: result }];
-    for (let k = 0; k < 3; k++) { const sr = rec.slots[k].result; if (k !== this.slot && sr && sr.passed && P.visible('slots')) cols.push({ label: `Slot ${N[k]}`, f: sr }); }
+    for (let k = 0; k < 3; k++) { const sr = rec.slots[k].result; if (k !== this.slot && sr && sr.passed && !sr.stale && P.visible('slots')) cols.push({ label: `Slot ${N[k]}`, f: sr }); }
     if (outcome.canPin && lib && lib.figures) cols.push({ label: 'In your library', f: lib.figures });
     if (cols.length > 1) {
       const t = h('table', { 'data-ui-gate': outcome.canPin ? 'pin' : 'slots' }, h('tr', {}, h('th', {}, ''), ...cols.map((c) => h('th', {}, c.label)), (lim.cycles != null || lim.size != null) ? h('th', {}, 'Limit') : null));

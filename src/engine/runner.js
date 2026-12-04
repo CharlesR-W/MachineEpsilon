@@ -621,7 +621,9 @@ export class DeckRun {
     if (this.finished || !this.vm.stack.length) return this.checkNow();
     const snap = this.snapshot();
     for (const s of this.vm.frameInfo(0).scalars) {
-      if ((s.role === 'out' || s.role === 'inout') && s.type !== null && this.scalarNames.includes(s.name)) snap[s.name] = s.value;
+      if (!this.scalarNames.includes(s.name)) continue;
+      if ((s.role === 'out' || s.role === 'inout') && s.type !== null) snap[s.name] = s.value;
+      else if (s.role === 'out') snap[s.name] = undefined;          // not assigned yet: whatever memory holds is not the routine's answer
     }
     const waiting = this.scalarNames.filter((n) => snap[n] === undefined);
     if (waiting.length) return { waiting };

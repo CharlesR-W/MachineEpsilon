@@ -3,8 +3,11 @@
 // The shape, validation and the migration from version 1 are in save-format.js.
 import { blank, blankJob, normalize, SLOTS } from './save-format.js';
 
-const KEY = 'machine-epsilon.save.v2';
-const KEY_V1 = 'machine-epsilon.save.v1';     // read once for migration, never written
+let KEY = 'machine-epsilon.save.v2';
+let KEY_V1 = 'machine-epsilon.save.v1';     // read once for migration, never written
+let generation = 0;     // goes up when the whole save is replaced (load from file, reset)
+/** Screens remember this and stop writing once the save they were built on has been replaced. */
+export const saveGeneration = () => generation;
 export const SLOT_NAMES = ['A', 'B', 'C'];
 
 let info = null;        // the campaign (job order, syntax ids), needed to migrate version-1 saves
@@ -15,16 +18,22 @@ const listeners = new Set();
 
 function load() {
   try {
-    const raw = localStorage.getItem(KEY) ?? localStorage.getItem(KEY_V1);
-    return raw ? normalize(JSON.parse(raw), info) : blank();
+    const cur = localStorage.getItem(KEY);
+    const raw = cur ?? (KEY_V1 ? localStorage.getItem(KEY_V1) : null);
+    if (!raw) return blank();
+    const out = normalize(JSON.parse(raw), info);
+    if (cur === null) dirty = true;        // migrated from version 1: write it as version 2
+    return out;
   } catch (e) { console.warn('the save could not be read; starting a new one', e); return blank(); }
 }
 
 /** Load the save. Called once at boot, after the campaign is known. */
-export function init(campaignInfo) {
+export function init(campaignInfo, { fixture = false } = {}) {
   info = campaignInfo;
+  // the test jobs reuse campaign job ids: they keep their own save and never read the real one
+  if (fixture) { KEY = 'machine-epsilon.fixture-save.v2'; KEY_V1 = null; }
   save = load();
-  if (localStorage.getItem(KEY) === null && localStorage.getItem(KEY_V1) !== null) { dirty = true; flush(); }
+  flush();
 }
 
 /** Write soon (coalesced) — keystrokes call this. */
@@ -122,12 +131,14 @@ export const last = () => save.last;
 export function exportJSON() { flush(); return JSON.stringify(save, null, 1); }
 /** Replace the save with a file's contents (version 1 files are migrated). Throws if unusable. */
 export function importJSON(text) {
-  save = normalize(JSON.parse(text), info);
+  const next = normalize(JSON.parse(text), info);       // throws before anything is replaced
+  generation++;
+  save = next;
   dirty = true;
   flush();
   changed();
 }
-export function resetAll() { save = blank(); dirty = true; flush(); changed(); }
+export function resetAll() { generation++; save = blank(); dirty = true; flush(); changed(); }
 
 /** Short stable hash of a sources object (to tell whether a slot changed since its last check). */
 export function hashSources(src) {

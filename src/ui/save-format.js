@@ -89,7 +89,8 @@ export function normalize(s, info = null) {
 }
 
 /** Has the player done anything in this job: accepted it, skipped it, or typed a program? */
-const touched = (r) => r.solved || r.skipped || r.slots.some((sl) => sl.sources && Object.values(sl.sources).some((t) => t.trim() !== ''));
+const touched = (r) => r.solved || r.skipped || r.notes.hints > 0
+  || r.slots.some((sl) => sl.result || (sl.sources && Object.values(sl.sources).some((t) => t.trim() !== '')));
 
 /**
  * Version 1 → 2, in place. The campaign gained job 0.0 ADD and PRODUCT's decks changed.
@@ -104,7 +105,7 @@ function migrateV1(save, info) {
   const order = (info && info.order) || [];
   const recs = Object.entries(save.jobs);
   if (!recs.some(([, r]) => touched(r))) return;
-  if (order.includes('add') && !(save.jobs.add && save.jobs.add.solved)) {
+  if (!(save.jobs.add && save.jobs.add.solved)) {       // also when this build has no job 'add'
     save.jobs.add = { ...(save.jobs.add || blankJob()), solved: true };
   }
   let reached = -1;
@@ -126,5 +127,6 @@ function migrateV1(save, info) {
   if (p) {
     for (const sl of p.slots) if (sl.result) sl.result.stale = true;
     if (p.accepted) p.accepted.stale = true;
+    if (save.library.product) save.library.product = { ...save.library.product, figures: null };     // measured on the old decks
   }
 }

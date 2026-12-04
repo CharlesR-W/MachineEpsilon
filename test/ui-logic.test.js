@@ -257,6 +257,16 @@ test('migration: an untouched version-1 save stays a fresh profile; a draft alon
   assert.ok(!draft.ui.unlocked.includes('step'));
 });
 
+test('migration: ADD is counted as done even when this build has no such job; a hint alone counts as work', () => {
+  const info = { order: ORDER.filter((id) => id !== 'add'), syntax: {} };
+  const s = normalize(v1save(), info);
+  assert.equal(s.jobs.add.solved, true);
+  assert.equal(s.library.product.figures, null);                    // measured on PRODUCT's old decks
+  const hint = normalize({ version: 1, jobs: { total: v1job({ memos: [0] }) } }, INFO);
+  assert.equal(hint.jobs.add.solved, true);
+  assert.equal(hint.ui.reached, ORDER.indexOf('total'));
+});
+
 test('a version-2 save round-trips; a broken file is refused', () => {
   const s = normalize(v1save(), INFO);
   s.ui.unlocked.push('breakpoints'); s.jobs.lower.notes = { step: 2, tips: ['k0'], hints: 1 }; s.settings.showAllControls = true;

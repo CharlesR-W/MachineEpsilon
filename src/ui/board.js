@@ -101,8 +101,8 @@ export class Board {
     const acc = store.jobRec(job.id).accepted;
     if (!acc) return null;
     const out = h('span', { class: 'figs3' });
-    if (P.visible('figures')) out.append(h('span', {}, h('small', {}, 'Time'), fmtInt(acc.time)), h('span', {}, h('small', {}, 'Size'), String(acc.size)));
-    if (P.visible('error')) out.append(h('span', {}, h('small', {}, 'Error'), fmtErr(acc.error)));
+    out.append(h('span', {}, h('small', {}, 'Time'), fmtInt(acc.time)), h('span', {}, h('small', {}, 'Size'), String(acc.size)));
+    out.append(h('span', {}, h('small', {}, 'Error'), fmtErr(acc.error)));
     return out.childElementCount ? out : null;
   }
 
@@ -119,7 +119,7 @@ export class Board {
   /** A small tile, for a finished chapter. */
   tile(job, st) {
     const acc = store.jobRec(job.id).accepted;
-    const word = st === 'stale' ? 'Check again' : st === 'solved' ? (acc && P.visible('figures') ? `Time ${fmtInt(acc.time)}` : 'Accepted') : st === 'skipped' ? 'Skipped' : st === 'open' ? 'Open' : 'Locked';
+    const word = st === 'stale' ? 'Check again' : st === 'solved' ? (acc ? `Time ${fmtInt(acc.time)}` : 'Accepted') : st === 'skipped' ? 'Skipped' : st === 'open' ? 'Open' : 'Locked';
     return this.bind(h('button', { class: `tile ${st === 'solved' ? '' : st}` },
       h('span', { class: 't' }, `${job.title}${job.optional ? ' ★' : ''}`),
       h('span', { class: 'st' }, st === 'solved' ? h('i', {}, '✓') : null, word),

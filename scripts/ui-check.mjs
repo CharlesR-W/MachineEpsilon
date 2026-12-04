@@ -277,4 +277,13 @@ eq(await jobId(), 'lower', 'version-1 file: loading it opens the job in hand');
 eq(await editorText(), '# my draft\n', 'version-1 file: the draft is kept');
 ok(await t.shown('fast') && await count('.notes [data-unlock]') === 0, 'version-1 file: controls reached, no "new" notes');
 
+// reset from the board: back to a fresh title screen
+await S(() => window.__app.openBoard());
+await page.waitForSelector('.board');
+await menu('Settings');
+await page.click('[data-reset]');
+await page.click('.overlay [data-confirm]');
+await wait(400);
+ok(await count('.title-screen [data-title="start"]') === 1, 'Reset progress returns to the title screen with Start');
+
 await t.done();

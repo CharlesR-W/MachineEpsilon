@@ -211,6 +211,7 @@ export function recordCheck(job, slot, sources, result) {
     pinSlot(job, slot, sources, r);
     out.pinned = true;
   } else if (!same) out.canPin = true;
+  else if (!entry.figures) entry.figures = { time: r.time, size: r.size, error: r.error };     // figures lost in a migration
   store.persist();
   return out;
 }

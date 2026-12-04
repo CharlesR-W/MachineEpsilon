@@ -210,5 +210,6 @@ await S(async () => { (await import('./src/ui/store.js')).setSetting('guidedStep
 await t.job('add');
 ok(await count('.nbox.steps') === 0 && await count('.notes [data-tip]') === 0, 'Guided steps off: no steps and no tips');
 ok(await count('.notes [data-syntax]') >= 1, 'syntax boxes stay');
+ok(await S(() => localStorage.getItem('machine-epsilon.save.v2') === null && localStorage.getItem('machine-epsilon.fixture-save.v2') !== null), 'the test jobs keep their own save and leave the real one alone');
 
 await t.done();

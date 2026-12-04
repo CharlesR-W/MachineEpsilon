@@ -34,11 +34,13 @@ class App {
   reroute() {
     if (this.rerouting) return;
     this.rerouting = true;
-    queueMicrotask(() => { this.rerouting = false; this.route(); });
+    const seq = this.routeSeq;
+    queueMicrotask(() => { this.rerouting = false; if (seq === this.routeSeq) this.route(); });
   }
 
   // --------------------------------------------------------------- routes
   route() {
+    this.routeSeq = (this.routeSeq || 0) + 1;
     const m = /^#job\/(.+)$/.exec(location.hash);
     const id = m && decodeURIComponent(m[1]);
     if (id && P.campaign.byId.has(id)) return this.showJob(id);
@@ -277,6 +279,7 @@ class App {
   onKey(e) {
     const sc = this.screen instanceof JobScreen ? this.screen : null;
     if (e.key === 'Escape') {
+      if (document.querySelector('.menu-pop')) return;          // the open menu closes itself
       if (this.closeOverlay()) { e.preventDefault(); return; }
       if (sc && sc.mode !== 'idle') { e.preventDefault(); sc.stop(); }
       return;
@@ -311,7 +314,7 @@ async function boot() {
   }
   if (!mod || !Array.isArray(mod.jobs) || !mod.jobs.length) { mod = await import('./dev-fixture.js'); fixture = true; }
   P.initCampaign(mod.chapters || [], mod.jobs, fixture);
-  store.init(P.saveInfo());
+  store.init(P.saveInfo(), { fixture });
   const app = new App();
   window.__app = app;          // for the checks in scripts/ and the curious
   app.applyTheme();
