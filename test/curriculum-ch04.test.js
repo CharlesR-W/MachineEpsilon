@@ -7,6 +7,7 @@ import { jobById } from '../src/jobs/index.js';
 import { referenceLibrary, libraryWith } from '../src/jobs/library.js';
 import { apartness, parallelism, leastSquares } from '../src/jobs/ch04-right-angles.js';
 import { calls, inRange, METHOD_NAMES } from './helpers-ch04.js';
+import { cardText } from '../src/jobs/card.js';
 
 const CH4 = ['survey', 'square-up', 'nearly-parallel', 'curve', 'mirror', 'mirrors', 'turn', 'staircase'];
 const decksOf = (id) => {
@@ -18,7 +19,7 @@ test('chapter 4: no method named in a title, brief or early memo', () => {
   for (const id of CH4) {
     const job = jobById[id];
     for (const re of METHOD_NAMES) {
-      assert.ok(!re.test(job.title) && !re.test(job.brief), `${id}: title or brief names ${re}`);
+      assert.ok(!re.test(job.title) && !re.test(cardText(job.brief)), `${id}: title or brief names ${re}`);
       job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${id}: memo ${i + 1} names ${re}`));
     }
   }

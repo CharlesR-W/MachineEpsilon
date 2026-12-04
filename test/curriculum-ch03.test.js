@@ -6,6 +6,7 @@ import { jobById } from '../src/jobs/index.js';
 import { referenceLibrary, libraryWith } from '../src/jobs/library.js';
 import { rowError } from '../src/jobs/util.js';
 import { machine, MAT, VEC } from './helpers.js';
+import { cardText } from '../src/jobs/card.js';
 
 const CH3 = ['residue', 'refine', 'suspect'].map((id) => jobById[id]);
 const NAMES = [/hager/i, /iterative refinement/i, /condition estimat/i, /residual correction/i, /wilkinson/i];
@@ -13,7 +14,7 @@ const NAMES = [/hager/i, /iterative refinement/i, /condition estimat/i, /residua
 test('Chapter 3: no method named in a title, brief or early memo', () => {
   for (const job of CH3) {
     for (const re of NAMES) {
-      assert.ok(!re.test(job.title) && !re.test(job.brief), `${job.id}: brief names ${re}`);
+      assert.ok(!re.test(job.title) && !re.test(cardText(job.brief)), `${job.id}: brief names ${re}`);
       job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${job.id}: memo ${i + 1} names ${re}`));
     }
   }

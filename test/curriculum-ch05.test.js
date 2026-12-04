@@ -6,6 +6,7 @@ import { runJob, JobSession, ref, Real, fp } from '../src/engine/index.js';
 import { jobById } from '../src/jobs/index.js';
 import { referenceLibrary, libraryWith } from '../src/jobs/library.js';
 import { jobs as CH5, helpers } from '../src/jobs/ch05-resonance.js';
+import { cardText } from '../src/jobs/card.js';
 
 const NAMES = [/power (method|iteration)/i, /rayleigh/i, /inverse iteration/i, /jacobi/i, /householder/i, /\bQR\b/,
   /wilkinson/i, /sturm/i, /bisection/i, /givens/i, /lanczos/i, /hessenberg/i, /tridiagonal/i];
@@ -17,7 +18,7 @@ const values = (A) => ref.symEig(A).values.slice().sort((a, b) => a - b);
 test('Chapter 5: no method named in a title, brief or early memo', () => {
   for (const job of CH5) {
     for (const re of NAMES) {
-      assert.ok(!re.test(job.title) && !re.test(job.brief), `${job.id}: brief names ${re}`);
+      assert.ok(!re.test(job.title) && !re.test(cardText(job.brief)), `${job.id}: brief names ${re}`);
       job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${job.id}: memo ${i + 1} names ${re}`));
     }
   }

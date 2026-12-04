@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { runJob, JobSession, validateJob, fp } from '../src/engine/index.js';
 import { chapters, jobs, jobById } from '../src/jobs/index.js';
 import { referenceLibrary, libraryWith } from '../src/jobs/library.js';
+import { cardText, isCard } from '../src/jobs/card.js';
 
 const MAX_ERROR_SHARE = 0.5;   // intended ERROR ≤ 50 % of tolerance
 const MAX_BUDGET_SHARE = 0.7;  // intended cycles and size ≤ 70 % of any budget
@@ -34,7 +35,8 @@ test('index: chapters and jobs follow the UI contract', () => {
     assert.equal(job.precision, ch.precision, `${job.id}: precision differs from its chapter's machine`);
     assert.ok(job.chapter > last[0] || (job.chapter === last[0] && job.order > last[1]), `${job.id} out of campaign order`);
     last = [job.chapter, job.order];
-    for (const k of ['title', 'brief']) assert.equal(typeof job[k], 'string', `${job.id}.${k}`);
+    assert.equal(typeof job.title, 'string', `${job.id}.title`);
+    assert.ok(isCard(job.brief), `${job.id}.brief must be a structured card (src/jobs/card.js)`);
     assert.ok(Array.isArray(job.hints) && job.hints.length >= 2 && job.hints.length <= 3, `${job.id}: two or three memos`);
     assert.ok(job.par && ['cycles', 'size', 'error'].every((k) => typeof job.par[k] === 'number'), `${job.id}: par`);
     assert.ok(job.solutions?.intended?.expect === 'pass', `${job.id}: intended solution`);
@@ -49,7 +51,7 @@ test('index: chapters and jobs follow the UI contract', () => {
 test('text: no method named in a title, brief or early memo', () => {
   for (const job of jobs) {
     for (const re of METHOD_NAMES) {
-      assert.ok(!re.test(job.title) && !re.test(job.brief), `${job.id}: title or brief names ${re}`);
+      assert.ok(!re.test(job.title) && !re.test(cardText(job.brief)), `${job.id}: title or brief names ${re}`);
       job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${job.id}: memo ${i + 1} names ${re}`));
     }
   }

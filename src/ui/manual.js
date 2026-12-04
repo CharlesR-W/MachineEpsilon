@@ -1,6 +1,9 @@
 // manual.js — the in-fiction manual: the only place the order code is taught.
 import * as P from './progress.js';
 import { h } from './format.js';
+import { MANUAL_SECTION_IDS } from './manual-sections.js';
+
+export { MANUAL_SECTION_IDS };
 
 const c = (t) => `<span class="c">${t}</span>`;
 

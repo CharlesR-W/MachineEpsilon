@@ -7,6 +7,7 @@ import { h, fmtErr, fmtInt, fmtSci, toast, finiteOrNull } from './format.js';
 import { CodeEditor } from './editor.js';
 import { MemoryPanel, driftLegendCSS, logLegendCSS, valueLegendCSS } from './memory.js';
 import { sound } from './audio.js';
+import { cardToHtml } from '../jobs/card.js';
 
 const SPEEDS = [1, 2, 4, 8, 15, 30, 60, 120, 250, 500, 1000, 3000];
 const TAPE_MAX = 400;
@@ -163,7 +164,7 @@ export class JobScreen {
         state === 'solved' ? h('span', { class: 'ok' }, '● accepted') : state === 'skipped' ? h('span', { class: 'skip' }, '◌ requisitioned (bureau routine issued)') : h('span', { class: 'note' }, '○ open'),
         P.isStale(job) ? h('span', { class: 'stale' }, '  · stale: a library routine changed; re-verify') : null),
       h('h2', {}, 'Brief'),
-      h('div', { class: 'brief', html: job.brief || '<p>(no brief)</p>' }),
+      h('div', { class: 'brief', html: cardToHtml(job.brief) || '<p>(no brief)</p>' }),
     );
     // signatures
     el.append(h('h2', {}, 'Routines you write'));

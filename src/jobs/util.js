@@ -1,4 +1,4 @@
-// Shared helpers for job definitions: deck construction, acceptance measures, card markup.
+// Shared helpers for job definitions: deck construction, acceptance measures, job cards.
 import { ref } from '../engine/index.js';
 
 /** Round x to p significant decimal digits (what the machine will load). */
@@ -39,21 +39,10 @@ export function wellConditioned(rng, n, gen, kmax) {
 }
 
 /**
- * Job card markup. Fields: from (client line), body (html paragraphs), given, ret, accept
- * (html), note (optional closing line). The UI styles the classes.
+ * Job cards are structured objects: see card.js and docs/rework/INTERFACES.md §1. The UI renders
+ * them; cardToHtml() reproduces the old flattened markup, cardText() collects all card text.
  */
-export function card({ from, body, given, ret, accept, note }) {
-  return [
-    `<p class="card-from">${from}</p>`,
-    body,
-    '<dl class="card-contract">',
-    `<dt>Given</dt><dd>${given}</dd>`,
-    `<dt>Return</dt><dd>${ret}</dd>`,
-    `<dt>Accepted when</dt><dd>${accept}</dd>`,
-    '</dl>',
-    note ? `<p class="card-note">${note}</p>` : '',
-  ].join('\n');
-}
+export { card, cardToHtml, cardText, isCard } from './card.js';
 
 export const scalar = (name, mode, type = 'real') => ({ name, kind: 'scalar', type, mode });
 export const vector = (name, mode, shape = ['n'], type = 'real') => ({ name, kind: 'vector', type, shape, mode });
