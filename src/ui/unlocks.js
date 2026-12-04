@@ -38,7 +38,7 @@ export const UNLOCKS = Object.freeze([
   { id: 'hints', at: 'total', note: 'Hints get more specific one at a time; opening one costs nothing.' },
   { id: 'jobs', at: 'total', note: '◂ Jobs lists every job you can open.' },
   { id: 'manual', at: 'total', note: null }, // introduced by the 0.1 syntax box ("The manual (F1) lists the whole order code.")
-  { id: 'skip', at: 'total', note: 'Skipping opens the next job. If this job adds a routine to your library, a sealed Bureau routine stands in for it. You can come back at any time.' },
+  { id: 'skip', at: 'total', note: 'If you are stuck, use Skip this job… (under the last hint, or in the Menu). The next job opens, and you can come back to this one at any time.' },
   // ---- 0.2 PRODUCT
   { id: 'step', at: 'product', note: 'STEP runs one statement and stops; the highlighted line is the next to run.' },
   { id: 'tape', at: 'product', note: 'The tape lists each arithmetic operation: the exact result, the 3-digit number stored, and the cost, as in 2.50 × 1.11 = 2.775 → 2.78.' },
@@ -55,11 +55,11 @@ export const UNLOCKS = Object.freeze([
   { id: 'mask', at: 'triangle', anchor: 'memory', note: 'Only part of {maskArrays} is stored. The cells left out are not drawn, and reading one stops the machine.' },
   // ---- 1.2 LOWER
   { id: 'fast', at: 'lower', note: 'FAST checks every deck without animation; the slider sets RUN\'s speed.' },
-  { id: 'slots', at: 'lower', note: 'Slots A, B and C hold three versions of this program; the library uses the one you pin.' },
+  { id: 'slots', at: 'lower', note: 'Slots A, B and C hold three versions of this program. Your first accepted version goes into the library; to use a later one instead, press Pin this version on the result panel.' },
   // ---- 1.3 ELIMINATE
   { id: 'callable', at: 'eliminate', note: 'You may call {routine}, your routine from {owner}. Click its name to read it.',
     noteIfSkipped: 'You may call {routine}. You skipped {owner}, so the Bureau\'s sealed routine stands in; open {owner} to write your own.' },
-  { id: 'call-line', at: 'eliminate', note: 'While a called routine runs, this line shows where it was called from; click it to see the caller\'s variables.' },
+  { id: 'call-line', at: 'eliminate', note: 'While a routine you called is running, the line above memory shows where it was called from. Click that line to see the caller\'s variables.' },
   { id: 'board-lines', at: 'eliminate', note: 'Lines show routines used by later jobs.' }, // shown on the board, not the job screen
   // ---- 1.4 ZERO
   { id: 'breakpoints', at: 'zero', anchor: 'editor', note: 'Click a line number to set a breakpoint; RUN stops there. FAST does not.' },
