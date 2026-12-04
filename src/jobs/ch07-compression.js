@@ -8,10 +8,14 @@ const r7 = (x) => round(x, P);
 
 export const chapter = {
   id: 'ch7', number: 7, title: 'Compression', machine: 'Mark IV', precision: P,
-  intro: `<p>The Mark IV: seven significant figures, the vector unit and the accumulator, and
-the Bureau's whole library behind it.</p>
-<p>The last clients of the year send pictures by wire, and pay by the figure. They would like to
-send fewer figures without anyone noticing.</p>`,
+  intro: `<p>This chapter's client sends photographs by wire as matrices of shades, one number
+for each spot, and pays for every number sent. An m &times; n picture costs m&middot;n numbers.</p>
+<p>A <b>layer</b> is a matrix of the form &sigma;&middot;u&middot;v<sup>T</sup>, whose entries are
+A[i,j] = &sigma;&middot;u[i]&middot;v[j] for a number &sigma;, a vector u of m entries and a vector v
+of n entries. It costs only m + n + 1 numbers to send. A nonzero matrix that is a single layer has
+<b>rank</b> one; a sum of k layers has rank at most k. The jobs in this chapter find the layer
+closest to a picture, and then the closest sum of k layers.</p>
+<p>The machine is still the Mark IV: 7 significant digits, the vector unit and the accumulator.</p>`,
 };
 
 // ----------------------------------------------------------------------------- helpers
@@ -116,6 +120,13 @@ function plate(rng, m, n, sig, k = 1) {
   }
 }
 
+/** A deck name not yet used in decks: the name itself, or the name with (2), (3), … appended. */
+function uniqueName(decks, name) {
+  let out = name;
+  for (let c = 2; decks.some((d) => d.name === out); c++) out = `${name} (${c})`;
+  return out;
+}
+
 // ----------------------------------------------------------------------------- sources
 
 export const SRC = {
@@ -163,12 +174,12 @@ const ONE_GAP = 0.95;
 
 function rankOneCheck(test, mem, info) {
   const A = info.loaded.A, { u, v, sigma } = mem;
-  if (sigma === undefined) return { ok: false, message: 'sigma must be given a value' };
+  if (sigma === undefined) return { ok: false, message: 'sigma has no value: set it before the routine ends' };
   const [ex] = layerExcess(A, [{ s: sigma, u, v }]);
   return worstOf([
     [Math.abs(ref.norm2(u) - 1), ONE_TOL, '| |u| − 1 |'],
     [Math.abs(ref.norm2(v) - 1), ONE_TOL, '| |v| − 1 |'],
-    [ex, ONE_TOL, 'excess over the best one-layer picture / |A|'],
+    [ex, ONE_TOL, 'excess over the best layer / |A|'],
   ]);
 }
 
@@ -178,63 +189,78 @@ const FIXED_ROUNDS = (n) => SRC.rankone.replace('for round = 1 to 1000', `for ro
 export const rankOne = {
   id: 'rank-one', chapter: 7, order: 1, title: 'RANK ONE',
   brief: card({
-    from: 'Press Telegraph Company, wirephoto room',
-    body: `<p>We send pictures by wire as tables of shades, one figure for each spot: a table
-<code>A</code> of m rows and n columns costs m&middot;n figures of line time. A picture of the
-special form</p>
-<p class="formula">A[i,j] &asymp; &sigma;&middot;u[i]&middot;v[j]</p>
-<p>costs only m + n + 1. For each plate we want the u, v and &sigma; that make this one-layer
-picture as close to A as such a picture can be, measured by |A &minus; &sigma;uv<sup>T</sup>|, the
-square root of the sum of the squares of the differences. u and v are to be of length 1, so that
-&sigma; carries the strength.</p>`,
-    given: `<code>A</code>, <code>m</code> by <code>n</code> (2 &le; m, n &le; 16), no shade larger
-than 10<sup>5</sup> in size and the largest at least 10<sup>&minus;20</sup>. Each plate has a
-leading pattern: the best one-layer picture whose u and v are at right angles to those of the best
-has strength at most ${ONE_GAP} times the best one's. Our plates are photographs, and the leading
-pattern runs through the whole of each: in every row and every column at least ${LONG} &times; |A|
-long, the best one-layer picture's part is at least ${SHARE} times as long as that row or column.
-<code>u</code> and <code>v</code> may hold old figures on arrival.`,
-    ret: `<code>u</code> (m), <code>v</code> (n) and <code>sigma</code>.`,
-    accept: `| |u| &minus; 1 | and | |v| &minus; 1 | at most ${ONE_TOL}, and the one-layer picture no
-worse than the best possible by more than ${ONE_TOL} &times; |A| in the sense
-&radic;(|A &minus; &sigma;uv<sup>T</sup>|<sup>2</sup> &minus; best<sup>2</sup>) &le; ${ONE_TOL}
-&times; |A|, the best worked out by the Bureau to sixteen figures for the A loaded.`,
+    ret: `<code>u</code> (m entries), <code>v</code> (n entries) and <code>sigma</code> such that the
+layer &sigma;&middot;u&middot;v<sup>T</sup> is as close to A as any layer can be, with u and v of
+length 1.`,
+    given: `<code>A</code>, an m &times; n matrix (2 &le; m, n &le; 16), with no entry larger than
+10<sup>5</sup> in size, and the largest at least 10<sup>&minus;20</sup>. A has one clearly
+strongest layer: the best layer whose u and v are at right angles to those of the strongest layer has a
+&sigma; at most ${ONE_GAP} times as large. The strongest layer runs through the whole matrix: in
+every row and every column that is at least ${LONG} &times; |A| long, the strongest layer's part is at least
+${SHARE} times as long as that row or column. <code>u</code> and <code>v</code> may hold old numbers
+when your routine starts.`,
+    accept: `| |u| &minus; 1 | &le; ${ONE_TOL} and | |v| &minus; 1 | &le; ${ONE_TOL}, and
+&radic;(|A &minus; &sigma;&middot;u&middot;v<sup>T</sup>|<sup>2</sup> &minus; best<sup>2</sup>) &le;
+${ONE_TOL} &times; |A|, where best is the smallest |A &minus; layer| over all layers, worked out by
+the Bureau to 16 digits for the A loaded, and |M| is the square root of the sum of the squares of the entries of M.`,
+    acceptPlain: `<code>u</code> and <code>v</code> must have length 1 to within ${ONE_TOL}, and the square of your layer's
+distance from A, |A &minus; &sigma;&middot;u&middot;v<sup>T</sup>|<sup>2</sup>, may exceed the square of
+the best layer's distance by at most (${ONE_TOL} &times; |A|)<sup>2</sup>.`,
     note: `Filed in the library as <code>rankone(A, u, v, sigma)</code>.`,
+    from: 'Press Telegraph Company, wirephoto room',
+    body: `<p>We send pictures by wire as matrices of shades. An m &times; n picture costs m&middot;n
+numbers of line time, but a picture of the special form</p>
+<p class="formula">A[i,j] &asymp; &sigma;&middot;u[i]&middot;v[j]</p>
+<p>costs only m + n + 1. For each picture we want the layer that comes closest to it. u and v have
+length 1, so that &sigma; carries the strength.</p>`,
   }),
   hints: [
-    `<p>Suppose you already had a good v. Which u and &sigma; make &sigma;uv<sup>T</sup> closest to
-A? Each row i of A is to be matched by &sigma;u[i] times v: the best multiple of v is
-(A[i,:]&middot;v) v, so &sigma;u = A&middot;v. In the same way, given u, the best v is along
+    `<p>On the deck <em>exactly one layer</em> (a 3 &times; 4 matrix whose rows are 1, 2 and 3 times
+the row 2, 1, 0, &minus;1) you can read the answer off: v is that row scaled to length 1, u is (1, 2,
+3) scaled to length 1, and &sigma; = |A|. For a general A, suppose you already had a good v. Each row
+i of A is to be matched by &sigma;&middot;u[i] times v, and the best multiple of v is (A[i,:]&middot;v)
+times v. So &sigma;&middot;u = A&middot;v. In the same way, given u, the best v points along
 A<sup>T</sup>&middot;u.</p>`,
-    `<p>So improve them in turn: v from u, u from v, and again, each time scaling to length 1 and
-letting &sigma; take the length. Stop when doing it again would change nothing worth sending:
-A<sup>T</sup>u comes back as &sigma; times the v you already have. Watch <em>two nearly equal
-patterns</em>: &sigma; settles long before u and v do.</p>`,
-    `<p>If <em>checkerboard</em> settled on the weaker pattern, look at where you started. Each
-round strengthens the leading pattern only in proportion to how much of it is already there,
-and a start with none of it never acquires any. A start taken from the plate itself, such as its
-longest column for u, is sure to contain some: that is what the Company's promise that the
-pattern runs through every long row and column buys you. (This is the power method, run on
-A<sup>T</sup>A and AA<sup>T</sup> at once without forming either.)</p>`,
+    `<p>So improve them in turn: v from u, then u from v, and again, each time setting &sigma; to the new
+vector's length before scaling it to length 1. Stop when another round would change nothing
+worth sending: A<sup>T</sup>&middot;u comes back as &sigma; times the v you already have. Do not stop
+when &sigma; stops changing. On <em>two nearly equal layers</em> (an 8 &times; 8 matrix whose two
+strongest layers have &sigma; = 600 and 565) &sigma; settles long before u and v do.</p>`,
+    `<p>Each round multiplies the strongest layer's share of u and v by a larger factor than any other layer's,
+but a start with none of it never gains any. On <em>checkerboard</em> an even start (every entry of
+u equal) contains none of the strongest layer, and the rounds settle on the weaker one. Start instead with u set to the longest column of A, scaled to length 1. The card
+guarantees that the strongest
+layer runs through every long row and column, so that column always contains some of it. Each
+round: v &larr; A<sup>T</sup>&middot;u scaled to length 1; then u &larr; A&middot;v, &sigma; = |u|,
+and u scaled to length 1. (This is the power method, run on A<sup>T</sup>A and AA<sup>T</sup>
+together without forming either.)</p>`,
   ],
+  notes: {
+    tips: [
+      { id: 'rescale', on: 'fault', kind: 'overflow',
+        html: `A number grew larger than the machine can hold. Each multiplication by A or
+A<sup>T</sup> makes u and v about &sigma; times longer, so scale them back to length 1 every
+round.` },
+    ],
+  },
   precision: P, features: ['vector', 'acc'], library: [], dims: ['m', 'n'],
   routines: [{ name: 'rankone', params: [matrix('A', 'in', ['m', 'n']), vector('u', 'out', ['m']), vector('v', 'out', ['n']), scalar('sigma', 'out')], starter: '' }],
   tests(rng) {
     const decks = [
-      { name: 'a single stripe', dims: { m: 3, n: 4 }, inputs: { A: [[2, 1, 0, -1], [4, 2, 0, -2], [6, 3, 0, -3]] } },
-      { name: 'two patterns', dims: { m: 3, n: 3 }, inputs: { A: [[5, 1, 0], [1, 3, 1], [0, 1, 2]] } },
+      { name: 'exactly one layer', dims: { m: 3, n: 4 }, inputs: { A: [[2, 1, 0, -1], [4, 2, 0, -2], [6, 3, 0, -3]] } },
+      { name: 'symmetric 3 × 3', dims: { m: 3, n: 3 }, inputs: { A: [[5, 1, 0], [1, 3, 1], [0, 1, 2]] } },
       { name: 'checkerboard', dims: { m: 4, n: 4 }, inputs: { A: [[3, -1, 3, -1], [3, -1, 3, -1], [-1, 3, -1, 3], [-1, 3, -1, 3]] } },
-      { name: 'a pattern nearly hidden', dims: { m: 2, n: 3 }, inputs: { A: [[1, 1, 0.001], [0, 0, 1.3]] } },
-      { name: 'figures left on the sheet', dims: { m: 3, n: 2 }, inputs: { A: [[1, 2], [3, 4], [5, 6]], u: [9, 9, 9], v: [9, 9] } },
-      { name: 'two nearly equal patterns', dims: { m: 8, n: 8 }, inputs: { A: plate(rng, 8, 8, [600, 565, 40, 20, 10, 5, 2, 1]) } },
-      { name: 'a faint plate', dims: { m: 5, n: 4 }, inputs: { A: [[3e-12, 1e-12, 0, 2e-20], [1e-12, 4e-12, 1e-12, 0], [0, 1e-12, 5e-12, 1e-12], [2e-13, 0, 1e-12, 6e-12], [1e-12, 1e-12, 1e-12, 1e-12]] } },
-      { name: 'a bright plate', dims: { m: 16, n: 16 }, inputs: { A: plate(rng, 16, 16, [9000, 3000, 900, 300, 90, 30, 9, 3, 1, 1, 1, 1, 1, 1, 1, 1]) } },
+      { name: 'a layer nearly hidden', dims: { m: 2, n: 3 }, inputs: { A: [[1, 1, 0.001], [0, 0, 1.3]] } },
+      { name: 'old numbers in u and v', dims: { m: 3, n: 2 }, inputs: { A: [[1, 2], [3, 4], [5, 6]], u: [9, 9, 9], v: [9, 9] } },
+      { name: 'two nearly equal layers', dims: { m: 8, n: 8 }, inputs: { A: plate(rng, 8, 8, [600, 565, 40, 20, 10, 5, 2, 1]) } },
+      { name: 'entries about 1e-12', dims: { m: 5, n: 4 }, inputs: { A: [[3e-12, 1e-12, 0, 2e-20], [1e-12, 4e-12, 1e-12, 0], [0, 1e-12, 5e-12, 1e-12], [2e-13, 0, 1e-12, 6e-12], [1e-12, 1e-12, 1e-12, 1e-12]] } },
+      { name: 'large entries, 16 × 16', dims: { m: 16, n: 16 }, inputs: { A: plate(rng, 16, 16, [9000, 3000, 900, 300, 90, 30, 9, 3, 1, 1, 1, 1, 1, 1, 1, 1]) } },
     ];
     for (let k = 1; k <= 4; k++) {
       const m = rng.int(5, 16), n = rng.int(5, 16), r = Math.min(m, n);
       const sig = [rng.uniform(100, 3000)];
       for (let i = 1; i < r; i++) sig.push(sig[i - 1] * rng.uniform(i === 1 ? 0.5 : 0.2, i === 1 ? 0.9 : 0.8));
-      decks.push({ name: `plate ${k}`, dims: { m, n }, inputs: { A: plate(rng, m, n, sig) } });
+      decks.push({ name: uniqueName(decks, `random, ${m} × ${n}`), dims: { m, n }, inputs: { A: plate(rng, m, n, sig) } });
     }
     return decks;
   },
@@ -264,15 +290,15 @@ u = u / sqrt(dot(u, u))
       expect: 'pass',
     },
     'a looser stop': { sources: { rankone: SRC.rankone.replace('1e-10 * sigma', '1e-9 * sigma') }, expect: 'pass' },
-    'twenty rounds': { sources: { rankone: FIXED_ROUNDS(20) }, expect: 'fail', failsOn: 'two nearly equal patterns' },
+    'twenty rounds': { sources: { rankone: FIXED_ROUNDS(20) }, expect: 'fail', failsOn: 'two nearly equal layers' },
     'until sigma settles': {
       sources: { rankone: SRC.rankone.replace('sigma = 0\nfor round', 'sigma = 0\nlast = -1\nfor round')
         .replace('  if d <= 1e-10 * sigma * sigma\n    return\n', '  if sigma == last\n    return\n  last = sigma\n') },
-      expect: 'fail', failsOn: 'two nearly equal patterns',
+      expect: 'fail', failsOn: 'two nearly equal layers',
     },
     'never rescaled': {
       sources: { rankone: `u = A[:, 1]\nfor round = 1 to 60\n  for j = 1 to n\n    v[j] = dot(A[:, j], u)\n  for i = 1 to m\n    u[i] = dot(A[i, :], v)\nsigma = sqrt(dot(u, u)) / sqrt(dot(v, v))\nu = u / sqrt(dot(u, u))\nv = v / sqrt(dot(v, v))\n` },
-      expect: 'fail', failsOn: 'a bright plate',
+      expect: 'fail', failsOn: 'large entries, 16 × 16',
     },
   },
 };
@@ -291,64 +317,82 @@ function rankKCheck(test, mem, info) {
   return worstOf([
     [ref.orthogonalityError(U), K_ORTH, '|UᵀU − I|'],
     [ref.orthogonalityError(V), K_ORTH, '|VᵀV − I|'],
-    [Math.max(...ex), K_TOL, 'worst excess of the first j layers over the best j-layer picture / |A|'],
+    [Math.max(...ex), K_TOL, 'worst excess of the first j layers over the best j layers / |A|'],
   ]);
 }
 
 export const rankK = {
   id: 'rank-k', chapter: 7, order: 2, title: 'RANK K',
   brief: card({
+    ret: `<code>U</code> (m &times; k), <code>S</code> (k entries) and <code>V</code> (n &times; k)
+such that, for every j &le; k, the first j layers S[1]&middot;U[:,1]&middot;V[:,1]<sup>T</sup> +
+&hellip; + S[j]&middot;U[:,j]&middot;V[:,j]<sup>T</sup> are as close to A as any j layers can be.`,
+    given: `<code>A</code>, an m &times; n matrix (2 &le; m, n &le; 16), with entries zero or between
+10<sup>&minus;3</sup> and 10<sup>3</sup> in size, not all zero; you may overwrite it. <code>k</code>
+&le; 5, k &lt; m and k &lt; n. The layers are well separated: for j &le; k, the best (j + 1)-th
+layer has a &sigma; at most ${K_GAP} times that of the j-th, and the k-th has a &sigma; at least
+${K_RANGE} times that of the first. Each layer runs through what is left of the matrix: for j &le; k, once the best j &minus; 1
+layers are subtracted, in every row and column of the remainder that is at least ${K_LONG} times as long
+as the whole remainder, the j-th layer's part is at least ${K_SHARE} times as long as that row or
+column. <code>U</code>, <code>S</code> and <code>V</code> may hold old numbers when your routine
+starts.`,
+    accept: `|U<sup>T</sup>U &minus; I| &le; ${K_ORTH} and |V<sup>T</sup>V &minus; I| &le; ${K_ORTH};
+and for every j &le; k, &radic;(|A &minus; first j layers|<sup>2</sup> &minus;
+best<sub>j</sub><sup>2</sup>) &le; ${K_TOL} &times; |A|, where best<sub>j</sub> is the smallest
+|A &minus; L| over all sums L of j layers, for the A loaded, and |M| is the square root of the sum of the squares of the entries of M.`,
+    acceptPlain: `The columns of U must have length 1 and be at right angles to each other.
+This is measured as one combined error: take every squared column length minus 1 and every dot
+product of two different columns, and the square root of the sum of their squares must be at most
+${K_ORTH}. The same holds for V. After every layer j, the square of the distance from A to the first
+j layers may exceed the square of the best j-layer distance by at most (${K_TOL} &times;
+|A|)<sup>2</sup>.`,
+    note: `Library: <code>rankone</code>. Filed as <code>rankk(A, U, S, V)</code>.`,
     from: 'Press Telegraph Company, wirephoto room',
-    body: `<p>One layer is too coarse for most plates. We now send a picture in <code>k</code>
-layers,</p>
-<p class="formula">A &asymp; S[1]&middot;U[:,1]V[:,1]<sup>T</sup> + &hellip; + S[k]&middot;U[:,k]V[:,k]<sup>T</sup>,</p>
-<p>one after another down the line. The receiving office may stop the machine after any layer,
-and must then hold the best picture that so many layers can make. The columns of U are each of
-length 1 and at right angles to one another, and the same for V: the receiving office's
-equipment depends on it.</p>
-<p>You may write over <code>A</code>.</p>`,
-    given: `<code>A</code>, <code>m</code> by <code>n</code> (2 &le; m, n &le; 16), shades zero or
-between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size, not all zero; <code>k</code> &le; 5
-layers, k &lt; m and k &lt; n. Layers well separated: for j &le; k, the best (j+1)-th layer is at
-most ${K_GAP} times as strong as the j-th, and the k-th at least ${K_RANGE} times as strong as the
-first. Each layer runs through the plate: for j &le; k, once the best j &minus; 1 layers are taken
-away, in every row and column of what is left at least ${K_LONG} times as long as all that is left,
-the best layer's part is at least ${K_SHARE} times as long as that row or column.
-<code>U</code>, <code>S</code>, <code>V</code> may hold old figures on arrival.`,
-    ret: `<code>U</code> (m by k), <code>S</code> (k), <code>V</code> (n by k).`,
-    accept: `|U<sup>T</sup>U &minus; I| and |V<sup>T</sup>V &minus; I| at most ${K_ORTH}; and for
-every j &le; k, the picture made of the first j layers no worse than the best possible j-layer
-picture by more than ${K_TOL} &times; |A|, in the sense of RANK ONE, for the A loaded.`,
-    note: `Library available: <code>rankone</code>. Filed as <code>rankk(A, U, S, V)</code>.`,
+    body: `<p>One layer is too coarse for most pictures. We now send a picture as k layers, one after
+another down the line:</p>
+<p class="formula">A &asymp; S[1]&middot;U[:,1]V[:,1]<sup>T</sup> + &hellip; + S[k]&middot;U[:,k]V[:,k]<sup>T</sup>.</p>
+<p>The receiving office may stop the machine after any layer, and must then hold the best picture
+possible with that many layers. Its equipment needs the columns of U to have length 1 and be at right
+angles to one another, and the same for V.</p>`,
   }),
   hints: [
-    `<p><code>rankone</code> finds the strongest layer. Once it is sent, what is left to send is
-A minus that layer, and its strongest layer is the second-best for A. You may write over A.</p>`,
-    `<p>If <em>bright and faint</em> was refused for right angles, compute
-<code>dot(U[:,1], U[:,4])</code> on the immediate line. The first layer is some eighty times
-as strong as the fourth. Subtracting it in seven figures leaves dust in every place of about
-a ten-millionth of its strength, much of it along the layers already removed, and the faint
-fourth layer picks that dust up.</p>`,
-    `<p>Each new u and v should have no part along the earlier ones. Take those parts out, measured
-on what is left as in NEARLY PARALLEL, and scale to length 1 again: the layer's strength is
-hardly changed, and the right angles are restored to seven figures. (Removing layers one at a time
-is called deflation.)</p>`,
+    `<p>Calling <code>rankone</code> k times on the same A gives the strongest layer k times. On
+<em>exactly two layers</em> (a 3 &times; 4 matrix with rows 3, 1, 3, 1 and 1, 3, 1, 3 and 2, 2, 2, 2)
+the two columns of U come out equal, and |U<sup>T</sup>U &minus; I| is about 1.4. Once the strongest
+layer is sent, what is left to send is A minus that layer, and the strongest layer of the remainder
+is the second-best layer of A. You may overwrite A.</p>`,
+    `<p>If you subtract each layer and call <code>rankone</code> again, the right-angle test still
+fails on several decks, most clearly on <em>strong and faint layers</em> (a 12 &times; 10 matrix
+whose first layer is about 80 times stronger than its fourth). Type <code>dot(U[:,1], U[:,4])</code>
+on the immediate line. With a routine like this its size is near 0.00001 (the exact value
+depends on your routine), several times larger than for any other pair, and above the card's limit
+of ${K_ORTH} for the whole of |U<sup>T</sup>U &minus; I|. Subtracting a layer in 7 digits leaves
+rounding errors of up to about a ten-millionth of that layer's strength, and some of them lie along
+the layers already removed. A faint later layer picks these errors up in its u and v, so they are no longer at right angles
+to the earlier ones.</p>`,
+    `<p>After <code>rankone</code> returns a new u and v (column j of U and V), remove from each
+its part along every earlier column, one at a time: U[:,j] &larr; U[:,j] &minus;
+(U[:,i]&middot;U[:,j])&middot;U[:,i] for i = 1 to j &minus; 1, each dot product taken with the
+column as already corrected, as in NEARLY PARALLEL. Do the same for V[:,j], then scale both to length
+1 again. The layer's strength hardly changes, and the right angles hold to 7 digits. Then subtract
+S[j]&middot;U[:,j]&middot;V[:,j]<sup>T</sup> from A before finding the next layer. (Removing layers
+one at a time like this is called deflation.)</p>`,
   ],
   precision: P, features: ['vector', 'acc'], library: ['rankone'], dims: ['m', 'n', 'k'],
   routines: [{ name: 'rankk', params: [matrix('A', 'inout', ['m', 'n']), matrix('U', 'out', ['m', 'k']), vector('S', 'out', ['k']), matrix('V', 'out', ['n', 'k'])], starter: '' }],
   tests(rng) {
     const decks = [
-      { name: 'two layers by hand', dims: { m: 3, n: 4, k: 2 }, inputs: { A: [[3, 1, 3, 1], [1, 3, 1, 3], [2, 2, 2, 2]] } },
+      { name: 'exactly two layers', dims: { m: 3, n: 4, k: 2 }, inputs: { A: [[3, 1, 3, 1], [1, 3, 1, 3], [2, 2, 2, 2]] } },
       { name: 'checkerboard', dims: { m: 4, n: 4, k: 2 }, inputs: { A: [[3, -1, 3, -1], [3, -1, 3, -1], [-1, 3, -1, 3], [-1, 3, -1, 3]] } },
       { name: 'a layer nearly hidden', dims: { m: 3, n: 3, k: 2 }, inputs: { A: [[1, 1, 0.005], [0, 0, 1.2], [0, 0, 0]] } },
-      { name: 'figures left on the sheet', dims: { m: 4, n: 3, k: 2 }, inputs: { A: [[5, 0, 1], [0, 1, 0], [1, 0, 3], [1, 1, 1]], U: [[9, 9], [9, 9], [9, 9], [9, 9]], S: [9, 9], V: [[9, 9], [9, 9], [9, 9]] } },
-      { name: 'bright and faint', dims: { m: 12, n: 10, k: 4 }, inputs: { A: plate(rng, 12, 10, [1000, 300, 40, 12, 0.01, 0.005, 0.002, 0.001, 0.001, 0.001], 4) } },
+      { name: 'old numbers in U, S, V', dims: { m: 4, n: 3, k: 2 }, inputs: { A: [[5, 0, 1], [0, 1, 0], [1, 0, 3], [1, 1, 1]], U: [[9, 9], [9, 9], [9, 9], [9, 9]], S: [9, 9], V: [[9, 9], [9, 9], [9, 9]] } },
+      { name: 'strong and faint layers', dims: { m: 12, n: 10, k: 4 }, inputs: { A: plate(rng, 12, 10, [1000, 300, 40, 12, 0.01, 0.005, 0.002, 0.001, 0.001, 0.001], 4) } },
     ];
     for (let t = 1; t <= 4; t++) {
       const m = rng.int(6, 16), n = rng.int(6, 16), k = rng.int(2, 5), r = Math.min(m, n);
       const sig = [rng.uniform(300, 3000)];
       for (let i = 1; i < r; i++) sig.push(sig[i - 1] * (i < k ? rng.uniform(0.35, 0.85) : rng.uniform(0.3, 0.9)));
-      decks.push({ name: `plate ${t}`, dims: { m, n, k }, inputs: { A: plate(rng, m, n, sig, k) } });
+      decks.push({ name: uniqueName(decks, `random, ${m} × ${n}, k = ${k}`), dims: { m, n, k }, inputs: { A: plate(rng, m, n, sig, k) } });
     }
     return decks;
   },
@@ -360,11 +404,11 @@ is called deflation.)</p>`,
     naive: {
       // the strongest layer, k times over
       sources: { rankk: `for j = 1 to k\n  rankone(A, U[:, j], V[:, j], s)\n  S[j] = s\n` },
-      expect: 'fail', failsOn: 'two layers by hand',
+      expect: 'fail', failsOn: 'exactly two layers',
     },
     'subtract and repeat': {
       sources: { rankk: `for j = 1 to k\n  rankone(A, U[:, j], V[:, j], s)\n  S[j] = s\n  for i = 1 to m\n    A[i, :] = A[i, :] - (s * U[i, j]) * V[:, j]\n` },
-      expect: 'fail', failsOn: 'bright and faint',
+      expect: 'fail', failsOn: 'strong and faint layers',
     },
   },
 };
