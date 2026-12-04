@@ -82,6 +82,10 @@ const FAMILY = {
   'rank-one': [16, 1e-20, 1e5], 'rank-k': [16, 1e-3, 1e3],
   band: [40, 1e-3, 1e3], arrow: [40, 1e-4, 1e4], half: [12, 1e-4, 1e4], 'no-roots': [8, 1e-4, 1e4], inverse: [40, 1e-3, 1e3],
   residue: [8, 0, 1e8], refine: [7, 1e-4, 1e4], suspect: [40, 1e-4, 1e4],
+  dominant: [8, 1e-3, 1e3], quotient: [8, 1e-3, 1e3], nearest: [7, 1e-3, 1e3], fast: [8, 1e-4, 10], 'no-shear': [0, 1e-30, 1e30],
+  spectrum: [6, 1e-3, 1e3], 'three-diagonals': [11, 1e-3, 1e3], 'spectrum-larger': [11, 1e-3, 1e3],
+  relax: [144, 1e-3, 10], 'in-place': [144, 1e-3, 10], overshoot: [144, 1e-3, 10], downhill: [144, 1e-3, 10],
+  'two-directions': [144, 1e-3, 10], conjugate: [144, 1e-3, 10], precondition: [144, 1e-6, 1e8],
 };
 
 test('decks: every deck lies in the input family its card states', () => {
