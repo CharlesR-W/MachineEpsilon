@@ -56,7 +56,30 @@ async function runAndWait() {
   await wait(120);
 }
 
+// ---- every job is open from the start: a fresh profile goes straight to 6.6
 await t.open('');
+await t.clearSave();
+await t.open('#job/conjugate');
+eq(await S(() => window.__app.screen.job && window.__app.screen.job.id), 'conjugate', 'fresh profile: 6.6 CONJUGATE opens directly');
+{
+  const call = await S(async () => {
+    const P = await import('./src/ui/progress.js');
+    const job = window.__app.screen.job, name = job.library[0], owner = P.campaign.exporter.get(name);
+    return { name, owner: P.jobNo(owner), text: `${name}(${owner.routines.find((r) => r.name === name).params.map((p) => p.name).join(', ')})\n` };
+  });
+  await t.program(call.text);
+  const sess = await S(() => { const s = window.__app.screen.session; return { errors: s.errors.map((e) => e.message), used: s.libraryUsed }; });
+  ok(sess.errors.length === 0 && sess.used.includes(call.name), `fresh profile: a call to ${call.name} (from unsolved ${call.owner}) compiles against the Bureau's routine${sess.errors.length ? `: ${sess.errors[0]}` : ''}`);
+  ok(new RegExp(`Bureau routine: you have not solved ${call.owner.replace('.', '\\.')}`).test(await text('.jobcard .lib') || ''), 'the card says whose routine stands in');
+  ok(await t.shown('decks') && await t.shown('fast') && await t.shown('drift') && await t.shown('immediate'), '6.6 opened first: the controls scheduled up to it are shown');
+  ok(await count('.notes [data-unlock]') <= 2 && await count('.notes [data-ui-fold="unlocks"]') === 1, 'their notes come two at a time, the rest folded');
+  await S(() => window.__app.openBoard());
+  await page.waitForSelector('.board');
+  ok(await count('.board .chapter') === await S(async () => (await import('./src/ui/progress.js')).campaign.chapters.length) && await count('.board [data-state="locked"]') === 0, 'board: every chapter is shown and no job is locked');
+  eq(await S(() => document.querySelector('.board .next')?.dataset.job), await S(async () => (await import('./src/ui/progress.js')).campaign.order[0]), 'board: the recommended job is the first unsolved one in order');
+  await t.shot('campaign-board-fresh-all-open');
+}
+
 await t.clearSave();
 await t.open('');
 await page.click('[data-title="start"]');
@@ -66,8 +89,6 @@ const ids = await S(async () => (await import('./src/ui/progress.js')).campaign.
 const expected = [];
 let stage = 0;
 for (const id of ids) {
-  const open = await S(async (j) => { const P = await import('./src/ui/progress.js'); return P.jobOpen(P.campaign.byId.get(j)); }, id);
-  if (!ok(open, `${id}: open by now`)) continue;
   await t.job(id);
   const m = MILESTONES.findIndex(([job]) => job === id);
   if (m >= 0) {

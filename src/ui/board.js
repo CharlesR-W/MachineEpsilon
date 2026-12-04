@@ -1,6 +1,5 @@
 // board.js — the job board (ONBOARDING §1.4): chapters are rows. The chapter in hand shows
-// its jobs as cards; finished chapters fold to small tiles; the next locked chapter is one
-// line. Pointing at a job tints the jobs whose routines it calls and describes it below.
+// its jobs as cards; the other chapters are rows of small tiles. Every job is open. Pointing at a job tints the jobs whose routines it calls and describes it below.
 import * as store from './store.js';
 import * as P from './progress.js';
 import { h, fmtErr, fmtInt } from './format.js';
@@ -9,7 +8,7 @@ import { isCard } from '../jobs/card.js';
 const plain = (html) => { const d = document.createElement('div'); d.innerHTML = (html || '').replace(/<\/p>/g, '</p> '); return d.textContent.replace(/\s+/g, ' ').trim(); };
 /** One line saying what the job asks for. */
 export const taskLine = (job) => (isCard(job.brief) ? plain(job.brief.ret) : plain(job.brief).split(/(?<=\.)\s/)[0]);
-const STATE = { solved: 'ACCEPTED', skipped: 'SKIPPED', open: 'OPEN', locked: 'LOCKED' };
+const STATE = { solved: 'ACCEPTED', open: 'OPEN' };
 
 export class Board {
   constructor(app) {
@@ -38,33 +37,23 @@ export class Board {
 
     // ---- head: counts, and a legend of the states that occur
     const key = h('div', { class: 'key' });
-    const visibleJobs = jobs.filter((j) => P.chapterOpen(j.chapter) || P.campaign.fixture);
-    if (visibleJobs.some((j) => j.optional)) key.append(h('span', {}, h('i', {}, '★'), 'optional: skipping it never blocks anything'));
-    if (count('skipped')) key.append(h('span', {}, h('i', {}, 'Skipped'), 'a sealed Bureau routine stands in; open the job to try it again'));
+    key.append(h('span', {}, 'Every job is open. The outlined one is next in order.'));
+    if (jobs.some((j) => j.optional)) key.append(h('span', {}, h('i', {}, '★'), 'optional'));
     if (count('stale')) key.append(h('span', {}, h('i', {}, 'Check again'), 'a routine this job calls has changed; RUN it again'));
     root.append(h('div', { class: 'board-head' }, h('h1', {}, 'Job board'),
-      h('span', { class: 'sub' }, `${solved} of ${jobs.length} jobs accepted${count('skipped') ? ` · ${count('skipped')} skipped` : ''}`),
+      h('span', { class: 'sub' }, `${solved} of ${jobs.length} jobs accepted`),
       P.campaign.fixture ? h('span', { class: 'sub' }, 'Test jobs (the campaign is not loaded)') : null, key));
 
     // ---- chapters
     const body = h('div', { class: 'board-body' });
-    let locked = 0, teaser = false;
+    const last = P.campaign.byId.get(store.last());
     for (const ch of chapters) {
       const list = P.jobsIn(ch.number);
       if (!list.length) continue;
-      if (!(P.chapterOpen(ch.number) || P.campaign.fixture)) {
-        if (!teaser) {
-          teaser = true;
-          const prev = P.jobsIn(chapters[chapters.indexOf(ch) - 1].number).filter((j) => !j.optional);
-          const range = prev.length > 1 ? `${P.jobNo(prev[0])}–${P.jobNo(prev[prev.length - 1])} are` : `${P.jobNo(prev[0])} is`;
-          body.append(h('div', { class: 'teaser' }, h('b', {}, `Chapter ${ch.number} · ${ch.title}`), `Opens when ${range} done (accepted or skipped).`,
-            this.skipTo(list[0], `Skip to Chapter ${ch.number}…`)));
-        } else locked++;
-        continue;
-      }
       const need = list.filter((j) => !j.optional);
       const done = need.filter((j) => P.isDone(j)).length;
-      const finished = done === need.length && !list.includes(current);
+      // cards for the chapter with the recommended job and the one last worked in; small tiles for the rest
+      const small = !P.campaign.fixture && !list.includes(current) && !(last && list.includes(last) && !P.isDone(last));
       const sec = h('section', { class: 'chapter' });
       const open = this.introOpen.has(ch.number);
       sec.append(h('button', { class: 'ch-head', 'aria-expanded': String(open), onclick: () => { if (open) this.introOpen.delete(ch.number); else this.introOpen.add(ch.number); this.render(); } },
@@ -72,12 +61,11 @@ export class Board {
         h('span', {}, [ch.machine, `${ch.precision} significant digits`, `${done} of ${need.length} done`].filter(Boolean).join(' · ')),
         ch.intro ? h('span', { class: 'tog' }, open ? 'fold' : 'about this chapter') : null));
       if (open && ch.intro) sec.append(h('div', { class: 'ch-intro', html: ch.intro }));
-      const row = h('div', { class: finished ? 'tilerow' : 'jobrow' });
-      for (const job of list) row.append(finished ? this.tile(job, state(job)) : this.cardFor(job, state(job), job === current));
+      const row = h('div', { class: small ? 'tilerow' : 'jobrow' });
+      for (const job of list) row.append(small ? this.tile(job, state(job), job === current) : this.cardFor(job, state(job), job === current));
       sec.append(row);
       body.append(sec);
     }
-    if (locked) body.append(h('div', { class: 'more' }, `${locked} more chapter${locked > 1 ? 's' : ''} after that.`));
     if (this.lines && !store.ui().introduced.includes('board-lines')) {
       body.append(h('div', { class: 'more', 'data-unlock': 'board-lines' }, 'Point at a job: the jobs whose routines it calls get a teal bar on their left edge.'));
     }
@@ -93,9 +81,7 @@ export class Board {
     el.dataset.state = st;
     el.addEventListener('mouseenter', () => this.select(job));
     el.addEventListener('focus', () => this.select(job));
-    // a locked job cannot be opened; clicking it offers to skip the jobs in its way
-    el.addEventListener('click', () => { if (st !== 'locked') this.app.openJob(job.id); else { const b = this.skipTo(job, ''); if (b) b.click(); } });
-    if (st === 'locked') el.setAttribute('aria-disabled', 'true');
+    el.addEventListener('click', () => this.app.openJob(job.id));
     return el;
   }
 
@@ -119,29 +105,13 @@ export class Board {
   }
 
   /** A small tile, for a finished chapter. */
-  tile(job, st) {
+  tile(job, st, next = false) {
     const acc = store.jobRec(job.id).accepted;
-    const word = st === 'stale' ? 'Check again' : st === 'solved' ? (acc ? `Time ${fmtInt(acc.time)}` : 'Accepted') : st === 'skipped' ? 'Skipped' : st === 'open' ? 'Open' : 'Locked';
-    return this.bind(h('button', { class: `tile ${st === 'solved' ? '' : st}` },
+    const word = st === 'stale' ? 'Check again' : st === 'solved' ? (acc ? `Time ${fmtInt(acc.time)}` : 'Accepted') : 'Open';
+    return this.bind(h('button', { class: `tile ${st === 'solved' ? '' : st}${next ? ' next' : ''}` },
       h('span', { class: 't' }, `${job.title}${job.optional ? ' ★' : ''}`),
       h('span', { class: 'st' }, st === 'solved' ? h('i', {}, '✓') : null, word),
       h('span', { class: 'no' }, P.jobNo(job))), job, st);
-  }
-
-  /**
-   * A link that skips every unfinished job before `job` in one go, with one confirmation; null
-   * when skipping is not unlocked yet or one of those jobs cannot be skipped.
-   */
-  skipTo(job, label) {
-    const list = P.blockers(job);
-    if (!P.visible('skip') || !list.length || !list.every((j) => P.referenceSources(j))) return null;
-    const names = list.map((j) => `${P.jobNo(j)} ${j.title}`).join(', ');
-    return h('button', { class: 'textlink skipto', 'data-skip-to': job.id, onclick: (e) => {
-      e.stopPropagation();
-      this.app.confirm(`Skip ${list.length} job${list.length > 1 ? 's' : ''}?`,
-        `<p>${list.length > 1 ? 'These jobs are' : 'This job is'} marked as skipped: ${names}.</p><p>Where a later job calls a routine from one of them, a sealed Bureau routine stands in. You can open any of them later and write your own.</p>`,
-        list.length > 1 ? 'Skip these jobs' : 'Skip this job', () => { if (!P.skipAll(list)) return; this.sel = null; this.render(); this.select(job); });
-    } }, label);
   }
 
   /** Point at a job: describe it below, and tint the jobs whose routines it calls. */
@@ -171,12 +141,12 @@ export class Board {
         uses.push(`Adds to your library: ${exported.map((name) => { const c = callers(name); return `${name} (${c.length ? `called by ${c.join(', ')}` : 'no later job calls it'})`; }).join('; ')}.`);
       }
     }
-    if (st === 'skipped') uses.push('Skipped: a sealed Bureau routine stands in. Open the job to try it again.');
+    // the Bureau stands in for every routine this job calls whose own job is not solved
+    const standIns = (job.library || []).map((name) => P.campaign.exporter.get(name)).filter((o, k, arr) => o && o !== job && arr.indexOf(o) === k && !(store.libEntry(o.id) && store.libEntry(o.id).from === 'player'));
+    if (standIns.length && st !== 'solved') uses.push(`The Bureau's routine stands in for ${standIns.map((o) => `${P.jobNo(o)} ${o.title}`).join(', ')} until you solve ${standIns.length > 1 ? 'them' : 'it'}.`);
     if (st === 'stale') uses.push('A routine this job calls has changed. Open it and press RUN to check it again.');
-    if (st === 'locked') uses.push('Opens when the job before it is done (accepted or skipped).');
     if (uses.length) d.append(h('div', { class: 'uses' }, uses.join(' ')));
     d.append(h('div', { class: 'side' }, st === 'solved' || st === 'stale' ? this.figs(job) : null,
-      st !== 'locked' ? h('button', { class: 'btn primary', tabindex: '-1', onclick: () => this.app.openJob(job.id) }, 'Open this job')
-        : this.skipTo(job, 'Skip the jobs before it…')));
+      h('button', { class: 'btn primary', tabindex: '-1', onclick: () => this.app.openJob(job.id) }, 'Open this job')));
   }
 }

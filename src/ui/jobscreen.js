@@ -262,7 +262,7 @@ export class JobScreen {
       return [ints.length ? `${code(ints)} ${ints.length > 1 ? 'hold' : 'holds'} whole numbers only` : null,
         scratch.length ? `${code(scratch)} ${scratch.length > 1 ? 'are' : 'is'} scratch space, set to zero at the start of each deck` : null].filter(Boolean).join('; ') + '.';
     }
-    const ownerSkipped = owner && !store.jobRec(owner.id).solved && store.jobRec(owner.id).skipped;
+    const ownerSkipped = owner && !(store.libEntry(owner.id) && store.libEntry(owner.id).from === 'player');     // the Bureau's routine stands in
     if (id === 'pin') return unlockNoteHtml(id, { routine: code(P.exportsOf(job)) });
     return unlockNoteHtml(id, {
       routine: lib ? `<code>${lib}</code>` : '', owner: owner ? P.jobNo(owner) : '',
@@ -430,7 +430,7 @@ export class JobScreen {
     el.innerHTML = '';
     el.append(
       h('div', { class: 'num' }, `${P.jobNo(job)}${job.optional ? ' ★' : ''}`,
-        h('span', { class: `state${state === 'solved' ? ' ok' : ''}` }, state === 'solved' ? '✓ accepted' : state === 'skipped' ? 'skipped' : job.optional ? 'optional' : ''),
+        h('span', { class: `state${state === 'solved' ? ' ok' : ''}` }, state === 'solved' ? '✓ accepted' : job.optional ? 'optional' : ''),
         hints ? h('button', { class: 'textlink jump', title: 'Show the hints, further down this column', onclick: () => this.notes.showHints() }, 'Hints ▾') : null),
       h('h1', {}, job.title));
     const toggle = (label) => h('button', { class: 'textlink more', onclick: () => { this.cardOpen = !open; this.renderCard(); this.mem.layoutDirty = true; } }, label);
@@ -458,7 +458,8 @@ export class JobScreen {
         const dd = row('You may call', '', { 'data-ui': 'callable' });
         const list = h('div', { class: 'lib' });
         for (const l of lib.info) {
-          const src = !l.available ? 'not in your library yet' : l.from === 'bureau' ? `Bureau routine (sealed: you skipped ${l.owner ? `${P.jobNo(l.owner)} ${l.owner.title}` : 'its job'})` : `yours, from ${l.owner ? P.jobNo(l.owner) : 'an earlier job'}`;
+          const own = l.owner ? `${P.jobNo(l.owner)} ${l.owner.title}` : 'its job';
+          const src = !l.available ? `not available: solve ${own} first` : l.from === 'bureau' ? `Bureau routine: you have not solved ${own} yet` : `yours, from ${l.owner ? P.jobNo(l.owner) : 'an earlier job'}`;
           list.append(h('div', {}, l.available && l.from === 'player'
             ? h('button', { class: 'textlink mono', title: 'Read this routine', onclick: () => this.openLib(l.name) }, l.name)
             : h('code', {}, l.name), h('span', { class: `tag${l.from === 'player' ? ' yours' : ''}` }, src)));
@@ -470,21 +471,11 @@ export class JobScreen {
       }
     }
     el.append(dl);
-    if (state === 'skipped') el.append(h('div', { class: 'stale' }, 'You skipped this job. The Bureau\'s sealed routine stands in for it until yours is accepted.'));
-    else if (P.isStale(job)) el.append(h('div', { class: 'stale' }, 'This job needs checking again: a routine it calls, or its decks, changed. Press RUN.'));
+    if (P.isStale(job)) el.append(h('div', { class: 'stale' }, 'This job needs checking again: a routine it calls, or its decks, changed. Press RUN.'));
     if (open) el.append(h('div', { class: 'letter' }, h('div', { class: 'from' }, `From: ${plainText(brief.from)}`), h('div', { html: brief.body })));
     el.append(toggle(open ? 'fold' : 'more ▸'));
   }
 
-  canSkip() { const st = P.jobState(this.job); return st === 'open' && !!P.referenceSources(this.job); }
-  skip() {
-    const nx = () => P.nextJob(this.job);
-    this.app.confirm(`Skip ${P.jobNo(this.job)} ${this.job.title}?`, `<p>${UNLOCK_BY_ID.skip.note}</p>`, 'Skip this job', () => {
-      if (!P.skip(this.job)) { toast('This job cannot be skipped.'); return; }
-      const next = nx();
-      if (next) this.app.openJob(next.id); else this.app.openBoard();
-    });
-  }
   goNext() {
     const nx = P.nextJob(this.job);
     if (nx) this.app.openJob(nx.id); else this.app.openBoard();
@@ -904,11 +895,9 @@ export class JobScreen {
       else this.emit('checked', { accepted: false, failedDeck: r.name });
       return;
     }
-    const before = P.campaign.chapters.filter((c) => P.chapterOpen(c.number)).length;
     const outcome = restored ? { firstSolve: false, pinned: false, canPin: this.differsFromLibrary() }
       : P.recordCheck(this.job, this.slot, this.checkSources, { ...result, error: finiteOrNull(result.error) });
-    const opened = P.campaign.chapters.filter((c) => P.chapterOpen(c.number));
-    this.last = { result, outcome, opened: opened.length > before ? opened[opened.length - 1] : null };
+    this.last = { result, outcome };
     if ((this.run.tampered || !this.run.finished || this.display) && v.kept) { this.run = v.kept; this.run.setTracing(true); this.display = false; this.mem.clearAccess(); }
     this.saveView(true);
     if (restored) this.tutorial.restore({ failedDeck: null });
@@ -1017,7 +1006,7 @@ export class JobScreen {
   }
   showPanel() {
     if (!this.last || !this.last.result.passed) return;
-    const { result, outcome, opened } = this.last;
+    const { result, outcome } = this.last;
     const job = this.job, el = this.panelEl, par = job.par || {}, lim = result.limits || {}, brief = isCard(job.brief) ? job.brief : {};
     el.innerHTML = '';
     el.append(h('div', { class: 'stamp' }, 'ACCEPTED'));
@@ -1039,7 +1028,6 @@ export class JobScreen {
       el.append(box);
     }
     if (brief.acceptedNote) el.append(h('p', { html: brief.acceptedNote }));
-    if (opened) el.append(h('p', {}, `Chapter ${opened.number} · ${opened.title} is open.`));
     // other slots, and the version in the library
     const rec = this.rec, N = store.SLOT_NAMES, lib = store.libEntry(job.id);
     const cols = [{ label: `Slot ${N[this.slot]} (this one)`, f: result }];
@@ -1064,7 +1052,7 @@ export class JobScreen {
         } }, 'Pin this version'))));
     }
     const nx = P.nextJob(job);
-    const optional = P.jobsIn(job.chapter).find((j) => j.optional && P.jobOpen(j) && !P.isDone(j) && j !== nx && j !== job);
+    const optional = P.jobsIn(job.chapter).find((j) => j.optional && !P.isDone(j) && j !== nx && j !== job);
     if (optional && P.visible('jobs')) el.append(h('p', { style: { color: 'var(--ink-2)' } }, `${P.jobNo(optional)} ${optional.title} ★ is optional. It is on the job board.`));
     el.append(h('div', { class: 'acts' },
       nx ? h('button', { class: 'btn primary', 'data-next-job': nx.id, onclick: () => this.app.openJob(nx.id) }, `Next job: ${P.jobNo(nx)} ${nx.title} ▸`)
@@ -1394,7 +1382,7 @@ export class JobScreen {
   ensureLibTab(routine) {
     if (this.editor.has(routine)) return;
     const owner = P.campaign.exporter.get(routine);
-    const entry = owner ? store.libEntry(owner.id) : null;
+    const entry = owner ? P.libraryEntry(owner) : null;
     if (!entry || entry.from !== 'player' || typeof entry.sources[routine] !== 'string') return;
     this.editor.addDoc(routine, entry.sources[routine], true);
     this.renderTabs();

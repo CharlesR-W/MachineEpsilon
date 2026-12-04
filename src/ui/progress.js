@@ -16,12 +16,10 @@ export function initCampaign(chapters, jobs, fixture = false) {
   for (const j of campaign.jobs) for (const name of exportsOf(j)) if (!campaign.exporter.has(name)) campaign.exporter.set(name, j);
 }
 
-/** What save-format.js needs to migrate an old save: job order, chapters, and each job's syntax item ids. */
+/** What save-format.js needs to migrate an old save: job order and each job's syntax item ids. */
 export function saveInfo() {
   return {
     order: campaign.order,
-    chapters: Object.fromEntries(campaign.jobs.map((j) => [j.id, j.chapter])),
-    optional: campaign.jobs.filter((j) => j.optional).map((j) => j.id),
     syntax: Object.fromEntries(campaign.jobs.map((j) => [j.id, ((j.notes && j.notes.syntax) || []).map((s) => s.id)])),
   };
 }
@@ -33,23 +31,13 @@ export const jobNo = (job) => `${job.chapter}.${job.order ?? '?'}`;
 export const indexOf = (job) => campaign.order.indexOf(job.id);
 export const referenceSources = (job) => { const r = jobReference(job); return r && Object.keys(r).length ? r : null; };
 
-export const isDone = (job) => { const r = store.jobRec(job.id); return r.solved || r.skipped; };
+/** Is the job finished? Accepted only: a job skipped in an older save is a job still to do. */
+export const isDone = (job) => store.jobRec(job.id).solved;
 
-export function chapterOpen(n) {
-  const idx = campaign.chapters.findIndex((c) => c.number === n);
-  if (idx <= 0 || (store.ui().granted || []).includes(n)) return true;
-  const prev = campaign.chapters[idx - 1];
-  return chapterOpen(prev.number) && jobsIn(prev.number).filter((j) => !j.optional).every(isDone);
-}
-
-export function jobOpen(job) {
-  if (campaign.fixture) return true;
-  if (!chapterOpen(job.chapter)) return false;
-  const list = jobsIn(job.chapter);
-  const i = list.indexOf(job);
-  for (let k = i - 1; k >= 0; k--) if (!list[k].optional) return isDone(list[k]);
-  return true;
-}
+// Every job of every chapter is open from the start (owner's decision, December 2026). These two
+// remain so callers and checks can ask; they no longer depend on progress.
+export const chapterOpen = () => true;
+export const jobOpen = () => true;
 
 // ------------------------------------------------------------ unlocked controls
 /** Is the control with this data-ui id shown (ONBOARDING §2)? */
@@ -84,7 +72,8 @@ export function trigger(name) {
 // ------------------------------------------------------------------ library
 /** Were these library versions ({jobId: version}) the current pins? */
 export function versionsCurrent(lv) {
-  for (const [jid, ver] of Object.entries(lv || {})) { const e = store.libEntry(jid); if (!e || e.version !== ver) return false; }
+  // version 0 is the Bureau's routine standing in for a job with nothing pinned
+  for (const [jid, ver] of Object.entries(lv || {})) { const e = store.libEntry(jid); if ((e ? e.version : 0) !== ver) return false; }
   return true;
 }
 
@@ -95,12 +84,18 @@ export function isStale(job) {
   return !!acc.stale || !versionsCurrent(acc.libVersions);
 }
 
-/** 'locked' | 'open' | 'solved' | 'skipped' */
-export function jobState(job) {
-  const rec = store.jobRec(job.id);
-  if (rec.solved) return 'solved';
-  if (rec.skipped) return 'skipped';
-  return jobOpen(job) ? 'open' : 'locked';
+/** 'open' | 'solved' */
+export const jobState = (job) => (store.jobRec(job.id).solved ? 'solved' : 'open');
+
+/**
+ * The routine behind a job in the library: the player's pinned version, or, while the player has
+ * not solved that job, the Bureau's sealed reference routine (version 0; `from: 'bureau'`).
+ */
+export function libraryEntry(owner) {
+  const e = store.libEntry(owner.id);
+  if (e) return e;
+  const ref = referenceSources(owner);
+  return ref ? { sources: ref, slot: null, from: 'bureau', version: 0, figures: null } : null;
 }
 
 /**
@@ -118,7 +113,7 @@ export function libraryFor(job) {
     if (seen.has(name)) continue;
     seen.add(name);
     const owner = campaign.exporter.get(name);
-    const entry = owner ? store.libEntry(owner.id) : null;
+    const entry = owner ? libraryEntry(owner) : null;
     const source = entry && entry.sources ? entry.sources[name] : undefined;
     if (owner && typeof source === 'string') {
       map[name] = { source, job: owner };
@@ -130,7 +125,7 @@ export function libraryFor(job) {
   const unavailable = {};
   for (const name of seen) if (!map[name]) {
     const owner = campaign.exporter.get(name);
-    unavailable[name] = owner ? `accept or skip ${jobNo(owner)} ${owner.title} first` : 'no job supplies it';
+    unavailable[name] = owner ? `solve ${jobNo(owner)} ${owner.title} first` : 'no job supplies it';
   }
   return { map, info, unavailable };
 }
@@ -141,7 +136,7 @@ export function libVersions(used) {
   for (const name of used || []) {
     const owner = campaign.exporter.get(name);
     if (!owner) continue;
-    const e = store.libEntry(owner.id);
+    const e = libraryEntry(owner);
     if (e) out[owner.id] = e.version;
   }
   return out;
@@ -166,49 +161,31 @@ export function edges() {
 }
 
 // ------------------------------------------------------------- moving on
+/** The job after this one: the next required job still to solve, else the next unsolved, else the next. */
 export function nextJob(job) {
-  const i = campaign.jobs.indexOf(job);
-  for (let k = i + 1; k < campaign.jobs.length; k++) if (jobOpen(campaign.jobs[k]) && !isDone(campaign.jobs[k]) && !campaign.jobs[k].optional) return campaign.jobs[k];
-  for (let k = i + 1; k < campaign.jobs.length; k++) if (jobOpen(campaign.jobs[k]) && !isDone(campaign.jobs[k])) return campaign.jobs[k];
-  for (let k = i + 1; k < campaign.jobs.length; k++) if (jobOpen(campaign.jobs[k])) return campaign.jobs[k];
-  return null;
+  const later = campaign.jobs.slice(campaign.jobs.indexOf(job) + 1);
+  return later.find((j) => !isDone(j) && !j.optional) || later.find((j) => !isDone(j)) || later[0] || null;
 }
 
-/** The first open job the player has not finished (for Start and for the board's ring). */
+/** The recommended job: the first required job, in order, that is not solved (then any unsolved one). */
 export function currentJob() {
-  return campaign.jobs.find((j) => jobOpen(j) && !isDone(j) && !j.optional) || campaign.jobs.find((j) => jobOpen(j) && !isDone(j)) || null;
+  return campaign.jobs.find((j) => !isDone(j) && !j.optional) || campaign.jobs.find((j) => !isDone(j)) || null;
 }
 
-/** Continue: the last job opened if it is still to do, else null (the board). */
+/** Continue: the job last opened if it is still unsolved, else the recommended job (null: all solved). */
 export function continueTarget() {
   const j = campaign.byId.get(store.last());
-  return j && jobOpen(j) && !store.jobRec(j.id).solved ? j : null;
+  return j && !isDone(j) ? j : currentJob();
 }
 
 /**
- * Skip the introduction (ONBOARDING §4.1): every control shown, steps and tips off, 0.0 ADD
- * counted as accepted with no figures. Returns the job to open.
+ * Skip the introduction (ONBOARDING §4.1): every control shown, steps and tips off.
+ * Returns the job to open.
  */
 export function skipIntroduction() {
   store.setSetting('showAllControls', true);
   store.setSetting('guidedSteps', false);
-  const add = campaign.byId.get('add');
-  if (add && !isDone(add)) store.markSolved(add.id);
   return campaign.byId.get('total') || currentJob() || campaign.jobs[0];
-}
-
-/** The required jobs that stand between the player and `job`: unfinished ones before it. */
-export function blockers(job) {
-  const own = jobsIn(job.chapter);
-  const earlier = chapterOpen(job.chapter) ? [] : campaign.jobs.filter((j) => j.chapter < job.chapter);
-  return [...earlier, ...own.slice(0, own.indexOf(job))].filter((j) => !j.optional && !isDone(j));
-}
-
-/** Skip every job in the list (all or none). False when one of them has no Bureau routine to stand in. */
-export function skipAll(list) {
-  if (!list.length || !list.every((j) => referenceSources(j))) return false;
-  for (const j of list) skip(j);
-  return true;
 }
 
 /** Record a full check of the current slot; returns what changed. */
@@ -239,13 +216,4 @@ export function recordCheck(job, slot, sources, result) {
 
 export function pinSlot(job, slot, sources, figures) {
   store.pin(job.id, { sources: { ...sources }, slot, from: 'player', figures: figures ? { time: figures.time, size: figures.size, error: figures.error } : null });
-}
-
-/** Skip a job: it counts as done and the Bureau's sealed routine stands in for it in the library. */
-export function skip(job) {
-  const src = referenceSources(job);
-  if (!src) return false;
-  store.markSkipped(job.id);
-  if (!store.libEntry(job.id)) store.pin(job.id, { sources: { ...src }, slot: null, from: 'bureau', figures: null });
-  return true;
 }

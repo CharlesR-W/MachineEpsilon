@@ -37,7 +37,7 @@ export const UNLOCKS = Object.freeze([
   // ---- 0.1 TOTAL
   { id: 'decks', at: 'total', note: 'Each job is checked on several decks: sets of test inputs. RUN runs the deck in memory first, then the others. If one fails, it is loaded so you can look at it.' },
   { id: 'hints', at: 'total', note: 'Hints get more specific one at a time; opening one costs nothing.' },
-  { id: 'jobs', at: 'total', note: '◂ Jobs lists every job you can open.' },
+  { id: 'jobs', at: 'total', note: '◂ Jobs lists every job. All of them are open; the next one in order is outlined.' },
   { id: 'manual', at: 'total', note: null }, // introduced by the 0.1 syntax box ("The manual (F1) lists the whole order code.")
   { id: 'skip', at: 'total', note: null }, // kept for old saves and checks: every job is open, so nothing is drawn for it
   // ---- 0.2 PRODUCT
@@ -58,7 +58,7 @@ export const UNLOCKS = Object.freeze([
   { id: 'fast', at: 'lower', note: 'FAST checks every deck without animation; the slider sets RUN\'s speed.' },
   // ---- 1.3 ELIMINATE
   { id: 'callable', at: 'eliminate', note: 'You may call {routine}, your routine from {owner}. Click its name to read it.',
-    noteIfSkipped: 'You may call {routine}. You skipped {owner}, so the Bureau\'s sealed routine stands in; open {owner} to write your own.' },
+    noteIfSkipped: 'You may call {routine}. You have not solved {owner} yet, so the Bureau\'s sealed routine stands in; solve {owner} to use your own.' },
   { id: 'call-line', at: 'eliminate', note: 'While a routine you called is running, the line above memory shows where it was called from. Click that line to see the caller\'s variables.' },
   { id: 'board-lines', at: 'eliminate', note: 'Lines show routines used by later jobs.' }, // shown on the board, not the job screen
   // ---- 1.4 ZERO

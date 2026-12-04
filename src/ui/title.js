@@ -19,13 +19,14 @@ export class TitleScreen {
         h('button', { class: 'btn primary big', 'data-title': 'start', onclick: () => app.openJob((P.currentJob() || first).id) }, 'Start'),
         h('div', { class: 'links' },
           link('Skip the introduction (all controls shown from the start)', () => app.openJob(P.skipIntroduction().id), { 'data-title': 'skip' }),
+          link('Choose a job (every job is open)', () => app.openBoard(), { 'data-title': 'board' }),
           link('Load a saved game…', () => app.importSave(), { 'data-title': 'load' })));
     } else {
       const job = P.continueTarget();
       card.append(
         h('button', { class: 'btn primary big', 'data-title': 'continue', onclick: () => (job ? app.openJob(job.id) : app.openBoard()) }, job ? `Continue: ${P.jobNo(job)} ${job.title}` : 'Continue'),
         h('div', { class: 'links' },
-          P.visible('jobs') ? link('Job board', () => app.openBoard(), { 'data-title': 'board' }) : null,
+          link('Job board', () => app.openBoard(), { 'data-title': 'board' }),
           link('Settings', () => app.showSettings(), { 'data-title': 'settings' }),
           link('Load a saved game…', () => app.importSave(), { 'data-title': 'load' })));
     }

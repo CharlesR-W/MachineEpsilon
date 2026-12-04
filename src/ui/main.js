@@ -66,11 +66,6 @@ class App {
 
   showBoard() {
     this.titleShown = true;
-    if (!P.visible('jobs')) {             // the board does not exist yet (ONBOARDING §1.3): go to the job in hand
-      const job = P.continueTarget() || P.currentJob() || P.campaign.jobs[0];
-      history.replaceState(null, '', `#job/${job.id}`);
-      return this.showJob(job.id);
-    }
     this.leave();
     this.screen = new Board(this);
     this.renderTop();
@@ -79,11 +74,6 @@ class App {
   showJob(id) {
     const job = P.campaign.byId.get(id);
     this.titleShown = true;
-    if (P.jobState(job) === 'locked') {
-      toast('That job is not open yet.');
-      history.replaceState(null, '', '#board');
-      return this.showBoard();
-    }
     this.leave();
     store.setLast(id);
     this.screen = new JobScreen(this, job);
@@ -153,8 +143,6 @@ class App {
       P.visible('manual') ? ['Manual', () => showManual(this), { kbd: keyHint('manual'), ui: 'manual' }] : false,
       ['Keyboard', () => this.showKeys()],
       ['Settings', () => this.showSettings()],
-      sc && P.visible('skip') && sc.canSkip() ? null : false,
-      sc && P.visible('skip') && sc.canSkip() ? ['Skip this job…', () => sc.skip()] : false,
       null,
       ['Save to file…', () => this.exportSave()],
       ['Load from file…', () => this.importSave()],

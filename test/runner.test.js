@@ -156,9 +156,9 @@ test('example job ELIMINATE calls the player\'s backsolve from the library', () 
   run.run();
   assert.equal(run.result.ok, true);
   // a missing library routine is a compile error where it is called, and only there
-  const s2 = new JobSession(ELIMINATE, { gauss: GAUSS_PIVOT }, { library: {}, unavailable: { backsolve: 'accept or skip 1.1 TRIANGLE first' } });
+  const s2 = new JobSession(ELIMINATE, { gauss: GAUSS_PIVOT }, { library: {}, unavailable: { backsolve: 'solve 1.1 TRIANGLE first' } });
   assert.equal(s2.errors.length, 1);
-  assert.equal(s2.errors[0].message, "library routine 'backsolve' is not available: accept or skip 1.1 TRIANGLE first");
+  assert.equal(s2.errors[0].message, "library routine 'backsolve' is not available: solve 1.1 TRIANGLE first");
   assert.equal(s2.errors[0].routine, 'gauss');
   assert.ok(s2.errors[0].line > 1, 'reported at the call');
   const s3 = new JobSession(ELIMINATE, { gauss: 'x[1] = 0' }, { library: {} });

@@ -21,7 +21,8 @@ export class NotesColumn {
     const own = (job.notes && job.notes.syntax) || [];
     // syntax of earlier jobs the player has not seen (they skipped the job or the introduction)
     const earlier = P.campaign.jobs.slice(0, Math.max(0, P.indexOf(job))).flatMap((j) => (j.notes && j.notes.syntax) || []).filter((it) => !seen.has(it.id));
-    this.syntax = { own, earlier, open: new Set(store.settings().showAllControls ? [] : [...own, ...earlier].filter((it) => !seen.has(it.id)).map((it) => it.id)) };
+    // this job's new syntax opens in full; what earlier, unvisited jobs introduced is one line each
+    this.syntax = { own, earlier, open: new Set(store.settings().showAllControls ? [] : own.filter((it) => !seen.has(it.id)).map((it) => it.id)) };
     store.seeSyntax([...own, ...earlier].map((it) => it.id));
     const ch = screen.chapter;
     this.chapterNote = ch && ch.intro && P.jobsIn(ch.number)[0] === job ? ch : null;
@@ -164,8 +165,11 @@ export class NotesColumn {
     });
     const box = h('div', { class: 'nbox hints', 'data-ui': 'hints' }, h('h3', {}, 'Hints'), row);
     if (this.hintSel >= 0) box.append(h('div', { class: 'hint-body', html: list[this.hintSel] }));
-    if (opened === list.length && P.visible('skip') && s.canSkip()) {
-      box.append(h('button', { class: 'textlink skip', 'data-ui': 'skip', onclick: () => s.skip() }, 'Skip this job…'));
+    // every job is open: after the last hint, say that this one can wait
+    const nx = P.nextJob(job);
+    if (opened === list.length && nx && !P.isDone(job)) {
+      box.append(h('button', { class: 'textlink skip', 'data-next': nx.id, title: 'Every job is open. Where a later job calls a routine from this one, the Bureau\'s routine stands in until yours is accepted.',
+        onclick: () => s.app.openJob(nx.id) }, `Leave this for now and go to ${P.jobNo(nx)} ${nx.title} ▸`));
     }
     return box;
   }

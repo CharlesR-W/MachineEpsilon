@@ -462,8 +462,8 @@ html[data-theme="dark"] .title-screen::after { background: linear-gradient(180de
 .tile .st { font: 400 13.5px/17px var(--ui); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile .st i { font-style: normal; font-weight: 700; color: var(--teal); margin-right: 5px; }
 .tile .no { font: 500 13px/17px var(--mono); color: var(--ink-3); }
-.tile.open { border: 1.5px solid var(--teal); }
-.tile.open .st { color: var(--teal); font-weight: 500; }
+.tile.next { outline: 3px solid var(--teal); outline-offset: 2px; }
+.tile.next .st { color: var(--teal); font-weight: 500; }
 .tile.skipped { border-style: dashed; border-color: var(--rule-strong); background: var(--paper-1); }
 .tile.skipped .st i { color: var(--ink-3); }
 .tile.stale { border: 1.5px solid var(--ink); }

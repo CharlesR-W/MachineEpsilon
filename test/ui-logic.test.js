@@ -267,23 +267,16 @@ test('migration: ADD is counted as done even when this build has no such job; a 
   assert.equal(hint.ui.reached, ORDER.indexOf('total'));
 });
 
-test('migration: Chapter 7, earned before Chapters 5 and 6 existed, stays open; the new chapters are not marked done', () => {
-  const order = [...ORDER, 'survey', 'staircase', 'dominant', 'relax', 'rank-one', 'rank-k'];
-  const chapters = { add: 0, total: 0, product: 0, table: 0, 'small-difference': 0, ledger: 0, triangle: 1, lower: 1, eliminate: 1, zero: 1, survey: 4, staircase: 4, dominant: 5, relax: 6, 'rank-one': 7, 'rank-k': 7 };
-  const info = { order, chapters, optional: ['ledger', 'staircase'], syntax: {} };
+test('migration: a draft in the old last chapter survives, and the chapters inserted before it are not marked done', () => {
+  const order = [...ORDER, 'survey', 'dominant', 'relax', 'rank-one'];
   const jobs = {};
-  for (const id of order) if (chapters[id] < 5 && id !== 'add' && id !== 'staircase') jobs[id] = v1job({ solved: true });
-  const all = normalize({ version: 1, jobs: { ...jobs, 'rank-one': v1job({ sources: { update: '# draft\n' } }) }, last: 'rank-one' }, info);
-  assert.deepEqual(all.ui.granted, [7]);
-  assert.equal(all.jobs.dominant, undefined);
-  assert.equal(all.jobs['rank-one'].slots[0].sources.update, '# draft\n');
-  assert.deepEqual(normalize(JSON.parse(JSON.stringify(all)), info).ui.granted, [7]);
-  // earned but not yet opened
-  assert.deepEqual(normalize({ version: 1, jobs }, info).ui.granted, [7]);
-  // not earned: a required job before Chapter 5 is still to do
-  const { survey, ...short } = jobs;
-  assert.deepEqual(normalize({ version: 1, jobs: short }, info).ui.granted, []);
-  assert.deepEqual(normalize(v1save(), INFO).ui.granted, []);
+  for (const id of order.slice(1, order.indexOf('dominant'))) jobs[id] = v1job({ solved: true });
+  const s = normalize({ version: 1, jobs: { ...jobs, 'rank-one': v1job({ sources: { update: '# draft\n' } }) }, last: 'rank-one' }, { order, syntax: {} });
+  assert.equal(s.jobs.dominant, undefined);
+  assert.equal(s.jobs.relax, undefined);
+  assert.equal(s.jobs['rank-one'].slots[0].sources.update, '# draft\n');
+  assert.equal(s.last, 'rank-one');
+  assert.equal(s.ui.reached, order.indexOf('rank-one'));      // controls up to the job they were in
 });
 
 test('a version-2 save round-trips; a broken file is refused', () => {

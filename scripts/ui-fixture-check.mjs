@@ -90,12 +90,12 @@ eq(await S(() => window.__app.screen.deck), 1, 'the failed deck is the one in me
 eq(await page.$$eval('.decklist li', (els) => els.map((e) => e.className.replace(/ ?(cur|can|two)/g, '').trim())), ['pass', 'fail', 'unchecked', 'unchecked'], 'deck marks: passed, failed, not checked');
 ok(await S(() => !window.__app.screen.rec.slots[0].result), 'no score from a check that stopped early');
 await t.shot('23-fixture-total-later-deck-fails-1366');
-// hints, then skip
+// hints, then the way on
 await page.click('.notes [data-hint="1"]');
 ok(await count('.notes .hint-body') === 1, 'hint 1 opens');
-ok(await count('.notes [data-ui="skip"]') === 0, 'Skip is not offered before the last hint');
+ok(await count('.notes [data-next]') === 0, 'the way on is not offered before the last hint');
 await page.click('.notes [data-hint="2"]');
-ok(await count('.notes [data-ui="skip"]') === 1, 'Skip this job appears under the last hint');
+ok(await count('.notes [data-next]') === 1 && await count('[data-ui="skip"]') === 0, 'under the last hint: go to the next job, with no skip ceremony');
 await t.solve();
 await run();
 ok(await accepted(), '0.1: accepted');
@@ -130,10 +130,9 @@ await wait(150);
 eq(await S(() => window.__app.screen.deck), 1, 'clicking a deck loads it');
 ok((await t.status()).kind === 'ready', 'loading a deck runs nothing');
 await page.click('.notes [data-hint="1"]');
-await page.click('.notes [data-ui="skip"]');
-await page.click('.overlay [data-confirm]');
+await page.click('.notes [data-next]');
 await wait(400);
-eq(await S(() => window.__app.screen.job.id), 'small-difference', 'skipping opens the next job');
+eq(await S(() => window.__app.screen.job.id), 'small-difference', 'leaving a job unsolved opens the next one, without a dialog');
 
 // ------------------------------------------------------------------ 0.4 SMALL DIFFERENCE: drift on a scalar
 ok(await t.shown('drift') && await t.shown('error'), '0.4: DRIFT and the ERROR figure appear');
@@ -201,8 +200,8 @@ await S(async () => { (await import('./src/ui/store.js')).setSetting('showAllCon
 await S(() => window.__app.openBoard());
 await page.waitForSelector('.board');
 await wait(200);
-eq(await S(() => document.querySelector('[data-job="table"]').dataset.state), 'skipped', 'board: the skipped job is marked');
-ok(/Skipped/.test(await text('.board-head .key') || ''), 'board: the legend explains Skipped once it occurs');
+eq(await S(() => document.querySelector('[data-job="table"]').dataset.state), 'open', 'board: a job left unsolved is open, like every other');
+ok(/Every job is open/.test(await text('.board-head .key') || '') && await count('.board [data-state="locked"]') === 0, 'board: says every job is open; none is locked');
 await page.hover('[data-job="eliminate"]');
 ok(await S(() => document.querySelector('[data-job="triangle"]').classList.contains('feeds')), 'board: pointing at ELIMINATE tints TRIANGLE');
 await t.shot('29-fixture-board-1366');
