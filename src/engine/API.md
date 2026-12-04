@@ -205,11 +205,15 @@ A custom driver is a generator method `*driver(ctx, test)` and must call routine
 | member | description |
 |---|---|
 | `ctx.test`, `ctx.p`, `ctx.dims` | the deck, the precision, the deck's dims |
+| `ctx.cycles`, `ctx.steps` | read-only: the scored cycles and the steps used so far in this deck (the same counts the `DeckResult` reports; the immediate line adds none) |
+| `ctx.fail(message)` | end the deck now as **failed** with this message (not a fault; `check` is not run). It throws, so nothing after it in the driver runs. |
 | `yield* ctx.call(name, bindings?)` | call a job routine, a routine in `job.library`, or a native. `bindings` maps param name → memory name (string), a `ctx.view(...)`, or for `in` scalars a number/string (rounded like an input). Unbound params use the memory item of the same name. `out` scalars must bind to memory scalars. |
 | `ctx.load(name, values)` | load values into a memory array/scalar, rounded like inputs (the shadow restarts at the rounded value) |
 | `ctx.read(name)` | plain copy of a memory array (machine values as doubles) or scalar |
 | `ctx.array(name)` | the `MemArray` inspector |
 | `ctx.view(name, rows?, cols?)` | a view to bind: `rows`/`cols` are an index, `[lo, hi]` (1-based, inclusive; `hi = lo − 1` is empty) or `null` (all). `ctx.view('B', null, 3)` is column 3 of B; `ctx.view('B', 2, null)` is row 2. A selection outside the array throws an `Error` (an authoring bug). |
+
+To enforce a rule of the job's own, such as "at most N cycles after the factorisation", read `ctx.cycles` around the calls and call `ctx.fail(...)`; the deck result then has `ok: false`, `error: Infinity`, `fault: null`, `message` and `driverFailure` set to the message, and the run's status is `'done'`. (A driver can also hand facts to `check` through its return value, but `ctx.fail` gives the message directly and skips `check`.) The deck cap `limits.cyclesPerTest` still bounds a runaway call.
 
 Driver code between calls runs instantly and costs nothing; each `ctx.call` counts one step (§7.3), and a native called by the driver obeys the deck's cycle and step caps. Faults inside a call (including binding errors such as shape mismatches) end the deck. Throwing a plain `Error` is an authoring bug and propagates.
 
@@ -308,6 +312,7 @@ Compiles, runs every deck from fresh inputs without tracing, and aggregates. `op
   cycles, steps,
   fault: null | Fault,       // see §5
   checkError?: string,       // check threw
+  driverFailure?: string,    // the driver called ctx.fail(message); message is the same text
 }
 ```
 
@@ -554,9 +559,9 @@ This section states precisely what the engine does; the in-game manual can be wr
 
 **Types.** Variables take the type of the value last assigned (`s = 0` then `s = s + x[i]` makes `s` real). `int ∘ int → int` for `+ − *`; `/` is always real; mixing converts the int to a real rounded to p digits (free). Comparisons and `and`/`or`/`not` (short-circuit) give truth values, which may only be used in `if`/`while` conditions. Indices, slice bounds and loop bounds must be ints. Storing an int into a real array converts it; storing a real into an int array faults.
 
-**Built-ins** (expressions only): `sqrt(x)`, `abs(x)`, `sign(x)` (int ±1, `sign(0) = 1`), `max(a, b)`, `min(a, b)`, and with the vector unit `dot(u, v)` (always real). Routines are called only as statements and return results through `out` parameters; in statement position a declared routine wins over a built-in of the same name.
+**Built-ins** (expressions only): `sqrt(x)`, `abs(x)`, `sign(x)` (int ±1, `sign(0) = 1`), `max(a, b)`, `min(a, b)`, `div(a, b)` and `mod(a, b)` (integers only: floored division, so `mod` has the sign of `b` and `a = b·div(a, b) + mod(a, b)`; `mod(-7, 2) = 1`, `div(-7, 2) = -4`; a real argument faults `type`, `b = 0` faults `divide-by-zero`), and with the vector unit `dot(u, v)` (always real). Routines are called only as statements and return results through `out` parameters; in statement position a declared routine wins over a built-in of the same name.
 
-**Costs (cycles, §2.2).** Real `+ − ×`: 1; real comparison (including int-vs-real): 1; real `max`/`min`: 1; real `/`: 4; `sqrt`: 8. Free: integer arithmetic and comparison, int↔real conversion, `abs`, unary minus, `sign`, assignment, `swap`, indexing, slicing, control flow, calls. Natives cost their stated cost. Statements assigning to `acc` cost the same per operation. `dot(u, v)` of length n is n multiplications and n − 1 additions (int elements are converted to reals first, so an int dot costs the same); vector expressions cost per element exactly as the scalar loop would.
+**Costs (cycles, §2.2).** Real `+ − ×`: 1; real comparison (including int-vs-real): 1; real `max`/`min`: 1; real `/`: 4; `sqrt`: 8. Free: integer arithmetic and comparison (including `div` and `mod`), int↔real conversion, `abs`, unary minus, `sign`, assignment, `swap`, indexing, slicing, control flow, calls. Natives cost their stated cost. Statements assigning to `acc` cost the same per operation. `dot(u, v)` of length n is n multiplications and n − 1 additions (int elements are converted to reals first, so an int dot costs the same); vector expressions cost per element exactly as the scalar loop would.
 
 **Steps (unscored, §7.3).** One per executed statement, per loop-header evaluation (including the final test that leaves the loop), per call statement, per driver `ctx.call`; plus one per element for each vector store, vector swap and `dot`.
 
@@ -678,8 +683,10 @@ Where DESIGN.md is silent or ambiguous, the engine does the following.
 27. `check` may return `{ quantity, tolerance, label }` so the UI can show the acceptance quantity itself; ERROR = quantity / tolerance; tolerance 0 accepts only quantity 0; negative or non-finite values make the verdict invalid (deck fails with `checkError`). A faulted deck has ERROR = Infinity.
 28. `limits.cyclesPerTest` is a per-deck cap that faults; `limits.cycles` and `limits.size` are budgets that fail the job without a fault. Default step cap 5,000,000 per deck; default cycle cap 10⁹.
 29. The immediate line counts no cycles, steps or statements; a successful state-changing line marks the run `tampered`, a failed line is undone; calls from it are capped at 200,000 steps by default. Verify always starts from fresh inputs, so only Verify results should be scored or pinned.
-34. A fault keeps the call stack for inspection (§3.3); `state().position` is then the faulting statement rather than null.
 30. Decks are generated once per `JobSession`, from `makeRng(job.seed ?? job.id)`.
 31. Step counting: see §6. A breakpoint never stops on the statement a run resumes from.
 32. `sign(x)` is an integer, machine-only observation with no shadow of its own (coordinator's decision).
 33. Time slices: the clock is read between statements only, after about 1000 units of work (steps + cycles); one statement is never interrupted, and its work is bounded by the array sizes involved.
+34. A fault keeps the call stack for inspection (§3.3); `state().position` is then the faulting statement rather than null.
+35. `div`/`mod` are floored (Python's convention, `mod` takes the sign of `b`), free, and int-only at run time (types are dynamic, so a real argument is a `type` fault rather than a compile error). Like the other built-ins they become reserved names, and jobs may disable them.
+36. `ctx.fail(message)` is a failure, not a fault: there is no faulting statement, so `fault` stays null and `state().position` is wherever the machine stopped (normally null, after the last call returned). `checkNow()` on such a run returns the same failure.

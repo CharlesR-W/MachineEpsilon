@@ -741,6 +741,14 @@ function cmpResult(op, c) {
   }
 }
 
+/** a mod b with the sign of b (floored), for div/mod; ints only, b = 0 faults */
+function intMod(name, a, b) {
+  if (typeof a !== 'number' || typeof b !== 'number') fault('type', `${name} takes integers, got ${fp.toText(typeof a !== 'number' ? a : b)}`);
+  if (b === 0) fault('divide-by-zero', `${name}(${a}, 0): division by zero`);
+  let r = a % b;
+  if (r !== 0 && (r < 0) !== (b < 0)) r += b;
+  return r === 0 ? 0 : r;
+}
 function intOverflow(a, op, b) {
   fault('integer-overflow', `integer overflow: ${a} ${op} ${b} is beyond ±10^9`);
 }
@@ -1229,6 +1237,8 @@ class Compiler {
           case 'sign': return (f) => { const v = A(f); return (typeof v === 'number' ? v : v.m) >= 0 ? 1 : -1; };
           case 'max': return (f) => vm.maxmin('max', A(f), B(f), P);
           case 'min': return (f) => vm.maxmin('min', A(f), B(f), P);
+          case 'div': return (f) => { const a = A(f), b = B(f); const r = intMod('div', a, b); const q = (a - r) / b; return q === 0 ? 0 : q; };
+          case 'mod': return (f) => intMod('mod', A(f), B(f));
           default: throw new Error('internal: builtin ' + name);
         }
       }

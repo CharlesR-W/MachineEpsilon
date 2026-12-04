@@ -383,3 +383,42 @@ test('UI: job.exports and job.reference are accepted and resolved', async () => 
   const res = runJob(ELIMINATE, { gauss: GAUSS_PIVOT }, { library: libraryEntries(job) });
   assert.equal(res.passed, true);
 });
+
+test('drivers read ctx.cycles / ctx.steps and can fail a deck with ctx.fail', () => {
+  const job = {
+    id: 'drv', precision: 3, memory: [{ name: 'y', kind: 'scalar', type: 'real' }],
+    routines: [{ name: 'factor', params: [{ name: 'y', kind: 'scalar', mode: 'out' }] }, { name: 'solve', params: [{ name: 'y', kind: 'scalar', mode: 'inout' }] }],
+    tests: () => [{ budget: 3 }],
+    *driver(ctx, test) {
+      const seen = [[ctx.cycles, ctx.steps]];
+      yield* ctx.call('factor');
+      const c0 = ctx.cycles;
+      seen.push([c0, ctx.steps]);
+      yield* ctx.call('solve');
+      seen.push([ctx.cycles, ctx.steps]);
+      if (ctx.cycles - c0 > test.budget) ctx.fail(`solve took ${ctx.cycles - c0} cycles after the factorisation (limit ${test.budget})`);
+      return seen;
+    },
+    check: (t, mem, info) => ({ ok: true, message: JSON.stringify(info.result) }),
+  };
+  const factor = 'y = 1.0 * 2.0';
+  const ok = runJob(job, { factor, solve: 'y = y * 2.0\ny = y + 1.0' });
+  assert.equal(ok.decks[0].ok, true);
+  assert.deepEqual(JSON.parse(ok.decks[0].message), [[0, 0], [1, 2], [3, 5]]);
+  const slow = runJob(job, { factor, solve: 'y = y * 2.0\ny = y + 1.0\ny = y - 1.0\ny = y * 1.0' });
+  const d = slow.decks[0];
+  assert.equal(d.ok, false);
+  assert.equal(d.fault, null);
+  assert.equal(d.error, Infinity);
+  assert.equal(d.message, 'solve took 4 cycles after the factorisation (limit 3)');
+  assert.equal(d.driverFailure, d.message);
+  assert.equal(slow.passed, false);
+  assert.match(slow.failures[0], /solve took 4 cycles/);
+  // stepping: the run finishes as 'done' with the failure in its result and checkNow
+  const s = new JobSession(job, { factor, solve: 'y = y * 2.0\ny = y + 1.0\ny = y - 1.0\ny = y * 1.0' });
+  const run = s.startDeck(0);
+  run.run();
+  assert.equal(run.status, 'done');
+  assert.equal(run.result.driverFailure, d.message);
+  assert.equal(run.checkNow().ok, false);
+});

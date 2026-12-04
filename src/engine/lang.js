@@ -4,6 +4,7 @@
 export const KEYWORDS = new Set(['for', 'to', 'downto', 'while', 'if', 'else', 'swap', 'break', 'return', 'and', 'or', 'not']);
 export const BUILTINS = {
   sqrt: { args: 1 }, abs: { args: 1 }, sign: { args: 1 }, max: { args: 2 }, min: { args: 2 },
+  div: { args: 2 }, mod: { args: 2 },
   dot: { args: 2, feature: 'vector' },
 };
 export const INT_LIMIT = 1e9;

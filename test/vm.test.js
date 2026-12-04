@@ -604,3 +604,30 @@ test('regression: after any fault, state().position and frame() agree with the f
     assert.deepEqual(r.fault.stack, st.stack, `fault.stack for ${src}`);
   }
 });
+
+test('div and mod: floored integer division, mod has the sign of b, free, ints only', () => {
+  const params = [IN('a', 'int'), IN('b', 'int'), OUT('q', 'int'), OUT('r', 'int')];
+  const cases = [[7, 2, 3, 1], [-7, 2, -4, 1], [7, -2, -4, -1], [-7, -2, 3, -1], [6, -3, -2, 0], [0, -5, 0, 0], [-1000000000, -1, 1000000000, 0], [5, 7, 0, 5], [-5, 7, -1, 2]];
+  for (const [a, b, q, r] of cases) {
+    const m = machine('q = div(a, b)\nr = mod(a, b)', { params, inputs: { a, b } });
+    assert.equal(m.fault, null, `${a}, ${b}`);
+    assert.ok(Object.is(m.mem.q, q) && Object.is(m.mem.r, r), `div/mod(${a}, ${b}) gave ${m.mem.q}, ${m.mem.r}`);
+    assert.equal(a, b * m.mem.q + m.mem.r);
+    assert.equal(m.state.cycles, 0);
+  }
+  // parity test in a condition
+  const par = machine('r = 0\nfor i = 1 to 9\n  if mod(i, 2) == 0\n    r += i', { params: [OUT('r', 'int')] });
+  assert.equal(par.mem.r, 20);
+  // faults
+  const z = machine('q = 1\nq = mod(a, b)', { params, inputs: { a: 3, b: 0 } });
+  assert.deepEqual([z.fault.kind, z.fault.line], ['divide-by-zero', 2]);
+  assert.equal(machine('q = div(a, 0)', { params, inputs: { a: 3, b: 1 } }).fault.kind, 'divide-by-zero');
+  const t = machine('x = 2.5\nq = div(x, 2)', { params, inputs: { a: 1, b: 1 } });
+  assert.equal(t.fault.kind, 'type');
+  assert.match(t.fault.message, /div takes integers/);
+  assert.equal(machine('q = mod(3, 2.0)', { params, inputs: { a: 1, b: 1 } }).fault.kind, 'type');
+  // static checks: arity, disabling, reserved names
+  assert.match(machine('q = mod(3)', { params }).errors[0].message, /mod takes 2 arguments/);
+  assert.match(machine('q = div(3, 2)', { params, disabled: ['div'] }).errors[0].message, /disabled/);
+  assert.ok(machine('mod = 3', { params }).errors.length > 0);
+});

@@ -353,6 +353,8 @@ export class JobSession {
 // --------------------------------------------------------------- deck run
 
 const CALL = Symbol('call');
+/** thrown by ctx.fail(message): ends the deck as failed without a fault */
+class DriverFailure extends Error {}
 
 export class DeckRun {
   constructor(session, index, opts = {}) {
@@ -375,6 +377,7 @@ export class DeckRun {
     this.result = null;
     this.tampered = false;
     this.driverResult = undefined;
+    this.driverFailure = null;
     this.authorError = null;
 
     // memory
@@ -448,6 +451,15 @@ export class DeckRun {
     const job = this.session.job;
     return {
       test: this.test, p: this.p, dims: this.test.dims,
+      /** scored cycles so far in this deck (the immediate line adds none) */
+      get cycles() { return run.vm.cycles; },
+      /** steps so far in this deck (unscored) */
+      get steps() { return run.vm.steps; },
+      /**
+       * End the deck now as failed with this message (not a fault; check is
+       * not run). Throws, so `ctx.fail(...)` also leaves the driver.
+       */
+      fail(message) { throw new DriverFailure(String(message)); },
       /** plain JS copy of a memory array or scalar (machine values as doubles) */
       read(name) {
         if (run.arrays.has(name)) return run.arrays.get(name).toPlain();
@@ -537,6 +549,7 @@ export class DeckRun {
       }
       let r;
       try { r = this.gen.next(); } catch (e) {
+        if (e instanceof DriverFailure) { this.driverFailure = e.message; this.finish(); return; }
         if (e instanceof MachineFault) {
           const st = vm.callStack();
           this.finishFault({ kind: e.kind, message: e.message, routine: st.length ? st[st.length - 1].routine : (e.routine || '(driver)'), line: st.length ? st[st.length - 1].line : 0, stack: st, statement: vm.statements });
@@ -589,6 +602,7 @@ export class DeckRun {
   makeResult(fl) {
     const base = { name: this.test.name, index: this.index, cycles: this.vm.cycles, steps: this.vm.steps, fault: fl };
     if (fl) return { ...base, ok: false, error: Infinity, quantity: null, tolerance: null, label: null, message: fl.message };
+    if (this.driverFailure != null) return { ...base, ok: false, error: Infinity, quantity: null, tolerance: null, label: null, message: this.driverFailure, driverFailure: this.driverFailure };
     const c = this.checkNow();
     if (c.checkError) return { ...base, ok: false, error: Infinity, quantity: null, tolerance: null, label: null, message: `check failed: ${c.checkError}`, checkError: c.checkError };
     return { ...base, ...c };
@@ -596,6 +610,7 @@ export class DeckRun {
   /** Run the job's check on the current memory (works while paused). */
   checkNow() {
     const job = this.session.job;
+    if (this.driverFailure != null) return { ok: false, error: Infinity, quantity: null, tolerance: null, label: null, message: this.driverFailure, driverFailure: this.driverFailure };
     const info = { loaded: this.loaded, result: this.driverResult, p: this.p, dims: this.test.dims, cycles: this.vm.cycles, steps: this.vm.steps, finished: this.finished };
     try {
       return normalizeCheck(job.check(this.test, this.snapshot(), info));
