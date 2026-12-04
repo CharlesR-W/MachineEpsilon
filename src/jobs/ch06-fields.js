@@ -318,12 +318,13 @@ budget allows about 250 rounds.`),
   par: { cycles: 1468369, size: 8, error: 0.396 },
   // the Bureau's sealed stand-in, filed in the library when the job is skipped
   reference: {
-    relax: `# Bureau standard routine: a quarter-step each round, divides by four afresh, measures |f| anew each round
+    relax: `# Bureau standard routine: a quarter-step each round, dividing by four afresh; stops on the length of r
 u = 0
+nf = sqrt(dot(f, f))
 for it = 1 to 2000
   apply(u, r)
   r = f - r
-  if sqrt(dot(r, r)) <= 0.004 * sqrt(dot(f, f))
+  if sqrt(dot(r, r)) <= 0.004 * nf
     return
   u = u + r / 4
 `,
@@ -443,20 +444,17 @@ allows about 260 sweeps.`),
   par: { cycles: 1524087, size: 12, error: 0.316 },
   // the Bureau's sealed stand-in, filed in the library when the job is skipped
   reference: {
-    inplace: `# Bureau standard routine: Gauss-Seidel sweeps, each followed by a fresh checking pass; stops at 0.4 %
+    inplace: `# Bureau standard routine: Gauss-Seidel, working each cell's full residual and dividing it by the diagonal afresh
 u = 0
 ff = dot(f, f)
 for sweep = 1 to 1000
-  for k = 1 to n
-    stencil(k, a, j)
-    s = f[k] - a[2] * u[j[2]] - a[3] * u[j[3]] - a[4] * u[j[4]] - a[5] * u[j[5]]
-    u[k] = s / a[1]
   e = 0
   for k = 1 to n
     stencil(k, a, j)
     t = f[k] - a[1] * u[k] - a[2] * u[j[2]] - a[3] * u[j[3]] - a[4] * u[j[4]] - a[5] * u[j[5]]
     e = e + t * t
-  if e <= 1.6e-5 * ff
+    u[k] = u[k] + t / a[1]
+  if e <= 4e-5 * ff
     return
 `,
   },
@@ -531,19 +529,17 @@ about 60 sweeps.`),
   par: { cycles: 661495, size: 12, error: 0.321 },
   // the Bureau's sealed stand-in, filed in the library when the job is skipped
   reference: {
-    overshoot: `# Bureau standard routine: over-relaxed sweeps (omega 1.7), each followed by a fresh checking pass
+    overshoot: `# Bureau standard routine: over-relaxed sweeps at a bold omega of 1.8, chosen for the hardest plates
 u = 0
 ff = dot(f, f)
 for sweep = 1 to 1000
-  for k = 1 to n
-    stencil(k, a, j)
-    t = f[k] - a[1] * u[k] - a[2] * u[j[2]] - a[3] * u[j[3]] - a[4] * u[j[4]] - a[5] * u[j[5]]
-    u[k] = u[k] + 1.7 * t / a[1]
   e = 0
   for k = 1 to n
     stencil(k, a, j)
-    t = f[k] - a[1] * u[k] - a[2] * u[j[2]] - a[3] * u[j[3]] - a[4] * u[j[4]] - a[5] * u[j[5]]
+    s = f[k] - a[2] * u[j[2]] - a[3] * u[j[3]] - a[4] * u[j[4]] - a[5] * u[j[5]]
+    t = s - a[1] * u[k]
     e = e + t * t
+    u[k] = u[k] + 1.8 * t / a[1]
   if e <= 3e-7 * ff
     return
 `,
@@ -660,18 +656,23 @@ budget allows about 380 steps.`),
   par: { cycles: 2110572, size: 12, error: 0.396 },
   // the Bureau's sealed stand-in, filed in the library when the job is skipped
   reference: {
-    downhill: `# Bureau standard routine: steepest descent, recomputing the residual from scratch every step
+    downhill: `# Bureau standard routine: steepest descent, recomputing the residual from scratch every 4 steps
 u = 0
 ff = dot(f, f)
+apply(u, r)
+r = f - r
 for it = 1 to 2000
-  apply(u, r)
-  r = f - r
   rr = dot(r, r)
   if rr <= 1.6e-5 * ff
     return
   apply(r, w)
   alpha = rr / dot(r, w)
   u = u + alpha * r
+  if mod(it, 4) == 0
+    apply(u, r)
+    r = f - r
+  else
+    r = r - alpha * w
 `,
   },
   solutions: {
@@ -877,21 +878,23 @@ budget allows about 70 steps.`),
   par: { cycles: 675416, size: 16, error: 0.33 },
   // the Bureau's sealed stand-in, filed in the library when the job is skipped
   reference: {
-    conjugate: `# Bureau standard routine: conjugate directions, recomputing the residual from scratch every step
+    conjugate: `# Bureau standard routine: conjugate directions; residual recomputed from scratch every second step, |f| remeasured at each test
 u = 0
-ff = dot(f, f)
 apply(u, r)
 r = f - r
 p = r
 rr = dot(r, r)
 for it = 1 to 2000
-  if rr <= 9e-10 * ff
+  if sqrt(rr) <= 3e-5 * sqrt(dot(f, f))
     return
   apply(p, w)
   alpha = rr / dot(p, w)
   u = u + alpha * p
-  apply(u, r)
-  r = f - r
+  if mod(it, 2) == 0
+    apply(u, r)
+    r = f - r
+  else
+    r = r - alpha * w
   rn = dot(r, r)
   p = r + (rn / rr) * p
   rr = rn
@@ -1017,7 +1020,7 @@ early on this deck. Compare r&middot;z with f&middot;(f/d), the card's own measu
   par: { cycles: 769024, size: 22, error: 0.299 },
   // the Bureau's sealed stand-in, filed in the library when the job is skipped
   reference: {
-    precondition: `# Bureau standard routine: diagonally scaled conjugate directions, residual recomputed from scratch each step
+    precondition: `# Bureau standard routine: diagonally scaled conjugate directions; residual recomputed from scratch on three steps in every four
 u = 0
 for k = 1 to n
   z[k] = f[k] / d[k]
@@ -1034,8 +1037,11 @@ for it = 1 to 2000
   apply(p, w)
   alpha = rz / dot(p, w)
   u = u + alpha * p
-  apply(u, r)
-  r = f - r
+  if mod(it, 4) != 0
+    apply(u, r)
+    r = f - r
+  else
+    r = r - alpha * w
   for k = 1 to n
     z[k] = r[k] / d[k]
   rn = dot(r, z)
