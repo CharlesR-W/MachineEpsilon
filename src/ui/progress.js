@@ -1,5 +1,6 @@
 // progress.js — the campaign: ordering, unlocking, library resolution, staleness.
 import * as store from './store.js';
+import { jobExports, jobReference } from '../engine/index.js';
 
 export const campaign = { chapters: [], jobs: [], byId: new Map(), exporter: new Map(), fixture: false };
 
@@ -12,11 +13,11 @@ export function initCampaign(chapters, jobs, fixture = false) {
   for (const j of campaign.jobs) for (const name of exportsOf(j)) if (!campaign.exporter.has(name)) campaign.exporter.set(name, j);
 }
 
-export const exportsOf = (job) => job.exports ?? job.routines.map((r) => r.name);
+export const exportsOf = (job) => jobExports(job);
 export const chapterOf = (job) => campaign.chapters.find((c) => c.number === job.chapter);
 export const jobsIn = (n) => campaign.jobs.filter((j) => j.chapter === n);
 export const jobNo = (job) => `${job.chapter}.${job.order ?? '?'}`;
-export const referenceSources = (job) => job.reference ?? job.solutions?.intended?.sources ?? null;
+export const referenceSources = (job) => { const r = jobReference(job); return r && Object.keys(r).length ? r : null; };
 
 export const isDone = (job) => { const r = store.jobRec(job.id); return r.solved || r.skipped; };
 

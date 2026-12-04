@@ -324,7 +324,6 @@ export class JobScreen {
     }
     this.mem.clearFlashes();
     this.mem.setMarks([]);
-    this.faultFrame = null;
     this.tapeMark(`deck ${this.deck + 1} · ${this.session.decks[this.deck].name} · loaded`, true);
     if (this.run && this.run.finished) {
       if (this.session.size === 0) this.setBar({ kind: 'info', tag: 'EMPTY', text: 'The routine has no statements yet. Write it in the editor, then Step (F10) to watch it run.' });
@@ -369,11 +368,8 @@ export class JobScreen {
   /** execute one statement traced, collecting flashes and tape */
   execOne() {
     const run = this.run;
-    run.vm.tracing = true;
-    // the engine drops the call stack on a fault; keep the frame as it stood before the statement
-    const pre = run.vm.stack.length ? { frame: run.frame(), stack: run.vm.callStack() } : null;
+    if (!run.tracing) run.setTracing(true);
     run.run({ maxSteps: 1 });
-    this.faultFrame = run.fault ? pre : null;
     const acc = run.vm.lastAccess();
     this.mem.flash(acc);
     if (run.fault) this.mem.setMarks([...acc.reads, ...acc.writes]);   // the cells the faulting statement touched
@@ -401,7 +397,7 @@ export class JobScreen {
     const was = this.mode;
     this.mode = 'idle';
     cancelAnimationFrame(this.raf); this.raf = 0;
-    if (this.run) this.run.vm.tracing = true;
+    if (this.run && !this.run.tracing) this.run.setTracing(true);
     if (was !== 'idle') this.render();
   }
 
@@ -434,11 +430,11 @@ export class JobScreen {
         if (n > TRACE_EACH_MAX) {
           // untraced bulk, then a short traced burst so the panel still flashes
           const bulk = n - 24;
-          run.vm.tracing = false;
+          run.setTracing(false);
           if (this.resumeKey && bps.has(this.resumeKey)) { this.resumeKey = null; }
           run.run({ maxSteps: bulk, ms: FRAME_MS - 2, breakpoints: bps.size ? bps : null });
-          run.vm.tracing = true;
-          if (bps.has(posKey(run.vm.position()))) hitBp = true;
+          run.setTracing(true);
+          if (!run.finished && bps.has(posKey(run.vm.position()))) hitBp = true;
           n = 24;
           if (!hitBp && !run.finished) { this.tapeMark('· · ·', true); }
         }
@@ -448,9 +444,9 @@ export class JobScreen {
         }
         if (n > 0) sound('step');
       } else {
-        run.vm.tracing = false;
+        run.setTracing(false);
         run.run({ ms: FRAME_MS - 1, breakpoints: bps.size ? bps : null });
-        run.vm.tracing = true;
+        run.setTracing(true);
         if (bps.has(posKey(run.vm.position())) && !run.finished) hitBp = true;
         else if (!run.finished) { this.tapeMark('· · ·', true); for (let i = 0; i < 6 && !hitBp && !run.finished; i++) tracedStep(); }
       }
@@ -475,9 +471,7 @@ export class JobScreen {
       return;
     }
     if (this.mode === 'seek' && this.seeker) {
-      const deadline = t0 + FRAME_MS;
-      let r;
-      while (performance.now() < deadline) { r = this.seeker.next(); if (r.done) break; }
+      const r = this.seeker.next();          // each step of the seeker is one engine slice of under 8 ms
       if (r && r.done) { this.seeker = null; this.mode = 'idle'; this.render(); return; }
       this.renderConsole();
       this.loop();
@@ -501,34 +495,27 @@ export class JobScreen {
     if (!this.session || !this.session.ok) return;
     const deck = this.deck;
     const self = this;
-    const CH = 1024;
     this.mode = 'seek';
     this.setBar({ kind: 'info', tag: 'WINDING', text: 'replaying the deck to the statement before the fault…' });
     this.seeker = (function* () {
-      // pass 1: whole chunks until the fault
-      let run = self.session.startDeck(deck, { tracing: false });
-      let chunks = 0;
-      while (!run.finished) { run.run({ maxSteps: CH }); if (!run.finished) chunks++; yield; }
-      if (!run.fault) { self.run = run; self.mode = 'idle'; self.onRunFinished(); return; }
-      if (chunks === 0 && run.result && run.result.steps === 0) {
-        // the fault happened while the deck was loading: there is no statement before it
-        self.run = run; self.mode = 'idle'; self.setBar(self.runBar(run.result, false)); return;
+      // pass 1 (skipped when this deck's fault is already known): find the faulting statement
+      let fault = self.deckResults[deck] && self.deckResults[deck].fault;
+      if (!fault || !fault.statement) {
+        const probe = self.session.startDeck(deck, { tracing: false });
+        while (!probe.finished) { probe.run({ ms: FRAME_MS - 1 }); yield; }
+        if (!probe.fault) { self.run = probe; probe.setTracing(true); self.mode = 'idle'; self.onRunFinished(); return; }
+        fault = probe.fault;
+        if (!fault.statement) { self.run = probe; self.mode = 'idle'; self.setBar(self.runBar(probe.result, false)); return; }  // a load fault: nothing precedes it
       }
-      // pass 2: count single statements in the last chunk
-      run = self.session.startDeck(deck, { tracing: false });
-      for (let c = 0; c < chunks; c++) { run.run({ maxSteps: CH }); yield; }
-      let n = chunks * CH;
-      while (!run.finished) { run.run({ maxSteps: 1 }); n++; if (n % 64 === 0) yield; }
-      // pass 3: stop one short
-      run = self.session.startDeck(deck, { tracing: false });
-      let left = n - 1;
-      while (left > 0) { const k = Math.min(CH, left); run.run({ maxSteps: k }); left -= k; yield; }
-      run.vm.tracing = true;
+      // pass 2: stop one statement short
+      const run = self.session.startDeck(deck, { tracing: false });
+      const target = fault.statement - 1;
+      while (!run.finished && run.statements < target) { run.run({ untilStatement: target, ms: FRAME_MS - 1 }); yield; }
+      run.setTracing(true);
       self.run = run;
       self.frameDepth = null;
-      self.faultFrame = null;
       self.mem.setMarks([]);
-      self.tapeMark(`deck ${deck + 1}: wound forward ${fmtInt(n - 1)} statements — the next statement faults`);
+      self.tapeMark(`deck ${deck + 1}: wound forward ${fmtInt(target)} statements — the next statement faults`);
       self.setBar({ kind: 'fail', tag: 'NEXT STATEMENT FAULTS', html: 'The machine is paused just before the fault. Inspect memory and registers, try the immediate line, then <b>Step</b> to watch it happen.', actions: [['step', () => self.step()]] });
       self.mem.clearFlashes();
     })();
@@ -586,7 +573,7 @@ export class JobScreen {
     const head = `${fromVerify ? 'VERIFY · ' : ''}DECK ${i + 1} '${name}'`;
     if (r.ok) return { kind: 'ok', tag: 'DECK ACCEPTED', text: `${head}: ${verdictText(r)}` };
     if (r.fault) {
-      const replay = r.steps > 0 ? [['to just before the fault', () => this.seekBeforeFault()]] : [];
+      const replay = r.fault.statement ? [['to just before the fault', () => this.seekBeforeFault()]] : [];
       return { kind: 'fail', tag: 'FAULT', html: `${escapeHTML(head)}: <span class="where">${r.fault.routine}${r.fault.line ? ' line ' + r.fault.line : ''}</span> ${escapeHTML(r.fault.message)}`,
         actions: [...replay, ['step from start', () => { this.resetDeck(); }]] };
     }
@@ -596,7 +583,7 @@ export class JobScreen {
   runBar(r, tampered) {
     const b = this.deckBar(this.deck) || {};
     if (tampered) return { kind: 'info', tag: 'TAMPERED RUN', text: `${r.fault ? 'fault: ' + r.fault.message : verdictText(r)} — the immediate line changed this run, so it does not count. Verify scores fresh decks.` };
-    if (r.fault) return { ...b, actions: [...(r.steps > 0 ? [['to just before the fault', () => this.seekBeforeFault()]] : []), ['restart deck', () => this.resetDeck()]] };
+    if (r.fault) return { ...b, actions: [...(r.fault.statement ? [['to just before the fault', () => this.seekBeforeFault()]] : []), ['restart deck', () => this.resetDeck()]] };
     return b;
   }
 
@@ -762,6 +749,8 @@ export class JobScreen {
     if (!run) return;
     if (run.fault && run.finished) {
       const f = run.fault;
+      const st = run.vm.callStack();
+      for (let d = 0; d < st.length - 1; d++) { this.ensureLibTab(st[d].routine); ed.markLine(st[d].routine, st[d].line, 'line-caller', false); }
       this.ensureLibTab(f.routine);
       ed.markLine(f.routine, f.line, 'line-fault', this.reveal && this.mode === 'idle');
       return;
@@ -882,9 +871,9 @@ export class JobScreen {
     const p = this.job.precision;
     const flash = new Set(this.scalarFlash || []);
     this.scalarFlash = null;
-    const ff = run.fault && this.faultFrame;
-    const st = ff ? ff.stack : run.vm.callStack();
-    const depth = ff ? st.length - 1 : this.frameDepth ?? st.length - 1;
+    const ff = !!run.fault;
+    const st = run.vm.callStack();          // kept by the engine after a fault
+    const depth = this.frameDepth ?? st.length - 1;
     const varEl = (s, cls = '') => {
       const vcls = s.type === null ? 'unset' : s.type === 'real' ? 'real' : '';
       let dr = null;
@@ -896,9 +885,11 @@ export class JobScreen {
       return h('span', { class: `var${flash.has(s.name) ? ' flash' : ''} ${cls}`, title },
         h('span', { class: `nm${s.role === 'dim' ? ' dim' : ''}` }, s.name), h('span', { class: `vl ${vcls}` }, s.text), dr);
     };
+    // after a fault the innermost frame is reported at the faulting line (a cycle-cap fault can leave the frame on the next one)
+    const lineOf = (d, fr) => (ff && d === st.length - 1 && run.fault.routine === fr.routine && run.fault.line) || fr.line;
     if (st.length) {
-      const fr = ff ? ff.frame : run.frame(depth);
-      el.append(h('span', { class: 'frame-name' }, `${fr.routine.toUpperCase()} · line ${fr.line}${ff ? ' · AS IT STOOD AT THE FAULT' : depth !== st.length - 1 ? ' (caller)' : ''}`));
+      const fr = run.frame(depth);
+      el.append(h('span', { class: 'frame-name' }, `${fr.routine.toUpperCase()} · line ${lineOf(depth, fr)}${depth !== st.length - 1 ? ' (caller)' : ff ? ' · AT THE FAULT' : ''}`));
       for (const s of fr.scalars) el.append(varEl(s));
       if (fr.acc) el.append(h('span', { class: 'var acc' }, h('span', { class: 'nm' }, 'ACC'), h('span', { class: 'vl real' }, fr.acc.text), h('span', { class: 'note' }, `  ${2 * p} digits`)));
     }
@@ -913,7 +904,7 @@ export class JobScreen {
     if (!st.length) sk.append(h('div', { class: 'note' }, run.finished ? (run.fault ? 'stopped by fault' : 'finished') : 'driver'));
     for (let d = st.length - 1; d >= 0; d--) {
       const fr = st[d];
-      sk.append(h('div', { class: `fr${d === depth ? ' top' : ''}`, onclick: () => { if (ff) return; this.frameDepth = d === st.length - 1 ? null : d; this.render(); } }, `${d === depth ? '▸ ' : '  '}${fr.routine}:${fr.line}`));
+      sk.append(h('div', { class: `fr${d === depth ? ' top' : ''}`, onclick: () => { this.frameDepth = d === st.length - 1 ? null : d; this.render(); } }, `${d === depth ? '▸ ' : '  '}${fr.routine}:${lineOf(d, fr)}`));
     }
     this.regsInfo.textContent = run.finished ? (run.fault ? 'FAULTED' : 'DONE') : this.mode === 'idle' ? 'PAUSED' : this.mode.toUpperCase();
   }

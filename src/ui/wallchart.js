@@ -4,6 +4,8 @@ import * as store from './store.js';
 import * as P from './progress.js';
 import { h, fmtErr, fmtInt } from './format.js';
 
+const LANE = 6;   // px between same-column link lanes
+
 export class WallChart {
   constructor(app) {
     this.app = app;
@@ -70,6 +72,44 @@ export class WallChart {
       this.inner.append(col);
     }
     this.root.append(this.inner);
+    this.planLinks();
+  }
+
+  /** One link per (from, to) pair; same-column links get their own vertical lane so they do not bunch. */
+  planLinks() {
+    const pairs = new Map();
+    for (const [from, to, name] of P.edges()) {
+      if (!this.cards.has(from.id) || !this.cards.has(to.id)) continue;
+      const k = `${from.id}>${to.id}`;
+      if (pairs.has(k)) pairs.get(k).names.push(name); else pairs.set(k, { from, to, names: [name] });
+    }
+    this.links = [...pairs.values()];
+    const order = new Map();
+    for (const ch of P.campaign.chapters) P.jobsIn(ch.number).forEach((j, i) => order.set(j.id, i));
+    const byCol = new Map();
+    for (const L of this.links) {
+      if (L.from.chapter !== L.to.chapter) continue;
+      const a = order.get(L.from.id), b = order.get(L.to.id);
+      L.span = [Math.min(a, b), Math.max(a, b)];
+      if (!byCol.has(L.from.chapter)) byCol.set(L.from.chapter, []);
+      byCol.get(L.from.chapter).push(L);
+    }
+    this.laneCount = new Map();
+    for (const [ch, list] of byCol) {
+      // interval colouring, shortest spans innermost; links that share a card never share a lane
+      list.sort((x, y) => (x.span[1] - x.span[0]) - (y.span[1] - y.span[0]) || x.span[0] - y.span[0]);
+      const lanes = [];
+      for (const L of list) {
+        let i = 0;
+        while (lanes[i] && lanes[i].some(([s0, s1]) => !(L.span[1] < s0 || L.span[0] > s1))) i++;
+        (lanes[i] = lanes[i] || []).push(L.span);
+        L.lane = i;
+      }
+      this.laneCount.set(ch, lanes.length);
+      const col = [...this.inner.querySelectorAll('.chapter')][P.campaign.chapters.findIndex((c) => c.number === ch)];
+      const need = 12 + lanes.length * LANE + 16;     // the lanes, plus room for links into the next column
+      if (col && need > 34) col.style.marginRight = `${need - 34}px`;
+    }
   }
 
   drawLinks() {
@@ -79,28 +119,46 @@ export class WallChart {
     svg.setAttribute('height', this.inner.scrollHeight);
     svg.innerHTML = '';
     this.paths = [];
-    for (const [from, to, name] of P.edges()) {
-      const a = this.cards.get(from.id), b = this.cards.get(to.id);
-      if (!a || !b) continue;
-      const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
-      let x1, y1, x2, y2, d;
+    const rect = new Map();
+    for (const [id, card] of this.cards) { const r = card.getBoundingClientRect(); rect.set(id, { l: r.left - box.left, r: r.right - box.left, t: r.top - box.top, h: r.height }); }
+    // spread the ends on each side of each card, ordered by where the other end lies, so they leave side by side
+    const ends = new Map();
+    const side = (id, s, L, other) => { const k = `${id}:${s}`; if (!ends.has(k)) ends.set(k, []); ends.get(k).push({ L, other }); };
+    for (const L of this.links) {
+      const same = L.from.chapter === L.to.chapter;
+      side(L.from.id, 'R', L, L.to.id);
+      side(L.to.id, same ? 'R' : 'L', L, L.from.id);
+    }
+    const anchor = new Map();
+    for (const [k, list] of ends) {
+      const id = k.slice(0, k.lastIndexOf(':')), R = rect.get(id);
+      list.sort((x, y) => rect.get(x.other).t - rect.get(y.other).t || (x.L.lane ?? 0) - (y.L.lane ?? 0));
+      const gap = Math.min(9, (R.h - 16) / Math.max(1, list.length));
+      const y0 = R.t + R.h / 2 - gap * (list.length - 1) / 2;
+      list.forEach((e, i) => anchor.set(`${k}:${e.L.from.id}>${e.L.to.id}`, y0 + i * gap));
+    }
+    const at = (id, s, L) => anchor.get(`${id}:${s}:${L.from.id}>${L.to.id}`);
+    for (const L of this.links) {
+      const { from, to } = L;
+      const ra = rect.get(from.id), rb = rect.get(to.id);
+      let x2, y2, d;
       if (from.chapter === to.chapter) {
-        // same column: loop out to the right
-        x1 = ra.right - box.left; y1 = ra.top + ra.height / 2 - box.top;
-        x2 = rb.right - box.left; y2 = rb.top + rb.height / 2 - box.top;
-        const bulge = 14 + Math.min(40, Math.abs(y2 - y1) / 6);
-        d = `M${x1},${y1} C${x1 + bulge},${y1} ${x2 + bulge},${y2} ${x2},${y2}`;
+        // same column: out to a private lane, along it, and back in
+        const x1 = ra.r, y1 = at(from.id, 'R', L);
+        x2 = rb.r; y2 = at(to.id, 'R', L);
+        const lx = Math.max(x1, x2) + 12 + L.lane * LANE, r = Math.min(5, Math.abs(y2 - y1) / 2), sg = Math.sign(y2 - y1) || 1;
+        d = `M${x1},${y1} H${lx - r} Q${lx},${y1} ${lx},${y1 + sg * r} V${y2 - sg * r} Q${lx},${y2} ${lx - r},${y2} H${x2}`;
       } else {
-        x1 = ra.right - box.left; y1 = ra.top + ra.height / 2 - box.top;
-        x2 = rb.left - box.left; y2 = rb.top + rb.height / 2 - box.top;
+        const x1 = ra.r, y1 = at(from.id, 'R', L);
+        x2 = rb.l; y2 = at(to.id, 'L', L);
         const mx = (x1 + x2) / 2;
         d = `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`;
       }
       const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
       p.setAttribute('d', d);
-      const stale = P.isStale(to) && store.jobRec(to.id).accepted?.libVersions && from.id in store.jobRec(to.id).accepted.libVersions;
-      if (stale) p.classList.add('stale');
-      const t = document.createElementNS('http://www.w3.org/2000/svg', 'title'); t.textContent = `${name}: ${from.title} → ${to.title}`;
+      const acc = store.jobRec(to.id).accepted;
+      if (P.isStale(to) && acc?.libVersions && from.id in acc.libVersions) p.classList.add('stale');
+      const t = document.createElementNS('http://www.w3.org/2000/svg', 'title'); t.textContent = `${L.names.join(', ')}: ${from.title} → ${to.title}`;
       p.append(t);
       svg.append(p);
       const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');

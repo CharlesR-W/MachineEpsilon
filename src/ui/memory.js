@@ -67,7 +67,7 @@ function readArray(A, p, prev) {
   const reuse = prev && prev.N === N;
   const vals = reuse ? prev.vals : new Float64Array(N), sh = reuse ? prev.sh : new Float64Array(N), dr = reuse ? prev.dr : new Float64Array(N);
   const ex = b.exists || null;
-  let vmax = 0, smax = 0, lmin = Infinity, lmax = -Infinity, dmax = 0, diverged = 0;
+  let vmax = 0, lmin = Infinity, lmax = -Infinity, dmax = 0, diverged = 0;
   for (let k = 0; k < N; k++) {
     if (ex && !ex[k]) continue;
     let v, s;
@@ -76,19 +76,9 @@ function readArray(A, p, prev) {
     const av = Math.abs(v);
     if (av > vmax) vmax = av;
     if (av > 0) { const l = Math.log10(av); if (l < lmin) lmin = l; if (l > lmax) lmax = l; }
-    if (Number.isFinite(s)) { const as = Math.abs(s); if (as > smax) smax = as; }
   }
-  const floor = 10 ** -p * smax;
-  for (let k = 0; k < N; k++) {
-    if (ex && !ex[k]) { dr[k] = 0; continue; }
-    if (!b.isReal) { dr[k] = 0; continue; }
-    const s = sh[k], v = vals[k];
-    if (!Number.isFinite(s)) { dr[k] = NaN; diverged++; continue; }
-    const den = Math.max(Math.abs(s), floor);
-    const d = den === 0 ? (v === 0 ? 0 : Infinity) : Math.abs(v - s) / den;
-    dr[k] = d;
-    if (d > dmax) dmax = d;
-  }
+  dr.set(A.driftAll(p));                    // the engine's one-pass drift (§7.4)
+  for (let k = 0; k < N; k++) { const d = dr[k]; if (Number.isNaN(d)) diverged++; else if (d > dmax) dmax = d; }
   return { vals, sh, dr, ex, vmax, lmin, lmax, dmax, diverged, N };
 }
 

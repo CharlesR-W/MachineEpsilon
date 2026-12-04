@@ -53,7 +53,7 @@ export class CodeEditor {
     });
     this.docs = new Map();         // routine -> CodeMirror.Doc
     this.readonly = new Set();
-    this.bps = new Map();          // routine -> Set(line)
+    this.bps = new Map();          // routine -> Set(LineHandle): breakpoints ride along with their lines as text is edited
     this.marks = [];               // compile error marks/widgets
     this.lineClasses = [];         // [doc, handle, class]
     this.current = null;
@@ -64,8 +64,9 @@ export class CodeEditor {
   setRoutines(list) {
     // list: [{ name, text, readonly }]
     for (const d of this.docs.values()) d.off && d.off('change', d._me_listener);
+    const keep = new Map([...this.docs.keys()].map((n) => [n, this.bpLines(n)]));
     this.docs.clear(); this.readonly.clear();
-    for (const r of list) this.addDoc(r.name, r.text, r.readonly);
+    for (const r of list) { this.addDoc(r.name, r.text, r.readonly); if (keep.has(r.name)) this.restoreBps(r.name, keep.get(r.name)); }
     this.show(list[0].name);
   }
   addDoc(name, text, readonly = false) {
@@ -73,9 +74,11 @@ export class CodeEditor {
     const listener = () => { if (!this.suppress && !readonly) this.opts.onChange(name, doc.getValue()); };
     doc.on('change', listener);
     doc._me_listener = listener;
+    const lines = this.bpLines(name);     // a replaced doc keeps its breakpoints by line number
     this.docs.set(name, doc);
     if (readonly) this.readonly.add(name);
-    if (!this.bps.has(name)) this.bps.set(name, new Set());
+    this.bps.set(name, new Set());
+    this.restoreBps(name, lines);
     return doc;
   }
   has(name) { return this.docs.has(name); }
@@ -95,33 +98,50 @@ export class CodeEditor {
   setText(name, text) {
     const doc = this.docs.get(name);
     if (!doc || doc.getValue() === text) return;
+    const lines = this.bpLines(name);
     this.suppress = true; doc.setValue(text); doc.clearHistory(); this.suppress = false;
+    this.restoreBps(name, lines);
+    if (name === this.current) this.refreshBpGutter();
   }
   text(name) { return this.docs.get(name)?.getValue() ?? ''; }
   focus() { this.cm.focus(); }
   refresh() { this.cm.refresh(); }
 
   // ------------------------------------------------------------ breakpoints
+  /** current 1-based line numbers of a routine's breakpoints; breakpoints on deleted lines are dropped */
+  bpLines(name) {
+    const set = this.bps.get(name), doc = this.docs.get(name), out = [];
+    if (!set || !doc) return out;
+    for (const hd of [...set]) {
+      const n = doc.getLineNumber(hd);
+      if (n == null) set.delete(hd); else out.push(n + 1);
+    }
+    return out;
+  }
+  restoreBps(name, lines) {
+    const set = this.bps.get(name), doc = this.docs.get(name);
+    for (const l of lines) if (l - 1 < doc.lineCount()) set.add(doc.getLineHandle(l - 1));
+  }
   toggleBp(line) {
-    const set = this.bps.get(this.current);
-    if (!set) return;
-    if (set.has(line)) set.delete(line); else set.add(line);
+    const set = this.bps.get(this.current), doc = this.docs.get(this.current);
+    if (!set || !doc) return;
+    const hd = doc.getLineHandle(line - 1);
+    if (!hd) return;
+    if (set.has(hd)) set.delete(hd); else set.add(hd);
     this.refreshBpGutter();
     this.opts.onBreakpoints && this.opts.onBreakpoints();
   }
   refreshBpGutter() {
     this.cm.clearGutter('gutter-bp');
-    const set = this.bps.get(this.current) || new Set();
-    for (const l of set) {
-      if (l - 1 >= this.cm.lineCount()) continue;
+    for (const l of this.bpLines(this.current)) {
       const m = document.createElement('span'); m.className = 'bp-marker'; m.textContent = '●'; m.title = 'breakpoint (click to remove)';
       this.cm.setGutterMarker(l - 1, 'gutter-bp', m);
     }
   }
-  /** Set of 'routine:line' for DeckRun.run */
+  /** Set of 'routine:line' for DeckRun.run, at the lines' current positions */
   breakpoints() {
     const s = new Set();
-    for (const [r, set] of this.bps) for (const l of set) s.add(`${r}:${l}`);
+    for (const r of this.bps.keys()) for (const l of this.bpLines(r)) s.add(`${r}:${l}`);
     return s;
   }
 
