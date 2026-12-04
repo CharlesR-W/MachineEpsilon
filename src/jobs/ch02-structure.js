@@ -4,10 +4,20 @@ import { card, round, verdict, vector, matrix } from './util.js';
 
 const P = 4;
 const TOL = 0.02;
-const BALANCE = `every equation balances to within ${TOL} of the size of its coefficients times the
-largest unknown: |b[i] &minus; (A[i,1]x[1] + &hellip; + A[i,n]x[n])| &le; ${TOL} &times;
+/** The acceptance formula shared by the Chapter 2 cards. */
+const BALANCE = `|b[i] &minus; (A[i,1]x[1] + &hellip; + A[i,n]x[n])| &le; ${TOL} &times;
 ((|A[i,1]| + &hellip; + |A[i,n]|) &times; (largest |x[j]|) + |b[i]|) for every i`;
-const LABEL = 'worst equation imbalance / (its coefficients × largest unknown)';
+/** The same rule in words (acceptPlain). */
+const BALANCE_PLAIN = `Put <code>x</code> into each equation: the two sides must agree to within
+${TOL * 100} % of that equation's size, which is the sum of its |A[i,j]| times the largest |x[j]|, plus |b[i]|.`;
+const LABEL = 'largest equation imbalance / that equation\'s size';
+/** Name a random deck by its size; a repeated size gets a suffix so that names stay unique. */
+function randomName(decks, n) {
+  const base = `random, n = ${n}`;
+  let name = base;
+  for (let k = 2; decks.some((d) => d.name === name); k++) name = `${base} (${k})`;
+  return name;
+}
 
 /**
  * The Chapter 2 balance: each equation's imbalance against the size of its coefficients times the
@@ -29,11 +39,13 @@ export function rowScaledError(A, x, b) {
 
 export const chapter = {
   id: 'ch2', number: 2, title: 'Structure', machine: 'Mark II', precision: P,
-  intro: `<p>The Mark II is installed: four significant figures, and a vector unit that takes a
-whole row or column in one order. The unit saves statements, not time. Every element still costs
-what it cost before.</p>
-<p>The equations now coming in are larger, and most of their coefficients are zero. A clerk
-does not add up columns of noughts. The machine will, if it is told to.</p>`,
+  intro: `<p>This chapter runs on the Mark II. It keeps 4 significant digits. It also has a vector
+unit: one statement can work on a whole row or column (the box in BAND shows how). The vector unit
+shortens your program (SIZE). It does not reduce TIME: each entry costs the same cycles as it would
+in a loop.</p>
+<p>The matrices in this chapter are larger (up to 40 by 40), and most of their entries are zero.
+Multiplying by zero still costs a cycle, so a routine that works through every entry goes over the
+cycle limit. Skip the entries you know are zero.</p>`,
 };
 
 // ----------------------------------------------------------------------------- deck helpers
@@ -223,36 +235,66 @@ const PER_UNKNOWN = 25;
 export const band = {
   id: 'band', chapter: 2, order: 1, title: 'BAND',
   brief: card({
-    from: 'Bridge Office, continuous girders',
-    body: `<p>A girder carried over a long row of supports. The bending moment at each support is
-tied by one equation to the moments at the supports either side of it and to nothing else, so
-each row of <code>A</code> has at most three coefficients that are not zero: on the diagonal and
-next to it on either side.</p>
-<p>The viaduct job has forty supports. Machine time is charged to the Office at
-${PER_UNKNOWN} cycles per support, and that is all it will pay.</p>
-<p>You may write over <code>A</code> and <code>b</code>.</p>`,
+    ret: `<code>x</code>, the solution of A&middot;x = b, where each row of A has at most three
+nonzero entries: on the diagonal and next to it.`,
+    budget: `At most ${PER_UNKNOWN} cycles per unknown: ${PER_UNKNOWN}&middot;n cycles per deck
+(1,000 for n = 40).`,
     given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 40), with A[i,j] = 0 whenever
-i and j differ by more than 1, and A[i,i] not zero and |A[i,i]| at least ${DOM} times the sum of the other |A[i,j]| in row i;
-<code>b</code>, a column of <code>n</code> figures. Every figure is zero or between
-10<sup>&minus;3</sup> and 10<sup>3</sup> in size.`,
-    ret: `<code>x</code> with A&middot;x = b.`,
-    accept: `${BALANCE}; and the deck takes at most ${PER_UNKNOWN}&middot;n cycles.`,
-    note: `Library available: <code>gsolve</code>, <code>backsolve</code>. Filed as
-<code>bandsolve(A, b, x)</code>.`,
+i and j differ by more than 1. Each A[i,i] is nonzero, and |A[i,i]| is at least ${DOM} times the sum
+of the other |A[i,j]| in row i. <code>b</code>, a vector of <code>n</code> numbers. Every number is
+zero or between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size. You may write over <code>A</code>
+and <code>b</code>. <code>x</code> is not cleared before your routine runs and may hold numbers
+from an earlier deck.`,
+    accept: BALANCE,
+    acceptPlain: BALANCE_PLAIN,
+    note: `You may call <code>gsolve</code> and <code>backsolve</code>. Once accepted, this
+routine is filed in the library as <code>bandsolve(A, b, x)</code>.`,
+    from: 'Bridge Office, continuous girders',
+    body: `<p>A girder rests on a long row of supports. The bending moment at each support depends
+only on the moments at the two supports next to it, so each equation has at most three
+unknowns.</p>
+<p>The viaduct job has 40 supports. The Office pays for ${PER_UNKNOWN} cycles per support and no
+more.</p>`,
+    acceptedNote: `Filed in the library as <code>bandsolve(A, b, x)</code>.`,
   }),
   hints: [
-    `<p>Run <em>forty supports</em> and look at the memory display while the machine works.
-Most of the table is noughts. How many of the cycles went on arithmetic with a nought in it?</p>`,
-    `<p>Step through <em>four supports</em> and watch which figures elimination changes. Below the
-diagonal there is only one coefficient to remove in each column, and removing it changes only
-two figures of its row, and <code>b</code>. The noughts stay noughts, so nothing else needs
-touching, before or during the working back.</p>`,
-    `<p>Go down the rows once: subtract from row i the multiple of row i&minus;1 that removes
-A[i,i&minus;1], which changes only A[i,i] and b[i]. Then work back up: x[n] from the last row,
-and each x[i] from b[i], A[i,i+1]&middot;x[i+1] and A[i,i]. A few operations per row in all, which
-is what the Office is paying for. The library <code>backsolve</code> reads every figure above the
-diagonal, noughts included.</p>`,
+    `<p>Run the deck <em>random, n = 40</em> (a 40 by 40 matrix with three nonzero entries in
+most rows). It stops over its limit of 1,000 cycles. Look at A in memory: of its 1,600 entries,
+only 118 are nonzero. Most of the cycles went on multiplying or subtracting zeros.</p>`,
+    `<p>Step through <em>four supports</em> (4 by 4) and watch which entries elimination changes.
+Each column has only one entry below the diagonal, A[i,i&minus;1]. Subtracting a multiple of row
+i&minus;1 to remove it changes only A[i,i] and b[i], because every other entry of row i&minus;1 is
+zero. No zero ever becomes nonzero, so the rest of the matrix never needs to be touched, either
+during elimination or when you work back up. The library <code>backsolve</code> reads every entry
+above the diagonal, zeros included. The vector unit does not help either: a slice costs the same
+cycles per entry as a loop.</p>`,
+    `<p>Go down the rows once. For i = 2 to n, compute the multiplier
+m = A[i,i&minus;1] / A[i&minus;1,i&minus;1], subtract m&middot;A[i&minus;1,i] from A[i,i], and
+subtract m&middot;b[i&minus;1] from b[i]. Then work back up: x[n] = b[n] / A[n,n], and for i = n&minus;1
+down to 1, x[i] = (b[i] &minus; A[i,i+1]&middot;x[i+1]) / A[i,i]. That costs about 14 cycles per
+row, inside the ${PER_UNKNOWN} allowed.</p>`,
   ],
+  notes: {
+    syntax: [
+      {
+        id: 'vector-unit', manual: 'vector',
+        html: `The vector unit works on a slice as one quantity: <code>v[a:b]</code> is entries a
+to b of v, <code>A[i, a:b]</code> is part of row i, <code>A[a:b, j]</code> is part of column j, and
+<code>:</code> alone means the whole row or column. It shortens programs (SIZE), but each entry
+costs the same cycles as in a loop.`,
+        code: `x[1:n] = 0                    # set every entry of x to zero
+A[2, 1:n] -= 0.5 * A[1, 1:n]  # row 2 minus 0.5 times row 1
+s = dot(A[1, :], b)           # row 1 times b, added left to right`,
+      },
+    ],
+    tips: [
+      {
+        id: 'over-limit', on: 'fault', kind: 'cycle-cap',
+        html: `This deck allows ${PER_UNKNOWN}&middot;n cycles. Most entries of A are zero, and
+arithmetic on a zero costs the same cycles as on any other number.`,
+      },
+    ],
+  },
   precision: P, features: ['vector'], library: ['gsolve', 'backsolve'], dims: ['n'],
   routines: [{ name: 'bandsolve', params: systemParams(), starter: '' }],
   tests(rng) {
@@ -260,17 +302,17 @@ diagonal, noughts included.</p>`,
     const decks = [
       deck('three supports', [[2, 1, 0], [1, 4, 1], [0, 1, 2]], [3, 6, 3]),
       deck('four supports', [[4, 1, 0, 0], [1, 4, 1, 0], [0, 1, 4, 1], [0, 0, 1, 4]], [5, 6, 6, 5]),
-      deck('figures left on the sheet', [[3, -1, 0], [-1, 3, -1], [0, -1, 3]], [2, 1, 2], { x: [9, 9, 9] }),
+      deck('old numbers in x', [[3, -1, 0], [-1, 3, -1], [0, -1, 3]], [2, 1, 2], { x: [9, 9, 9] }),
     ];
-    decks.push(deck('forty supports', randTridiag(rng, 40, { zeroChance: 0 }), randVec(rng, 40)));
+    decks.push(deck('random, n = 40', randTridiag(rng, 40, { zeroChance: 0 }), randVec(rng, 40)));
     decks.push(deck('one support', [[4]], [2]));
-    decks.push(deck('a hinge', [[2, 1, 0, 0, 0], [1, 3, 0, 0, 0], [0, 0, 2, -1, 0], [0, 0, 1, 3, 1], [0, 0, 0, 1, 2]], [3, 4, 1, 5, 3]));
-    decks.push(deck('fine and coarse', randTridiag(rng, 12, { scaled: true }), randVec(rng, 12, -9.999, 9.999)));
-    decks.push(deck('no load', randTridiag(rng, 8), new Array(8).fill(0)));
-    decks.push(deck('a long fall', longFall(40), [1, ...new Array(39).fill(0)]));
+    decks.push(deck('a zero off the diagonal', [[2, 1, 0, 0, 0], [1, 3, 0, 0, 0], [0, 0, 2, -1, 0], [0, 0, 1, 3, 1], [0, 0, 0, 1, 2]], [3, 4, 1, 5, 3]));
+    decks.push(deck('rows of mixed scale', randTridiag(rng, 12, { scaled: true }), randVec(rng, 12, -9.999, 9.999)));
+    decks.push(deck('b all zero', randTridiag(rng, 8), new Array(8).fill(0)));
+    decks.push(deck('tiny off-diagonals', longFall(40), [1, ...new Array(39).fill(0)]));
     for (let k = 1; k <= 3; k++) {
       const n = rng.int(10, 40);
-      decks.push(deck(`viaduct ${k}`, randTridiag(rng, n), randVec(rng, n)));
+      decks.push(deck(randomName(decks, n), randTridiag(rng, n), randVec(rng, n)));
     }
     return decks;
   },
@@ -278,15 +320,15 @@ diagonal, noughts included.</p>`,
   par: { cycles: 2526, size: 7, error: 0.008 },
   solutions: {
     intended: { sources: { bandsolve: SRC.bandsolve }, expect: 'pass' },
-    naive: { sources: { bandsolve: 'gsolve(A, b, x)\n' }, expect: 'fail', failsOn: 'forty supports' },
-    'skips the noughts below': { sources: { bandsolve: SKIP_ZEROS }, expect: 'fail', failsOn: 'forty supports' },
+    naive: { sources: { bandsolve: 'gsolve(A, b, x)\n' }, expect: 'fail', failsOn: 'random, n = 40' },
+    'skips the zeros below': { sources: { bandsolve: SKIP_ZEROS }, expect: 'fail', failsOn: 'random, n = 40' },
     'narrow elimination, library back substitution': {
       sources: { bandsolve: `for i = 2 to n\n  m = A[i,i-1] / A[i-1,i-1]\n  A[i,i] = A[i,i] - m * A[i-1,i]\n  b[i] = b[i] - m * b[i-1]\nbacksolve(A, b, x)\n` },
-      expect: 'fail', failsOn: 'forty supports',
+      expect: 'fail', failsOn: 'random, n = 40',
     },
     'whole rows with the vector unit': {
       sources: { bandsolve: `for i = 2 to n\n  m = A[i,i-1] / A[i-1,i-1]\n  A[i,i-1:n] = A[i,i-1:n] - m * A[i-1,i-1:n]\n  b[i] = b[i] - m * b[i-1]\n` + SRC.bandsolve.split('\n').slice(4).join('\n') },
-      expect: 'fail', failsOn: 'forty supports',
+      expect: 'fail', failsOn: 'random, n = 40',
     },
     'one loop back up': {
       sources: { bandsolve: `for i = 2 to n\n  m = A[i,i-1] / A[i-1,i-1]\n  A[i,i] = A[i,i] - m * A[i-1,i]\n  b[i] = b[i] - m * b[i-1]\nfor i = n downto 1\n  s = b[i]\n  if i < n\n    s = s - A[i,i+1] * x[i+1]\n  x[i] = s / A[i,i]\n` },
@@ -300,36 +342,57 @@ diagonal, noughts included.</p>`,
 export const arrow = {
   id: 'arrow', chapter: 2, order: 2, title: 'ARROW',
   brief: card({
-    from: 'Post Office Engineering Department, trunk exchanges',
-    body: `<p>A trunk exchange and its outlying stations. Every station is wired to the exchange
-and to no other station. So the exchange's own equation (the first) and its unknown (the first
-column) involve everybody, while each station's equation involves only itself and the
-exchange.</p>
-<p>The large exchanges have forty lines. Machine time is charged at ${PER_UNKNOWN} cycles per
-line, as for the Bridge Office.</p>
-<p>You may write over <code>A</code> and <code>b</code>.</p>`,
+    ret: `<code>x</code>, the solution of A&middot;x = b, where A is nonzero only in row 1,
+column 1 and on the diagonal.`,
+    budget: `At most ${PER_UNKNOWN} cycles per unknown: ${PER_UNKNOWN}&middot;n cycles per deck
+(1,000 for n = 40).`,
     given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 40), with A[i,j] = 0 unless
-i = 1, j = 1 or i = j, and A[i,i] not zero and |A[i,i]| at least ${DOM} times the sum of the other |A[i,j]| in row i;
-<code>b</code>, a column of <code>n</code> figures. Every figure is zero or between
-10<sup>&minus;4</sup> and 10<sup>4</sup> in size.`,
-    ret: `<code>x</code> with A&middot;x = b.`,
-    accept: `${BALANCE}; and the deck takes at most ${PER_UNKNOWN}&middot;n cycles.`,
-    note: `Library available: <code>gsolve</code>, <code>backsolve</code>, <code>bandsolve</code>. Filed as
-<code>arrowsolve(A, b, x)</code>.`,
+i = 1, j = 1 or i = j. Each A[i,i] is nonzero, and |A[i,i]| is at least ${DOM} times the sum of the
+other |A[i,j]| in row i. <code>b</code>, a vector of <code>n</code> numbers. Every number is zero
+or between 10<sup>&minus;4</sup> and 10<sup>4</sup> in size. You may write over <code>A</code> and
+<code>b</code>. <code>x</code> is not cleared before your routine runs and may hold numbers from an
+earlier deck.`,
+    accept: BALANCE,
+    acceptPlain: BALANCE_PLAIN,
+    note: `You may call <code>gsolve</code>, <code>backsolve</code> and <code>bandsolve</code>.
+Once accepted, this routine is filed in the library as <code>arrowsolve(A, b, x)</code>.`,
+    from: 'Post Office Engineering Department, trunk exchanges',
+    body: `<p>A trunk exchange is wired to each of its outlying stations, and no station is wired to
+another. Unknown 1 and equation 1 belong to the exchange, so they involve every station. Each
+station's equation involves only that station and the exchange.</p>
+<p>The large exchanges have 40 lines. Machine time is charged at ${PER_UNKNOWN} cycles per line,
+the same rate as the Bridge Office pays in BAND.</p>`,
+    acceptedNote: `Filed in the library as <code>arrowsolve(A, b, x)</code>.`,
   }),
   hints: [
-    `<p><em>Forty lines</em> runs out of time. Step through <em>four lines</em> with the memory
-display on and watch the noughts during the first round of elimination.</p>`,
-    `<p>Removing x[1] from the station equations with the exchange's equation pours the
-exchange's whole row into every one of them: all the noughts fill in, and the rest of the job is
-a full table. The order in which unknowns are removed is yours to choose. Is there an order in
-which removing one unknown disturbs only one other equation?</p>`,
-    `<p>Use each station's equation to remove its unknown from the exchange's equation: for
-j = 2 to n, subtract (A[1,j]/A[j,j]) times row j from row 1. That changes only A[1,1] and b[1],
-and leaves row 1 with x[1] alone. Then every station's equation has a single unknown left.
-Put another way: had the exchange been numbered last instead of first, plain elimination from
-the top would have filled in nothing.</p>`,
+    `<p>The deck <em>random, n = 40</em> (40 by 40) goes over its limit of 1,000 cycles. Step
+through <em>four lines</em> (4 by 4) and watch A in memory while elimination works on column 1:
+the zeros in rows 2 to 4 become nonzero.</p>`,
+    `<p>Elimination from the top uses row 1 to remove x[1] from every other row. Row 1 is full, so
+each row below it becomes full too, and the rest of the work is that of a full 40 by 40 matrix.
+You may remove the unknowns in any order. Row j (for j &ge; 2) has only two nonzero entries,
+A[j,1] and A[j,j]. So using row j to remove x[j] from row 1 changes only row 1, and leaves every
+other zero in place.</p>`,
+    `<p>For j = 2 to n, subtract (A[1,j] / A[j,j]) times row j from row 1. Each step changes only
+A[1,1] and b[1]. Afterwards row 1 has x[1] as its only unknown, so x[1] = b[1] / A[1,1]. Then
+each row i &ge; 2 has two unknowns, x[1] and x[i], so x[i] = (b[i] &minus; A[i,1]&middot;x[1]) /
+A[i,i]. Put another way: if the exchange were numbered last instead of first, ordinary
+elimination from the top would create no new nonzeros.</p>`,
   ],
+  notes: {
+    tips: [
+      {
+        id: 'over-limit', on: 'fault', kind: 'cycle-cap',
+        html: `This deck allows ${PER_UNKNOWN}&middot;n cycles. Most entries of A are zero, and
+arithmetic on a zero costs the same cycles as on any other number.`,
+      },
+      {
+        id: 'band-routine', on: 'checked', accepted: false, source: 'bandsolve',
+        html: `<code>bandsolve</code> was written for BAND's matrices, which are nonzero only on and
+next to the diagonal. This matrix also has nonzero entries along row 1 and column 1.`,
+      },
+    ],
+  },
   precision: P, features: ['vector'], library: ['gsolve', 'backsolve', 'bandsolve'], dims: ['n'],
   routines: [{ name: 'arrowsolve', params: systemParams(), starter: '' }],
   tests(rng) {
@@ -337,16 +400,16 @@ the top would have filled in nothing.</p>`,
     const decks = [
       deck('three lines', [[4, 1, 1], [1, 2, 0], [1, 0, 2]], [6, 3, 3]),
       deck('four lines', [[6, 1, 2, 1], [1, 3, 0, 0], [2, 0, 4, 0], [-1, 0, 0, 2]], [10, 4, 6, 1]),
-      deck('figures left on the sheet', [[5, 1, -2], [2, 3, 0], [1, 0, -4]], [4, 5, -3], { x: [7, 7, 7] }),
+      deck('old numbers in x', [[5, 1, -2], [2, 3, 0], [1, 0, -4]], [4, 5, -3], { x: [7, 7, 7] }),
       deck('one line', [[2, 1], [1, 3]], [3, 4]),
     ];
-    decks.push(deck('forty lines', randArrow(rng, 40), randVec(rng, 40)));
+    decks.push(deck('random, n = 40', randArrow(rng, 40), randVec(rng, 40)));
     decks.push(deck('a station cut off', [[5, 0, 2, 1], [0, 2, 0, 0], [1, 0, 3, 0], [0, 0, 0, 4]], [8, 2, 4, 4]));
     decks.push(deck('just the exchange', [[3]], [6]));
-    decks.push(deck('one heavy line', heavyStar(), [1, 2, 3, 4, 5, 6]));
+    decks.push(deck('one large off-diagonal', heavyStar(), [1, 2, 3, 4, 5, 6]));
     for (let k = 1; k <= 3; k++) {
       const n = rng.int(10, 40);
-      decks.push(deck(`exchange ${k}`, randArrow(rng, n), randVec(rng, n)));
+      decks.push(deck(randomName(decks, n), randArrow(rng, n), randVec(rng, n)));
     }
     return decks;
   },
@@ -354,9 +417,9 @@ the top would have filled in nothing.</p>`,
   par: { cycles: 1724, size: 7, error: 0.013 },
   solutions: {
     intended: { sources: { arrowsolve: SRC.arrowsolve }, expect: 'pass' },
-    naive: { sources: { arrowsolve: 'gsolve(A, b, x)\n' }, expect: 'fail', failsOn: 'forty lines' },
+    naive: { sources: { arrowsolve: 'gsolve(A, b, x)\n' }, expect: 'fail', failsOn: 'random, n = 40' },
     'the band routine': { sources: { arrowsolve: 'bandsolve(A, b, x)\n' }, expect: 'fail', failsOn: 'three lines' },
-    'skips the noughts below': { sources: { arrowsolve: SKIP_ZEROS }, expect: 'fail', failsOn: 'forty lines' },
+    'skips the zeros below': { sources: { arrowsolve: SKIP_ZEROS }, expect: 'fail', failsOn: 'random, n = 40' },
     'exchange first and last': {
       // renumber so the exchange is last: then elimination from the top fills nothing
       sources: { arrowsolve: `swap A[1,:], A[n,:]
@@ -394,7 +457,7 @@ function* factorThenSolve(ctx, test, factor, solve) {
 }
 
 function symCheck(test, mem, info) {
-  if (!info.result) return { ok: false, message: 'not finished' };
+  if (!info.result) return { ok: false, message: 'not finished: x has not been found for every b yet' };
   const A = fromLower(info.loaded.A);
   let worst = 0;
   info.result.forEach((x, k) => { worst = Math.max(worst, rowScaledError(A, x, test.rhs[k].map(r4))); });
@@ -412,11 +475,11 @@ export function halfError(A, x, b) {
 }
 
 function halfCheck(test, mem, info) {
-  if (!info.result) return { ok: false, message: 'not finished' };
+  if (!info.result) return { ok: false, message: 'not finished: x has not been found for every b yet' };
   const A = fromLower(info.loaded.A);
   let worst = 0;
   info.result.forEach((x, k) => { worst = Math.max(worst, halfError(A, x, test.rhs[k].map(r4))); });
-  return verdict(worst, TOL, 'worst rescaled equation imbalance / (its coefficients × largest unknown)');
+  return verdict(worst, TOL, 'largest rescaled equation imbalance / that equation\'s size');
 }
 
 const symParams = (factor, solve) => [
@@ -434,58 +497,82 @@ function symDeck(rng, name, A, extra = {}) {
 export const half = {
   id: 'half', chapter: 2, order: 3, title: 'HALF',
   brief: card({
+    ret: `Two routines. <code>symfactor(A)</code> runs once; then, for each of ${HALF_RHS} vectors
+<code>b</code>, <code>symsolve(A, b, x)</code> returns <code>x</code>, the solution of A&middot;x = b,
+where A is the full symmetric matrix as sent (both halves).`,
+    budget: `At most ${HALF_CAP.toLocaleString('en-GB')} cycles per deck, for
+<code>symfactor</code> once and <code>symsolve</code> ${HALF_RHS} times.`,
+    given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 12), symmetric (A[i,j] = A[j,i])
+and positive definite (x&middot;Ax &gt; 0 for every x that is not all zeros). Only the lower half is
+stored: an entry A[i,j] with j &gt; i does not exist, and reading it stops the machine. A is not
+nearly singular: after row i and column i are divided by &radic;A[i,i] for every i,
+&Vert;A&Vert;&middot;&Vert;A<sup>&minus;1</sup>&Vert; is at most ${SPD_KMAX}, where &Vert;M&Vert; is
+the largest column sum of the sizes of M's entries. Every number is zero or between
+10<sup>&minus;4</sup> and 10<sup>4</sup> in size. <code>symfactor</code> may leave anything it likes
+in the lower half of A. <code>symsolve</code> may read A but not change it. <code>x</code> is not
+cleared before <code>symsolve</code> runs and may hold numbers from an earlier deck.`,
+    accept: `for every <code>b</code>, after row i and column i of A, and b[i], are divided by
+&radic;A[i,i] (so x[i] is multiplied by &radic;A[i,i]): ${BALANCE}.`,
+    acceptPlain: `For every <code>b</code>, put <code>x</code> into each equation: the two sides
+must agree to within ${TOL * 100} % of that equation's size. The equations are first rescaled so
+that every diagonal entry is 1; this stops a row of tiny entries being judged against a row of huge
+ones.`,
+    note: `You may call <code>lowersolve</code> and <code>backsolve</code>. Once accepted, these
+routines are filed in the library as <code>symfactor(A)</code> and <code>symsolve(A, b, x)</code>,
+for any symmetric positive definite matrix stored as its lower half.`,
     from: 'Ordnance Survey, triangulation adjustment',
-    body: `<p>Normal equations from the adjustment of a triangulation. They are symmetric,
-A[i,j] = A[j,i], so our computers copy out only the coefficients on and below the diagonal: the
-upper half of the sheet does not exist. They are also positive definite. In the surveyors' terms,
-the sum of squares the adjustment minimises grows in every direction, whatever corrections are
-tried.</p>
-<p>Each week brings one set of coefficients and ${HALF_RHS} sets of observations.
-<code>symfactor</code> is run once, on <code>A</code>, and may leave in its lower half whatever it
-likes. <code>symsolve</code> is then run once for each <code>b</code>. It may read
-<code>A</code> but not alter it. There are no other sheets.</p>`,
-    given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 12), symmetric and positive
-definite (x&middot;Ax &gt; 0 for every x not all zero) and not nearly singular: with row and
-column i each divided by &radic;A[i,i], &Vert;A&Vert;&middot;&Vert;A<sup>&minus;1</sup>&Vert; is at most ${SPD_KMAX}
-(largest column sum of sizes, for both). It is stored as its lower
-half only; then ${HALF_RHS} columns <code>b</code> in turn. Every figure is zero or between
-10<sup>&minus;4</sup> and 10<sup>4</sup> in size.`,
-    ret: `for each <code>b</code>, <code>x</code> with A&middot;x = b (A as it was sent, both
-halves).`,
-    accept: `for every <code>b</code>, with the equations rescaled as above (row and column i of A,
-and b[i], divided by &radic;A[i,i]; so x[i] is multiplied by it), ${BALANCE}; and each week takes at most
-${HALF_CAP.toLocaleString('en-GB')} cycles.`,
-    note: `Library available: <code>lowersolve</code>, <code>backsolve</code>. Filed as
-<code>symfactor(A)</code> and <code>symsolve(A, b, x)</code>, for any table of this card's kind
-kept as its lower half.`,
+    body: `<p>Normal equations from the adjustment of a triangulation. They are symmetric, so our
+computers copy out only the entries on and below the diagonal. They are also positive definite: in
+the surveyors' terms, the sum of squares that the adjustment minimises grows in every
+direction.</p>
+<p>Each week brings one matrix and ${HALF_RHS} sets of observations (the vectors b).</p>`,
+    acceptedNote: `Filed in the library as <code>symfactor(A)</code> and
+<code>symsolve(A, b, x)</code>.`,
   }),
   hints: [
-    `<p>Wherever your old elimination reads A[i,j] above the diagonal, the same figure is
-waiting at A[j,i]. Step through <em>two by hand</em>: after the first round of elimination, is
-what remains still symmetric?</p>`,
-    `<p>It is: removing x[1] from a symmetric set leaves a symmetric set, so only the lower half
-of the remaining equations ever needs working. The upper triangle needed for working back up
-is the problem: its row k holds the same figures as column k of the working before that column
-was turned into multipliers. Keep one, and the other can be had from it.</p>`,
-    `<p>One tidy way to keep both at once: look for a lower triangle L with L&middot;Lᵀ = A. Write it
-out for two rows and match entries: L[1,1]&sup2; = A[1,1], L[2,1]&middot;L[1,1] = A[2,1],
-L[2,1]&sup2; + L[2,2]&sup2; = A[2,2]. Taken column by column, each entry of A gives one new entry of
-L, and for tables like these positive definiteness keeps every figure under a root positive.
-Then solve
-L&middot;y = b downwards and Lᵀ&middot;x = y upwards, reading Lᵀ[i,j] as L[j,i].</p>`,
+    `<p>If the machine stops with an index fault, your routine read an entry above the diagonal,
+which is not stored. A[j,i] holds the same number as A[i,j], so read that instead. Then step
+through <em>three by three</em> (A = [[4, 2, 2], [2, 5, 3], [2, 3, 6]]) and look at rows 2 and 3
+after x[1] has been eliminated: columns 2 and 3 of those rows hold [[4, 2], [2, 5]], which is
+symmetric again.</p>`,
+    `<p>Removing x[1] from a symmetric matrix always leaves a symmetric matrix, so elimination
+needs only the lower half. The difficulty is working back up, which needs the upper triangle U.
+Row k of U holds the same numbers that column k held below the diagonal just before you divided
+them by the pivot A[k,k] to make the multipliers (the pivot is the number you divide by). So each multiplier
+is an entry of U divided by a pivot: if you store one triangle in the right form, you can get
+both from it.</p>`,
+    `<p>Look for a lower triangular L with L&middot;Lᵀ = A, and store it over the lower half of A.
+Write it out for two rows and match entries: L[1,1]&sup2; = A[1,1], L[2,1]&middot;L[1,1] = A[2,1],
+L[2,1]&sup2; + L[2,2]&sup2; = A[2,2]. Work column by column. Each entry of A gives one new entry of
+L: a diagonal entry through a square root, and an entry below the diagonal through a division. For a
+positive definite matrix every number under a square root is positive. Then
+<code>symsolve</code> solves L&middot;y = b from the top down, and Lᵀ&middot;x = y from the bottom
+up, reading Lᵀ[i,j] as L[j,i]. y can be kept in x.</p>`,
   ],
+  notes: {
+    tips: [
+      {
+        id: 'upper-half', on: 'fault', kind: 'index',
+        html: `Only the lower half of A is stored, so A[i,j] with j &gt; i does not exist. If that is
+what stopped the machine, read A[j,i] instead: it holds the same number.`,
+      },
+    ],
+  },
   precision: P, features: ['vector'], library: ['lowersolve', 'backsolve'], dims: ['n'],
   routines: symParams('symfactor', 'symsolve'),
   tests(rng) {
     const decks = [
-      symDeck(rng, 'two by hand', [[4, 2], [2, 5]], { rhs: [[6, 7], [2, 1], [0, 3]] }),
-      symDeck(rng, 'three by hand', [[4, 2, 2], [2, 5, 3], [2, 3, 6]], { rhs: [[8, 10, 11], [1, 0, 0], [0, 0, 1]] }),
-      symDeck(rng, 'figures left on the sheet', [[9, 3, 0], [3, 5, 2], [0, 2, 2]], { x: [8, 8, 8] }),
-      symDeck(rng, 'small corner', [[0.0001, 0.01], [0.01, 2]]),
-      symDeck(rng, 'one station', [[2.5]]),
-      symDeck(rng, 'nothing observed', randSPD(rng, 5), { rhs: [[0, 0, 0, 0, 0], [1, 0, 0, 0, 0], [0, 0, 0, 0, 0]] }),
+      symDeck(rng, 'two by two', [[4, 2], [2, 5]], { rhs: [[6, 7], [2, 1], [0, 3]] }),
+      symDeck(rng, 'three by three', [[4, 2, 2], [2, 5, 3], [2, 3, 6]], { rhs: [[8, 10, 11], [1, 0, 0], [0, 0, 1]] }),
+      symDeck(rng, 'old numbers in x', [[9, 3, 0], [3, 5, 2], [0, 2, 2]], { x: [8, 8, 8] }),
+      symDeck(rng, 'tiny top-left entry', [[0.0001, 0.01], [0.01, 2]]),
+      symDeck(rng, 'one by one', [[2.5]]),
+      symDeck(rng, 'two zero vectors b', randSPD(rng, 5), { rhs: [[0, 0, 0, 0, 0], [1, 0, 0, 0, 0], [0, 0, 0, 0, 0]] }),
     ];
-    for (let k = 1; k <= 4; k++) decks.push(symDeck(rng, `net ${k}`, randSPD(rng, k === 1 ? 12 : rng.int(4, 12))));
+    for (let k = 1; k <= 4; k++) {
+      const n = k === 1 ? 12 : rng.int(4, 12);
+      decks.push(symDeck(rng, randomName(decks, n), randSPD(rng, n)));
+    }
     return decks.map((d) => ({ ...d, cycleCap: HALF_CAP }));
   },
   *driver(ctx, test) { return yield* factorThenSolve(ctx, test, 'symfactor', 'symsolve'); },
@@ -498,14 +585,14 @@ L&middot;y = b downwards and Lᵀ&middot;x = y upwards, reading Lᵀ[i,j] as L[j
         symfactor: `for k = 1 to n-1\n  for i = k+1 to n\n    A[i,k] = A[i,k] / A[k,k]\n    for j = k+1 to n\n      A[i,j] = A[i,j] - A[i,k] * A[k,j]\n`,
         symsolve: `lowersolve(A, b, x)\n`,
       },
-      expect: 'fail', failsOn: 'two by hand',
+      expect: 'fail', failsOn: 'two by two',
     },
     'multipliers too soon': {
       sources: {
         symfactor: `for k = 1 to n\n  A[k+1:n, k] = A[k+1:n, k] / A[k,k]\n  for j = k+1 to n\n    A[j:n, j] = A[j:n, j] - A[j,k] * A[j:n, k]\n`,
         symsolve: SRC.signsolve,
       },
-      expect: 'fail', failsOn: 'two by hand',
+      expect: 'fail', failsOn: 'two by two',
     },
     'pivots kept apart': { sources: { symfactor: SRC.signfactor, symsolve: SRC.signsolve }, expect: 'pass' },
     'relaxation': {
@@ -514,7 +601,7 @@ L&middot;y = b downwards and Lᵀ&middot;x = y upwards, reading Lᵀ[i,j] as L[j
         symfactor: '',
         symsolve: `x = 0\nfor t = 1 to 40\n  for i = 1 to n\n    s = b[i] - dot(A[i, 1:i-1], x[1:i-1]) - dot(A[i+1:n, i], x[i+1:n])\n    x[i] = s / A[i,i]\n`,
       },
-      expect: 'fail', failsOn: 'net 1',
+      expect: 'fail', failsOn: 'random, n = 12',
     },
   },
 };
@@ -524,51 +611,75 @@ L&middot;y = b downwards and Lᵀ&middot;x = y upwards, reading Lᵀ[i,j] as L[j
 export const noRoots = {
   id: 'no-roots', chapter: 2, order: 4, title: 'NO ROOTS', optional: true,
   brief: card({
+    ret: `Two routines. <code>signfactor(A)</code> runs once; then, for each of ${HALF_RHS} vectors
+<code>b</code>, <code>signsolve(A, b, x)</code> returns <code>x</code>, the solution of A&middot;x = b,
+where A is the full symmetric matrix as sent (both halves). Diagonal entries may be negative.`,
+    budget: `At most ${HALF_CAP.toLocaleString('en-GB')} cycles per deck, for
+<code>signfactor</code> once and <code>signsolve</code> ${HALF_RHS} times.`,
+    given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 8), symmetric (A[i,j] = A[j,i]).
+Only the lower half is stored, as in HALF: an entry A[i,j] with j &gt; i does not exist. Each A[i,i]
+is nonzero and may be positive or negative, and |A[i,i]| is at least ${DOM} times the sum of the
+other |A[i,j]| in row i. Every number is zero or between 10<sup>&minus;4</sup> and 10<sup>4</sup> in
+size. <code>signfactor</code> may leave anything it likes in the lower half of A.
+<code>signsolve</code> may read A but not change it. <code>x</code> is not cleared before
+<code>signsolve</code> runs and may hold numbers from an earlier deck.`,
+    accept: `for every <code>b</code>: ${BALANCE}.`,
+    acceptPlain: `For every <code>b</code>, put <code>x</code> into each equation: the two sides must
+agree to within ${TOL * 100} % of that equation's size, which is the sum of its |A[i,j]| times the
+largest |x[j]|, plus |b[i]|.`,
+    note: `You may call <code>symfactor</code>, <code>symsolve</code>, <code>lowersolve</code> and
+<code>backsolve</code>. Once accepted, these routines are filed in the library as
+<code>signfactor(A)</code> and <code>signsolve(A, b, x)</code>.`,
     from: 'Post Office Research Station, radio laboratory',
     body: `<p>Node equations for filter networks of coils and condensers, worked at a single
-frequency. They are symmetric, and we send only the lower half as before. But a coil and a
-condenser pull in opposite directions, so a diagonal coefficient may be of either sign. Each one
-is nevertheless larger than the rest of its row put together.</p>
-<p>The arrangement is the Survey's: <code>signfactor</code> once, then
-<code>signsolve</code> for each of ${HALF_RHS} columns <code>b</code>.</p>`,
-    given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 8), symmetric, with
-A[i,i] not zero and |A[i,i]| at least ${DOM} times the sum of the other |A[i,j]| in row i, stored as its lower half only; then
-${HALF_RHS} columns <code>b</code> in turn. Every figure is zero or between 10<sup>&minus;4</sup>
-and 10<sup>4</sup> in size.`,
-    ret: `for each <code>b</code>, <code>x</code> with A&middot;x = b (A as it was sent, both
-halves).`,
-    accept: `for every <code>b</code>, ${BALANCE}; and each set takes at most
-${HALF_CAP.toLocaleString('en-GB')} cycles.`,
-    note: `Library available: <code>symfactor</code>, <code>symsolve</code>, <code>lowersolve</code>,
-<code>backsolve</code>. Filed as <code>signfactor(A)</code> and <code>signsolve(A, b, x)</code>.`,
+frequency. They are symmetric, and we send only the lower half, as the Survey did in HALF. A coil
+and a condenser pull in opposite directions, so a diagonal entry may be negative. Each diagonal
+entry is still larger in size than the rest of its row put together.</p>`,
+    acceptedNote: `Filed in the library as <code>signfactor(A)</code> and
+<code>signsolve(A, b, x)</code>.`,
   }),
   hints: [
-    `<p>If the machine stopped on a square root, look at the figure it was given, and at the
-diagonal of <em>a negative corner</em>.</p>`,
-    `<p>A negative pivot has no square root, but elimination does not need one: it only ever
-divides by the pivot. The root was a way of sharing each pivot equally between the triangle and
-its mirror image. Keep the pivot whole instead, in a place of its own.</p>`,
-    `<p>Eliminate as in HALF, working only the lower half, but store the multipliers
-A[j,k]/A[k,k] below the diagonal and leave each pivot on the diagonal. Then A = L&middot;D&middot;Lᵀ
-with L unit lower triangular and D the diagonal of pivots. Note that each update needs the column
-<em>before</em> it is divided. To solve, go down through L, divide by the pivots, and come back
-up through Lᵀ. With every diagonal at least ${DOM} times the rest of its row, each pivot stays
-well clear of zero, whatever its sign, rounding included.</p>`,
+    `<p>With HALF's <code>symfactor</code>, the deck <em>first diagonal negative</em>
+(A = [[&minus;4, 1], [1, 3]]) stops with <em>square root of a negative</em> on the first pivot,
+&minus;4. Look at the diagonal of A in memory.</p>`,
+    `<p>Elimination only ever divides by a pivot. It never needs the pivot's square root. HALF's
+square root split each pivot into two equal factors, one for L and one for Lᵀ, but a negative pivot
+has no square root. So keep each pivot whole on the diagonal, and store the multipliers
+below it.</p>`,
+    `<p>Eliminate as in HALF, using only the lower half. For each k, and each row j below it, the
+multiplier is A[j,k] / A[k,k]. Subtract the multiplier times A[j:n, k] from A[j:n, j] first, and
+only then replace A[j,k] by the multiplier, because the update needs the entry before it is
+divided. Leave each pivot on the diagonal. This gives A = L&middot;D&middot;Lᵀ, where L has 1s on its
+diagonal and the multipliers below it, and D is the diagonal of pivots. To solve, go down through L,
+divide by the pivots, then come back up through Lᵀ. Because each |A[i,i]| is at least ${DOM} times
+the rest of its row, no pivot comes close to zero, whatever its sign, even with rounding.</p>`,
   ],
+  notes: {
+    tips: [
+      {
+        id: 'negative-root', on: 'fault', kind: 'sqrt-negative',
+        html: `Some diagonal entries in this job are negative, so a pivot can be negative, and the
+square root of a negative number stops the machine.`,
+      },
+    ],
+  },
   precision: P, features: ['vector'], library: ['symfactor', 'symsolve', 'lowersolve', 'backsolve'], dims: ['n'],
   routines: symParams('signfactor', 'signsolve'),
   tests(rng) {
     const decks = [
-      symDeck(rng, 'all positive', [[4, 1, -1], [1, 3, 1], [-1, 1, 5]], { rhs: [[4, 5, 5], [1, 0, 0], [0, 2, 0]] }),
-      symDeck(rng, 'a negative corner', [[-4, 1], [1, 3]], { rhs: [[-3, 4], [1, 0], [0, 1]] }),
-      symDeck(rng, 'negative later', [[4, 1, 1], [1, -5, 2], [1, 2, 6]], { rhs: [[6, -2, 9], [0, 1, 0], [3, 3, 3]] }),
-      symDeck(rng, 'all negative', [[-4, 1, 0], [1, -3, 1], [0, 1, -2]]),
-      symDeck(rng, 'figures left on the sheet', [[3, 1], [1, -2]], { x: [5, 5] }),
-      symDeck(rng, 'one heavy line', heavyStar([1, -1, 1, -1, -1])),
-      symDeck(rng, 'two close lines', [[1.11, 1], [1, 1.11]], { rhs: [[1, 0], [0, 1], [1, -1]] }),
-      symDeck(rng, 'a slow chain', [[1.11, 1, 0], [1, -11.01, 9], [0, 9, 9.91]], { rhs: [[0, 5, 3], [1, 0, 0], [0, 0, 1]] }),
+      symDeck(rng, 'all diagonals positive', [[4, 1, -1], [1, 3, 1], [-1, 1, 5]], { rhs: [[4, 5, 5], [1, 0, 0], [0, 2, 0]] }),
+      symDeck(rng, 'first diagonal negative', [[-4, 1], [1, 3]], { rhs: [[-3, 4], [1, 0], [0, 1]] }),
+      symDeck(rng, 'second diagonal negative', [[4, 1, 1], [1, -5, 2], [1, 2, 6]], { rhs: [[6, -2, 9], [0, 1, 0], [3, 3, 3]] }),
+      symDeck(rng, 'all diagonals negative', [[-4, 1, 0], [1, -3, 1], [0, 1, -2]]),
+      symDeck(rng, 'old numbers in x', [[3, 1], [1, -2]], { x: [5, 5] }),
+      symDeck(rng, 'one large off-diagonal', heavyStar([1, -1, 1, -1, -1])),
+      symDeck(rng, 'narrow margin, 2 by 2', [[1.11, 1], [1, 1.11]], { rhs: [[1, 0], [0, 1], [1, -1]] }),
+      symDeck(rng, 'narrow margin, 3 by 3', [[1.11, 1, 0], [1, -11.01, 9], [0, 9, 9.91]], { rhs: [[0, 5, 3], [1, 0, 0], [0, 0, 1]] }),
     ];
-    for (let k = 1; k <= 4; k++) decks.push(symDeck(rng, `filter ${k}`, randSymDominant(rng, k === 1 ? 8 : rng.int(4, 8))));
+    for (let k = 1; k <= 4; k++) {
+      const n = k === 1 ? 8 : rng.int(4, 8);
+      decks.push(symDeck(rng, randomName(decks, n), randSymDominant(rng, n)));
+    }
     return decks.map((d) => ({ ...d, cycleCap: HALF_CAP }));
   },
   *driver(ctx, test) { return yield* factorThenSolve(ctx, test, 'signfactor', 'signsolve'); },
@@ -576,10 +687,10 @@ well clear of zero, whatever its sign, rounding included.</p>`,
   par: { cycles: 2684, size: 9, error: 0.014 },
   solutions: {
     intended: { sources: { signfactor: SRC.signfactor, signsolve: SRC.signsolve }, expect: 'pass' },
-    naive: { sources: { signfactor: 'symfactor(A)\n', signsolve: 'symsolve(A, b, x)\n' }, expect: 'fail', failsOn: 'a negative corner' },
+    naive: { sources: { signfactor: 'symfactor(A)\n', signsolve: 'symsolve(A, b, x)\n' }, expect: 'fail', failsOn: 'first diagonal negative' },
     'roots of the sizes': {
       sources: { signfactor: SRC.symfactor.replace('sqrt(A[k,k])', 'sqrt(abs(A[k,k]))'), signsolve: SRC.symsolve },
-      expect: 'fail', failsOn: 'a negative corner',
+      expect: 'fail', failsOn: 'first diagonal negative',
     },
   },
 };
@@ -591,38 +702,59 @@ const PER_FIGURE = 12;
 export const inverse = {
   id: 'inverse', chapter: 2, order: 5, title: 'INVERSE',
   brief: card({
+    ret: `<code>X</code>, the inverse of A (A&middot;X = I): column j of X is the solution of
+A&middot;x = e<sub>j</sub>, where e<sub>j</sub> is 1 in place j and 0 elsewhere.`,
+    budget: `At most ${PER_FIGURE} cycles per entry of X: ${PER_FIGURE}&middot;n&sup2; cycles per deck
+(19,200 for n = 40).`,
+    given: `<code>A</code>, the same kind of matrix as in BAND: <code>n</code> by <code>n</code>
+(n &le; 40), with A[i,j] = 0 whenever i and j differ by more than 1. Each A[i,i] is nonzero, and
+|A[i,i]| is at least ${DOM} times the sum of the other |A[i,j]| in row i. Every number is zero or
+between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size. You may write over <code>A</code>.
+<code>X</code>, <code>n</code> by <code>n</code>, is not cleared and may hold numbers from an
+earlier deck. <code>p</code> (<code>n</code> integers), <code>e</code> and <code>w</code>
+(<code>n</code> numbers each) are scratch vectors for your own use.`,
+    accept: `for every column j of X, with x = column j and b = e<sub>j</sub>: ${BALANCE}.`,
+    acceptPlain: `Each column of <code>X</code> is checked as a solution of its own equations
+A&middot;x = e<sub>j</sub>: the two sides of each equation must agree to within ${TOL * 100} % of
+that equation's size.`,
+    note: `You may call <code>bandsolve</code>, <code>factor</code>, <code>solve</code>,
+<code>lowersolve</code> and <code>backsolve</code>. Once accepted, this routine is filed in the
+library as <code>invert(A, X, p, e, w)</code>.`,
     from: 'Bridge Office, continuous girders',
-    body: `<p>The viaduct again, and this time the drawing office wants a table of influence
-figures: for every support j, the moments at all the supports when a unit load stands over
-support j alone and nothing else is loaded. Column j of the table <code>X</code> is that answer.
-In other words, <code>X</code> is the inverse of <code>A</code>.</p>
-<p>The Office will pay ${PER_FIGURE} cycles for each figure in the table. You may write over
-<code>A</code>; <code>p</code>, <code>e</code> and <code>w</code> are spare.</p>`,
-    given: `<code>A</code>, as for BAND: <code>n</code> by <code>n</code> (n &le; 40), at most
-three coefficients not zero in each row (on and next to the diagonal), A[i,i] not zero and |A[i,i]| at least ${DOM}
-times the sum of the other |A[i,j]| in row i, every figure zero or between 10<sup>&minus;3</sup> and
-10<sup>3</sup> in size. <code>X</code>, <code>n</code> by <code>n</code>, which may still hold last
-year's table.`,
-    ret: `<code>X</code> with A&middot;X = I: column j of X solves A&middot;x = e<sub>j</sub>, where
-e<sub>j</sub> is 1 in place j and 0 elsewhere.`,
-    accept: `for every column j, with x the column: ${BALANCE.replace('every equation', 'every equation of A&middot;x = e<sub>j</sub>')}; and the deck takes at most ${PER_FIGURE}&middot;n&sup2;
-cycles.`,
-    note: `Library available: <code>bandsolve</code>, <code>factor</code>, <code>solve</code>,
-<code>lowersolve</code>, <code>backsolve</code>. Filed as <code>invert(A, X, p, e, w)</code>.`,
+    body: `<p>The viaduct from BAND again. This time the drawing office wants a table of influence
+numbers: for each support j, the moments at every support when a unit load stands over support j
+alone. Column j of <code>X</code> is that answer, so <code>X</code> is the inverse of
+<code>A</code>.</p>
+<p>The Office will pay ${PER_FIGURE} cycles for each entry in the table.</p>`,
+    acceptedNote: `Filed in the library as <code>invert(A, X, p, e, w)</code>.`,
   }),
   hints: [
-    `<p>If the first column came out right and the second did not, look at what the first solve
-left in <code>A</code>.</p>`,
-    `<p>Every column is the same set of equations with a different right-hand side. That was
-the Gas Board's standing order: do the elimination once, keep what it found where the noughts
-were, and repeat only <code>b</code>'s share for each column. Here the elimination is the Bridge
-Office's short one, so keep it short.</p>`,
-    `<p>Go down the rows once, storing the multiplier in A[i,i&minus;1] and updating A[i,i]. Then,
-for each j: set e to e<sub>j</sub>; carry it down through the stored multipliers (nothing happens
-above place j, where it is all noughts); work back up as in BAND, writing into column j of X.
-When it passes, look at <code>X</code> on <em>forty supports</em>: fewer than a hundred and twenty
-coefficients went in, and sixteen hundred figures came out, not one of them nought.</p>`,
+    `<p>Run <em>two supports</em> (A = [[2, 1], [1, 2]]). If column 1 of X is right and column 2
+is wrong, look at A in memory after the first column is done: the first solve has written over
+it.</p>`,
+    `<p>Every column of X solves equations with the same A and a different right-hand side. So
+eliminate once, keep the multipliers in the entries that elimination sets to zero
+(A[i,i&minus;1]), and for each column repeat only the work on the right-hand side. This is what
+<code>factor</code> and <code>solve</code> did in STANDING ORDER. Calling them here goes over the
+limit on <em>random, n = 40</em>, because they work on A as a full matrix. Use BAND's short
+elimination instead.</p>`,
+    `<p>Go down the rows once: for i = 2 to n, store m = A[i,i&minus;1] / A[i&minus;1,i&minus;1] in
+A[i,i&minus;1] and subtract m&middot;A[i&minus;1,i] from A[i,i]. Then, for each column j: set e to
+e<sub>j</sub>; for i = j+1 to n, set e[i] = &minus;A[i,i&minus;1]&middot;e[i&minus;1] (above place j,
+e stays zero, so start at j+1). Then work back up into column j of X: X[n,j] = e[n] / A[n,n], and
+for i = n&minus;1 down to 1, X[i,j] = (e[i] &minus; A[i,i+1]&middot;X[i+1,j]) / A[i,i]. When it
+passes, look at X on <em>random, n = 40</em>: A had 118 nonzero entries, and X has 1,600, none of
+them zero.</p>`,
   ],
+  notes: {
+    tips: [
+      {
+        id: 'bandsolve-overwrites', on: 'checked', failedDeck: 'two supports', source: 'bandsolve',
+        html: `<code>bandsolve</code> may write over A as it works. After the first column, A no
+longer holds the matrix you were given.`,
+      },
+    ],
+  },
   precision: P, features: ['vector'], library: ['bandsolve', 'factor', 'solve', 'lowersolve', 'backsolve'], dims: ['n'],
   routines: [{
     name: 'invert',
@@ -634,15 +766,15 @@ coefficients went in, and sixteen hundred figures came out, not one of them noug
     const old = (n) => Array.from({ length: n }, () => randVec(rng, n, -9.999, 9.999));
     const decks = [
       deck('two supports', [[2, 1], [1, 2]]),
-      deck('three supports', [[4, 1, 0], [1, 4, 1], [0, 1, 4]], { X: old(3) }),
-      deck('forty supports', randTridiag(rng, 40, { zeroChance: 0 }), { X: old(40) }),
-      deck('a hinge', [[2, 1, 0, 0], [1, 3, 0, 0], [0, 0, 2, -1], [0, 0, 1, 3]]),
+      deck('old numbers in X', [[4, 1, 0], [1, 4, 1], [0, 1, 4]], { X: old(3) }),
+      deck('random, n = 40', randTridiag(rng, 40, { zeroChance: 0 }), { X: old(40) }),
+      deck('a zero off the diagonal', [[2, 1, 0, 0], [1, 3, 0, 0], [0, 0, 2, -1], [0, 0, 1, 3]]),
       deck('one support', [[0.25]]),
-      deck('fine and coarse', randTridiag(rng, 10, { scaled: true })),
-      deck('a long fall', longFall(40)),
-      deck('a slow fall', Array.from({ length: 40 }, (_, i) => Array.from({ length: 40 }, (_, j) => (i === j ? 1.1 : i === j + 1 ? 1 : 0)))),
+      deck('rows of mixed scale', randTridiag(rng, 10, { scaled: true })),
+      deck('tiny off-diagonals', longFall(40)),
+      deck('diagonal 1.1, below 1', Array.from({ length: 40 }, (_, i) => Array.from({ length: 40 }, (_, j) => (i === j ? 1.1 : i === j + 1 ? 1 : 0)))),
     ];
-    for (let k = 1; k <= 2; k++) { const n = rng.int(10, 30); decks.push(deck(`viaduct ${k}`, randTridiag(rng, n))); }
+    for (let k = 1; k <= 2; k++) { const n = rng.int(10, 30); decks.push(deck(randomName(decks, n), randTridiag(rng, n))); }
     return decks;
   },
   check(test, mem, info) {
@@ -653,7 +785,7 @@ coefficients went in, and sixteen hundred figures came out, not one of them noug
       const e = Array.from({ length: n }, (_, i) => (i === j ? 1 : 0));
       worst = Math.max(worst, rowScaledError(A, x, e));
     }
-    return verdict(worst, TOL, `${LABEL}, any column`);
+    return verdict(worst, TOL, `${LABEL}, over every column of X`);
   },
   par: { cycles: 35020, size: 11, error: 0.015 },
   solutions: {
@@ -664,7 +796,7 @@ coefficients went in, and sixteen hundred figures came out, not one of them noug
     },
     'full table, factored once': {
       sources: { invert: `factor(A, p)\nfor j = 1 to n\n  e = 0\n  e[j] = 1\n  solve(A, p, e, X[:, j], w)\n` },
-      expect: 'fail', failsOn: 'forty supports',
+      expect: 'fail', failsOn: 'random, n = 40',
     },
     'every column from the top': {
       sources: { invert: SRC.invert.replace('for i = j+1 to n\n    e[i] = -A[i,i-1] * e[i-1]', 'for i = 2 to n\n    e[i] = e[i] - A[i,i-1] * e[i-1]') },
@@ -672,7 +804,7 @@ coefficients went in, and sixteen hundred figures came out, not one of them noug
     },
     'only the band': {
       sources: { invert: SRC.invert.replace('  for i = n-1 downto 1\n    X[i,j]', '  for i = n-1 downto max(1, j-1)\n    X[i,j]') },
-      expect: 'fail', failsOn: 'three supports',
+      expect: 'fail', failsOn: 'old numbers in X',
     },
   },
 };

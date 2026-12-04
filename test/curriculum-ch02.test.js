@@ -68,13 +68,13 @@ test('HALF: symsolve can be called again and again on one factorisation, leaving
 
 test('NO ROOTS: the HALF routine that passes its own job faults on a negative pivot', () => {
   const r = runJob(jobById['no-roots'], jobById['no-roots'].solutions.naive.sources, { library: referenceLibrary });
-  const d = r.decks.find((x) => x.name === 'a negative corner');
+  const d = r.decks.find((x) => x.name === 'first diagonal negative');
   assert.equal(d.fault?.kind, 'sqrt-negative');
-  assert.equal(r.decks[0].ok, true, 'the first deck (all positive) should pass with the HALF routines');
+  assert.equal(r.decks[0].ok, true, 'the first deck (all diagonals positive) should pass with the HALF routines');
 });
 
 test('BAND, ARROW: the obvious one-line call passes the first decks and runs out of time on forty', () => {
-  for (const [id, big] of [['band', 'forty supports'], ['arrow', 'forty lines']]) {
+  for (const [id, big] of [['band', 'random, n = 40'], ['arrow', 'random, n = 40']]) {
     const job = jobById[id];
     const r = runJob(job, job.solutions.naive.sources, { library: referenceLibrary });
     assert.ok(r.decks.slice(0, 3).every((d) => d.ok), `${id}: first decks`);
@@ -85,7 +85,7 @@ test('BAND, ARROW: the obvious one-line call passes the first decks and runs out
 test('INVERSE: the memo is right that the table of a band is full', () => {
   const job = jobById.inverse;
   const s = new JobSession(job, job.solutions.intended.sources, { library: referenceLibrary });
-  const i = s.decks.findIndex((d) => d.name === 'forty supports');
+  const i = s.decks.findIndex((d) => d.name === 'random, n = 40');
   const run = s.startDeck(i, { tracing: false });
   run.run();
   const X = run.snapshot().X;
