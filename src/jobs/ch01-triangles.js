@@ -229,6 +229,104 @@ gsolve(A, b, x)
 `,
 };
 
+// The Bureau's sealed stand-ins (job.reference): correct, but plainer and slower than SRC.
+export const BUREAU = {
+  backsolve: `# Bureau standard routine: tests each entry for zero, sums the known terms, then takes them from b
+for i = n downto 1
+  s = 0
+  for j = i+1 to n
+    if U[i,j] != 0
+      s = s + U[i,j] * x[j]
+  x[i] = (b[i] - s) / U[i,i]
+`,
+  lowersolve: `# Bureau standard routine: tests every entry for zero before multiplying
+for i = 1 to n
+  s = b[i]
+  for j = 1 to i-1
+    if L[i,j] != 0
+      s = s - L[i,j] * x[j]
+  x[i] = s
+`,
+  eliminate: `# Bureau standard routine: divides by the pivot afresh for every entry
+for k = 1 to n-1
+  for i = k+1 to n
+    for j = k+1 to n
+      A[i,j] = A[i,j] - A[i,k] / A[k,k] * A[k,j]
+    b[i] = b[i] - A[i,k] / A[k,k] * b[k]
+backsolve(A, b, x)
+`,
+  zsolve: `# Bureau standard routine: takes the first nonzero pivot and divides by it afresh for every entry
+for k = 1 to n-1
+  q = k
+  while A[q,k] == 0
+    q = q + 1
+  if q != k
+    for j = k to n
+      swap A[k,j], A[q,j]
+    swap b[k], b[q]
+  for i = k+1 to n
+    for j = k+1 to n
+      A[i,j] = A[i,j] - A[i,k] / A[k,k] * A[k,j]
+    b[i] = b[i] - A[i,k] / A[k,k] * b[k]
+backsolve(A, b, x)
+`,
+  gsolve: `# Bureau standard routine: compares sizes by their squares and divides by the pivot afresh for every entry
+for k = 1 to n-1
+  q = k
+  for i = k+1 to n
+    if A[i,k] * A[i,k] > A[q,k] * A[q,k]
+      q = i
+  if q != k
+    for j = k to n
+      swap A[k,j], A[q,j]
+    swap b[k], b[q]
+  for i = k+1 to n
+    for j = k+1 to n
+      A[i,j] = A[i,j] - A[i,k] / A[k,k] * A[k,j]
+    b[i] = b[i] - A[i,k] / A[k,k] * b[k]
+backsolve(A, b, x)
+`,
+  factor: `# Bureau standard routine: tests each multiplier for zero before working its row
+for k = 1 to n
+  p[k] = k
+for k = 1 to n-1
+  q = k
+  for i = k+1 to n
+    if abs(A[i,k]) > abs(A[q,k])
+      q = i
+  if q != k
+    for j = 1 to n
+      swap A[k,j], A[q,j]
+    swap p[k], p[q]
+  for i = k+1 to n
+    if A[i,k] != 0
+      A[i,k] = A[i,k] / A[k,k]
+      for j = k+1 to n
+        A[i,j] = A[i,j] - A[i,k] * A[k,j]
+`,
+  solve: `# Bureau standard routine: puts b in pivot order, then calls the two triangle routines
+for i = 1 to n
+  x[i] = b[p[i]]
+lowersolve(A, x, w)
+backsolve(A, w, x)
+`,
+  ssolve: `# Bureau standard routine: scales each row by a power of ten, found by counting places, then calls gsolve
+for i = 1 to n
+  big = abs(b[i])
+  for j = 1 to n
+    big = max(big, abs(A[i,j]))
+  f = 1
+  while f < big
+    f = f * 10
+  while f > 10 * big
+    f = f / 10
+  for j = 1 to n
+    A[i,j] = A[i,j] / f
+  b[i] = b[i] / f
+gsolve(A, b, x)
+`,
+};
+
 // ----------------------------------------------------------------------------- 1.1 TRIANGLE
 
 export const triangle = {
@@ -296,6 +394,7 @@ j &ge; i. Every index runs from 1 to n.` },
   check(test, mem, info) { return verdict(rowError(upperOf(info.loaded.U), mem.x, info.loaded.b), TOL, LABEL, '', { percent: true }); },
   limits: { cyclesPerTest: 1e4 },
   par: { cycles: 272, size: 5, error: 0.06 },
+  reference: { backsolve: BUREAU.backsolve },
   solutions: {
     intended: { sources: { backsolve: SRC.backsolve }, expect: 'pass' },
     'top down': {
@@ -376,6 +475,7 @@ total) before adding to it.` },
   check(test, mem, info) { return verdict(rowError(unitLowerOf(info.loaded.L), mem.x, info.loaded.b), TOL, LABEL, '', { percent: true }); },
   limits: { cyclesPerTest: 1e4 },
   par: { cycles: 112, size: 5, error: 0.098 },
+  reference: { lowersolve: BUREAU.lowersolve },
   solutions: {
     intended: { sources: { lowersolve: SRC.lowersolve }, expect: 'pass' },
     'divides by the diagonal': {
@@ -451,6 +551,7 @@ You may change <code>A</code> and <code>b</code> here (they are <code>inout</cod
   check: solveCheck,
   limits: { cyclesPerTest: 2e4 },
   par: { cycles: 568, size: 7, error: 0.099 },
+  reference: { eliminate: BUREAU.eliminate },
   solutions: {
     intended: { sources: { eliminate: SRC.eliminate }, expect: 'pass' },
     'forgets b': {
@@ -525,6 +626,7 @@ colon. <code>else</code> takes only a block. Comparisons are <code>== != &lt; &l
   check: solveCheck,
   limits: { cyclesPerTest: 2e4 },
   par: { cycles: 975, size: 14, error: 0.172 },
+  reference: { zsolve: BUREAU.zsolve },
   solutions: {
     intended: { sources: { zsolve: SRC.zsolve }, expect: 'pass' },
     naive: { sources: { zsolve: SRC.eliminate }, expect: 'fail', failsOn: 'zero in the corner' },
@@ -606,6 +708,7 @@ than 1 in size.</p>`,
   check: solveCheck,
   limits: { cyclesPerTest: 3e4 },
   par: { cycles: 1410, size: 15, error: 0.16 },
+  reference: { gsolve: BUREAU.gsolve },
   solutions: {
     intended: { sources: { gsolve: SRC.gsolve }, expect: 'pass' },
     naive: { sources: { gsolve: SRC.zsolve }, expect: 'fail', failsOn: 'tiny corner' },
@@ -722,6 +825,7 @@ work that depends on b.` },
   },
   limits: { cyclesPerTest: WEEK },
   par: { cycles: 3116, size: 19, error: 0.237 },
+  reference: { factor: BUREAU.factor, solve: BUREAU.solve },
   solutions: {
     intended: { sources: { factor: SRC.factor, solve: SRC.solve }, expect: 'pass' },
     'keeps only the triangle': {
@@ -804,6 +908,7 @@ row.</p>`,
   check: solveCheck,
   limits: { cyclesPerTest: 3e4 },
   par: { cycles: 1271, size: 8, error: 0.096 },
+  reference: { ssolve: BUREAU.ssolve },
   solutions: {
     intended: { sources: { ssolve: SRC.ssolve }, expect: 'pass' },
     naive: { sources: { ssolve: 'gsolve(A, b, x)\n' }, expect: 'fail', failsOn: 'different units' },

@@ -262,6 +262,20 @@ t = acc               # rounded to 4 digits once, here`,
   },
   limits: { cyclesPerTest: 1e4 },
   par: { cycles: 424, size: 3, error: 0.138 },
+  reference: {
+    residual: `# Bureau standard routine: works every row twice, once from each end, as a check on the machine
+for i = 1 to m
+  acc = b[i] - dot(A[i, :], x)
+  r[i] = acc
+  acc = b[i]
+  for j = n downto 1
+    acc = acc - A[i,j] * x[j]
+  t = acc
+  # if the two workings disagree, the second stands
+  if t != r[i]
+    r[i] = t
+`,
+  },
   solutions: {
     intended: { sources: { residual: SRC.residual }, expect: 'pass' },
     naive: { sources: { residual: `for i = 1 to m\n  r[i] = b[i] - dot(A[i, :], x)\n` }, expect: 'fail', failsOn: 'nearly balanced' },
@@ -391,6 +405,27 @@ for a second test after an <code>if</code>.`,
   },
   limits: { cyclesPerTest: 2e4 },
   par: { cycles: 2284, size: 17, error: 0.336 },
+  reference: {
+    refine: `# Bureau standard routine: always makes four corrections, needed or not
+for i = 1 to n
+  F[i, :] = A[i, :]
+factor(F, p)
+solve(F, p, b, x, w)
+for t = 1 to 4
+  residual(A, x, b, r)
+  s = 0
+  for i = 1 to n
+    s = max(s, abs(r[i]))
+  if s == 0
+    break
+  for i = 1 to n
+    r[i] = r[i] / s
+    if abs(r[i]) < 1e-6
+      r[i] = 0
+  solve(F, p, r, d, w)
+  x = x + s * d
+`,
+  },
   solutions: {
     intended: { sources: { refine: SRC.refine }, expect: 'pass' },
     naive: { sources: { refine: `for i = 1 to n\n  F[i, :] = A[i, :]\nfactor(F, p)\nsolve(F, p, b, x, w)\n` }, expect: 'fail', failsOn: 'sensitive, 2 by 2' },
@@ -561,6 +596,61 @@ each column of A<sup>&minus;1</sup>.`,
     return verdict(Math.abs(Math.log10(mem.kappa / k)), Math.log10(SUS_FACTOR), `log10 of the factor between kappa and the exact κ (a factor of ${SUS_FACTOR} is ${Math.log10(SUS_FACTOR).toFixed(2)})`);
   },
   par: { cycles: 25710, size: 49, error: 0.101 },
+  reference: {
+    suspect: `# Bureau standard routine: divides through by the pivot term by term in the solve with U
+anorm = 0
+for j = 1 to n
+  s = 0
+  for i = 1 to n
+    s = s + abs(A[i,j])
+  anorm = max(anorm, s)
+x = 1 / n
+est = 0
+last = 0
+for it = 1 to 6
+  if it == 6
+    last = 1
+  if last == 1
+    s = 1
+    for i = 1 to n
+      x[i] = s * (1 + (i - 1) / max(1, n - 1))
+      s = -s
+  for i = 1 to n
+    w[i] = x[p[i]]
+  for i = 1 to n
+    w[i] = w[i] - dot(F[i, 1:i-1], w[1:i-1])
+  for i = n downto 1
+    y[i] = w[i] / F[i,i] - dot(F[i, i+1:n] / F[i,i], y[i+1:n])
+  t = 0
+  for i = 1 to n
+    t = t + abs(y[i])
+  if last == 1
+    est = max(est, 2 * t / (3 * n))
+    break
+  if it > 1 and t <= est
+    last = 1
+  else
+    est = t
+    for i = 1 to n
+      w[i] = sign(y[i])
+    for i = 1 to n
+      w[i] = (w[i] - dot(F[1:i-1, i], w[1:i-1])) / F[i,i]
+    for i = n downto 1
+      w[i] = w[i] - dot(F[i+1:n, i], w[i+1:n])
+    for i = 1 to n
+      z[p[i]] = w[i]
+    j = 1
+    for i = 2 to n
+      if abs(z[i]) > abs(z[j])
+        j = i
+    if abs(z[j]) <= dot(z, x)
+      last = 1
+    else
+      x = 0
+      x[j] = 1
+kappa = anorm * est
+`,
+  },
   solutions: {
     intended: { sources: { suspect: SRC.suspect }, expect: 'pass' },
     'every column': {

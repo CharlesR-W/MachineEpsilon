@@ -267,6 +267,39 @@ round.` },
   check: rankOneCheck,
   limits: { cyclesPerTest: 3e5 },
   par: { cycles: 102453, size: 23, error: 0.18 },
+  reference: {
+    rankone: `# Bureau standard routine: checks |u| and works sigma out afresh as u·(A·v) every round; stops late
+big = 0
+q = 1
+for j = 1 to n
+  t = dot(A[:, j], A[:, j])
+  if t > big
+    big = t
+    q = j
+u = A[:, q] / sqrt(big)
+sigma = 0
+for round = 1 to 1000
+  d = 0
+  for j = 1 to n
+    t = dot(A[:, j], u)
+    d = d + (t - sigma * v[j]) * (t - sigma * v[j])
+    v[j] = t
+  sigma = sqrt(dot(v, v))
+  v = v / sigma
+  for i = 1 to m
+    u[i] = dot(A[i, :], v)
+  sigma = sqrt(dot(u, u))
+  u = u / sigma
+  t = sqrt(dot(u, u))
+  if abs(t - 1) > 0.0000005
+    u = u / t
+  sigma = 0
+  for i = 1 to m
+    sigma = sigma + u[i] * dot(A[i, :], v)
+  if d <= 1e-11 * sigma * sigma
+    return
+`,
+  },
   solutions: {
     intended: { sources: { rankone: SRC.rankone }, expect: 'pass' },
     naive: {
@@ -399,6 +432,21 @@ one at a time like this is called deflation.)</p>`,
   check: rankKCheck,
   limits: { cyclesPerTest: 1e6 },
   par: { cycles: 179409, size: 10, error: 0.252 },
+  reference: {
+    rankk: `# Bureau standard routine: sets each new layer at right angles to the earlier ones twice over
+for j = 1 to k
+  rankone(A, U[:, j], V[:, j], s)
+  for pass = 1 to 2
+    for i = 1 to j-1
+      U[:, j] = U[:, j] - dot(U[:, i], U[:, j]) * U[:, i]
+      V[:, j] = V[:, j] - dot(V[:, i], V[:, j]) * V[:, i]
+    U[:, j] = U[:, j] / sqrt(dot(U[:, j], U[:, j]))
+    V[:, j] = V[:, j] / sqrt(dot(V[:, j], V[:, j]))
+  S[j] = s
+  for i = 1 to m
+    A[i, :] = A[i, :] - (s * U[i, j]) * V[:, j]
+`,
+  },
   solutions: {
     intended: { sources: { rankk: SRC.rankk }, expect: 'pass' },
     naive: {

@@ -316,6 +316,18 @@ budget allows about 250 rounds.`),
   check: fieldCheck(RELAX_TOL),
   limits: { cyclesPerTest: RELAX_CAP },
   par: { cycles: 1468369, size: 8, error: 0.396 },
+  // the Bureau's sealed stand-in, filed in the library when the job is skipped
+  reference: {
+    relax: `# Bureau standard routine: a quarter-step each round, divides by four afresh, measures |f| anew each round
+u = 0
+for it = 1 to 2000
+  apply(u, r)
+  r = f - r
+  if sqrt(dot(r, r)) <= 0.004 * sqrt(dot(f, f))
+    return
+  u = u + r / 4
+`,
+  },
   solutions: {
     intended: { sources: { relax: SRC.relax }, expect: 'pass' },
     naive: { sources: { relax: SRC.relax.replace('0.25 * r', 'r') }, expect: 'fail', failsOn: 'one hot cell' },
@@ -429,6 +441,25 @@ allows about 260 sweeps.`),
   check: fieldCheck(INPLACE_TOL),
   limits: { cyclesPerTest: INPLACE_CAP },
   par: { cycles: 1524087, size: 12, error: 0.316 },
+  // the Bureau's sealed stand-in, filed in the library when the job is skipped
+  reference: {
+    inplace: `# Bureau standard routine: Gauss-Seidel sweeps, each followed by a fresh checking pass; stops at 0.4 %
+u = 0
+ff = dot(f, f)
+for sweep = 1 to 1000
+  for k = 1 to n
+    stencil(k, a, j)
+    s = f[k] - a[2] * u[j[2]] - a[3] * u[j[3]] - a[4] * u[j[4]] - a[5] * u[j[5]]
+    u[k] = s / a[1]
+  e = 0
+  for k = 1 to n
+    stencil(k, a, j)
+    t = f[k] - a[1] * u[k] - a[2] * u[j[2]] - a[3] * u[j[3]] - a[4] * u[j[4]] - a[5] * u[j[5]]
+    e = e + t * t
+  if e <= 1.6e-5 * ff
+    return
+`,
+  },
   solutions: {
     intended: { sources: { inplace: SRC.inplace }, expect: 'pass' },
     naive: {
@@ -498,6 +529,25 @@ about 60 sweeps.`),
   check: fieldCheck(OVER_TOL),
   limits: { cyclesPerTest: OVER_CAP },
   par: { cycles: 661495, size: 12, error: 0.321 },
+  // the Bureau's sealed stand-in, filed in the library when the job is skipped
+  reference: {
+    overshoot: `# Bureau standard routine: over-relaxed sweeps (omega 1.7), each followed by a fresh checking pass
+u = 0
+ff = dot(f, f)
+for sweep = 1 to 1000
+  for k = 1 to n
+    stencil(k, a, j)
+    t = f[k] - a[1] * u[k] - a[2] * u[j[2]] - a[3] * u[j[3]] - a[4] * u[j[4]] - a[5] * u[j[5]]
+    u[k] = u[k] + 1.7 * t / a[1]
+  e = 0
+  for k = 1 to n
+    stencil(k, a, j)
+    t = f[k] - a[1] * u[k] - a[2] * u[j[2]] - a[3] * u[j[3]] - a[4] * u[j[4]] - a[5] * u[j[5]]
+    e = e + t * t
+  if e <= 3e-7 * ff
+    return
+`,
+  },
   solutions: {
     intended: { sources: { overshoot: SRC.overshoot }, expect: 'pass' },
     naive: { sources: { overshoot: SRC.inplace.replace('4e-5 * ff', '3e-7 * ff') }, expect: 'fail', failsOn: 'hot top row, two halves' },
@@ -608,6 +658,22 @@ budget allows about 380 steps.`),
   check: fieldCheck(DOWN_TOL),
   limits: { cyclesPerTest: DOWN_CAP },
   par: { cycles: 2110572, size: 12, error: 0.396 },
+  // the Bureau's sealed stand-in, filed in the library when the job is skipped
+  reference: {
+    downhill: `# Bureau standard routine: steepest descent, recomputing the residual from scratch every step
+u = 0
+ff = dot(f, f)
+for it = 1 to 2000
+  apply(u, r)
+  r = f - r
+  rr = dot(r, r)
+  if rr <= 1.6e-5 * ff
+    return
+  apply(r, w)
+  alpha = rr / dot(r, w)
+  u = u + alpha * r
+`,
+  },
   solutions: {
     intended: { sources: { downhill: SRC.downhill }, expect: 'pass' },
     naive: { sources: { downhill: 'relax(f, u, r)\n' }, expect: 'fail', failsOn: 'hot cell, scale 50' },
@@ -702,6 +768,34 @@ budget allows about 65 steps.`),
   check: fieldCheck(TWO_TOL),
   limits: { cyclesPerTest: TWO_CAP },
   par: { cycles: 1262282, size: 24, error: 0.385 },
+  // the Bureau's sealed stand-in, filed in the library when the job is skipped
+  reference: {
+    twodirections: `# Bureau standard routine: two-direction search, residual recomputed from scratch each step, r.Ap and p.Ar taken separately
+u = 0
+p[1:n] = 0
+for it = 1 to 2000
+  apply(u, r)
+  r = f - r
+  rr = dot(r, r)
+  if sqrt(rr) <= 2e-5 * sqrt(dot(f, f))
+    return
+  apply(r, w)
+  apply(p, q)
+  arr = dot(r, w)
+  arp = (dot(p, w) + dot(r, q)) / 2
+  app = dot(p, q)
+  rp = dot(r, p)
+  det = arr * app - arp * arp
+  if det <= 1e-6 * arr * app
+    a = rr / arr
+    b = 0
+  else
+    a = (rr * app - rp * arp) / det
+    b = (rp * arr - rr * arp) / det
+  p = a * r + b * p
+  u = u + p
+`,
+  },
   solutions: {
     intended: { sources: { twodirections: SRC.twodirections }, expect: 'pass' },
     naive: { sources: { twodirections: SRC.downhill.replace('1.6e-5 * ff', '9e-10 * ff') }, expect: 'fail', failsOn: 'hot top row, scale 0.02' },
@@ -781,6 +875,28 @@ budget allows about 70 steps.`),
   check: fieldCheck(CG_TOL),
   limits: { cyclesPerTest: CG_CAP },
   par: { cycles: 675416, size: 16, error: 0.33 },
+  // the Bureau's sealed stand-in, filed in the library when the job is skipped
+  reference: {
+    conjugate: `# Bureau standard routine: conjugate directions, recomputing the residual from scratch every step
+u = 0
+ff = dot(f, f)
+apply(u, r)
+r = f - r
+p = r
+rr = dot(r, r)
+for it = 1 to 2000
+  if rr <= 9e-10 * ff
+    return
+  apply(p, w)
+  alpha = rr / dot(p, w)
+  u = u + alpha * p
+  apply(u, r)
+  r = f - r
+  rn = dot(r, r)
+  p = r + (rn / rr) * p
+  rr = rn
+`,
+  },
   solutions: {
     intended: { sources: { conjugate: SRC.conjugate }, expect: 'pass' },
     naive: { sources: { conjugate: SRC.downhill.replace('1.6e-5 * ff', '9e-10 * ff') }, expect: 'fail', failsOn: 'hot top row, scale 0.02' },
@@ -899,6 +1015,34 @@ early on this deck. Compare r&middot;z with f&middot;(f/d), the card's own measu
   },
   limits: { cyclesPerTest: PRE_CAP },
   par: { cycles: 769024, size: 22, error: 0.299 },
+  // the Bureau's sealed stand-in, filed in the library when the job is skipped
+  reference: {
+    precondition: `# Bureau standard routine: diagonally scaled conjugate directions, residual recomputed from scratch each step
+u = 0
+for k = 1 to n
+  z[k] = f[k] / d[k]
+ff = dot(f, z)
+apply(u, r)
+r = f - r
+for k = 1 to n
+  z[k] = r[k] / d[k]
+p = z
+rz = dot(r, z)
+for it = 1 to 2000
+  if rz <= 9e-10 * ff
+    return
+  apply(p, w)
+  alpha = rz / dot(p, w)
+  u = u + alpha * p
+  apply(u, r)
+  r = f - r
+  for k = 1 to n
+    z[k] = r[k] / d[k]
+  rn = dot(r, z)
+  p = z + (rn / rz) * p
+  rz = rn
+`,
+  },
   solutions: {
     intended: { sources: { precondition: SRC.precondition }, expect: 'pass' },
     naive: { sources: { precondition: 'conjugate(f, u, r, p, w)\n' }, expect: 'fail', failsOn: 'units grow by column' },

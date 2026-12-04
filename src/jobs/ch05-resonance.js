@@ -254,6 +254,26 @@ changing. Stop on the size of A&middot;v &minus; lambda&middot;v instead.` },
   },
   limits: { cyclesPerTest: DOM_CAP },
   par: { cycles: 25774, size: 15, error: 0.152 },
+  reference: {
+    dominant: `# Bureau standard routine: measures A afresh every round, compares lengths by their square roots, and divides by v·v though v has length 1
+for i = 1 to n
+  v[i] = i
+v = v / sqrt(dot(v, v))
+for it = 1 to 400
+  matvec(A, v, w)
+  lambda = dot(v, w) / dot(v, v)
+  ss = 0
+  for i = 1 to n
+    ss = ss + dot(A[i, :], A[i, :])
+  e = 0
+  for i = 1 to n
+    t = w[i] - lambda * v[i]
+    e = e + t * t
+  if sqrt(e) <= 3e-6 * sqrt(ss)
+    return
+  v = w / sqrt(dot(w, w))
+`,
+  },
   solutions: {
     intended: { sources: { dominant: SRC.dominant }, expect: 'pass' },
     'length as the eigenvalue': {
@@ -417,6 +437,21 @@ changing.` },
   },
   limits: { cyclesPerTest: QUO_CAP },
   par: { cycles: 34287, size: 11, error: 0.297 },
+  reference: {
+    quotient: `# Bureau standard routine: runs 50 rounds before it starts to compare lambda with the round before
+for i = 1 to n
+  v[i] = i
+v = v / sqrt(dot(v, v))
+old = 0
+for it = 1 to 400
+  matvec(A, v, w)
+  lambda = dot(v, w) / dot(v, v)
+  v = w / sqrt(dot(w, w))
+  if it > 50 and abs(lambda - old) <= 1e-7 * abs(lambda)
+    return
+  old = lambda
+`,
+  },
   solutions: {
     intended: { sources: { quotient: SRC.quotient }, expect: 'pass' },
     naive: { sources: { quotient: 'dominant(A, v, lambda, w)\n' }, expect: 'fail', failsOn: 'close second, n = 8' },
@@ -606,6 +641,31 @@ A&middot;v &minus; lambda&middot;v instead.` },
   },
   limits: { cyclesPerTest: NEAR_CAP },
   par: { cycles: 14421, size: 20, error: 0.15 },
+  reference: {
+    nearest: `# Bureau standard routine: runs 10 rounds before its first test, and divides by v·v though v has length 1
+ss = 0
+for i = 1 to n
+  for j = 1 to n
+    F[i,j] = A[i,j]
+  F[i,i] = A[i,i] - mu
+  ss = ss + dot(A[i, :], A[i, :])
+  v[i] = i
+factor(F, p)
+v = v / sqrt(dot(v, v))
+for it = 1 to 200
+  solve(F, p, v, w, t)
+  v = w / sqrt(dot(w, w))
+  matvec(A, v, w)
+  lambda = dot(v, w) / dot(v, v)
+  if it >= 10
+    e = 0
+    for i = 1 to n
+      s = w[i] - lambda * v[i]
+      e = e + s * s
+    if e <= 1e-11 * ss
+      return
+`,
+  },
   solutions: {
     intended: { sources: { nearest: SRC.nearest }, expect: 'pass' },
     naive: { sources: { nearest: 'dominant(A, v, lambda, w)\n' }, expect: 'fail', failsOn: 'mu = 5.5, nearest is 6' },
@@ -854,6 +914,25 @@ right to the last digit, another call costs ${DESK} cycles and changes nothing.<
   },
   limits: { cyclesPerTest: FAST_CAP },
   par: { cycles: 10864, size: 15, error: 0.019 },
+  reference: {
+    polish: `# Bureau standard routine: sends v to the Desk before it looks at the test, so it always takes one solve more
+ss = 0
+for i = 1 to n
+  ss = ss + dot(A[i, :], A[i, :])
+v = s / sqrt(dot(s, s))
+for it = 1 to 20
+  matvec(A, v, w)
+  lambda = dot(v, w) / dot(v, v)
+  e = 0
+  for i = 1 to n
+    t = w[i] - lambda * v[i]
+    e = e + t * t
+  shifted(lambda, v, w)
+  v = w / sqrt(dot(w, w))
+  if e <= 1e-11 * ss
+    return
+`,
+  },
   solutions: {
     intended: { sources: { polish: SRC.fast }, expect: 'pass' },
     naive: {
@@ -977,6 +1056,18 @@ sum such as &tau; + &radic;(&tau;<sup>2</sup> + 1), the two terms cancelled to 0
   },
   limits: { cyclesPerTest: 500 },
   par: { cycles: 593, size: 8, error: 0.329 },
+  reference: {
+    axes: `# Bureau standard routine: takes the square root twice rather than keep it
+if b == 0
+  c = 1
+  s = 0
+  return
+tau = (a - d) / b / 2
+t = sign(tau) / (abs(tau) + sqrt(tau * tau + 1))
+c = 1 / sqrt(t * t + 1)
+s = t / sqrt(t * t + 1)
+`,
+  },
   solutions: {
     intended: { sources: { axes: SRC.axes }, expect: 'pass' },
     naive: {
@@ -1144,6 +1235,41 @@ cannot separate them, so a routine built on <code>dominant</code> fails here.` }
   },
   limits: { cyclesPerTest: 12000 },
   par: { cycles: 25888, size: 25, error: 0.028 },
+  reference: {
+    spectrum: `# Bureau standard routine: measures the whole matrix afresh each sweep, and wants two clear readings in a row
+clear = 0
+for sweep = 1 to 20
+  ss = 0
+  off = 0
+  for i = 1 to n
+    for j = 1 to n
+      ss = ss + A[i,j] * A[i,j]
+      if i != j
+        off = off + A[i,j] * A[i,j]
+  if off <= 1e-11 * ss
+    clear = clear + 1
+    if clear == 2
+      break
+  else
+    clear = 0
+  for p = 1 to n-1
+    for q = p+1 to n
+      if abs(A[p,q]) > 1e-13 * sqrt(ss)
+        axes(A[p,p], A[p,q], A[q,q], c, s)
+        for k = 1 to n
+          x = A[k,p]
+          y = A[k,q]
+          A[k,p] = c * x + s * y
+          A[k,q] = c * y - s * x
+        for k = 1 to n
+          x = A[p,k]
+          y = A[q,k]
+          A[p,k] = c * x + s * y
+          A[q,k] = c * y - s * x
+for i = 1 to n
+  lam[i] = A[i,i]
+`,
+  },
   solutions: {
     intended: { sources: { spectrum: SRC.spectrum }, expect: 'pass' },
     naive: {
@@ -1285,6 +1411,26 @@ the diagonal is already 0 before you call <code>mirror</code>.` },
   },
   limits: { cyclesPerTest: TRI_CAP },
   par: { cycles: 9288, size: 15, error: 0.006 },
+  reference: {
+    tridiag: `# Bureau standard routine: applies each mirror from the left, then again from the right, working out v·v for every line
+for k = 1 to n-2
+  if dot(A[k+2:n, k], A[k+2:n, k]) == 0
+    e[k] = A[k+1, k]
+  else
+    mirror(A[k+1:n, k], v[k+1:n], alpha, beta)
+    for j = k to n
+      g = 2 * dot(v[k+1:n], A[k+1:n, j]) / dot(v[k+1:n], v[k+1:n])
+      A[k+1:n, j] = A[k+1:n, j] - g * v[k+1:n]
+    for i = k to n
+      g = 2 * dot(A[i, k+1:n], v[k+1:n]) / dot(v[k+1:n], v[k+1:n])
+      A[i, k+1:n] = A[i, k+1:n] - g * v[k+1:n]
+    e[k] = A[k+1, k]
+  d[k] = A[k,k]
+d[n-1] = A[n-1, n-1]
+d[n] = A[n,n]
+e[n-1] = A[n, n-1]
+`,
+  },
   solutions: {
     intended: { sources: { tridiag: SRC.tridiag }, expect: 'pass' },
     naive: {
@@ -1429,6 +1575,46 @@ few dozen cycles per row.</p>`,
   },
   limits: { cyclesPerTest: BIG_CAP },
   par: { cycles: 42636, size: 35, error: 0.013 },
+  reference: {
+    fullspectrum: `# Bureau standard routine: lets each off-diagonal fall further than it needs to before setting it aside
+tridiag(A, d, e, v, w)
+hi = n
+for it = 1 to 30 * n
+  if hi == 1
+    break
+  if abs(e[hi-1]) <= 1e-12 * (abs(d[hi-1]) + abs(d[hi]))
+    hi = hi - 1
+  else
+    lo = hi - 1
+    while lo > 1 and abs(e[lo-1]) > 1e-12 * (abs(d[lo-1]) + abs(d[lo]))
+      lo = lo - 1
+    h = (d[hi-1] - d[hi]) / 2
+    r = sqrt(h * h + e[hi-1] * e[hi-1])
+    if h < 0
+      r = -r
+    mu = d[hi] - e[hi-1] * e[hi-1] / (h + r)
+    x = d[lo] - mu
+    z = e[lo]
+    for k = lo to hi-1
+      r = sqrt(x * x + z * z)
+      c = x / r
+      s = z / r
+      if k > lo
+        e[k-1] = r
+      p = d[k]
+      q = d[k+1]
+      f = e[k]
+      d[k] = c * c * p + 2 * c * s * f + s * s * q
+      d[k+1] = s * s * p - 2 * c * s * f + c * c * q
+      e[k] = c * s * (q - p) + (c * c - s * s) * f
+      if k < hi-1
+        x = e[k]
+        z = s * e[k+1]
+        e[k+1] = c * e[k+1]
+for i = 1 to n
+  lam[i] = d[i]
+`,
+  },
   solutions: {
     intended: { sources: { fullspectrum: SRC.fullspectrum }, expect: 'pass' },
     naive: { sources: { fullspectrum: 'spectrum(A, lam, v, w)\n' }, expect: 'fail', failsOn: 'random 1, n = 11' },
