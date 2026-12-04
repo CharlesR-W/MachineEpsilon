@@ -500,6 +500,7 @@ export class VM {
         this.statements++;
         if (this.tracing) this.beginStep(op);
       }
+      const pc = f.pc, depth = stack.length;
       try {
         f.pc = op.exec(f);
         if (op.step) {
@@ -507,7 +508,15 @@ export class VM {
           if (this.steps > this.stepCap) fault('step-cap', `machine stopped by operator (more than ${this.stepCap} steps)`);
         }
       } catch (e) {
-        if (e instanceof MachineFault) { this.setFault(e, f, op); return 'fault'; }
+        if (e instanceof MachineFault) {
+          // leave the machine positioned at the faulting statement: undo the
+          // pc advance and any frame the statement pushed (call) or popped (return)
+          if (stack.length > depth) stack.length = depth;
+          else if (stack.length < depth) stack.push(f);
+          f.pc = pc;
+          this.setFault(e, f, op);
+          return 'fault';
+        }
         throw e;
       }
     }

@@ -569,3 +569,38 @@ test('UI: MemArray.driftAll gives every cell\'s drift in one pass, matching drif
   const L = machine('L[2, 1] = 1.0 / 3.0', { params: [MAT('L', 'inout', ['n', 'n'], { mask: 'lower' })], dims: { n: 2 } }).run.arrays.get('L');
   assert.equal(L.driftAll(3)[1], 0);                    // the cell that does not exist
 });
+
+test('regression: after any fault, state().position and frame() agree with the fault line', () => {
+  const natives = { boom: { params: [], cost: 0, run(io) { io.fault('native trouble'); } }, burn: { params: [], cost: 100, run() {} } };
+  const extra = [{ name: 'sub', params: [OUT('o')] }, { name: 'ret', params: [] }, { name: 'nothing', params: [OUT('q')] }];
+  const sources = { sub: 'z = 1.0\no = z * 1.0', ret: 'w = 1.0 * 1.0\nreturn', nothing: 'z = 1' };
+  const p = { params: [VEC('x'), VEC('q', 'inout', ['n'], 'int')], dims: { n: 2 }, inputs: { x: [1, -1] }, natives, extraRoutines: extra, sources };
+  const cases = [
+    ['y = 1.0\nwhile 1 < 2\n  y = y * 1.0', 'cycle-cap', { cyclesPerTest: 10 }],
+    ['i = 0\nwhile i >= 0\n  i = i + 0', 'step-cap', { stepsPerTest: 100 }],
+    ['y = 1.0 * 1.0\ny = y * 1.0\nsub(o)', 'cycle-cap', { cyclesPerTest: 2 }],      // cap hit on a call statement
+    ['y = 1.0 * 1.0\nret()', 'cycle-cap', { cyclesPerTest: 1 }],                     // cap hit on a return statement
+    ['y = 1.0\nburn()', 'cycle-cap', { cyclesPerTest: 50 }],                          // cap hit by a native
+    ['y = 1.0\ny = x[1] / 0', 'divide-by-zero'],
+    ['y = 1.0\ny = sqrt(x[2])', 'sqrt-negative'],
+    ['y = 1e200\ny = y * y', 'overflow'],
+    ['k = 1000000\nk = k * k', 'integer-overflow'],
+    ['y = 1.0\ny = x[3]', 'index'],
+    ['y = 1.0\nq[1] = 0.5', 'type'],
+    ['y = 1.0\nx[1:2] = x[1:1]', 'shape'],
+    ['y = 1.0\ny = zz\nzz = 1', 'unassigned'],
+    ['y = 1.0\nnothing(o2)', 'unassigned'],                                           // out param never set (at the callee's end)
+    ['y = 1.0\nboom()', 'native'],
+  ];
+  for (const [src, kind, limits] of cases) {
+    const r = machine(src, { ...p, limits: limits || {} });
+    assert.equal(r.errors.length, 0, src + ': ' + r.errors.map((e) => e.message));
+    assert.ok(r.fault, `no fault for ${src}`);
+    assert.equal(r.fault.kind, kind, src);
+    const st = r.run.state(), fr = r.run.frame();
+    assert.deepEqual([st.position.routine, st.position.line], [r.fault.routine, r.fault.line], `position for ${src}`);
+    assert.deepEqual([fr.routine, fr.line], [r.fault.routine, r.fault.line], `frame for ${src}`);
+    assert.deepEqual(st.stack[st.stack.length - 1], { routine: r.fault.routine, line: r.fault.line });
+    assert.deepEqual(r.fault.stack, st.stack, `fault.stack for ${src}`);
+  }
+});
