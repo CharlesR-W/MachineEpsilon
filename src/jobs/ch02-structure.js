@@ -43,7 +43,8 @@ export const chapter = {
 unit: one statement can work on a whole row or column (the box in BAND shows how). The vector unit
 shortens your program (SIZE). It does not reduce TIME: each entry costs the same cycles as it would
 in a loop.</p>
-<p>The matrices in this chapter are larger (up to 40 by 40), and most of their entries are zero.
+<p>Most matrices in this chapter are larger (up to 40 by 40), and in BAND, ARROW and INVERSE most
+of their entries are zero.
 Multiplying by zero still costs a cycle, so a routine that works through every entry goes over the
 cycle limit. Skip the entries you know are zero.</p>`,
 };
@@ -259,12 +260,14 @@ more.</p>`,
   }),
   hints: [
     `<p>Run the deck <em>random, n = 40</em> (a 40 by 40 matrix with three nonzero entries in
-most rows). It stops over its limit of 1,000 cycles. Look at A in memory: of its 1,600 entries,
+most rows) with a routine that works on the whole matrix, such as a call to <code>gsolve</code>. It
+stops over its limit of 1,000 cycles. Look at A in memory: of its 1,600 entries,
 only 118 are nonzero. Most of the cycles went on multiplying or subtracting zeros.</p>`,
     `<p>Step through <em>four supports</em> (4 by 4) and watch which entries elimination changes.
 Each column has only one entry below the diagonal, A[i,i&minus;1]. Subtracting a multiple of row
-i&minus;1 to remove it changes only A[i,i] and b[i], because every other entry of row i&minus;1 is
-zero. No zero ever becomes nonzero, so the rest of the matrix never needs to be touched, either
+i&minus;1 to remove it sets A[i,i&minus;1] to zero (which you never need to store) and changes only
+one other entry of A, A[i,i], plus b[i]. That is because row i&minus;1 is zero to the right of
+A[i&minus;1,i]. No zero ever becomes nonzero, so the rest of the matrix never needs to be touched, either
 during elimination or when you work back up. The library <code>backsolve</code> reads every entry
 above the diagonal, zeros included. The vector unit does not help either: a slice costs the same
 cycles per entry as a loop.</p>`,
@@ -365,12 +368,14 @@ the same rate as the Bridge Office pays in BAND.</p>`,
     acceptedNote: `Filed in the library as <code>arrowsolve(A, b, x)</code>.`,
   }),
   hints: [
-    `<p>The deck <em>random, n = 40</em> (40 by 40) goes over its limit of 1,000 cycles. Step
+    `<p>With a routine that works on the whole matrix, such as a call to <code>gsolve</code>, the
+deck <em>random, n = 40</em> (40 by 40) goes over its limit of 1,000 cycles. Step
 through <em>four lines</em> (4 by 4) and watch A in memory while elimination works on column 1:
 the zeros in rows 2 to 4 become nonzero.</p>`,
-    `<p>Elimination from the top uses row 1 to remove x[1] from every other row. Row 1 is full, so
-each row below it becomes full too, and the rest of the work is that of a full 40 by 40 matrix.
-You may remove the unknowns in any order. Row j (for j &ge; 2) has only two nonzero entries,
+    `<p>Elimination from the top uses row 1 to remove x[1] from every other row. Row 1 is nonzero in
+almost every column, so the rows below it fill up too, and the rest of the work is that of a full
+40 by 40 matrix.
+You may remove the unknowns in any order. Row j (for j &ge; 2) has at most two nonzero entries,
 A[j,1] and A[j,j]. So using row j to remove x[j] from row 1 changes only row 1, and leaves every
 other zero in place.</p>`,
     `<p>For j = 2 to n, subtract (A[1,j] / A[j,j]) times row j from row 1. Each step changes only
@@ -509,8 +514,10 @@ nearly singular: after row i and column i are divided by &radic;A[i,i] for every
 &Vert;A&Vert;&middot;&Vert;A<sup>&minus;1</sup>&Vert; is at most ${SPD_KMAX}, where &Vert;M&Vert; is
 the largest column sum of the sizes of M's entries. Every number is zero or between
 10<sup>&minus;4</sup> and 10<sup>4</sup> in size. <code>symfactor</code> may leave anything it likes
-in the lower half of A. <code>symsolve</code> may read A but not change it. <code>x</code> is not
-cleared before <code>symsolve</code> runs and may hold numbers from an earlier deck.`,
+in the lower half of A. <code>symsolve</code> may read A and <code>b</code> (<code>n</code>
+numbers) but not change them, and there is no scratch array. <code>x</code> (<code>n</code>
+numbers) is not cleared before <code>symsolve</code> runs and may hold numbers from an earlier
+deck.`,
     accept: `for every <code>b</code>, after row i and column i of A, and b[i], are divided by
 &radic;A[i,i] (so x[i] is multiplied by &radic;A[i,i]): ${BALANCE}.`,
     acceptPlain: `For every <code>b</code>, put <code>x</code> into each equation: the two sides
@@ -519,7 +526,7 @@ that every diagonal entry is 1; this stops a row of tiny entries being judged ag
 ones.`,
     note: `You may call <code>lowersolve</code> and <code>backsolve</code>. Once accepted, these
 routines are filed in the library as <code>symfactor(A)</code> and <code>symsolve(A, b, x)</code>,
-for any symmetric positive definite matrix stored as its lower half.`,
+for any matrix that meets the conditions on this card, stored as its lower half.`,
     from: 'Ordnance Survey, triangulation adjustment',
     body: `<p>Normal equations from the adjustment of a triangulation. They are symmetric, so our
 computers copy out only the entries on and below the diagonal. They are also positive definite: in
@@ -530,11 +537,11 @@ direction.</p>
 <code>symsolve(A, b, x)</code>.`,
   }),
   hints: [
-    `<p>If the machine stops with an index fault, your routine read an entry above the diagonal,
-which is not stored. A[j,i] holds the same number as A[i,j], so read that instead. Then step
-through <em>three by three</em> (A = [[4, 2, 2], [2, 5, 3], [2, 3, 6]]) and look at rows 2 and 3
-after x[1] has been eliminated: columns 2 and 3 of those rows hold [[4, 2], [2, 5]], which is
-symmetric again.</p>`,
+    `<p>If the machine stops with an index fault on an entry above the diagonal, your routine
+read an entry that is not stored. A[j,i] holds the same number as A[i,j], so read that instead.
+Then step through <em>three by three</em> (A = [[4, 2, 2], [2, 5, 3], [2, 3, 6]]) and eliminate
+x[1] by hand: what remains of rows 2 and 3 is [[4, 2], [2, 5]], which is symmetric again. In memory
+you see its lower half: A[2,2] = 4, A[3,2] = 2, A[3,3] = 5.</p>`,
     `<p>Removing x[1] from a symmetric matrix always leaves a symmetric matrix, so elimination
 needs only the lower half. The difficulty is working back up, which needs the upper triangle U.
 Row k of U holds the same numbers that column k held below the diagonal just before you divided
@@ -621,7 +628,7 @@ Only the lower half is stored, as in HALF: an entry A[i,j] with j &gt; i does no
 is nonzero and may be positive or negative, and |A[i,i]| is at least ${DOM} times the sum of the
 other |A[i,j]| in row i. Every number is zero or between 10<sup>&minus;4</sup> and 10<sup>4</sup> in
 size. <code>signfactor</code> may leave anything it likes in the lower half of A.
-<code>signsolve</code> may read A but not change it. <code>x</code> is not cleared before
+<code>signsolve</code> may read A and <code>b</code> but not change them. <code>x</code> is not cleared before
 <code>signsolve</code> runs and may hold numbers from an earlier deck.`,
     accept: `for every <code>b</code>: ${BALANCE}.`,
     acceptPlain: `For every <code>b</code>, put <code>x</code> into each equation: the two sides must
@@ -639,7 +646,7 @@ entry is still larger in size than the rest of its row put together.</p>`,
 <code>signsolve(A, b, x)</code>.`,
   }),
   hints: [
-    `<p>With HALF's <code>symfactor</code>, the deck <em>first diagonal negative</em>
+    `<p>If your <code>symfactor</code> from HALF takes square roots, the deck <em>first diagonal negative</em>
 (A = [[&minus;4, 1], [1, 3]]) stops with <em>square root of a negative</em> on the first pivot,
 &minus;4. Look at the diagonal of A in memory.</p>`,
     `<p>Elimination only ever divides by a pivot. It never needs the pivot's square root. HALF's
@@ -743,15 +750,15 @@ A[i,i&minus;1] and subtract m&middot;A[i&minus;1,i] from A[i,i]. Then, for each 
 e<sub>j</sub>; for i = j+1 to n, set e[i] = &minus;A[i,i&minus;1]&middot;e[i&minus;1] (above place j,
 e stays zero, so start at j+1). Then work back up into column j of X: X[n,j] = e[n] / A[n,n], and
 for i = n&minus;1 down to 1, X[i,j] = (e[i] &minus; A[i,i+1]&middot;X[i+1,j]) / A[i,i]. When it
-passes, look at X on <em>random, n = 40</em>: A had 118 nonzero entries, and X has 1,600, none of
-them zero.</p>`,
+passes, look at X on <em>random, n = 40</em>: A had 118 nonzero entries, and its exact inverse has
+1,600, none of them zero.</p>`,
   ],
   notes: {
     tips: [
       {
         id: 'bandsolve-overwrites', on: 'checked', failedDeck: 'two supports', source: 'bandsolve',
-        html: `<code>bandsolve</code> may write over A as it works. After the first column, A no
-longer holds the matrix you were given.`,
+        html: `<code>bandsolve</code> may write over A as it works. If you call it for each column,
+then after the first column A no longer holds the matrix you were given.`,
       },
     ],
   },
