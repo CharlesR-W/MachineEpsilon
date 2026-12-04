@@ -446,6 +446,8 @@ export class VM {
         if (o.type === 'int') { if (typeof v !== 'number') fault('type', `${name} returns ${o.name} as a whole number, but this value is the real ${fp.toText(v)}`); return v; }
         return typeof v === 'number' ? this.conv(v, this.p) : v;
       });
+      // results reach the caller only once the return's own work is within the caps (API §6.9)
+      this.checkCaps();
       outs.forEach((o, k) => {
         o.ref.frame.vars[o.ref.slot] = vals[k];
         if (this.tracing) this.noteVar(o.ref.frame, o.ref.name);
@@ -454,6 +456,11 @@ export class VM {
     // the job's routine is returning: keep its variables for display (DeckRun.endFrame)
     if (this.stack.length === 1 && !this.returned) this.returned = { routine: f.routine.name, scalars: this.frameScalars(f) };
     this.stack.pop();
+  }
+  /** The cycle and step caps (checked between statements, after natives, before results are published). */
+  checkCaps() {
+    if (this.cycles > this.cycleCap) fault('cycle-cap', CYCLE_CAP(this.cycleCap));
+    if (this.steps > this.stepCap) fault('step-cap', STEP_CAP(this.stepCap));
   }
   runNative(name, native, params, bound, dims, caller, line) {
     const vm = this;
@@ -492,8 +499,7 @@ export class VM {
     this.cycles += cost;
     // caps apply here too, so natives called directly by a driver are bounded; results are
     // published only after them (API §6.9). Array writes made by run are not undone by a fault.
-    if (this.cycles > this.cycleCap) fault('cycle-cap', CYCLE_CAP(this.cycleCap));
-    if (this.steps > this.stepCap) fault('step-cap', STEP_CAP(this.stepCap));
+    this.checkCaps();
     for (const n of outNames) {
       const { ref, value } = staged.get(n);
       ref.frame.vars[ref.slot] = value;
@@ -1265,6 +1271,7 @@ class Compiler {
           return b.isReal ? new Real(b.m[k], b.e[k], b.s[k]) : b.iv[k];
         };
       }
+      case 'pos': return this.sx(node.expr, wide);
       case 'neg': {
         const E = this.sx(node.expr, wide);
         return (f) => { const v = E(f); return typeof v === 'number' ? (v === 0 ? 0 : -v) : fp.neg(v); };
@@ -1311,6 +1318,7 @@ class Compiler {
         const VR = this.viewRef(node);
         return (f) => vm.readVec(VR(f));
       }
+      case 'pos': return this.vx(node.expr, wide);
       case 'neg': {
         const E = this.vx(node.expr, wide);
         return (f) => E(f).map((v) => (typeof v === 'number' ? (v === 0 ? 0 : -v) : fp.neg(v)));

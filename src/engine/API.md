@@ -710,9 +710,10 @@ Operators, lowest precedence first:
 - **Vector expressions** (vector unit): `u + v` and `u - v` (equal lengths, else fault `shape`),
   `s * v`, `v * s`, `v / s`, `-v`, with `s` a scalar. Each element costs what the scalar
   operation costs. `u * v` and `u / v` are compile errors ("there is no element-by-element
-  product; for the sum of products use dot(u, v)"); so are `v + s`, `s + v`, `v - s` and `s - v`
-  ("write a loop over the entries, like w[i] = v[i] + s", adding "or v[:] += s to change v
-  itself" where the vector comes first). A matrix never appears in arithmetic.
+  product; for the sum of products use dot(u, v)"); so are `v + s`, `s + v`, `v - s` and `s - v`,
+  with a message that keeps the operator and the order ("write a loop over the entries, like
+  w[i] = v[i] - s (or v[:] -= s to change v itself)"; for `s - v`, "like w[i] = s - v[i]"). A
+  matrix never appears in arithmetic.
 - Not in the language (compile errors that say what to write): `**` and `^` ("multiply:
   x * x"), `@` ("no matrix product operator: write the loop"), bitwise operators, conditional
   expressions (`a if c else b`), `lambda`, attribute access (`x.shape`, `np.dot`, `math.sqrt`).
@@ -857,9 +858,10 @@ c, s = turn(x, y, k)        # two results, in the order of the signature line
 - **`return`** ends the routine. In a routine with k results it must give exactly k values,
   `return e1, …, ek` (compile error otherwise). The values are evaluated left to right at the
   routine's precision; then each is checked against its result's type (a real for an `int` result
-  is the fault `type`, raised at the `return`; an int for a real result is converted, free); only
-  when all are good does the routine end and are the caller's targets assigned, in order, with
-  values and shadows. A fault in a `return` leaves the caller's variables as they were.
+  is the fault `type`, raised at the `return`; an int for a real result is converted, free); then
+  the cycle and step caps are checked; only when all this passes does the routine end and are the
+  caller's targets assigned, in order, with values and shadows. A fault in a `return` (including a
+  cap reached by its own work) leaves the caller's variables as they were.
   - `return` with no value in a routine that has results is a compile error ("inner returns s:
     write return s").
   - A routine with results whose body has no `return` with values is a compile error ("inner
@@ -956,7 +958,9 @@ as the old ones were:
 - **When faults fall.** These orders are the old machine's and are kept exactly, since a run that
   faults reports the cycles and steps spent up to the fault:
   - cycles are charged by each primitive operation as it succeeds (the one that faults charges
-    nothing); the cycle and step caps are checked between statements and after each native;
+    nothing); the cycle and step caps are checked after each counted statement, after each
+    native, before a `return` publishes results, and when a driver's `ctx.call` has charged its
+    step (before the routine starts);
   - a statement's step is charged before it executes;
   - `dot(u, v)` evaluates both operands, checks their lengths, then charges its n element steps,
     then multiplies and adds left to right (a fault in the second product still leaves all n steps
@@ -1086,9 +1090,10 @@ version 1 or 2 save is loaded or imported:
 
 - every non-empty routine text in every slot becomes a comment block: one notice line ("# Written
   in the old order code, which counted from 1. Kept as comments; write the routine below.") and
-  the old lines, each behind `# `, then an empty line. The routine body is otherwise empty, so it
-  does not compile until rewritten. Comment lines never count as typed code (tutorial steps,
-  "has the player written anything");
+  the old lines, each behind `# `, then an empty line. The routine body is otherwise empty: a
+  routine with results does not compile until rewritten, and one without does nothing (its slot's
+  figures are those of the old code until it is checked again). Comment lines never count as
+  typed code (tutorial steps, "has the player written anything");
 - each slot's recorded result and the job's accepted figures are kept and marked `oldCode: true`;
   the UI shows them as figures of the old code. A job accepted before stays accepted (`solved`),
   so no chapter locks again;

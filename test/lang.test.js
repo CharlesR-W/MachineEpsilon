@@ -97,6 +97,7 @@ test('SIZE: else lines, pass and the final return are free; other returns count'
   assert.equal(countStatements(parse('for i in range(n):\n    x[i] = 0\nreturn\n')), 2); // a bare final return
   assert.equal(countStatements(parse('if a > 0:\n    pass\nelse:\n    b = 1\n')), 2);
   assert.equal(countStatements(parse('return acc\n')), 0);
+  assert.equal(countStatements(parse('x = 7\nreturn +x\n')), 2);                       // +x is an expression
 });
 
 test('parse errors carry line, column and a message that says what to write', () => {
@@ -241,6 +242,8 @@ test('static checks: names, routines, calls with results', () => {
   assert.match(errs('y = foo(1)', o)[0], /unknown function/);
   assert.match(errs('for n in range(3):\n    y = 1', o)[0], /dimension .* cannot be a loop variable/);
   assert.match(errs('solve(A, b, x)', { ...o, name: 'solve' })[0], /cannot call itself/);
+  assert.match(errs('for norm in range(3):\n    y = 1', o)[0], /'norm' is a routine and cannot be a loop variable/);
+  assert.match(errs('y = len(+A)', o)[0], /len takes an array or a slice/);
 });
 
 test('static checks: python names that are not here', () => {

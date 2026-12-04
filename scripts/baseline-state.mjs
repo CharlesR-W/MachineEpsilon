@@ -14,8 +14,14 @@ import { pathToFileURL } from 'node:url';
 const hash = (x) => createHash('sha1').update(JSON.stringify(x)).digest('hex').slice(0, 16);
 const num = (x) => (Number.isNaN(x) ? 'NaN' : x === Infinity ? 'inf' : x === -Infinity ? '-inf' : x);
 
-/** Fingerprint a finished DeckRun: { inputs, real, ints } (real covers real arrays and all scalars). */
-export function fingerprint(run, rename = {}) {
+/**
+ * Fingerprint a finished DeckRun: { inputs, real, ints }. Memory is classified by its declared
+ * type (`decls`, from memoryDecls): `real` covers the real arrays and real scalars left behind
+ * (values and shadows); `inputs` the real arrays and real scalars as loaded; `ints` the int arrays
+ * and int scalars left behind (not compared by the migration test: index data moved to 0-based).
+ */
+export function fingerprint(run, decls, rename = {}) {
+  const type = new Map(decls.map((d) => [d.name, d.type || 'real']));
   const real = {}, ints = {}, inputs = {};
   for (const [n, a] of run.arrays) {
     const name = rename[n] || n;
@@ -24,10 +30,11 @@ export function fingerprint(run, rename = {}) {
   }
   for (const n of run.scalarNames) {
     const v = run.root.vars[run.root.routine.varSlot.get(n)];
-    real[rename[n] || n] = v === undefined ? null : typeof v === 'number' ? v : [num(v.m), num(v.e), num(v.s)];
+    const val = v === undefined ? null : typeof v === 'number' ? v : [num(v.m), num(v.e), num(v.s)];
+    (type.get(n) === 'int' ? ints : real)[rename[n] || n] = val;
   }
   for (const [n, v] of Object.entries(run.loaded || {})) {
-    if (Array.isArray(v) && v.length && (Array.isArray(v[0]) ? v[0].some((x) => !Number.isInteger(x)) : v.some((x) => !Number.isInteger(x)))) inputs[rename[n] || n] = v;
+    if (type.get(n) !== 'int') inputs[rename[n] || n] = v === undefined ? null : v;
   }
   const sorted = (o) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]));
   return { inputs: hash(sorted(inputs)), real: hash(sorted(real)), ints: hash(sorted(ints)) };
@@ -44,7 +51,7 @@ export async function stateBaseline(root) {
     return session.decks.map((_, i) => {
       const run = new E.DeckRun(session, i, { tracing: false });
       run.run({ ms: Infinity });
-      return fingerprint(run);
+      return fingerprint(run, E.memoryDecls(job));
     });
   };
   const out = {};

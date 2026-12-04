@@ -213,7 +213,7 @@ class LineParser {
   unary() {
     const x = this.peek();
     if (x && x.t === 'op' && x.v === '-') { this.next(); return { type: 'neg', expr: this.unary(), line: this.ln.line, col: x.col }; }
-    if (x && x.t === 'op' && x.v === '+') { this.next(); return this.unary(); }
+    if (x && x.t === 'op' && x.v === '+') { this.next(); return { type: 'pos', expr: this.unary(), line: this.ln.line, col: x.col }; }
     return this.primary();
   }
   primary() {
@@ -777,9 +777,9 @@ export function analyze(body, env) {
         break;
       }
       case 'index': sh = indexShape(node, asArg); break;
-      case 'neg': {
+      case 'neg': case 'pos': {
         const s = expr(node.expr);
-        if (s === 'b') E(`'-' cannot be applied to a comparison`, node);
+        if (s === 'b') E(`'${node.type === 'neg' ? '-' : '+'}' cannot be applied to a comparison`, node);
         if (s === 'm') E(`a matrix cannot be used in arithmetic`, node);
         sh = s === 'v' ? 'v' : 's';
         break;
@@ -914,6 +914,7 @@ export function analyze(body, env) {
         else if (dims.has(n)) E(`'${n}' is a dimension (an array size) and cannot be a loop variable; use another name, like i`, s, s.varCol);
         else if (n === 'acc') E(`'acc' cannot be a loop variable`, s, s.varCol);
         else if (n in BUILTINS || n === 'range') E(`'${n}' is a built-in name and cannot be a loop variable`, s, s.varCol);
+        else if (env.callables.has(n)) E(`'${n}' is a routine and cannot be a loop variable`, s, s.varCol);
         for (const a of [s.from, s.to, s.step]) if (a) expect(a, 's', 'a range bound');
         stmts(s.body, true);
         break;

@@ -6,11 +6,11 @@
 //   test/fixtures/order-code-state.json     (scripts/baseline-state.mjs): per deck fingerprints of
 //     the real inputs and of the real memory and scalars left behind (values and shadows)
 // Decks are compared by position: their names may change (for example x[1] became x[0]).
-// Integer arrays are not compared: index-valued data moved to 0-based.
+// Integer arrays and scalars are not compared: index-valued data moved to 0-based.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { runJob, jobReference, JobSession, DeckRun } from '../src/engine/index.js';
+import { runJob, jobReference, JobSession, DeckRun, memoryDecls } from '../src/engine/index.js';
 import { jobs } from '../src/jobs/index.js';
 import { referenceLibrary, bureauLibrary } from '../src/jobs/library.js';
 import { figures } from '../scripts/baseline.mjs';
@@ -34,7 +34,7 @@ function states(job, sources, library) {
     run.run({ ms: Infinity });
     // fingerprints were taken under the old names; map the new names back
     const back = Object.fromEntries(Object.entries(RENAME).map(([o, n]) => [n, o]));
-    return fingerprint(run, back);
+    return fingerprint(run, memoryDecls(job), back);
   });
 }
 

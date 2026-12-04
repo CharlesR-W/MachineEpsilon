@@ -584,6 +584,7 @@ export class DeckRun {
         });
         run.vm.steps += 1; // a call is a step (§7.3)
         try {
+          run.vm.checkCaps();
           run.vm.invoke(name, args, run.root, 0);
         } catch (e) {
           if (e instanceof MachineFault && !e.routine) e.routine = name;
