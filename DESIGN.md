@@ -431,3 +431,10 @@ the slice is what the user is asked to try first.
 - MIRRORS (4.6) also checks the returned vector against Qᵀb computed from the
   rebuilt Q, scaled tolerance stated on the card; the curriculum suite includes
   a solution with a correct factorisation and a wrong vector, expected to fail.
+
+**7.13 Engine-build amendments.** Maximum precision is 7 digits: wherever
+Chapters 5–7 say 8 digits read 7 (Mark IV). Underflow below 10^-300 flushes to
+zero; overflow above 10^300 faults. Job 0.2 exports `inner` (not `dot`, which
+is the vector unit's built-in). Library routines never allocate: a routine that
+needs scratch takes it as a parameter. `sign(x)` is a machine-only integer
+observation with no shadow.
