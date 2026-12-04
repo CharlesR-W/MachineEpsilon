@@ -8,7 +8,7 @@ import { isCard } from '../jobs/card.js';
 const plain = (html) => { const d = document.createElement('div'); d.innerHTML = (html || '').replace(/<\/p>/g, '</p> '); return d.textContent.replace(/\s+/g, ' ').trim(); };
 /** One line saying what the job asks for. */
 export const taskLine = (job) => (isCard(job.brief) ? plain(job.brief.ret) : plain(job.brief).split(/(?<=\.)\s/)[0]);
-const STATE = { solved: 'ACCEPTED', open: 'OPEN' };
+const STATE = { solved: 'ACCEPTED', open: 'OPEN', oldCode: 'OLD CODE' };
 
 export class Board {
   constructor(app) {
@@ -28,7 +28,7 @@ export class Board {
     const root = this.root;
     root.innerHTML = '';
     this.cells = new Map();
-    const state = (j) => (P.isStale(j) ? 'stale' : P.jobState(j));
+    const state = (j) => (P.isOldCode(j) ? 'oldCode' : P.isStale(j) ? 'stale' : P.jobState(j));
     const all = jobs.map(state);
     const count = (s) => all.filter((x) => x === s).length;
     const solved = jobs.filter((j) => store.jobRec(j.id).solved).length;
@@ -40,6 +40,7 @@ export class Board {
     key.append(h('span', {}, 'Every job is open. The outlined one is next in order.'));
     if (jobs.some((j) => j.optional)) key.append(h('span', {}, h('i', {}, '★'), 'optional'));
     if (count('stale')) key.append(h('span', {}, h('i', {}, 'Check again'), 'a routine this job calls has changed; RUN it again'));
+    if (count('oldCode')) key.append(h('span', {}, h('i', {}, 'Old code'), 'Accepted on the old order code; rewrite it and press RUN'));
     root.append(h('div', { class: 'board-head' }, h('h1', {}, 'Job board'),
       h('span', { class: 'sub' }, `${solved} of ${jobs.length} jobs accepted`),
       P.campaign.fixture ? h('span', { class: 'sub' }, 'Test jobs (the campaign is not loaded)') : null, key));
@@ -91,24 +92,24 @@ export class Board {
     const out = h('span', { class: 'figs3' });
     out.append(h('span', {}, h('small', {}, 'Time'), fmtInt(acc.time)), h('span', {}, h('small', {}, 'Size'), String(acc.size)));
     out.append(h('span', {}, h('small', {}, 'Error'), fmtErr(acc.error)));
-    return out.childElementCount ? out : null;
+    return P.isOldCode(job) ? h('span', {}, h('small', {}, 'Figures from the old code'), out) : out;
   }
 
   /** A full card, for the chapter in hand. */
   cardFor(job, st, next) {
-    const cls = st === 'solved' ? '' : st;
+    const cls = st === 'solved' ? '' : st === 'oldCode' ? 'stale' : st;
     return this.bind(h('button', { class: `card jc ${cls}${next ? ' next' : ''}` },
       h('div', { class: 'num' }, `${P.jobNo(job)}${job.optional ? ' ★' : ''}`),
       h('h2', {}, job.title),
       h('p', {}, taskLine(job)),
-      h('div', { class: 'foot' }, h('span', { class: 'st' }, st === 'stale' ? 'CHECK AGAIN' : STATE[st]), st === 'solved' || st === 'stale' ? this.figs(job) : null)), job, st);
+      h('div', { class: 'foot' }, h('span', { class: 'st' }, st === 'stale' ? 'CHECK AGAIN' : STATE[st]), st === 'solved' || st === 'stale' || st === 'oldCode' ? this.figs(job) : null)), job, st);
   }
 
   /** A small tile, for a finished chapter. */
   tile(job, st, next = false) {
     const acc = store.jobRec(job.id).accepted;
-    const word = st === 'stale' ? 'Check again' : st === 'solved' ? (acc ? `Time ${fmtInt(acc.time)}` : 'Accepted') : 'Open';
-    return this.bind(h('button', { class: `tile ${st === 'solved' ? '' : st}${next ? ' next' : ''}` },
+    const word = st === 'oldCode' ? 'Old code' : st === 'stale' ? 'Check again' : st === 'solved' ? (acc ? `Time ${fmtInt(acc.time)}` : 'Accepted') : 'Open';
+    return this.bind(h('button', { class: `tile ${st === 'solved' ? '' : st === 'oldCode' ? 'stale' : st}${next ? ' next' : ''}` },
       h('span', { class: 't' }, `${job.title}${job.optional ? ' ★' : ''}`),
       h('span', { class: 'st' }, st === 'solved' ? h('i', {}, '✓') : null, word),
       h('span', { class: 'no' }, P.jobNo(job))), job, st);
@@ -141,12 +142,13 @@ export class Board {
         uses.push(`Adds to your library: ${exported.map((name) => { const c = callers(name); return `${name} (${c.length ? `called by ${c.join(', ')}` : 'no later job calls it'})`; }).join('; ')}.`);
       }
     }
-    // the Bureau stands in for every routine this job calls whose own job is not solved
+    // the Bureau stands in wherever the player has no current pin, including archived routines
     const standIns = (job.library || []).map((name) => P.campaign.exporter.get(name)).filter((o, k, arr) => o && o !== job && arr.indexOf(o) === k && !(store.libEntry(o.id) && store.libEntry(o.id).from === 'player'));
-    if (standIns.length && st !== 'solved') uses.push(`The Bureau's routine stands in for ${standIns.map((o) => `${P.jobNo(o)} ${o.title}`).join(', ')} until you solve ${standIns.length > 1 ? 'them' : 'it'}.`);
+    if (standIns.length && st !== 'solved') uses.push(`The Bureau's routine stands in for ${standIns.map((o) => `${P.jobNo(o)} ${o.title}`).join(', ')} until you pin your own routines.`);
     if (st === 'stale') uses.push('A routine this job calls has changed. Open it and press RUN to check it again.');
+    if (st === 'oldCode') uses.push('Accepted on the old order code; rewrite it and press RUN.');
     if (uses.length) d.append(h('div', { class: 'uses' }, uses.join(' ')));
-    d.append(h('div', { class: 'side' }, st === 'solved' || st === 'stale' ? this.figs(job) : null,
+    d.append(h('div', { class: 'side' }, st === 'solved' || st === 'stale' || st === 'oldCode' ? this.figs(job) : null,
       h('button', { class: 'btn primary', tabindex: '-1', onclick: () => this.app.openJob(job.id) }, 'Open this job')));
   }
 }

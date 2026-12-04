@@ -84,6 +84,9 @@ export function isStale(job) {
   return !!acc.stale || !versionsCurrent(acc.libVersions);
 }
 
+/** The accepted figures were measured on the old order code. Acceptance still counts. */
+export const isOldCode = (job) => store.jobRec(job.id).accepted?.oldCode === true;
+
 /** 'open' | 'solved' */
 export const jobState = (job) => (store.jobRec(job.id).solved ? 'solved' : 'open');
 

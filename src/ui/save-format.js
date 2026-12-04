@@ -1,9 +1,9 @@
-// save-format.js — the shape of the save, its validation, and the migration from version 1
+// save-format.js — the shape of the save, its validation, and migrations from older versions
 // (ONBOARDING §3.5, PLAN "Save migration"). No DOM and no storage: store.js calls this for the
 // local save and for imported files, and node tests import it directly.
 import { UNLOCKS, unlocksThrough } from './unlocks.js';
 
-export const VERSION = 2;
+export const VERSION = 3;
 export const SLOTS = 3;
 export const DEFAULT_SPEED = 2;       // index into the job screen's SPEEDS (5 statements a second)
 
@@ -14,7 +14,7 @@ export function blank() {
     // unlocked: ui ids earned; introduced: ids whose note has been shown; syntaxSeen: syntax item
     // ids shown in a "New in this job" box; reached: index of the furthest job opened (-1: none)
     ui: { unlocked: [], introduced: [], syntaxSeen: [], reached: -1 },
-    jobs: {}, library: {}, seen: { chapters: [] }, last: null,
+    jobs: {}, library: {}, archivedLibrary: {}, seen: { chapters: [] }, last: null,
   };
 }
 
@@ -32,9 +32,10 @@ export function blankJob() {
 
 const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const strings = (a) => (Array.isArray(a) ? [...new Set(a.filter((x) => typeof x === 'string'))] : []);
+const resultCopy = (r) => ({ ...r, ...(r.oldCode !== undefined ? { oldCode: r.oldCode === true } : {}) });
 
 /**
- * Check a parsed save (version 1 or 2) and return a normalised version-2 copy. Throws when the
+ * Check a parsed save (version 1, 2 or 3) and return a normalised version-3 copy. Throws when the
  * object is not a usable save.
  * @param {*} s        the parsed JSON
  * @param {?{order: string[], syntax: Object<string, string[]>}} info  the campaign: job ids in
@@ -42,7 +43,7 @@ const strings = (a) => (Array.isArray(a) ? [...new Set(a.filter((x) => typeof x 
  */
 export function normalize(s, info = null) {
   const bad = (why) => { throw new Error(`not a usable MACHINE EPSILON save: ${why}`); };
-  if (!isObj(s) || (s.version !== 1 && s.version !== 2)) bad('version 1 or 2 expected');
+  if (!isObj(s) || ![1, 2, 3].includes(s.version)) bad('version 1, 2 or 3 expected');
   if (!isObj(s.jobs)) bad('no job records');
   const v1 = s.version === 1;
   const out = blank();
@@ -61,7 +62,7 @@ export function normalize(s, info = null) {
       if (!isObj(sl)) bad(`job ${id} slot ${k}`);
       const src = sl.sources;
       if (src !== null && src !== undefined && (!isObj(src) || Object.values(src).some((t) => typeof t !== 'string'))) bad(`job ${id} slot ${k} sources`);
-      return { sources: src ?? null, result: isObj(sl.result) ? { ...sl.result } : null };
+      return { sources: src ? { ...src } : null, result: isObj(sl.result) ? resultCopy(sl.result) : null };
     });
     const n = isObj(r.notes) ? r.notes : {};
     const memos = Array.isArray(r.memos) ? r.memos.filter(Number.isInteger).length : 0;    // version 1: opened memos
@@ -77,13 +78,15 @@ export function normalize(s, info = null) {
         fresh: strings(n.fresh),
       },
       view: { deck: isObj(r.view) && Number.isInteger(r.view.deck) && r.view.deck >= 0 ? r.view.deck : 0, checked: isObj(r.view) && typeof r.view.checked === 'string' ? r.view.checked : '' },
-      ...(isObj(r.accepted) ? { accepted: { ...r.accepted } } : {}),
+      ...(isObj(r.accepted) ? { accepted: resultCopy(r.accepted) } : {}),
     };
   }
-  if (s.library !== undefined && !isObj(s.library)) bad('library');
-  for (const [id, e] of Object.entries(s.library || {})) {
-    if (!isObj(e) || !isObj(e.sources) || Object.values(e.sources).some((t) => typeof t !== 'string') || !Number.isInteger(e.version)) bad(`library entry ${id}`);
-    out.library[id] = e;
+  for (const key of ['library', 'archivedLibrary']) {
+    if (s[key] !== undefined && !isObj(s[key])) bad(key);
+    for (const [id, e] of Object.entries(s[key] || {})) {
+      if (!isObj(e) || !isObj(e.sources) || Object.values(e.sources).some((t) => typeof t !== 'string') || !Number.isInteger(e.version)) bad(`${key} entry ${id}`);
+      out[key][id] = { ...e, sources: { ...e.sources } };
+    }
   }
   out.seen = { chapters: isObj(s.seen) && Array.isArray(s.seen.chapters) ? s.seen.chapters.filter(Number.isInteger) : [] };
   out.last = typeof s.last === 'string' ? s.last : null;
@@ -92,12 +95,30 @@ export function normalize(s, info = null) {
     const ui = isObj(s.ui) ? s.ui : {};
     out.ui = { unlocked: strings(ui.unlocked), introduced: strings(ui.introduced), syntaxSeen: strings(ui.syntaxSeen), reached: Number.isInteger(ui.reached) ? ui.reached : -1 };
   }
+  if (s.version < 3) migrateV2(out);
   return out;
+}
+
+/** Version 2 → 3: preserve the old order code as comments, never as executable routines. */
+function migrateV2(save) {
+  const notice = '# Written in the old order code, which counted from 1. Kept as comments; write the routine below.';
+  for (const r of Object.values(save.jobs)) {
+    for (const sl of r.slots) {
+      if (sl.sources) for (const [name, text] of Object.entries(sl.sources)) {
+        if (text.trim()) sl.sources[name] = notice + '\n' + text.split(/\r\n|\r|\n/).map((line) => line ? '# ' + line : '#').join('\n') + '\n\n';
+      }
+      if (sl.result) sl.result.oldCode = true;
+    }
+    if (r.accepted) r.accepted.oldCode = true;
+    r.view.checked = '';
+  }
+  save.archivedLibrary = { ...save.archivedLibrary, ...save.library };
+  save.library = {};
 }
 
 /** Has the player done anything in this job: accepted it, skipped it, or typed a program? */
 const touched = (r) => r.solved || r.skipped || r.notes.hints > 0
-  || r.slots.some((sl) => sl.result || (sl.sources && Object.values(sl.sources).some((t) => t.trim() !== '')));
+  || r.slots.some((sl) => sl.result || (sl.sources && Object.values(sl.sources).some((t) => t.replace(/#[^\r\n]*/g, '').trim() !== '')));
 
 /**
  * Version 1 → 2, in place. The campaign gained job 0.0 ADD and PRODUCT's decks changed.
