@@ -7,13 +7,17 @@ const r7 = (x) => round(x, P);
 
 export const chapter = {
   id: 'ch5', number: 5, title: 'Resonance', machine: 'Mark IV', precision: P,
-  intro: `<p>The Mark IV is installed: seven significant figures, with the vector unit and the
-double-length accumulator carried over from the Mark III.</p>
-<p>A new class of client. Bridges sway, turbine blades sing, aircraft wings flutter: each
-structure has its own frequencies at which it will ring if pushed, and the clients would like to
-know them before the structure finds out for itself. In our terms each frequency is an eigenvalue
-of a symmetric table and each shape of vibration an eigenvector. None of the methods so far will
-find one: there is no set of equations to eliminate until the eigenvalue is already known.</p>`,
+  intro: `<p>The Mark IV keeps 7 significant digits, and <code>acc</code> keeps 14. The vector
+unit carries over from the Mark III.</p>
+<p>This chapter's clients want the frequencies at which a structure vibrates. Each frequency comes
+from an eigenvalue of a symmetric matrix A (one with A[i,j] = A[j,i]). An eigenvalue is a number
+&lambda; for which some vector v, not all zero, has A&middot;v = &lambda;&middot;v: A only stretches
+v, by the factor &lambda;. That v is an eigenvector, and it gives the shape of the vibration. An n
+by n symmetric matrix has n eigenvalues (some may be equal), and its eigenvectors can be chosen
+at right angles to each other.</p>
+<p>Elimination cannot find an eigenvalue, because the equations (A &minus; &lambda;I)&middot;v = 0
+can only be written down once &lambda; is known. The methods in this chapter repeat a step until
+the answer stops changing.</p>`,
 };
 
 // ----------------------------------------------------------------------------- shared measures
@@ -36,11 +40,11 @@ function eigenFigures(A, v, lam, target) {
 
 /** One verdict from the three figures, each against its own limit. */
 function eigenVerdict(f, tol, tolValue = tol, tolResid = tol) {
-  const msg = `|v| off 1 by ${fmt(f.norm)}; |Av − λv|/‖A‖ = ${fmt(f.resid)}; λ off by ${fmt(f.value)} ‖A‖`;
+  const msg = `|v| is off 1 by ${fmt(f.norm)}; |A·v − lambda·v| / ‖A‖ = ${fmt(f.resid)}; lambda is off by ${fmt(f.value)} × ‖A‖`;
   if (tol === tolValue && tol === tolResid) {
-    return verdict(Math.max(f.norm, f.resid, f.value), tol, 'worst of the three figures', msg);
+    return verdict(Math.max(f.norm, f.resid, f.value), tol, 'worst of the three measures', msg);
   }
-  return verdict(Math.max(f.norm / tol, f.resid / tolResid, f.value / tolValue), 1, 'worst figure / its limit', msg);
+  return verdict(Math.max(f.norm / tol, f.resid / tolResid, f.value / tolValue), 1, 'worst measure / its limit', msg);
 }
 
 /** Eigenvalue of largest size of a symmetric matrix. */
@@ -136,48 +140,87 @@ for it = 1 to 400
 const DOM_TOL = 2e-5;
 const DOM_CAP = 40000;
 
-const EIGEN_ACCEPT = (tol, which) => `with ‖A‖ the square root of the sum of the squares of all
-the entries of A, and &lambda;<sub>*</sub> ${which} (worked out by the Bureau from the A loaded):
-| |v| &minus; 1 | &le; ${tol}, |Av &minus; lambda&middot;v| &le; ${tol} &times; ‖A‖, and
-|lambda &minus; &lambda;<sub>*</sub>| &le; ${tol} &times; ‖A‖. Lengths are measured straight:
-|x| is the square root of the sum of the squares.`;
+const EIGEN_ACCEPT = (tol, which) => `| |v| &minus; 1 | &le; ${tol}, |A&middot;v &minus;
+lambda&middot;v| &le; ${tol} &times; ‖A‖ and |lambda &minus; &lambda;<sub>*</sub>| &le; ${tol} &times;
+‖A‖, for the A loaded and the v and lambda returned. &lambda;<sub>*</sub> is ${which}, computed by
+the Bureau. ‖A‖ is the square root of the sum of the squares of all the entries of A, and |x| is
+the length of a vector x, the square root of the sum of the squares of its entries.`;
+
+/** acceptPlain for the eigenvalue jobs that measure all three figures against one tolerance. */
+const EIGEN_PLAIN = (tolWords) => `v must have length 1, A&middot;v must equal lambda&middot;v, and
+lambda must equal the eigenvalue asked for, each to within ${tolWords} (the last two measured
+against ‖A‖, the size of A).`;
+
+/** A matrix family sentence shared by the eigenvalue cards. */
+const SYM = (nMax, lo = '10<sup>&minus;3</sup>', hi = '10<sup>3</sup>') => `<code>A</code>, n by n
+(${nMax}), symmetric (A[i,j] = A[j,i]) and not all zero. Every entry is zero or between ${lo} and
+${hi} in size.`;
+
+/** Random-deck names: the number of the deck and its size (ONBOARDING §6.5). */
+const randName = (k, n) => `random ${k}, n = ${n}`;
 
 export const dominant = {
   id: 'dominant', chapter: 5, order: 1, title: 'DOMINANT',
   brief: card({
+    ret: `<code>lambda</code>, the eigenvalue of A largest in size (it may be negative), and
+<code>v</code>, an eigenvector for it of length 1.`,
+    budget: `At most ${DOM_CAP.toLocaleString('en-GB')} cycles per deck.`,
+    given: `${SYM('n &le; 8')} The eigenvalue largest in size is at least 1.25 times the size of
+every other eigenvalue. Its eigenvector makes an angle of less than 80&deg; with the vector
+(1, 2, &hellip;, n). <code>v</code> is not cleared and may hold numbers from an earlier deck.
+<code>w</code> is a scratch vector for your own use.`,
+    accept: EIGEN_ACCEPT(DOM_TOL, 'the eigenvalue of A largest in size'),
+    acceptPlain: EIGEN_PLAIN('2&times;10<sup>&minus;5</sup>'),
+    note: `You may call <code>inner(x, y, s)</code> (PRODUCT: s = x&middot;y) and
+<code>matvec(A, x, y)</code> (TABLE: y = A&middot;x). Once accepted, this routine is filed in the
+library as <code>dominant(A, v, lambda, w)</code>.`,
     from: 'Aircraft Establishment, flutter section',
-    body: `<p>Each table below describes a wing: how a push at one station is felt at every other.
-A table this size has as many ways of vibrating as it has rows, each a shape v which the table
-merely stretches, A&middot;v = &lambda;&middot;v. We want the one that the table stretches most:
-the eigenvalue largest in size (it may be negative) and its shape.</p>
-<p>The sheet <code>v</code> is reused from job to job. <code>w</code> is a spare column.</p>`,
-    given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 8), symmetric
-(A[i,j] = A[j,i]) and not all zero; every figure zero or between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size.
-Its eigenvalue of largest size is at least 1.25 times the size of every other eigenvalue, and its
-shape is not at right angles to the column (1, 2, &hellip;, n): the angle between them is less than
-80&deg;.`,
-    ret: `<code>lambda</code>, the eigenvalue of largest size, and <code>v</code>, a shape for it
-of length 1.`,
-    accept: EIGEN_ACCEPT(DOM_TOL, 'the eigenvalue of A of largest size'),
-    note: `At most ${DOM_CAP.toLocaleString('en-GB')} cycles a deck. Library available:
-<code>inner</code>, <code>matvec</code>. Filed as <code>dominant(A, v, lambda, w)</code>.`,
+    body: `<p>Each matrix describes a wing: A[i,j] is how much a push at station i moves station j.
+We want the strongest way the wing can vibrate: the eigenvalue largest in size, and its
+eigenvector.</p>`,
   }),
   hints: [
-    `<p>Multiply any start by A and look at the result. The parts of it lying along the various
-shapes have each been stretched by their own eigenvalue. Which part has grown most? Now do it
-again.</p>`,
-    `<p>Repeated multiplication swells the figures (or shrinks them) without limit; scale the
-column back to length 1 every time. As for the eigenvalue, A&middot;v and v are the same shape
-once v has settled, so their ratio is wanted, but a ratio of single entries is risky (look at the
-deck <em>a quiet corner</em>) and a ratio of lengths has lost its sign (look at <em>backwards
-swing</em>). For a unit v, v&middot;(A&middot;v) is a safe measure that keeps the sign.</p>`,
-    `<p>Two more traps. Multiplication can only stretch what is already in the start: if the start
-has nothing along the wanted shape (<em>three bays</em> and <em>a quiet corner</em> each defeat
-one tidy start) it never appears. Use an untidy start, such as v[i] = i. And decide when to stop
-by measuring what the card measures, |A&middot;v &minus; lambda&middot;v|, against the size of
-the figures: when the eigenvalue is negative, v changes sign every time round and never
-"settles".</p>`,
+    `<p>Start from a vector v of length 1, set w = A&middot;v, scale w to length 1, and repeat.
+Step through <em>two by two</em> (A = [[3, 1], [1, 1]]) and watch v: after a few rounds its
+leading digits stop changing, and A&middot;v is then a multiple of v. That multiple is the
+eigenvalue, 3.41421.</p>`,
+    `<p>Write the start v as a sum of eigenvectors. Each multiplication by A multiplies each part by
+its own eigenvalue, so the part belonging to the eigenvalue largest in size grows fastest. Three
+decks catch the usual mistakes. On <em>eigenvector (1, 0, -1)</em>
+(A = [[7, 1, &minus;2], [1, 4, 1], [&minus;2, 1, 7]]) a start of all 1s has no part along the
+wanted eigenvector (1, 0, &minus;1), so that part never appears. On <em>largest one negative</em>
+(A = [[&minus;4, 1], [1, 2]]) the eigenvalue is &minus;4.16228: v changes sign every round, and
+the length |A&middot;v| gives 4.16228 without the sign. On <em>row 1 is (1, 0, 0)</em>
+(A = [[1, 0, 0], [0, 4, 2], [0, 2, 4]]) the wanted eigenvector is (0, 1, 1)/&radic;2, so
+w[1]/v[1] divides by 0.</p>`,
+    `<p>This is the power method. Start from v[i] = i, scaled to length 1 (the card promises this
+start has a part along the wanted eigenvector). Each round: w = A&middot;v; lambda = v&middot;w
+(for v of length 1 this keeps the sign); then measure |w &minus; lambda&middot;v| and stop if it
+is below about 3&times;10<sup>&minus;6</sup> &times; ‖A‖; otherwise set v = w/|w| and go round
+again. Do not stop when lambda stops changing: on <em>close second eigenvalue</em> (eigenvalues 5,
+4 and 1) lambda settles many rounds before v does. Compare with ‖A‖, not with a fixed number: on
+<em>random ×0.001, n = 5</em> (entries below 0.1) a fixed threshold such as
+10<sup>&minus;5</sup> is met too early, before v is accurate.</p>`,
   ],
+  notes: {
+    syntax: [
+      { id: 'dominant:mark-iv', manual: 'numbers',
+        html: `The Mark IV stores every number to 7 significant digits. A statement that assigns to
+<code>acc</code> is worked out to 14 digits.`,
+        code: `t = 1 / 3        # stored as 0.3333333\nacc = 1 / 3      # 0.33333333333333 inside acc` },
+      { id: 'while-real', manual: 'control',
+        html: `A <code>while</code> loop can test a real number, as in <code>while e &gt; 0.0001</code>.
+Each test costs a cycle. Add a counter to the test as well, so that a loop that never settles
+still stops.`,
+        code: `e = 1\nk = 0\nwhile e > 0.0001 and k < 50\n  k += 1          # ... and make e smaller` },
+    ],
+    tips: [
+      { id: 'cycle-cap', on: 'fault', kind: 'cycle-cap',
+        html: `The deck stopped at its limit of ${DOM_CAP.toLocaleString('en-GB')} cycles, so your
+loop did not end. If the eigenvalue is negative, v changes sign every round and never stops
+changing. Stop on the size of A&middot;v &minus; lambda&middot;v instead.` },
+    ],
+  },
   precision: P, features: ['vector', 'acc'], library: ['inner', 'matvec'], dims: ['n'],
   routines: [{
     name: 'dominant',
@@ -188,23 +231,23 @@ the figures: when the eigenvalue is negative, v changes sign every time round an
     const third = [0.5773503, 0.5773503, 0.5773503];
     const decks = [
       { name: 'two by two', dims: { n: 2 }, inputs: { A: [[3, 1], [1, 1]] } },
-      { name: 'backwards swing', dims: { n: 2 }, inputs: { A: [[-4, 1], [1, 2]] } },
-      { name: 'a quiet corner', dims: { n: 3 }, inputs: { A: [[1, 0, 0], [0, 4, 2], [0, 2, 4]] } },
-      { name: 'three bays', dims: { n: 3 }, inputs: { A: [[7, 1, -2], [1, 4, 1], [-2, 1, 7]] } },
-      { name: 'close second', dims: { n: 3 }, inputs: { A: [[4.5, 0.5, 0], [0.5, 4.5, 0], [0, 0, 1]] } },
-      { name: 'figures left on the sheet', dims: { n: 3 }, inputs: { A: [[7, 1, -2], [1, 4, 1], [-2, 1, 7]], v: third, w: third } },
-      { name: 'one station', dims: { n: 1 }, inputs: { A: [[-7]] } },
-      { name: 'heavy wing', dims: { n: 5 }, inputs: { A: scaleMat(randDominantSym(rng, 5, 0.8, 0.6), 10) } },
-      { name: 'light wing', dims: { n: 5 }, inputs: { A: scaleMat(randDominantSym(rng, 5, 0.8, 0.6), 0.001) } },
+      { name: 'largest one negative', dims: { n: 2 }, inputs: { A: [[-4, 1], [1, 2]] } },
+      { name: 'row 1 is (1, 0, 0)', dims: { n: 3 }, inputs: { A: [[1, 0, 0], [0, 4, 2], [0, 2, 4]] } },
+      { name: 'eigenvector (1, 0, -1)', dims: { n: 3 }, inputs: { A: [[7, 1, -2], [1, 4, 1], [-2, 1, 7]] } },
+      { name: 'close second eigenvalue', dims: { n: 3 }, inputs: { A: [[4.5, 0.5, 0], [0.5, 4.5, 0], [0, 0, 1]] } },
+      { name: 'old numbers in v', dims: { n: 3 }, inputs: { A: [[7, 1, -2], [1, 4, 1], [-2, 1, 7]], v: third, w: third } },
+      { name: '1 by 1', dims: { n: 1 }, inputs: { A: [[-7]] } },
+      { name: 'random ×10, n = 5', dims: { n: 5 }, inputs: { A: scaleMat(randDominantSym(rng, 5, 0.8, 0.6), 10) } },
+      { name: 'random ×0.001, n = 5', dims: { n: 5 }, inputs: { A: scaleMat(randDominantSym(rng, 5, 0.8, 0.6), 0.001) } },
     ];
     for (let k = 1; k <= 4; k++) {
       const n = k === 1 ? 8 : rng.int(3, 8);
-      decks.push({ name: `wing ${k}`, dims: { n }, inputs: { A: randDominantSym(rng, n, 0.8) } });
+      decks.push({ name: randName(k, n), dims: { n }, inputs: { A: randDominantSym(rng, n, 0.8) } });
     }
     return decks;
   },
   check(test, mem, info) {
-    if (mem.lambda === undefined) return { ok: false, message: 'lambda was never given a value' };
+    if (mem.lambda === undefined) return { ok: false, message: 'lambda has no value: assign it' };
     const A = info.loaded.A;
     return eigenVerdict(eigenFigures(A, mem.v, mem.lambda, dominantOf(A)), DOM_TOL);
   },
@@ -214,19 +257,19 @@ the figures: when the eigenvalue is negative, v changes sign every time round an
     intended: { sources: { dominant: SRC.dominant }, expect: 'pass' },
     'length as the eigenvalue': {
       sources: { dominant: SRC.dominant.replace('  lambda = dot(v, w)\n', '  lambda = sqrt(dot(w, w))\n') },
-      expect: 'fail', failsOn: 'backwards swing',
+      expect: 'fail', failsOn: 'largest one negative',
     },
     'level start': {
       sources: { dominant: SRC.dominant.replace('  v[i] = i\n', '  v[i] = 1\n') },
-      expect: 'fail', failsOn: 'three bays',
+      expect: 'fail', failsOn: 'eigenvector (1, 0, -1)',
     },
     'start on the first axis': {
       sources: { dominant: SRC.dominant.replace('  v[i] = i\n', '  v[i] = 0\n').replace('v = v / sqrt', 'v[1] = 1\nv = v / sqrt') },
-      expect: 'fail', failsOn: 'a quiet corner',
+      expect: 'fail', failsOn: 'row 1 is (1, 0, 0)',
     },
     'first figures compared': {
       sources: { dominant: SRC.dominant.replace('  lambda = dot(v, w)\n', '  lambda = w[1] / v[1]\n') },
-      expect: 'fail', failsOn: 'a quiet corner',
+      expect: 'fail', failsOn: 'row 1 is (1, 0, 0)',
     },
     'stops when lambda settles': {
       sources: { dominant: `for i = 1 to n
@@ -241,7 +284,7 @@ for it = 1 to 400
   old = lambda
   v = w / sqrt(dot(w, w))
 ` },
-      expect: 'fail', failsOn: 'close second',
+      expect: 'fail', failsOn: 'close second eigenvalue',
     },
     'stops when v settles': {
       sources: { dominant: `for i = 1 to n
@@ -259,15 +302,15 @@ for it = 1 to 100000
   if e <= 1e-12
     return
 ` },
-      expect: 'fail', failsOn: 'backwards swing',
+      expect: 'fail', failsOn: 'largest one negative',
     },
     'stops on a fixed figure': {
       sources: { dominant: SRC.dominant.replace('  if e <= 1e-11 * ss\n', '  if e <= 1e-10\n') },
-      expect: 'fail', failsOn: 'light wing',
+      expect: 'fail', failsOn: 'random ×0.001, n = 5',
     },
     'starts from the sheet': {
       sources: { dominant: SRC.dominant.replace('  v[i] = i\n', '').replace('v = v / sqrt', 'if dot(v, v) == 0\n  for i = 1 to n\n    v[i] = i\nv = v / sqrt') },
-      expect: 'fail', failsOn: 'figures left on the sheet',
+      expect: 'fail', failsOn: 'old numbers in v',
     },
     'length with its sign': {
       sources: { dominant: SRC.dominant.replace('  lambda = dot(v, w)\n', '  lambda = sqrt(dot(w, w))\n  if dot(v, w) < 0\n    lambda = -lambda\n') },
@@ -298,40 +341,52 @@ for it = 1 to 400
 export const quotient = {
   id: 'quotient', chapter: 5, order: 2, title: 'QUOTIENT',
   brief: card({
+    ret: `<code>lambda</code>, the eigenvalue of A largest in size, to about 5 significant digits,
+and <code>v</code>, a rough eigenvector for it of length 1.`,
+    budget: `At most ${QUO_CAP.toLocaleString('en-GB')} cycles per deck.`,
+    given: `${SYM('n &le; 8')} The eigenvalue largest in size is at least 1.1 times the size of
+every other eigenvalue. Its eigenvector makes an angle of less than 80&deg; with the vector
+(1, 2, &hellip;, n). <code>v</code> and <code>lambda</code> are not cleared and may hold numbers
+from an earlier deck. <code>w</code> is a scratch vector for your own use.`,
+    accept: `|lambda &minus; &lambda;<sub>*</sub>| &le; ${QUO_TOL} &times; ‖A‖ and
+| |v| &minus; 1 | &le; ${QUO_TOL}, but only |A&middot;v &minus; lambda&middot;v| &le; ${QUO_SHAPE}
+&times; ‖A‖, for the A loaded and the v and lambda returned. &lambda;<sub>*</sub> is the
+eigenvalue of A largest in size, computed by the Bureau. ‖A‖ is the square root of the sum of the
+squares of all the entries of A, and |x| is the length of a vector x.`,
+    acceptPlain: `lambda must be right to within 10<sup>&minus;5</sup> of ‖A‖ and v must have
+length 1, but A&middot;v only has to equal lambda&middot;v to within 1 % of ‖A‖.`,
+    note: `You may call <code>inner(x, y, s)</code>, <code>matvec(A, x, y)</code> and
+<code>dominant(A, v, lambda, w)</code> (DOMINANT). Once accepted, this routine is filed in the
+library as <code>quotient(A, v, lambda, w)</code>.`,
     from: 'Turbine Division, blade section',
-    body: `<p>Blade tables, as before: we want the eigenvalue of largest size. This time it is the
-frequency that matters. The blade will be tuned against it, so we need it to five figures; the
-shape of the vibration is only wanted to show the draughtsman roughly how the blade moves.</p>
-<p>The blades are long and their two leading frequencies lie close together, and the Division
-pays for a fixed amount of machine time per blade.</p>`,
-    given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 8), symmetric and not all zero; every figure
-zero or between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size. Its eigenvalue of largest size
-is at least 1.1 times the size of every other eigenvalue, and its shape makes an angle of less than
-80&deg; with the column (1, 2, &hellip;, n).`,
-    ret: `<code>lambda</code>, the eigenvalue of largest size, and <code>v</code>, a shape for it
-of length 1.`,
-    accept: `with ‖A‖ and &lambda;<sub>*</sub> as in DOMINANT:
-|lambda &minus; &lambda;<sub>*</sub>| &le; ${QUO_TOL} &times; ‖A‖ and | |v| &minus; 1 | &le;
-${QUO_TOL}, but only |Av &minus; lambda&middot;v| &le; ${QUO_SHAPE} &times; ‖A‖; and at most
-${QUO_CAP.toLocaleString('en-GB')} cycles a deck.`,
-    note: `Library available: <code>inner</code>, <code>matvec</code>, <code>dominant</code>.
-Filed as <code>quotient(A, v, lambda, w)</code>.`,
+    body: `<p>We tune each turbine blade against its leading frequency, so we need that to 5
+significant digits. The shape of the vibration only has to show the draughtsman roughly how the
+blade moves. On these blades the two leading frequencies are close together.</p>`,
   }),
   hints: [
-    `<p>Your DOMINANT routine gets the right answer here and runs out of time on the slower
-blades. Watch lambda round by round on <em>long blade</em> (step through, or ask for it on the immediate
-line). How many of its figures are settled
-long before the shape is?</p>`,
-    `<p>Suppose v is the true shape u plus a small error e of size &epsilon;, at right angles to
-u. The shape is then out by &epsilon;. Work out v&middot;(A&middot;v) / (v&middot;v): the
-terms of size &epsilon; cancel, and the quotient is out by only about &epsilon;&sup2;. When the shape
-has three figures right, the quotient has about six.</p>`,
-    `<p>So stop on the quotient v&middot;(A&middot;v) of a unit v (Rayleigh's), not on the shape:
-stop as soon as it has settled to the places the card asks for: it settles about twice
-as fast as the shape, and the card wants the shape only roughly. Take care how "settled" is
-judged: on a slow blade successive values creep, and the last change understates how far there
-is still to go.</p>`,
+    `<p>On <em>close second, n = 8</em> (the second eigenvalue in size is about 0.9 times the
+first), your DOMINANT routine gets the right answer but goes over the cycle limit. Step through
+it, or type <code>lambda</code> on the immediate line after each round. Count how many digits of
+lambda have stopped changing while v is still changing.</p>`,
+    `<p>lambda settles about twice as fast as v. Suppose v = u + e, where u is the true eigenvector
+(length 1) and e is a small error of size &epsilon; at right angles to u. Then
+v&middot;(A&middot;v)/(v&middot;v) differs from the eigenvalue by about &epsilon;<sup>2</sup>
+&times; ‖A‖, because the terms of size &epsilon; cancel. So when v has 3 digits right, the
+quotient has about 6.</p>`,
+    `<p>Stop on the Rayleigh quotient lambda = v&middot;(A&middot;v), for v of length
+1. Stop when it has settled to the digits that the card asks for, even though v has not. Judge
+"settled" with care: on a slow deck lambda creeps, and the change in the last round understates
+how far it still has to go. A change below 10<sup>&minus;7</sup> &times; |lambda| between two
+rounds is a safe test; 3&times;10<sup>&minus;5</sup> is not.</p>`,
   ],
+  notes: {
+    tips: [
+      { id: 'cycle-cap', on: 'fault', kind: 'cycle-cap',
+        html: `The deck stopped at its limit of ${QUO_CAP.toLocaleString('en-GB')} cycles. The card
+wants lambda to 5 digits but v only roughly; look at how many rounds ago lambda stopped
+changing.` },
+    ],
+  },
   precision: P, features: ['vector', 'acc'], library: ['inner', 'matvec', 'dominant'], dims: ['n'],
   routines: [{
     name: 'quotient',
@@ -341,20 +396,20 @@ is still to go.</p>`,
   tests(rng) {
     const decks = [
       { name: 'two by two', dims: { n: 2 }, inputs: { A: [[5, 1], [1, 4]] } },
-      { name: 'backwards swing', dims: { n: 2 }, inputs: { A: [[-4, 1], [1, 2]] } },
-      { name: 'long blade', dims: { n: 8 }, inputs: { A: randDominantSym(rng, 8, 0.909, 0.9, 74) } },   // at the edge of the card's family
-      { name: 'figures left on the sheet', dims: { n: 3 }, inputs: { A: [[7, 1, -2], [1, 4, 1], [-2, 1, 7]], v: [9, 9, 9], lambda: 9 } },
-      { name: 'heavy blade', dims: { n: 6 }, inputs: { A: scaleMat(randDominantSym(rng, 6, 0.9, 0.85), 10) } },
-      { name: 'light blade', dims: { n: 6 }, inputs: { A: scaleMat(randDominantSym(rng, 6, 0.9, 0.85), 0.001) } },
+      { name: 'largest one negative', dims: { n: 2 }, inputs: { A: [[-4, 1], [1, 2]] } },
+      { name: 'close second, n = 8', dims: { n: 8 }, inputs: { A: randDominantSym(rng, 8, 0.909, 0.9, 74) } },   // at the edge of the card's family
+      { name: 'old numbers in v', dims: { n: 3 }, inputs: { A: [[7, 1, -2], [1, 4, 1], [-2, 1, 7]], v: [9, 9, 9], lambda: 9 } },
+      { name: 'random ×10, n = 6', dims: { n: 6 }, inputs: { A: scaleMat(randDominantSym(rng, 6, 0.9, 0.85), 10) } },
+      { name: 'random ×0.001, n = 6', dims: { n: 6 }, inputs: { A: scaleMat(randDominantSym(rng, 6, 0.9, 0.85), 0.001) } },
     ];
     for (let k = 1; k <= 4; k++) {
       const n = rng.int(4, 8);
-      decks.push({ name: `blade ${k}`, dims: { n }, inputs: { A: randDominantSym(rng, n, 0.9, 0.7) } });
+      decks.push({ name: randName(k, n), dims: { n }, inputs: { A: randDominantSym(rng, n, 0.9, 0.7) } });
     }
     return decks;
   },
   check(test, mem, info) {
-    if (mem.lambda === undefined) return { ok: false, message: 'lambda was never given a value' };
+    if (mem.lambda === undefined) return { ok: false, message: 'lambda has no value: assign it' };
     const A = info.loaded.A;
     return eigenVerdict(eigenFigures(A, mem.v, mem.lambda, dominantOf(A)), QUO_TOL, QUO_TOL, QUO_SHAPE);
   },
@@ -362,7 +417,7 @@ is still to go.</p>`,
   par: { cycles: 34287, size: 11, error: 0.297 },
   solutions: {
     intended: { sources: { quotient: SRC.quotient }, expect: 'pass' },
-    naive: { sources: { quotient: 'dominant(A, v, lambda, w)\n' }, expect: 'fail', failsOn: 'long blade' },
+    naive: { sources: { quotient: 'dominant(A, v, lambda, w)\n' }, expect: 'fail', failsOn: 'close second, n = 8' },
     'largest entry as the scale': {
       sources: { quotient: `for i = 1 to n
   v[i] = i
@@ -382,11 +437,11 @@ for it = 1 to 400
 v = v / sqrt(dot(v, v))
 ` },
       // a ratio of single entries carries the error of the shape, not its square: too slow
-      expect: 'fail', failsOn: 'long blade',
+      expect: 'fail', failsOn: 'close second, n = 8',
     },
     'stops at the first small change': {
       sources: { quotient: SRC.quotient.replace('1e-7 * abs(lambda)', '3e-5 * abs(lambda)') },
-      expect: 'fail', failsOn: 'long blade',
+      expect: 'fail', failsOn: 'close second, n = 8',
     },
     'length with its sign': {
       sources: { quotient: SRC.quotient.replace('  lambda = dot(v, w)\n', '  lambda = sqrt(dot(w, w))\n  if dot(v, w) < 0\n    lambda = -lambda\n') },
@@ -474,63 +529,77 @@ const nearestParams = () => [matrix('A', 'in'), scalar('mu', 'in'), vector('v', 
 export const nearest = {
   id: 'nearest', chapter: 5, order: 3, title: 'NEAREST',
   brief: card({
+    ret: `<code>lambda</code>, the eigenvalue of A nearest <code>mu</code>, and <code>v</code>, an
+eigenvector for it of length 1.`,
+    budget: `At most ${NEAR_CAP.toLocaleString('en-GB')} cycles per deck.`,
+    given: `${SYM('n &le; 7')} <code>mu</code>, a number. Exactly one eigenvalue is nearest mu:
+mu is at most 0.4 times as far from it as from any other eigenvalue, and no eigenvalue is within
+10<sup>&minus;5</sup>&middot;‖A‖ of mu. The eigenvector of the nearest eigenvalue makes an angle of less than 80&deg;
+with the vector (1, 2, &hellip;, n). <code>v</code> and <code>lambda</code> are not cleared and may hold
+numbers from an earlier deck. Scratch arrays for your own use: <code>F</code> (n by n),
+<code>p</code> (n integers), <code>w</code> and <code>t</code> (n numbers each).`,
+    accept: EIGEN_ACCEPT(NEAR_TOL, 'the eigenvalue of A nearest mu'),
+    acceptPlain: EIGEN_PLAIN('2&times;10<sup>&minus;5</sup>'),
+    note: `You may call <code>inner(x, y, s)</code>, <code>matvec(A, x, y)</code>,
+<code>dominant(A, v, lambda, w)</code>, and <code>factor(A, p)</code> and
+<code>solve(A, p, b, x, w)</code> (STANDING ORDER: factor a matrix once, then solve
+A&middot;x = b for any b). Once accepted, this routine is filed in the library as
+<code>nearest(A, mu, v, lambda, F, p, w, t)</code>.`,
     from: 'Bridge Office, wind section',
-    body: `<p>For each bridge we know the frequency at which the wind will push it, &mu;. We do not
-care about the bridge's highest frequency; we care about the one closest to &mu;, which is
-usually somewhere in the middle of the list.</p>
-<p><code>F</code> (a table the size of A), <code>p</code> (a column of whole numbers),
-<code>w</code> and <code>t</code> are spare.</p>`,
-    given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 7), symmetric and not all zero, every figure
-zero or between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size; and <code>mu</code>. Exactly one
-eigenvalue is nearest &mu;: &mu; is at most 0.4 times as far from it as from any other
-eigenvalue, and no eigenvalue is within 10<sup>&minus;5</sup>&middot;‖A‖ of &mu;. The shape of
-that eigenvalue makes an angle of less than 80&deg; with the column (1, 2, &hellip;, n).`,
-    ret: `<code>lambda</code>, the eigenvalue of A nearest &mu;, and <code>v</code>, a shape for
-it of length 1.`,
-    accept: EIGEN_ACCEPT(NEAR_TOL, 'the eigenvalue of A nearest &mu;') + ` At most
-${NEAR_CAP.toLocaleString('en-GB')} cycles a deck.`,
-    note: `Library available: <code>inner</code>, <code>matvec</code>, <code>dominant</code>,
-<code>factor</code>, <code>solve</code>. Filed as <code>nearest(A, mu, v, lambda, F, p, w,
-t)</code>.`,
+    body: `<p>For each bridge we know the frequency mu at which the wind pushes it. We need the
+bridge's own frequency closest to mu, which is usually in the middle of the list.</p>`,
   }),
   hints: [
-    `<p>Repeated multiplication by A brings out the eigenvalue of largest size. Is there a table
-with the same shapes as A whose largest eigenvalue belongs to the shape you want? Start with
-A &minus; &mu;&middot;I: same shapes, every eigenvalue moved by &mu;. Which of them is now smallest
-in size?</p>`,
-    `<p>If A&middot;u = &lambda;u, then (A &minus; &mu;I)&middot;u = (&lambda; &minus; &mu;)u, and so
-u = (&lambda; &minus; &mu;)&middot;(A &minus; &mu;I)<sup>&minus;1</sup>u. The inverse stretches u by
-1/(&lambda; &minus; &mu;), which is largest when &lambda; is nearest &mu;. You never need the
-inverse itself: "multiply v by the inverse" means "solve (A &minus; &mu;I)&middot;w = v".</p>`,
-    `<p>Every round solves with the same table A &minus; &mu;I. Put it in <code>F</code>, factor it
-once, and then each round is one call of <code>solve</code>, as in STANDING ORDER. Scale w back to
-length 1 each time, measure the eigenvalue of A itself by v&middot;(A&middot;v), and stop when
-|A&middot;v &minus; lambda&middot;v| is small against the size of A's figures (not against lambda,
-which may be nearly zero).</p>`,
+    `<p>On <em>mu = 5.5, nearest is 6</em> (A = [[7, 1, &minus;2], [1, 4, 1], [&minus;2, 1, 7]],
+eigenvalues 3, 6 and 9), DOMINANT finds 9. You need a matrix with the same eigenvectors as A
+whose eigenvalue largest in size belongs to 6. A &minus; mu&middot;I has the same eigenvectors as A, with each eigenvalue moved down by mu: here &minus;2.5, 0.5 and 3.5 (I is the identity matrix).
+The one that you want is now the smallest in size.</p>`,
+    `<p>If A&middot;u = &lambda;&middot;u, then (A &minus; mu&middot;I)<sup>&minus;1</sup>&middot;u =
+u / (&lambda; &minus; mu). So the inverse of A &minus; mu&middot;I has the same eigenvectors, and
+its eigenvalue largest in size, 1/(&lambda; &minus; mu), belongs to the &lambda; nearest mu. Here
+that is 1/0.5 = 2, against 1/3.5 and &minus;1/2.5. Repeated multiplication by the inverse brings
+out that eigenvector. You never need the inverse itself: "multiply v by the inverse" means
+"solve (A &minus; mu&middot;I)&middot;w = v for w".</p>`,
+    `<p>This is inverse iteration. Put A &minus; mu&middot;I in F and call
+<code>factor(F, p)</code> once, before the loop: factoring inside the loop goes over the cycle
+limit on <em>near the limits, n = 7</em>. Start from v[i] = i, scaled to length 1. Each round:
+<code>solve(F, p, v, w, t)</code>, then v = w/|w|; compute lambda = v&middot;(A&middot;v) for A
+itself, and stop when |A&middot;v &minus; lambda&middot;v| is below about
+3&times;10<sup>&minus;6</sup> &times; ‖A‖. Compare with ‖A‖, not with lambda, which may be nearly 0
+(<em>eigenvalue 0.00005</em>). Do not stop when v stops changing: when the eigenvalue is below mu,
+v changes sign every round (<em>mu = 6.8, nearest is 6</em>).</p>`,
   ],
+  notes: {
+    tips: [
+      { id: 'cycle-cap', on: 'fault', kind: 'cycle-cap',
+        html: `The deck stopped at its limit of ${NEAR_CAP.toLocaleString('en-GB')} cycles. Factoring
+an n by n matrix costs far more than one call of <code>solve</code>; if your loop factors every round, factor once before the loop. If v keeps changing sign, stop on the size of
+A&middot;v &minus; lambda&middot;v instead.` },
+    ],
+  },
   precision: P, features: ['vector', 'acc'], library: ['inner', 'matvec', 'dominant', 'factor', 'solve'], dims: ['n'],
   routines: [{ name: 'nearest', params: nearestParams(), starter: '' }],
   tests(rng) {
     const bays = [[7, 1, -2], [1, 4, 1], [-2, 1, 7]];
     const decks = [
       { name: 'two by two', dims: { n: 2 }, inputs: { A: [[3, 1], [1, 1]], mu: 0.5 } },
-      { name: 'the middle one', dims: { n: 3 }, inputs: { A: bays, mu: 5.5 } },
-      { name: 'below the lot', dims: { n: 3 }, inputs: { A: [[2, -1, 0], [-1, 2, -1], [0, -1, 2]], mu: 0 } },
-      { name: 'swinging below', dims: { n: 3 }, inputs: { A: bays, mu: 6.8 } },
-      { name: 'nearly on it', dims: { n: 3 }, inputs: { A: bays, mu: 6.0005 } },
-      { name: 'next to nothing', dims: { n: 3 }, inputs: { A: [[1, 1, 0], [1, 1.0001, 0], [0, 0, 5]], mu: 0.03 } },
-      { name: 'figures left on the sheet', dims: { n: 3 }, inputs: { A: bays, mu: 8.2, v: [1, 0, -1], lambda: 9, F: bays, w: [1, 1, 1], t: [1, 1, 1] } },
+      { name: 'mu = 5.5, nearest is 6', dims: { n: 3 }, inputs: { A: bays, mu: 5.5 } },
+      { name: 'mu = 0, below them all', dims: { n: 3 }, inputs: { A: [[2, -1, 0], [-1, 2, -1], [0, -1, 2]], mu: 0 } },
+      { name: 'mu = 6.8, nearest is 6', dims: { n: 3 }, inputs: { A: bays, mu: 6.8 } },
+      { name: 'mu = 6.0005', dims: { n: 3 }, inputs: { A: bays, mu: 6.0005 } },
+      { name: 'eigenvalue 0.00005', dims: { n: 3 }, inputs: { A: [[1, 1, 0], [1, 1.0001, 0], [0, 0, 5]], mu: 0.03 } },
+      { name: 'old numbers in v and F', dims: { n: 3 }, inputs: { A: bays, mu: 8.2, v: [1, 0, -1], lambda: 9, F: bays, w: [1, 1, 1], t: [1, 1, 1] } },
     ];
-    decks.push({ name: 'long span', dims: { n: 7 }, inputs: edgeSpan(rng) });   // at the edge of the card's family
+    decks.push({ name: 'near the limits, n = 7', dims: { n: 7 }, inputs: edgeSpan(rng) });   // at the edge of the card's family
     for (let k = 1; k <= 4; k++) {
       const n = rng.int(4, 7);
       const A = randSymInt(rng, n, 9);
-      decks.push({ name: `bridge ${k}`, dims: { n }, inputs: { A, mu: shiftNear(rng, A, 0.4) } });
+      decks.push({ name: randName(k, n), dims: { n }, inputs: { A, mu: shiftNear(rng, A, 0.4) } });
     }
     return decks;
   },
   check(test, mem, info) {
-    if (mem.lambda === undefined) return { ok: false, message: 'lambda was never given a value' };
+    if (mem.lambda === undefined) return { ok: false, message: 'lambda has no value: assign it' };
     const A = info.loaded.A;
     return eigenVerdict(eigenFigures(A, mem.v, mem.lambda, nearestOf(A, info.loaded.mu)), NEAR_TOL);
   },
@@ -538,7 +607,7 @@ which may be nearly zero).</p>`,
   par: { cycles: 14421, size: 20, error: 0.15 },
   solutions: {
     intended: { sources: { nearest: SRC.nearest }, expect: 'pass' },
-    naive: { sources: { nearest: 'dominant(A, v, lambda, w)\n' }, expect: 'fail', failsOn: 'the middle one' },
+    naive: { sources: { nearest: 'dominant(A, v, lambda, w)\n' }, expect: 'fail', failsOn: 'mu = 5.5, nearest is 6' },
     'shifted, not inverted': {
       // multiplies by A − μI instead of solving: finds the eigenvalue farthest from μ
       sources: { nearest: `for i = 1 to n
@@ -548,7 +617,7 @@ which may be nearly zero).</p>`,
 dominant(F, v, lambda, w)
 lambda = lambda + mu
 ` },
-      expect: 'fail', failsOn: 'the middle one',
+      expect: 'fail', failsOn: 'mu = 5.5, nearest is 6',
     },
     'eliminates afresh each round': {
       sources: { nearest: SRC.nearest.replace('factor(F, p)\n', '').replace('  solve(F, p, v, w, t)\n', `  for i = 1 to n
@@ -558,11 +627,11 @@ lambda = lambda + mu
   factor(F, p)
   solve(F, p, v, w, t)
 `) },
-      expect: 'fail', failsOn: 'long span',
+      expect: 'fail', failsOn: 'near the limits, n = 7',
     },
     'stops against lambda': {
       sources: { nearest: SRC.nearest.replace('  if e <= 1e-11 * ss\n', '  if e <= 1e-11 * lambda * lambda\n') },
-      expect: 'fail', failsOn: 'next to nothing',
+      expect: 'fail', failsOn: 'eigenvalue 0.00005',
     },
     'stops when v settles': {
       sources: { nearest: `for i = 1 to n
@@ -586,7 +655,7 @@ for it = 1 to 200
 matvec(A, v, w)
 lambda = dot(v, w)
 ` },
-      expect: 'fail', failsOn: 'swinging below',
+      expect: 'fail', failsOn: 'mu = 6.8, nearest is 6',
     },
   },
 };
@@ -700,7 +769,7 @@ const shiftedNative = {
     const { sigma, b, x } = io.args;
     const A = io.test.inputs.A.map((row) => row.map((v) => r7(v)));
     const n = A.length;
-    if (b.length !== n) io.fault(`the desk holds a table of ${n} rows; it was sent a column of ${b.length}`);
+    if (b.length !== n) io.fault(`shifted: A has ${n} rows, but b has ${b.length} entries`);
     const solveWith = (sg, rhs) => {
       try { return ref.solve(A.map((row, i) => row.map((v, j) => v - (i === j ? sg : 0))), rhs); } catch { return null; }
     };
@@ -709,10 +778,10 @@ const shiftedNative = {
     // an exactly singular shift is moved by 1e-7·‖A‖, as the card says
     const nudge = 1e-7 * ref.normFro(A);
     const xv = solveWith(sigma.value, bv) || solveWith(sigma.value + nudge, bv);
-    if (!xv) io.fault('the desk cannot solve with this sigma');
+    if (!xv) io.fault('shifted: cannot solve with this sigma');
     const xs = solveWith(sigma.shadow, bs) || solveWith(sigma.shadow + nudge, bs) || Array(n).fill(NaN);
     for (let i = 1; i <= n; i++) {
-      if (!Number.isFinite(xv[i - 1])) io.fault("the desk's answer is too large to write down");
+      if (!Number.isFinite(xv[i - 1])) io.fault('shifted: the answer is too large for the machine (10^300 or more)');
       x.set(i, xv[i - 1], xs[i - 1]);
     }
   },
@@ -721,42 +790,45 @@ const shiftedNative = {
 export const fast = {
   id: 'fast', chapter: 5, order: 4, title: 'FAST', optional: true,
   brief: card({
+    ret: `<code>lambda</code>, the eigenvalue of A whose eigenvector is nearest the sketch
+<code>s</code>, and <code>v</code>, that eigenvector, of length 1.`,
+    budget: `At most ${FAST_CAP.toLocaleString('en-GB')} cycles per deck, including the
+${DESK} cycles charged for each call of <code>shifted</code>.`,
+    given: `${SYM('n &le; 8', '10<sup>&minus;4</sup>', '10')} Its eigenvalues are all different.
+<code>s</code>, n numbers, not all zero, within ${FAST_ANGLE}&deg; of the eigenvector of one
+eigenvalue &lambda; (and so further from every other eigenvector). The quotient
+&rho; = s&middot;(A&middot;s) / (s&middot;s) is at most ${FAST_RATIO} times as far from &lambda;
+as from any other eigenvalue. <code>w</code> is a scratch vector for your own use.`,
+    accept: EIGEN_ACCEPT(FAST_TOL, 'the eigenvalue whose eigenvector is nearest the sketch'),
+    acceptPlain: EIGEN_PLAIN('2&times;10<sup>&minus;5</sup>'),
+    note: `You may call <code>inner(x, y, s)</code> and <code>matvec(A, x, y)</code>, and the
+Bureau routine <code>shifted(sigma, b, x)</code>: it solves (A &minus; sigma&middot;I)&middot;x = b
+for this deck's A and any number sigma, for a flat ${DESK} cycles a call. If
+A &minus; sigma&middot;I has no inverse, it moves sigma by 10<sup>&minus;7</sup>&middot;‖A‖ and
+solves that. Once accepted, this routine is filed in the library as
+<code>polish(A, s, v, lambda, w)</code>.`,
     from: 'Turbine Division, urgent',
-    body: `<p>A blade with three frequencies bunched close together. Our draughtsman has
-sketched the shape of one of them by eye; the sketch is not bad, but it is not good enough to
-tune against. Please give us the true shape and its frequency, quickly.</p>
-<p>The Analogue Section has lent us its desk: <code>shifted(sigma, b, x)</code> solves
-(A &minus; sigma&middot;I)&middot;x = b for any figure sigma you name, at a flat
-${DESK} cycles a call, which is cheaper than any elimination of ours. (Should A &minus;
-sigma&middot;I have no inverse at all, the desk moves sigma by 10<sup>&minus;7</sup>&middot;‖A‖ and
-solves that.)
-<code>w</code> is a spare column.</p>`,
-    given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 8), symmetric and not all zero, its eigenvalues
-all different, every figure zero or between 10<sup>&minus;4</sup> and 10 in size; and
-<code>s</code>, the sketch (not all zero), which makes an angle of less than ${FAST_ANGLE}&deg; with
-the true shape of one eigenvalue &lambda; (and so a larger angle with every other). The sketch's
-quotient &rho; = s&middot;(A&middot;s) / (s&middot;s) is nearer &lambda; than any other eigenvalue:
-at most ${FAST_RATIO} times as far from &lambda; as from any other.`,
-    ret: `<code>v</code>, of length 1, and <code>lambda</code>: &lambda; and its shape.`,
-    accept: EIGEN_ACCEPT(FAST_TOL, 'the eigenvalue whose shape is nearest the sketch') + ` At most
-${FAST_CAP.toLocaleString('en-GB')} cycles a deck, the desk's charges included.`,
-    note: `Library available: <code>inner</code>, <code>matvec</code>. The desk:
-<code>shifted(sigma, b, x)</code>, ${DESK} cycles. Filed as <code>polish(A, s, v, lambda,
-w)</code>.`,
+    body: `<p>A blade with three frequencies close together. Our draughtsman has sketched the shape
+of one of them by eye, and we need the true shape and its frequency quickly. The Analogue Section
+has lent us its desk calculator, <code>shifted</code>.</p>`,
   }),
   hints: [
-    `<p>NEAREST held &mu; fixed because factoring was dear. The desk charges the same whatever
-sigma you name. Run NEAREST's method with sigma at the quotient of the sketch, and watch the
-quotient of v round by round on <em>the bunch</em>.</p>`,
-    `<p>Each round of the shifted method shrinks the unwanted parts of v by the factor
-|&lambda; &minus; sigma| / |&lambda;' &minus; sigma|, wanted eigenvalue over the nearest unwanted
-one. With sigma held at the sketch's quotient, on <em>the bunch</em> that factor is about 0.8:
-dozens of rounds. But after one round v is much better than the sketch, and so is its quotient.</p>`,
-    `<p>Set sigma to the newest quotient v&middot;(A&middot;v) every round (Rayleigh, again). The
-error in the quotient is about the square of the error in v; solving with a shift that good cuts
-the error in v by about the factor of that error again, so the number of correct figures roughly
-triples each round. Measure the residual before each call and stop as soon as it is small
-enough: once v is right to the last figure, another round has nothing left to improve.</p>`,
+    `<p>In NEAREST, mu was fixed because each factorisation cost so much. Here
+<code>shifted</code> costs the same ${DESK} cycles whatever sigma you give it. With NEAREST's
+method and sigma fixed at the sketch's quotient s&middot;(A&middot;s)/(s&middot;s), the deck
+<em>sketch 22° off, n = 4</em> goes over the cycle limit: watch the quotient of v round by round,
+and see how little each round improves it.</p>`,
+    `<p>With sigma fixed, each round shrinks the unwanted parts of v by the factor
+|&lambda; &minus; sigma| / |&lambda;' &minus; sigma|, where &lambda; is the wanted eigenvalue and
+&lambda;' the nearest other one. On <em>sketch 22° off, n = 4</em>, with sigma at the sketch's
+quotient, that factor is about 0.8, so it takes dozens of rounds. But after one round v is
+already better than the sketch, and so is its quotient v&middot;(A&middot;v).</p>`,
+    `<p>Use the newest quotient as sigma every round: this is Rayleigh quotient iteration. Start
+from v = s/|s|. Each round: w = A&middot;v, lambda = v&middot;w; stop if
+|w &minus; lambda&middot;v| is below about 3&times;10<sup>&minus;6</sup> &times; ‖A‖; otherwise call
+<code>shifted(lambda, v, w)</code> and set v = w/|w|. The error in the quotient is about the
+square of the error in v, and a shift that close cuts the error in v by about that factor, so the number of correct digits roughly triples each round. Test before each call: once v is
+right to the last digit, another call costs ${DESK} cycles and changes nothing.</p>`,
   ],
   precision: P, features: ['vector', 'acc'], library: ['inner', 'matvec'], dims: ['n'],
   natives: { shifted: shiftedNative },
@@ -767,15 +839,15 @@ enough: once v is right to the last figure, another round has nothing left to im
   }],
   tests(rng) {
     const decks = [];
-    const add = (name, n, angle, centre, lo) => { const { A, s } = sketchDeck(rng, n, angle, centre, lo); decks.push({ name, dims: { n }, inputs: { A, s } }); };
-    add('the bunch', 4, 22, 3.2, 0.7);
-    add('rough sketch', 6, 24, -1.7);
-    add('fair sketch', 6, 15, 0.9);
-    for (let k = 1; k <= 4; k++) add(`blade ${k}`, rng.int(4, 8), rng.uniform(12, 24), rng.choice([-1, 1]) * rng.uniform(0.5, 4));
+    const add = (name, n, angle, centre, lo) => { const { A, s } = sketchDeck(rng, n, angle, centre, lo); decks.push({ name: typeof name === 'number' ? randName(name, n) : name, dims: { n }, inputs: { A, s } }); };
+    add('sketch 22° off, n = 4', 4, 22, 3.2, 0.7);
+    add('sketch 24° off, n = 6', 6, 24, -1.7);
+    add('sketch 15° off, n = 6', 6, 15, 0.9);
+    for (let k = 1; k <= 4; k++) add(k, rng.int(4, 8), rng.uniform(12, 24), rng.choice([-1, 1]) * rng.uniform(0.5, 4));
     return decks;
   },
   check(test, mem, info) {
-    if (mem.lambda === undefined) return { ok: false, message: 'lambda was never given a value' };
+    if (mem.lambda === undefined) return { ok: false, message: 'lambda has no value: assign it' };
     const A = info.loaded.A;
     return eigenVerdict(eigenFigures(A, mem.v, mem.lambda, nearestShape(A, info.loaded.s).value), FAST_TOL);
   },
@@ -786,11 +858,11 @@ enough: once v is right to the last figure, another round has nothing left to im
     naive: {
       // NEAREST's method with the quotient of the sketch held fixed
       sources: { polish: SRC.fast.replace('v = s / sqrt(dot(s, s))\n', 'v = s / sqrt(dot(s, s))\nmatvec(A, v, w)\nsigma = dot(v, w)\n').replace('  shifted(lambda, v, w)\n', '  shifted(sigma, v, w)\n') },
-      expect: 'fail', failsOn: 'the bunch',
+      expect: 'fail', failsOn: 'sketch 22° off, n = 4',
     },
     'a shift fixed in advance': {
       sources: { polish: SRC.fast.replace('  shifted(lambda, v, w)\n', '  shifted(1, v, w)\n') },
-      expect: 'fail', failsOn: 'the bunch',
+      expect: 'fail', failsOn: 'sketch 22° off, n = 4',
     },
   },
 };
@@ -821,40 +893,54 @@ function axesFigure(a, b, d, c, s) {
 export const noShear = {
   id: 'no-shear', chapter: 5, order: 5, title: 'NO SHEAR',
   brief: card({
+    ret: `<code>c</code> and <code>s</code> with c<sup>2</sup> + s<sup>2</sup> = 1 and |s| &le; c,
+such that the shear (c<sup>2</sup> &minus; s<sup>2</sup>)&middot;b + c&middot;s&middot;(d &minus; a)
+is zero.`,
+    given: `Three numbers <code>a</code>, <code>b</code>, <code>d</code>, the entries of the
+symmetric matrix [[a, b], [b, d]]: a and d each at most 10<sup>30</sup> in size, and b zero or
+between 10<sup>&minus;30</sup> and 10<sup>30</sup> in size. <code>c</code> and <code>s</code> are
+not cleared and may hold numbers from an earlier deck.`,
+    accept: `|c<sup>2</sup> + s<sup>2</sup> &minus; 1| &le; ${AXES_NORM_TOL}; |s| &minus; c &le;
+${AXES_TOL}; and |(c<sup>2</sup> &minus; s<sup>2</sup>)&middot;b + c&middot;s&middot;(d &minus; a)|
+&le; ${AXES_TOL} &times; ‖A‖, with a, b and d as loaded and
+‖A‖ = &radic;(a<sup>2</sup> + 2b<sup>2</sup> + d<sup>2</sup>).`,
+    acceptPlain: `(c, s) must be a turn of at most 45&deg; either way (c<sup>2</sup> + s<sup>2</sup>
+= 1 to within 3&times;10<sup>&minus;6</sup>), and the shear after the turn must be 0 to within
+10<sup>&minus;6</sup> of the size of the matrix.`,
+    note: `Once accepted, this routine is filed in the library as
+<code>axes(a, b, d, c, s)</code>.`,
     from: 'Materials Testing Laboratory',
-    body: `<p>For a flat plate under load we measure, at a point, the stress along the first axis
-<code>a</code>, along the second axis <code>d</code>, and the shear between them
-<code>b</code>: the symmetric table [[a, b], [b, d]]. We want to know how to turn the axes so
-that the shear vanishes: the directions in which the plate is simply pulled or pushed.</p>
-<p>Turn the axes so that the new first axis points along (c, s) and the new second along
-(&minus;s, c). Our gauges turn at most 45&deg; either way, so c must not be smaller than |s|. In
-the new axes the shear is</p>
-<p class="formula">(c&sup2; &minus; s&sup2;)&middot;b + c&middot;s&middot;(d &minus; a).</p>`,
-    given: `<code>a</code> and <code>d</code>, each at most 10<sup>30</sup> in size;
-<code>b</code>, zero or between 10<sup>&minus;30</sup> and 10<sup>30</sup> in size.`,
-    ret: `<code>c</code> and <code>s</code>: a turn (c&sup2; + s&sup2; = 1, |s| &le; c) after which
-the shear is zero.`,
-    accept: `| c&sup2; + s&sup2; &minus; 1 | &le; ${AXES_NORM_TOL}, |s| &minus; c &le; ${AXES_TOL}, and the shear in the new axes, worked
-out from the formula above with the a, b, d loaded, is at most ${AXES_TOL} &times; ‖A‖, where
-‖A‖ = &radic;(a&sup2; + 2b&sup2; + d&sup2;).`,
-    note: `Filed as <code>axes(a, b, d, c, s)</code>.`,
+    body: `<p>At a point of a loaded plate we measure the stress a along the first axis, the stress
+d along the second, and the shear b between them. We want to turn the axes so that the plate is
+only pulled or pushed along them, with no shear. The new first axis points along (c, s) and the
+new second along (&minus;s, c); our gauges turn at most 45&deg; either way.</p>`,
   }),
   hints: [
-    `<p>Write t = s/c. Dividing the shear by c&sup2; gives a quadratic in t: (1 &minus; t&sup2;)b +
-t&middot;(d &minus; a) = 0, that is t&sup2; &minus; 2&tau;t &minus; 1 = 0 with &tau; = (d &minus;
-a)/(2b). Then c = 1/&radic;(1 + t&sup2;) and s = t&middot;c; one root turns the axes by more than
-45&deg;, which the card forbids. Work
-the deck <em>by hand</em> with pencil first. What does the card ask when b is already zero?</p>`,
-    `<p>Now step through <em>nearly square</em> with the drift display on. The textbook root
-&tau; &minus; &radic;(&tau;&sup2; + 1) (or &tau; + &radic;(&tau;&sup2; + 1) when &tau; is negative)
-is the difference of two nearly equal numbers once &tau; is large: SMALL DIFFERENCE again, and
-the turn comes out as no turn at all.</p>`,
-    `<p>The two roots of t&sup2; &minus; 2&tau;t &minus; 1 = 0 multiply to &minus;1. Compute the
-large one without cancelling, as &tau; plus &radic;(&tau;&sup2; + 1) with the sign of &tau;, and get
-the small one by dividing it into &minus;1: t = &minus;sign(&tau;) / (|&tau;| + &radic;(&tau;&sup2;
-+ 1)), which is at most 1 in size, as the card requires. When b = 0 no turn is needed: c = 1,
-s = 0.</p>`,
+    `<p>Divide the shear by c<sup>2</sup> and write t = s/c. The condition becomes
+(1 &minus; t<sup>2</sup>)&middot;b + t&middot;(d &minus; a) = 0; that is, t<sup>2</sup> &minus; 2&tau;t &minus; 1 = 0 with &tau; = (d &minus; a)/(2b). Then
+c = 1/&radic;(1 + t<sup>2</sup>) and s = t&middot;c. Of the two roots, one has |t| &le; 1 (a turn
+of at most 45&deg;); the card forbids the other. Work <em>a = 3, b = 2, d = 0</em> in pencil:
+&tau; = &minus;0.75, the roots are t = 0.5 and t = &minus;2, so c = 0.894427 and s = 0.447214.
+When b = 0 the shear is already 0 and &tau; cannot be computed: c = 1, s = 0 meets the card.</p>`,
+    `<p>Step through <em>a = 3, b = 0.0003, d = 1</em> with DRIFT on. Here &tau; = &minus;3333.33,
+and the small root by the usual formula, &tau; + &radic;(&tau;<sup>2</sup> + 1), subtracts two
+nearly equal numbers, as in SMALL DIFFERENCE. In 7 digits it comes out as 0, so the turn is no
+turn at all and the shear stays.</p>`,
+    `<p>The two roots multiply to &minus;1. Compute the large root without cancelling, as
+&tau; + sign(&tau;)&middot;&radic;(&tau;<sup>2</sup> + 1) (both terms have the same sign), and divide
+it into &minus;1 for the small one: t = &minus;sign(&tau;) / (|&tau;| +
+&radic;(&tau;<sup>2</sup> + 1)). Its size is at most 1, as the card requires. Then
+c = 1/&radic;(1 + t<sup>2</sup>) and s = t&middot;c. When b = 0, set c = 1 and s = 0 without
+computing &tau;.</p>`,
   ],
+  notes: {
+    tips: [
+      { id: 'divide-by-zero', on: 'fault', kind: 'divide-by-zero',
+        html: `Division by zero. Look at the divisor on the line where the machine stopped. If it is
+2&middot;b, then b is 0 on this deck: the shear is already 0, so set c = 1 and s = 0. If it is a
+sum such as &tau; + &radic;(&tau;<sup>2</sup> + 1), the two terms cancelled to 0.` },
+    ],
+  },
   precision: P, features: ['vector', 'acc'], library: [], dims: [],
   routines: [{
     name: 'axes',
@@ -863,29 +949,29 @@ s = 0.</p>`,
   }],
   tests(rng) {
     const decks = [
-      { name: 'by hand', inputs: { a: 3, b: 2, d: 0 } },
-      { name: 'already square', inputs: { a: 5, b: 0, d: 2 } },
-      { name: 'equal pulls', inputs: { a: 4, b: 1.5, d: 4 } },
-      { name: 'nearly square', inputs: { a: 3, b: 0.0003, d: 1 } },
-      { name: 'nearly square, other way', inputs: { a: 1, b: 0.0003, d: 3 } },
-      { name: 'negative shear', inputs: { a: -2, b: -7, d: 5 } },
-      { name: 'hardly any shear', inputs: { a: 800000, b: 0.000003, d: -0.5 } },
-      { name: 'all shear', inputs: { a: 0, b: 250000, d: 0 } },
-      { name: 'a whisper of shear', inputs: { a: 2, b: 3e-25, d: 1 } },
-      { name: 'a heavy plate', inputs: { a: 4e29, b: -3e29, d: 1e29 } },
-      { name: 'figures left on the sheet', inputs: { a: 2, b: 1, d: 2, c: 1, s: 0 } },
+      { name: 'a = 3, b = 2, d = 0', inputs: { a: 3, b: 2, d: 0 } },
+      { name: 'b = 0', inputs: { a: 5, b: 0, d: 2 } },
+      { name: 'a = d = 4, b = 1.5', inputs: { a: 4, b: 1.5, d: 4 } },
+      { name: 'a = 3, b = 0.0003, d = 1', inputs: { a: 3, b: 0.0003, d: 1 } },
+      { name: 'a = 1, b = 0.0003, d = 3', inputs: { a: 1, b: 0.0003, d: 3 } },
+      { name: 'a = -2, b = -7, d = 5', inputs: { a: -2, b: -7, d: 5 } },
+      { name: 'a = 800000, b = 0.000003', inputs: { a: 800000, b: 0.000003, d: -0.5 } },
+      { name: 'a = d = 0, b = 250000', inputs: { a: 0, b: 250000, d: 0 } },
+      { name: 'b = 3×10⁻²⁵', inputs: { a: 2, b: 3e-25, d: 1 } },
+      { name: 'entries near 10²⁹', inputs: { a: 4e29, b: -3e29, d: 1e29 } },
+      { name: 'old numbers in c and s', inputs: { a: 2, b: 1, d: 2, c: 1, s: 0 } },
     ];
     for (let k = 1; k <= 6; k++) {
       const e = () => r7(rng.choice([-1, 1]) * 10 ** rng.uniform(-3, 3));
-      decks.push({ name: `plate ${k}`, inputs: { a: e(), b: k % 3 === 0 ? r7(rng.uniform(-1, 1) * 1e-3) : e(), d: e() } });
+      decks.push({ name: `random ${k}`, inputs: { a: e(), b: k % 3 === 0 ? r7(rng.uniform(-1, 1) * 1e-3) : e(), d: e() } });
     }
     return decks;
   },
   check(test, mem, info) {
     const { a, b, d } = info.loaded;
-    if (mem.c === undefined || mem.s === undefined) return { ok: false, message: 'c and s must both be given values' };
+    if (mem.c === undefined || mem.s === undefined) return { ok: false, message: 'c or s has no value: assign both' };
     const f = axesFigure(a, b, d, mem.c, mem.s);
-    return verdict(Math.max(f.norm / AXES_NORM_TOL, f.shear / AXES_TOL, f.wide / AXES_TOL), 1, 'worst figure / its limit',
+    return verdict(Math.max(f.norm / AXES_NORM_TOL, f.shear / AXES_TOL, f.wide / AXES_TOL), 1, 'worst measure / its limit',
       `|c² + s² − 1| = ${fmt(f.norm)}; shear / ‖A‖ = ${fmt(f.shear)}; |s| − c = ${fmt(f.wide)}`);
   },
   limits: { cyclesPerTest: 500 },
@@ -894,20 +980,20 @@ s = 0.</p>`,
     intended: { sources: { axes: SRC.axes }, expect: 'pass' },
     naive: {
       sources: { axes: `if b == 0\n  c = 1\n  s = 0\n  return\ntau = (d - a) / (2 * b)\nif tau >= 0\n  t = tau - sqrt(tau * tau + 1)\nelse\n  t = tau + sqrt(tau * tau + 1)\nc = 1 / sqrt(t * t + 1)\ns = t * c\n` },
-      expect: 'fail', failsOn: 'nearly square',
+      expect: 'fail', failsOn: 'a = 3, b = 0.0003, d = 1',
     },
     'sign forgotten': {
       sources: { axes: SRC.axes.replace('t = sign(tau) / (abs(tau) + sqrt(tau * tau + 1))', 't = 1 / (tau + sqrt(tau * tau + 1))') },
-      expect: 'fail', failsOn: 'nearly square, other way',
+      expect: 'fail', failsOn: 'a = 1, b = 0.0003, d = 3',
     },
     'no guard for a square plate': {
       sources: { axes: SRC.axes.replace('if b == 0\n  c = 1\n  s = 0\n  return\n', '') },
-      expect: 'fail', failsOn: 'already square',
+      expect: 'fail', failsOn: 'b = 0',
     },
     'by the double angle': {
       // cos 2θ = (a − d)/r, then the half-angle formulas: 1 − cos 2θ cancels when the shear is small
       sources: { axes: `r = sqrt((a - d) * (a - d) + 4 * b * b)\nif r == 0\n  c = 1\n  s = 0\n  return\nk = (a - d) / r\nc = sqrt((1 + k) / 2)\ns = sqrt((1 - k) / 2)\nif b < 0\n  s = -s\n` },
-      expect: 'fail', failsOn: 'nearly square',
+      expect: 'fail', failsOn: 'a = 3, b = 0.0003, d = 1',
     },
     'double angle, sine kept': {
       // sin 2θ = 2b/r carries the small figure: s = sin 2θ / (2c), no cancellation
@@ -933,7 +1019,7 @@ s = 0.</p>`,
       // the other root of the quadratic, computed without cancelling: clears the shear, but turns more than
       // 45 degrees, which the card forbids (and which stops SPECTRUM's sweeps from settling)
       sources: { axes: SRC.axes.replace('t = sign(tau) / (abs(tau) + sqrt(tau * tau + 1))', 't = -sign(tau) * (abs(tau) + sqrt(tau * tau + 1))') },
-      expect: 'fail', failsOn: 'by hand',
+      expect: 'fail', failsOn: 'a = 3, b = 2, d = 0',
     },
   },
 };
@@ -985,35 +1071,51 @@ for i = 1 to n
 export const spectrum = {
   id: 'spectrum', chapter: 5, order: 6, title: 'SPECTRUM',
   brief: card({
+    ret: `<code>lam</code>: all n eigenvalues of A (an eigenvalue that occurs twice appears twice),
+in any order.`,
+    budget: `At most 12,000 cycles per deck.`,
+    given: `${SYM('n &le; 6')} You may overwrite <code>A</code>. <code>lam</code> is not cleared
+and may hold numbers from an earlier deck. <code>v</code> and <code>w</code> are scratch vectors
+for your own use.`,
+    accept: `Sorted into increasing order, each entry of <code>lam</code> is within ${SPEC_TOL} &times; ‖A‖ of the
+corresponding eigenvalue of the A loaded, computed by the Bureau. ‖A‖ is the square root of the
+sum of the squares of all the entries of A.`,
+    acceptPlain: `Every eigenvalue must be right to within 10<sup>&minus;4</sup> of ‖A‖, the size of
+A.`,
+    note: `You may call <code>inner(x, y, s)</code>, <code>matvec(A, x, y)</code>,
+<code>dominant(A, v, lambda, w)</code> and <code>axes(a, b, d, c, s)</code> (NO SHEAR). Once
+accepted, this routine is filed in the library as <code>spectrum(A, lam, v, w)</code>.`,
     from: 'Admiralty, hull vibration',
-    body: `<p>For each hull section we want every frequency, not just one: the whole list of
-eigenvalues of a small symmetric table. Their order does not matter.</p>
-<p>You may write over <code>A</code>. <code>v</code> and <code>w</code> are spare columns.</p>`,
-    given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 6), symmetric and not all zero; every figure
-zero or between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size.`,
-    ret: `<code>lam</code>, the n eigenvalues of A (repeated ones repeated), in any order.`,
-    accept: `put in increasing order, each figure of <code>lam</code> is within ${SPEC_TOL} &times;
-‖A‖ of the Bureau's corresponding eigenvalue of the A loaded, ‖A‖ being the square root of the
-sum of the squares of its entries.`,
-    note: `Library available: <code>inner</code>, <code>matvec</code>, <code>dominant</code>,
-<code>axes</code>. Filed as <code>spectrum(A, lam, v, w)</code>.`,
+    body: `<p>For each hull section we want every frequency, not only the strongest. Their order
+does not matter.</p>`,
   }),
   hints: [
-    `<p>Turning the axes does not change the frequencies: if J is a turn, J<sup>T</sup>AJ has
-the same eigenvalues as A. A table with nothing off its diagonal has its eigenvalues on the
-diagonal. NO SHEAR found the turn that clears the off-diagonal of a two-by-two; on
-<em>two by two</em> that is the whole job.</p>`,
-    `<p>On a larger table choose two axes p and q and turn just those two, by the angle that
-<code>axes</code> gives for the two-by-two [[A[p,p], A[p,q]], [A[p,q], A[q,q]]]. Columns p and q
-of A change, and then rows p and q, and A[p,q] becomes zero. Watch <em>three by hand</em>: the
-next turn spoils the zero you just made. Yet add up the squares of all the off-diagonal entries
-after each turn.</p>`,
-    `<p>Each such turn takes exactly 2&middot;A[p,q]&sup2; out of the off-diagonal sum of squares
-and puts it on the diagonal; the other figures it disturbs only trade squares among themselves. So clear every pair (p, q) in turn,
-over and over, and the off-diagonal dies away (Jacobi, 1846; it took a machine to make it
-practical). Stop when what is left off the diagonal is negligible against the size of A, and read
-the eigenvalues off the diagonal.</p>`,
+    `<p>Start with <em>two by two</em> (A = [[3, 2], [2, 0]]). The turn that <code>axes</code>
+gives for a = 3, b = 2, d = 0 makes the off-diagonal entry 0, and then the eigenvalues, 4 and
+&minus;1, are on the diagonal. Turning the axes does not change the eigenvalues: with
+J = [[c, &minus;s], [s, c]], the matrix J<sup>T</sup>&middot;A&middot;J has the same eigenvalues as
+A. A matrix with zeros everywhere off its diagonal has its eigenvalues on the diagonal.</p>`,
+    `<p>On a larger matrix, pick two indices p &lt; q and turn just those two axes, with the c and s
+that <code>axes</code> gives for a = A[p,p], b = A[p,q], d = A[q,q]. Columns p and q of A change
+(each pair A[k,p], A[k,q] is turned), then rows p and q, and A[p,q] becomes 0. On <em>three by
+hand</em> (A = [[2, 1, 0], [1, 2, 1], [0, 1, 2]]) the next turn spoils the zero that you just made. But
+add up the squares of all the off-diagonal entries after each turn: the sum goes down every
+time.</p>`,
+    `<p>This is Jacobi's method (1846). Each turn moves exactly 2&middot;A[p,q]<sup>2</sup> from the
+off-diagonal sum of squares onto the diagonal; the other entries that it changes only exchange squares
+among themselves. So turn every pair (p, q) in order, and repeat these sweeps until the
+off-diagonal sum of squares is below about 10<sup>&minus;10</sup> times the sum of the squares of
+all of A. One sweep is not enough on a 6 by 6. Skip a pair whose A[p,q] is 0 or below
+10<sup>&minus;15</sup>&middot;‖A‖: <code>axes</code> is promised only b = 0 or
+|b| &ge; 10<sup>&minus;30</sup>. Then read the eigenvalues off the diagonal.</p>`,
   ],
+  notes: {
+    tips: [
+      { id: 'equal-and-opposite', on: 'run', deck: 'eigenvalues 5, -5 and 0', passed: false,
+        html: `This matrix has eigenvalues 5 and &minus;5, equal in size. Repeated multiplication by A
+cannot separate them, so a routine built on <code>dominant</code> fails here.` },
+    ],
+  },
   precision: P, features: ['vector', 'acc'], library: ['inner', 'matvec', 'dominant', 'axes'], dims: ['n'],
   routines: [{
     name: 'spectrum',
@@ -1024,16 +1126,16 @@ the eigenvalues off the diagonal.</p>`,
     const decks = [
       { name: 'two by two', dims: { n: 2 }, inputs: { A: [[3, 2], [2, 0]] } },
       { name: 'three by hand', dims: { n: 3 }, inputs: { A: [[2, 1, 0], [1, 2, 1], [0, 1, 2]] } },
-      { name: 'already clear', dims: { n: 3 }, inputs: { A: [[5, 0, 0], [0, -2, 0], [0, 0, 3]] } },
-      { name: 'equal and opposite', dims: { n: 3 }, inputs: { A: [[0, 3, 4], [3, 0, 0], [4, 0, 0]] } },
-      { name: 'a repeated frequency', dims: { n: 3 }, inputs: { A: [[2, 1, 1], [1, 2, 1], [1, 1, 2]] } },
-      { name: 'figures left on the sheet', dims: { n: 3 }, inputs: { A: [[4, 1, 0], [1, 4, 1], [0, 1, 4]], lam: [9, 9, 9] } },
-      { name: 'close pair', dims: { n: 4 }, inputs: { A: symFromSpectrum(rng, [1, 1.001, 3, -2], 5) } },
-      { name: 'one section', dims: { n: 1 }, inputs: { A: [[-3.5]] } },
+      { name: 'already diagonal', dims: { n: 3 }, inputs: { A: [[5, 0, 0], [0, -2, 0], [0, 0, 3]] } },
+      { name: 'eigenvalues 5, -5 and 0', dims: { n: 3 }, inputs: { A: [[0, 3, 4], [3, 0, 0], [4, 0, 0]] } },
+      { name: 'a repeated eigenvalue', dims: { n: 3 }, inputs: { A: [[2, 1, 1], [1, 2, 1], [1, 1, 2]] } },
+      { name: 'old numbers in lam', dims: { n: 3 }, inputs: { A: [[4, 1, 0], [1, 4, 1], [0, 1, 4]], lam: [9, 9, 9] } },
+      { name: 'two close eigenvalues', dims: { n: 4 }, inputs: { A: symFromSpectrum(rng, [1, 1.001, 3, -2], 5) } },
+      { name: '1 by 1', dims: { n: 1 }, inputs: { A: [[-3.5]] } },
     ];
     for (let k = 1; k <= 4; k++) {
       const n = k === 1 ? 6 : rng.int(4, 6);
-      decks.push({ name: `hull ${k}`, dims: { n }, inputs: { A: k === 4 ? scaleMat(randSymInt(rng, n, 9), 30) : randSymInt(rng, n, 9) } });
+      decks.push({ name: randName(k, n), dims: { n }, inputs: { A: k === 4 ? scaleMat(randSymInt(rng, n, 9), 30) : randSymInt(rng, n, 9) } });
     }
     return decks;
   },
@@ -1046,7 +1148,7 @@ the eigenvalues off the diagonal.</p>`,
     intended: { sources: { spectrum: SRC.spectrum }, expect: 'pass' },
     naive: {
       sources: { spectrum: SRC.spectrum.replace('for sweep = 1 to 20', 'for sweep = 1 to 1') },
-      expect: 'fail', failsOn: 'hull 1',
+      expect: 'fail', failsOn: 'random 1, n = 6',
     },
     'largest, then the rest': {
       // dominant eigenpair, remove it (A − λvvᵀ), repeat
@@ -1057,7 +1159,7 @@ the eigenvalues off the diagonal.</p>`,
     for j = 1 to n
       A[i,j] = A[i,j] - l * v[i] * v[j]
 ` },
-      expect: 'fail', failsOn: 'equal and opposite',
+      expect: 'fail', failsOn: 'eigenvalues 5, -5 and 0',
     },
   },
 };
@@ -1111,38 +1213,56 @@ function blockTridiagonal() {
 export const threeDiagonals = {
   id: 'three-diagonals', chapter: 5, order: 7, title: 'THREE DIAGONALS', optional: true,
   brief: card({
+    ret: `<code>d</code> (n numbers) and <code>e</code> (n &minus; 1 numbers) such that T has the
+same eigenvalues as A, where T is the symmetric matrix with d on its diagonal, e on the lines
+just above and just below the diagonal, and zeros everywhere else.`,
+    budget: `At most ${TRI_CAP.toLocaleString('en-GB')} cycles per deck.`,
+    given: `${SYM('2 &le; n &le; 11')} You may overwrite <code>A</code>. <code>d</code> and
+<code>e</code> are not cleared and may hold numbers from an earlier deck. <code>v</code> and
+<code>w</code> are scratch vectors for your own use.`,
+    accept: `Sorted into increasing order, each eigenvalue of T is within ${TRI_TOL} &times; ‖A‖ of
+the corresponding eigenvalue of the A loaded, computed by the Bureau. ‖A‖ is the square root of
+the sum of the squares of all the entries of A.`,
+    acceptPlain: `The eigenvalues of T must match those of A to within 10<sup>&minus;4</sup> of
+‖A‖.`,
+    note: `You may call <code>inner(x, y, s)</code>, <code>matvec(A, x, y)</code>,
+<code>mirror(x, v, alpha, beta)</code> (MIRROR), <code>axes(a, b, d, c, s)</code> and
+<code>spectrum(A, lam, v, w)</code>. Once accepted, this routine is filed in the library as
+<code>tridiag(A, d, e, v, w)</code>.`,
     from: 'Admiralty, hull vibration (second card)',
-    body: `<p>The hull sections have grown to eleven stations. Before we pay for the frequencies we
-want the tables brought to a cheaper form: a table with nothing outside its diagonal and the two
-lines next to it, with exactly the same eigenvalues as the original.</p>
-<p>You may write over <code>A</code>. <code>v</code> and <code>w</code> are spare columns.</p>`,
-    given: `<code>A</code>, <code>n</code> by <code>n</code> (2 &le; n &le; 11), symmetric and not all zero;
-every figure zero or between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size.`,
-    ret: `<code>d</code> (n figures) and <code>e</code> (n &minus; 1 figures): the symmetric table T
-with d on its diagonal, e beside it on both sides, and zero elsewhere, having the eigenvalues of
-A.`,
-    accept: `put in increasing order, each eigenvalue of T is within ${TRI_TOL} &times; ‖A‖ of the
-corresponding eigenvalue of the A loaded; at most ${TRI_CAP.toLocaleString('en-GB')} cycles a
-deck.`,
-    note: `Library available: <code>inner</code>, <code>matvec</code>, <code>mirror</code>,
-<code>axes</code>, <code>spectrum</code>. Filed as <code>tridiag(A, d, e, v, w)</code>.`,
+    body: `<p>The hull sections now have up to eleven stations. Before we pay for the frequencies,
+we want each matrix brought to a cheaper form with the same eigenvalues.</p>`,
   }),
   hints: [
-    `<p>Which changes to A keep its eigenvalues? Replacing A by H&middot;A&middot;H for a mirror H
-does (a mirror is its own inverse and its own transpose). A mirror applied on the left only does
-not. Could MIRROR's reflection clear most of the first column?</p>`,
-    `<p>A mirror that sends A[2:n, 1] to (alpha, 0, &hellip;, 0) and leaves row and column 1 alone
-clears column 1 below the second row, and, since H&middot;A&middot;H is symmetric, row 1 too.
-Why not clear everything below the diagonal, as in TRIANGLE BY MIRRORS? Because the mirror on the
-right would fill it all in again: the first row and column have to be left out of the mirror, and
-that costs one line below the diagonal.</p>`,
-    `<p>For k = 1 to n &minus; 2: take the mirror v, &beta; that sends A[k+1:n, k] to (alpha, 0,
-&hellip;), and replace the trailing block B = A[k+1:n, k+1:n] by H&middot;B&middot;H. That need not
-be done as two products: put &beta;&middot;B&middot;v in w, take g = &beta;&middot;(w&middot;v)/2
-and w &larr; w &minus; g&middot;v; then H&middot;B&middot;H = B &minus; v&middot;w<sup>T</sup> &minus;
-w&middot;v<sup>T</sup>. Then e[k] = alpha and d[k] = A[k,k]. When A[k+2:n, k] is already zero
-there is nothing to do (and MIRROR is not to be handed a column of zeros).</p>`,
+    `<p>On <em>three by hand</em> (A = [[1, 3, 4], [3, 2, 1], [4, 1, 3]], eigenvalues &minus;2.86974,
+1.39938 and 7.47036), a mirror applied on the left only, H&middot;A as in TRIANGLE BY MIRRORS,
+changes the eigenvalues. H&middot;A&middot;H keeps them, for any mirror H: H is its own inverse
+(H&middot;H = I) and symmetric, so H&middot;A&middot;H = H<sup>&minus;1</sup>&middot;A&middot;H,
+and if A&middot;u = &lambda;&middot;u then (H&middot;A&middot;H)&middot;(H&middot;u) =
+&lambda;&middot;(H&middot;u).</p>`,
+    `<p>Take the mirror that sends A[2:n, 1] to (alpha, 0, &hellip;, 0) and acts only on rows and
+columns 2 to n. Then H&middot;A&middot;H has zeros in column 1 below row 2, and, since it is
+symmetric, in row 1 to the right of column 2. You cannot also clear A[2,1] as TRIANGLE BY MIRRORS
+does: that needs a mirror acting on row 1, and applied on the right it would fill column 1 in
+again. So one line below the diagonal remains. Repeat on column 2 with rows 3 to n, and so
+on.</p>`,
+    `<p>This is Householder's reduction to tridiagonal form. For k = 1 to n &minus; 2: if A[k+2:n, k]
+is already all 0, set e[k] = A[k+1, k] and go on (<code>mirror</code> must not be handed a column
+of zeros). Otherwise call <code>mirror</code> on A[k+1:n, k] to get v, beta and alpha, and
+replace the block B = A[k+1:n, k+1:n] by H&middot;B&middot;H without forming H: set
+w = beta&middot;B&middot;v, g = beta&middot;(w&middot;v)/2 and w = w &minus; g&middot;v; then
+H&middot;B&middot;H = B &minus; v&middot;w<sup>T</sup> &minus; w&middot;v<sup>T</sup>. Set
+e[k] = alpha and d[k] = A[k,k]. At the end, d[n&minus;1], d[n] and e[n&minus;1] come from the
+last 2 by 2 block.</p>`,
   ],
+  notes: {
+    tips: [
+      { id: 'divide-by-zero', on: 'fault', kind: 'divide-by-zero',
+        html: `Division by zero inside <code>mirror</code> usually means it was handed a column of
+zeros. MIRROR's card covers only x not all zero. Check whether the column below the line under
+the diagonal is already 0 before you call <code>mirror</code>.` },
+    ],
+  },
   precision: P, features: ['vector', 'acc'], library: ['inner', 'matvec', 'mirror', 'axes', 'spectrum'], dims: ['n'],
   routines: [{
     name: 'tridiag',
@@ -1152,13 +1272,13 @@ there is nothing to do (and MIRROR is not to be handed a column of zeros).</p>`,
   tests(rng) {
     const decks = [
       { name: 'three by hand', dims: { n: 3 }, inputs: { A: [[1, 3, 4], [3, 2, 1], [4, 1, 3]] } },
-      { name: 'two stations', dims: { n: 2 }, inputs: { A: [[5, 2], [2, 5]] } },
-      { name: 'already in form', dims: { n: 5 }, inputs: { A: blockTridiagonal() } },
-      { name: 'figures left on the sheet', dims: { n: 4 }, inputs: { A: [[2, 1, 1, 1], [1, 2, 1, 1], [1, 1, 2, 1], [1, 1, 1, 2]], d: [7, 7, 7, 7], e: [7, 7, 7] } },
+      { name: '2 by 2', dims: { n: 2 }, inputs: { A: [[5, 2], [2, 5]] } },
+      { name: 'two columns already done', dims: { n: 5 }, inputs: { A: blockTridiagonal() } },
+      { name: 'old numbers in d and e', dims: { n: 4 }, inputs: { A: [[2, 1, 1, 1], [1, 2, 1, 1], [1, 1, 2, 1], [1, 1, 1, 2]], d: [7, 7, 7, 7], e: [7, 7, 7] } },
     ];
     for (let k = 1; k <= 4; k++) {
       const n = k <= 2 ? 11 : rng.int(6, 10);
-      decks.push({ name: `section ${k}`, dims: { n }, inputs: { A: k === 2 ? scaleMat(randSymInt(rng, n, 9), 0.01) : randSymInt(rng, n, 9) } });
+      decks.push({ name: randName(k, n), dims: { n }, inputs: { A: k === 2 ? scaleMat(randSymInt(rng, n, 9), 0.01) : randSymInt(rng, n, 9) } });
     }
     return decks;
   },
@@ -1186,12 +1306,12 @@ for k = 1 to n-1
     },
     'no guard for a cleared column': {
       sources: { tridiag: SRC.tridiag.replace('  if dot(A[k+2:n, k], A[k+2:n, k]) == 0\n    e[k] = A[k+1, k]\n  else\n', '  if 0 > 1\n    e[k] = A[k+1, k]\n  else\n') },
-      expect: 'fail', failsOn: 'already in form',
+      expect: 'fail', failsOn: 'two columns already done',
     },
     'turn to diagonal': {
       // SPECTRUM's turns, then the diagonal as d and zeros as e: correct, but far too slow at eleven
       sources: { tridiag: `spectrum(A, d, v, w)\nfor k = 1 to n-1\n  e[k] = 0\n` },
-      expect: 'fail', failsOn: 'section 1',
+      expect: 'fail', failsOn: 'random 1, n = 11',
     },
   },
 };
@@ -1242,43 +1362,49 @@ for i = 1 to n
 export const fullSpectrum = {
   id: 'spectrum-larger', chapter: 5, order: 8, title: 'SPECTRUM, LARGER', optional: true,
   brief: card({
-    from: 'Admiralty, hull vibration (third card)',
-    body: `<p>Every frequency of the eleven-station sections, as in SPECTRUM. The Admiralty has
-seen our bill for SPECTRUM and will pay for no more than
-${BIG_CAP.toLocaleString('en-GB')} cycles a section.</p>
-<p>You may write over <code>A</code>; <code>d</code>, <code>e</code>, <code>v</code> and
-<code>w</code> are spare.</p>`,
-    given: `<code>A</code>, <code>n</code> by <code>n</code> (2 &le; n &le; 11), symmetric and not all zero;
-every figure zero or between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size.`,
-    ret: `<code>lam</code>, the n eigenvalues of A, in any order.`,
-    accept: `as SPECTRUM, within ${BIG_TOL} &times; ‖A‖; at most
-${BIG_CAP.toLocaleString('en-GB')} cycles a deck.`,
-    note: `Library available: <code>inner</code>, <code>matvec</code>, <code>mirror</code>,
-<code>axes</code>, <code>spectrum</code>, <code>tridiag</code>. Filed as
+    ret: `<code>lam</code>: all n eigenvalues of A, in any order.`,
+    budget: `At most ${BIG_CAP.toLocaleString('en-GB')} cycles per deck.`,
+    given: `${SYM('2 &le; n &le; 11')} You may overwrite <code>A</code>. <code>lam</code> is not
+cleared and may hold numbers from an earlier deck. Scratch arrays for your own use:
+<code>d</code>, <code>v</code> and <code>w</code> (n numbers each) and <code>e</code>
+(n &minus; 1 numbers).`,
+    accept: `Sorted into increasing order, each entry of <code>lam</code> is within ${BIG_TOL} &times; ‖A‖ of the
+corresponding eigenvalue of the A loaded, computed by the Bureau. ‖A‖ is the square root of the
+sum of the squares of all the entries of A.`,
+    acceptPlain: `Every eigenvalue must be right to within 10<sup>&minus;4</sup> of ‖A‖, the size of
+A.`,
+    note: `You may call <code>inner(x, y, s)</code>, <code>matvec(A, x, y)</code>,
+<code>mirror(x, v, alpha, beta)</code>, <code>axes(a, b, d, c, s)</code>,
+<code>spectrum(A, lam, v, w)</code> and <code>tridiag(A, d, e, v, w)</code> (THREE DIAGONALS).
+Once accepted, this routine is filed in the library as
 <code>fullspectrum(A, lam, d, e, v, w)</code>.`,
+    from: 'Admiralty, hull vibration (third card)',
+    body: `<p>Every frequency of the eleven-station sections, as in SPECTRUM. The Admiralty has seen
+our bill for SPECTRUM.</p>`,
   }),
   hints: [
-    `<p>Your SPECTRUM routine spends its time refilling zeros it has already made. Hand the table
-to <code>tridiag</code> first, then work on d and e alone. Clear the line below the diagonal with
-turns of neighbouring axes, top to bottom (keep each turn's c and s in v and w): that writes T as
-(turns) &times; (upper triangle). Now multiply the two back in the other order. The result has the
-same eigenvalues (the turns are applied on both sides), and it is three-diagonal again. Repeat, and
-watch e[n&minus;1]: in the long run it shrinks round by round (it may grow at first, and it never
-shrinks if two eigenvalues are equal and opposite). DOMINANT, working on every shape at once.</p>`,
-    `<p>It shrinks by about the ratio of the two smallest eigenvalues, which can be close to 1.
-Shift, as in NEAREST: factor T &minus; &mu;I instead, and add &mu;I back after the reversed
-product. With &mu; near an eigenvalue the last off-diagonal figure collapses in two or three
-rounds. Take &mu; to be the eigenvalue of the bottom two-by-two nearer its bottom-right figure
-(the plain bottom-right figure can stall, as <em>two stations</em> shows). When the last
-off-diagonal figure is negligible against its neighbours on the diagonal, the bottom diagonal
-figure is an eigenvalue: set it aside and carry on with the part above. If a figure higher up
-becomes negligible, work on the part below it.</p>`,
-    `<p>You need not store the turns at all. The first turn of a round is fixed by the first
-column of T &minus; &mu;I: make it from x = d[lo] &minus; &mu; and z = e[lo], and apply it to T
-itself, on both sides. One stray figure appears just outside the three lines; a turn of the next
-pair of axes, made from the new e[k&minus;1] and the stray figure, moves it one place down, until
-it falls off the end. The table that results is the one the round of the last memo would give
-(Francis's implicit QR step, with Wilkinson's shift), at a few dozen cycles a row.</p>`,
+    `<p>On <em>random 1, n = 11</em> your SPECTRUM routine goes over the cycle limit, because each
+turn refills zeros made earlier. Call <code>tridiag</code> first and then work only on d and e.
+Turn neighbouring axes, from the top down, to clear the line below the diagonal: this writes T as
+(the turns) &times; (an upper triangular matrix). Multiply the two back in the reverse order. The
+result has the same eigenvalues, because the turns are now applied on both sides, and it again
+has only three diagonals. Repeat, and watch e[n&minus;1]: in the long run it shrinks each round.
+It may grow at first, and it never shrinks if two eigenvalues are equal and opposite.</p>`,
+    `<p>e[n&minus;1] shrinks each round by about the ratio of the two eigenvalues smallest in size,
+which can be close to 1. Shift, as in NEAREST: work on T &minus; mu&middot;I instead, and add
+mu&middot;I back after multiplying in reverse order. With mu near an eigenvalue, e[n&minus;1]
+collapses in two or three rounds. For mu, take the eigenvalue of the bottom 2 by 2 block that is
+nearer its bottom-right entry. Using that entry itself as mu can stall: on <em>2 by 2</em>
+(A = [[5, 2], [2, 5]]) e[n&minus;1] never moves. When e[n&minus;1] is negligible against d[n&minus;1] and
+d[n], d[n] is an eigenvalue: set it aside and carry on with rows 1 to n &minus; 1. If an e
+higher up becomes negligible, work on the part below it first.</p>`,
+    `<p>This is Francis's implicit QR step with Wilkinson's shift. You need not store the turns. The
+first turn of a round is fixed by the first column of T &minus; mu&middot;I: make it from
+x = d[lo] &minus; mu and z = e[lo], and apply it to T itself, on both sides. That puts one extra
+nonzero entry just outside the three diagonals. A turn of the next pair of axes, made from the
+new e[k&minus;1] and that extra entry, moves it one place down; repeat until it falls off the
+bottom. The result is the same as one round of the first hint with the shift of the second, at a
+few dozen cycles per row.</p>`,
   ],
   precision: P, features: ['vector', 'acc'], library: ['inner', 'matvec', 'mirror', 'axes', 'spectrum', 'tridiag'], dims: ['n'],
   routines: [{
@@ -1288,15 +1414,15 @@ it falls off the end. The table that results is the one the round of the last me
   }],
   tests(rng) {
     const decks = [
-      { name: 'two stations', dims: { n: 2 }, inputs: { A: [[5, 2], [2, 5]] } },
+      { name: '2 by 2', dims: { n: 2 }, inputs: { A: [[5, 2], [2, 5]] } },
       { name: 'three by hand', dims: { n: 3 }, inputs: { A: [[1, 3, 4], [3, 2, 1], [4, 1, 3]] } },
-      { name: 'already in form', dims: { n: 5 }, inputs: { A: blockTridiagonal() } },
-      { name: 'close pair', dims: { n: 6 }, inputs: { A: symFromSpectrum(rng, [1, 1.0005, 3, -2, 5, 0.2], 5) } },
-      { name: 'figures left on the sheet', dims: { n: 4 }, inputs: { A: [[2, 1, 1, 1], [1, 2, 1, 1], [1, 1, 2, 1], [1, 1, 1, 2]], lam: [7, 7, 7, 7] } },
+      { name: 'two columns already done', dims: { n: 5 }, inputs: { A: blockTridiagonal() } },
+      { name: 'two close eigenvalues', dims: { n: 6 }, inputs: { A: symFromSpectrum(rng, [1, 1.0005, 3, -2, 5, 0.2], 5) } },
+      { name: 'old numbers in lam', dims: { n: 4 }, inputs: { A: [[2, 1, 1, 1], [1, 2, 1, 1], [1, 1, 2, 1], [1, 1, 1, 2]], lam: [7, 7, 7, 7] } },
     ];
     for (let k = 1; k <= 4; k++) {
       const n = k <= 2 ? 11 : rng.int(8, 11);
-      decks.push({ name: `section ${k}`, dims: { n }, inputs: { A: k === 3 ? scaleMat(randSymInt(rng, n, 9), 50) : randSymInt(rng, n, 9) } });
+      decks.push({ name: randName(k, n), dims: { n }, inputs: { A: k === 3 ? scaleMat(randSymInt(rng, n, 9), 50) : randSymInt(rng, n, 9) } });
     }
     return decks;
   },
@@ -1307,14 +1433,14 @@ it falls off the end. The table that results is the one the round of the last me
   par: { cycles: 42636, size: 35, error: 0.013 },
   solutions: {
     intended: { sources: { fullspectrum: SRC.fullspectrum }, expect: 'pass' },
-    naive: { sources: { fullspectrum: 'spectrum(A, lam, v, w)\n' }, expect: 'fail', failsOn: 'section 1' },
+    naive: { sources: { fullspectrum: 'spectrum(A, lam, v, w)\n' }, expect: 'fail', failsOn: 'random 1, n = 11' },
     'bottom figure as the shift': {
       sources: { fullspectrum: SRC.fullspectrum.replace('    mu = d[hi] - e[hi-1] * e[hi-1] / (h + r)\n', '    mu = d[hi]\n') },
-      expect: 'fail', failsOn: 'two stations',
+      expect: 'fail', failsOn: '2 by 2',
     },
     'no shift': {
       sources: { fullspectrum: SRC.fullspectrum.replace('    mu = d[hi] - e[hi-1] * e[hi-1] / (h + r)\n', '    mu = 0\n') },
-      expect: 'fail', failsOn: 'section 1',
+      expect: 'fail', failsOn: 'random 1, n = 11',
     },
     'three diagonals, then counting': {
       // Sturm counts: the negative pivots of T − xI (no exchanges) number the eigenvalues below x; halve intervals
