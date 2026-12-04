@@ -270,6 +270,22 @@ every column of A.</p>`,
   check: surveyCheck,
   limits: { cyclesPerTest: 2e4 },
   par: { cycles: 1679, size: 5, error: 0.274 },
+  reference: {
+    survey: `# Bureau standard routine: scales every column to length 1 before forming the normal equations
+for j = 1 to n
+  z[j] = sqrt(dot(A[:,j], A[:,j]))
+for j = 1 to n
+  for k = 1 to n
+    G[j,k] = dot(A[:,j], A[:,k]) / (z[j] * z[k])
+for j = 1 to n
+  x[j] = dot(A[:,j], b) / z[j]
+for j = 1 to n
+  z[j] = x[j]
+gsolve(G, z, x)
+for j = 1 to n
+  x[j] = x[j] / sqrt(dot(A[:,j], A[:,j]))
+`,
+  },
   solutions: {
     intended: { sources: { survey: SRC.survey }, expect: 'pass' },
     naive: {
@@ -384,6 +400,25 @@ instead of assigning it, the 7 stays in the sum.` },
   check: qrCheck,
   limits: { cyclesPerTest: 1e4 },
   par: { cycles: 2015, size: 7, error: 0.0209 },
+  reference: {
+    squareup: `# Bureau standard routine: takes the earlier columns away twice over, then checks each length
+for k = 1 to n
+  Q[:,k] = A[:,k]
+  for i = 1 to k
+    R[i,k] = 0
+  for pass = 1 to 2
+    for i = 1 to k-1
+      d = dot(Q[:,i], Q[:,k])
+      R[i,k] = R[i,k] + d
+      Q[:,k] = Q[:,k] - d * Q[:,i]
+  R[k,k] = sqrt(dot(Q[:,k], Q[:,k]))
+  Q[:,k] = Q[:,k] / R[k,k]
+  t = sqrt(dot(Q[:,k], Q[:,k]))
+  if abs(t - 1) > 0.000005
+    Q[:,k] = Q[:,k] / t
+    R[k,k] = R[k,k] * t
+`,
+  },
   solutions: {
     intended: { sources: { squareup: SRC.squareup }, expect: 'pass' },
     naive: {
@@ -464,6 +499,25 @@ time also works, at twice the cost.</p>`,
   check: qrCheck,
   limits: { cyclesPerTest: 5e4 },
   par: { cycles: 6201, size: 7, error: 0.1 },
+  reference: {
+    orthonorm: `# Bureau standard routine: the whole removal done twice, then each length checked again
+for k = 1 to n
+  Q[:,k] = A[:,k]
+  for i = 1 to k
+    R[i,k] = 0
+  for pass = 1 to 2
+    for i = 1 to k-1
+      d = dot(Q[:,i], Q[:,k])
+      R[i,k] = R[i,k] + d
+      Q[:,k] = Q[:,k] - d * Q[:,i]
+  R[k,k] = sqrt(dot(Q[:,k], Q[:,k]))
+  Q[:,k] = Q[:,k] / R[k,k]
+  t = sqrt(dot(Q[:,k], Q[:,k]))
+  if abs(t - 1) > 0.000005
+    Q[:,k] = Q[:,k] / t
+    R[k,k] = R[k,k] * t
+`,
+  },
   solutions: {
     intended: { sources: { orthonorm: SRC.orthonorm }, expect: 'pass' },
     naive: { sources: { orthonorm: SRC.squareup }, expect: 'fail', failsOn: 'three nearly parallel' },
@@ -578,6 +632,26 @@ PARALLEL.) Finally solve R&middot;c = z, either by working upward or with
   check: curveCheck,
   limits: { cyclesPerTest: 2e4 },
   par: { cycles: 17289, size: 14, error: 0.0863 },
+  reference: {
+    curve: `# Bureau standard routine: works out every power of t afresh
+for i = 1 to m
+  for j = 1 to n
+    p = 1
+    for q = 2 to j
+      p = p * t[i]
+    A[i,j] = p
+orthonorm(A, Q, R)
+w = y
+for j = 1 to n
+  z[j] = dot(Q[:,j], w)
+  w = w - z[j] * Q[:,j]
+for i = n downto 1
+  d = z[i]
+  for j = i+1 to n
+    d = d - R[i,j] * c[j]
+  c[i] = d / R[i,i]
+`,
+  },
   solutions: {
     intended: { sources: { curve: SRC.curve }, expect: 'pass' },
     naive: {
@@ -690,6 +764,20 @@ x[1] is 0.` },
   check: mirrorCheck,
   limits: { cyclesPerTest: 1e3 },
   par: { cycles: 452, size: 5, error: 0.402 },
+  reference: {
+    mirror: `# Bureau standard routine: divides every entry by the largest before taking the length
+g = abs(x[1])
+for i = 2 to n
+  g = max(g, abs(x[i]))
+for i = 1 to n
+  v[i] = x[i] / g
+s = g * sqrt(dot(v, v))
+alpha = -sign(x[1]) * s
+v[1:n] = x[1:n]
+v[1] = x[1] - alpha
+beta = 2 / dot(v, v)
+`,
+  },
   solutions: {
     intended: { sources: { mirror: SRC.mirror }, expect: 'pass' },
     naive: {
@@ -913,6 +1001,21 @@ array, so anything it writes there changes your array.`,
   check: mirrorsCheck,
   limits: { cyclesPerTest: 2e4 },
   par: { cycles: 2624, size: 10, error: 0.131 },
+  reference: {
+    mirrors: `# Bureau standard routine: works out 2 / (v·v) afresh for every column it turns
+for j = 1 to n
+  mirror(A[j:m, j], v[j:m], alpha, bj)
+  for k = j+1 to n
+    d = 2 * dot(v[j:m], A[j:m, k]) / dot(v[j:m], v[j:m])
+    A[j:m, k] = A[j:m, k] - d * v[j:m]
+  d = 2 * dot(v[j:m], b[j:m]) / dot(v[j:m], v[j:m])
+  b[j:m] = b[j:m] - d * v[j:m]
+  A[j, j] = alpha
+  for i = j+1 to m
+    A[i, j] = v[i] / v[j]
+  beta[j] = 2 * v[j] * v[j] / dot(v[j:m], v[j:m])
+`,
+  },
   solutions: {
     intended: { sources: { mirrors: SRC.mirrors }, expect: 'pass' },
     naive: {
@@ -1108,6 +1211,30 @@ entries.` },
   check: turnCheck,
   limits: { cyclesPerTest: 1e3 },
   par: { cycles: 902, size: 17, error: 0.125 },
+  reference: {
+    turn: `# Bureau standard routine: scales by the sum of the two sizes, then divides by the length
+h = abs(x[k]) + abs(y[k])
+if h == 0
+  c = 1
+  s = 0
+else
+  a = x[k] / h
+  b = y[k] / h
+  r = sqrt(a * a + b * b)
+  c = a / r
+  s = b / r
+rotate(x, y, c, s)
+`,
+    rotate: `# Bureau standard routine: brings c and s back to length 1 before every use
+r = sqrt(c * c + s * s)
+cc = c / r
+ss = s / r
+for j = 1 to n
+  t = x[j]
+  x[j] = cc * t + ss * y[j]
+  y[j] = cc * y[j] - ss * t
+`,
+  },
   solutions: {
     intended: { sources: { turn: SRC.turn, rotate: SRC.rotate }, expect: 'pass' },
     naive: {
@@ -1236,6 +1363,16 @@ below the diagonal are not already 0, so one turn per column is enough.` },
   check: staircaseCheck,
   limits: { cyclesPerTest: stairCap(12) },
   par: { cycles: 3637, size: 6, error: 0.309 },
+  reference: {
+    staircase: `# Bureau standard routine: turns the whole of each column of Q, zeros and all
+for i = 1 to n
+  Q[i, :] = 0
+  Q[i, i] = 1
+for k = 1 to n-1
+  turn(H[k, k:n], H[k+1, k:n], 1, c, s)
+  rotate(Q[:, k], Q[:, k+1], c, s)
+`,
+  },
   solutions: {
     intended: { sources: { staircase: SRC.staircase }, expect: 'pass' },
     naive: { sources: { staircase: ALL_BELOW }, expect: 'fail', failsOn: 'random 1, n = 12' },
