@@ -15,11 +15,17 @@ const jobId = () => S(() => (window.__app.screen.job ? window.__app.screen.job.i
 const fastRun = () => S(() => { window.__app.screen.speed = 9; });      // the animation at full speed
 const menu = async (label) => { await page.click('.topbar [data-ui="menu"]'); await page.click(`.menu-pop button:has-text("${label}")`); await wait(150); };
 const order = async () => S(async () => (await import('./src/ui/progress.js')).campaign.order);
+// the save version and its storage key (save-format.js; API §6.15: version 3 since the order code changed)
+let VERSION = null, KEY = null;      // read once the page is open
+/** A draft from an old save is kept: as it was, or (version 3) behind '# ' under the notice line. */
+const keptDraft = (text) => (VERSION >= 3 ? /^# Written in the old order code/.test(text) && text.split('\n').every((l) => !l.trim() || l.startsWith('#')) && /^# # my draft$/m.test(text) : text === '# my draft\n');
 
 // ------------------------------------------------------------------ a fresh profile
 await t.open('');
 await t.clearSave();
 await t.open('');
+VERSION = await S(async () => (await import('./src/ui/save-format.js')).VERSION);
+KEY = `machine-epsilon.save.v${VERSION}`;
 ok(await count('.title-screen [data-title="start"]') === 1, 'title: Start is the main button');
 ok(await count('.title-screen [data-title="skip"]') === 1 && await count('.title-screen [data-title="load"]') === 1, 'title: skip the introduction, load a saved game');
 ok(await S(() => document.querySelector('.topbar').hidden), 'title: no top bar');
@@ -81,7 +87,7 @@ await t.shot('03-compile-error-1366');
 // a wrong program: the deck fails, in words, and nothing is scored
 const outName = await S(() => { const j = window.__app.screen.job; return j.routines[0].params.find((p) => p.kind === 'scalar' && p.mode === 'out')?.name; });
 if (outName) {
-  await t.program(`${outName} = 1\n`);
+  await t.program(`${outName} = 1\nreturn ${outName}\n`);
   await fastRun();
   await page.keyboard.press('Control+Enter');
   await t.idle();
@@ -207,7 +213,7 @@ await S(() => window.__app.openBoard());
 await wait(200);
 const [download] = await Promise.all([page.waitForEvent('download'), menu('Save to file')]);
 const saved = JSON.parse(await (await import('node:fs/promises')).readFile(await download.path(), 'utf8'));
-ok(saved.version === 2 && saved.jobs.product && saved.jobs.product.solved, 'Save to file writes a version-2 save');
+ok(saved.version === VERSION && saved.jobs.product && saved.jobs.product.solved, `Save to file writes a version-${VERSION} save`);
 
 // ------------------------------------------------------------------ skip the introduction
 await t.clearSave();
@@ -249,18 +255,20 @@ await page.click('[data-title="continue"]');
 await page.waitForSelector('.jobscreen .CodeMirror');
 await wait(300);
 eq(await jobId(), 'lower', 'migrated save: Continue goes to the job in hand');
-eq(await editorText(), '# my draft\n', 'migrated save: the draft is kept');
+ok(keptDraft(await editorText()), `migrated save: the draft is kept (${JSON.stringify(await editorText())})`);
 ok(await t.shown('fast') && await t.shown('step') && await t.shown('drift'), 'migrated save: the controls reached so far are shown');
 ok(await count('.notes [data-unlock]') === 0, 'migrated save: no flood of "new" notes');
-const mig = await S(() => ({ v1: localStorage.getItem('machine-epsilon.save.v1') !== null, v2: JSON.parse(localStorage.getItem('machine-epsilon.save.v2')) }));
-ok(mig.v1 && mig.v2 && mig.v2.version === 2, 'migrated save: written as version 2, the old save left in place');
-if (ids.includes('add')) ok(mig.v2.jobs.add && mig.v2.jobs.add.solved, 'migrated save: 0.0 ADD counts as done');
-ok(mig.v2.jobs.product.accepted.stale === true, 'migrated save: PRODUCT is marked for checking again');
+const mig = await S((k) => ({ v1: localStorage.getItem('machine-epsilon.save.v1') !== null, cur: JSON.parse(localStorage.getItem(k)) }), KEY);
+ok(mig.v1 && mig.cur && mig.cur.version === VERSION, `migrated save: written as version ${VERSION}, the old save left in place`);
+if (ids.includes('add')) ok(mig.cur.jobs.add && mig.cur.jobs.add.solved, 'migrated save: 0.0 ADD counts as done');
+ok(mig.cur.jobs.product.accepted.stale === true, 'migrated save: PRODUCT is marked for checking again');
 await S(() => window.__app.openBoard());
 await page.waitForSelector('.board');
 await wait(200);
-eq(await S(() => document.querySelector('[data-job="product"]').dataset.state), 'stale', 'board: PRODUCT reads "check again"');
-ok(/Check again/i.test(await text('.board-head .key') || ''), 'board: the legend explains it once it occurs');
+// from version 3 a job accepted on the old order code is marked as such (API §6.15); before, "check again"
+const marked = VERSION >= 3 ? ['oldCode', /Old code/] : ['stale', /Check again/i];
+eq(await S(() => document.querySelector('[data-job="product"]').dataset.state), marked[0], `board: PRODUCT is marked ${marked[0]}`);
+ok(marked[1].test(await text('.board-head .key') || ''), 'board: the legend explains it once it occurs');
 await t.shot('15-migrated-board-1366');
 // (b) loaded from a file
 await t.clearSave();
@@ -274,7 +282,7 @@ await chooser.setFiles({ name: 'old-save.json', mimeType: 'application/json', bu
 await page.waitForSelector('.jobscreen .CodeMirror');
 await wait(300);
 eq(await jobId(), 'lower', 'version-1 file: loading it opens the job in hand');
-eq(await editorText(), '# my draft\n', 'version-1 file: the draft is kept');
+ok(keptDraft(await editorText()), 'version-1 file: the draft is kept');
 ok(await t.shown('fast') && await count('.notes [data-unlock]') === 0, 'version-1 file: controls reached, no "new" notes');
 
 // reset from the board: back to a fresh title screen

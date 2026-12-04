@@ -218,10 +218,25 @@ a, .textlink { color: var(--teal); text-decoration: underline; text-underline-of
 .tab small { font: 400 13px var(--ui); color: var(--ink-3); white-space: nowrap; }
 .tab.on { background: var(--paper-2); color: var(--ink); font-weight: 600; border-top: 3px solid var(--teal); height: 36px; }
 .tab .err { color: var(--fail); font: 600 13px var(--ui); }
-.sigline { flex: none; padding: 8px 14px; font: 400 14px/20px var(--mono); color: var(--ink-2); border-bottom: 1px solid var(--rule); background: var(--paper-1); display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; }
-.sigline .lead { font: 600 15px var(--ui); color: var(--ink); white-space: nowrap; }
-.sigline b { color: var(--ink); font-weight: 600; }
-.sigline i { font-style: normal; color: var(--ink-3); }
+/* the routine's def line (API §6.10): code, drawn above the editor and outside it — no line number,
+   not selectable. It starts at the line-number column, so the body below reads as indented under it.
+   A comment that does not fit beside it moves to its own line and wraps there. */
+.sigline { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 2ch; padding: 5px 14px 5px 18px;
+  font: 400 16px/26px var(--mono); color: var(--ink); background: var(--paper-1); border-bottom: 1px dashed var(--rule-strong);
+  user-select: none; -webkit-user-select: none; cursor: default; }
+.stage-d .sigline { font-size: 15.5px; line-height: 25px; }
+.sigline .sig-def { min-width: 0; overflow-wrap: anywhere; }
+.sigline .kw { color: var(--teal); font-weight: 600; }
+.sigline b { font-weight: 600; }
+.sigline .ty { color: var(--ink-2); }
+.sigline .sig-note { min-width: 0; color: var(--ink-3); font-style: italic; overflow-wrap: anywhere; text-wrap: pretty; padding-left: 2ch; text-indent: -2ch; }
+.sigline .sig-lib { font: 400 14px/26px var(--ui); color: var(--ink-3); }
+/* a narrow editor (a wide memory panel beside it): smaller type, so the longest def lines stay on one line */
+.editor-panel { container-type: inline-size; }
+@container (max-width: 439px) {
+  .sigline, .stage-d .sigline { font-size: 14px; line-height: 21px; padding: 4px 10px 4px 14px; }
+  .sigline .sig-lib { font-size: 13px; line-height: 21px; }
+}
 .cm-host { flex: 1; min-height: 0; position: relative; background: var(--paper-2); }
 .sealed-note { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; padding: 7px 14px; background: var(--paper-3); border-top: 1px solid var(--rule); font-size: 14px; color: var(--ink-2); }
 .CodeMirror { height: 100%; background: var(--paper-2); color: var(--ink); font: 400 16px/26px var(--mono); }
@@ -297,6 +312,7 @@ a, .textlink { color: var(--teal); text-decoration: underline; text-underline-of
 .cell { min-width: 48px; height: 32px; padding: 0 8px; display: flex; align-items: center; justify-content: flex-end; font: 500 15px var(--mono); font-variant-numeric: tabular-nums;
   background: var(--paper-2); color: var(--ink); border: 1px solid var(--rule); border-radius: var(--r-cell); position: relative; white-space: nowrap; transition: background-color .16s; }
 .cell.int { color: var(--ink-2); }
+.var .cell.prov { border-style: dashed; border-color: var(--ink-3); }      /* a result not returned yet */
 .cell.unset { border-style: dashed; color: var(--ink-3); justify-content: center; background: transparent; }
 .cell.d1 { background: var(--d1); color: var(--d1-ink); border-color: transparent; }
 .cell.d2 { background: var(--d2); color: var(--d2-ink); border-color: transparent; }

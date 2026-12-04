@@ -63,9 +63,11 @@ await t.open('#job/conjugate');
 eq(await S(() => window.__app.screen.job && window.__app.screen.job.id), 'conjugate', 'fresh profile: 6.6 CONJUGATE opens directly');
 {
   const call = await S(async () => {
-    const P = await import('./src/ui/progress.js');
+    const P = await import('./src/ui/progress.js'), { signature } = await import('./src/engine/index.js');
     const job = window.__app.screen.job, name = job.library[0], owner = P.campaign.exporter.get(name);
-    return { name, owner: P.jobNo(owner), text: `${name}(${owner.routines.find((r) => r.name === name).params.map((p) => p.name).join(', ')})\n` };
+    // a call as the order code writes it: the def line's parameters, and a variable for each result
+    const sig = signature(owner, name), targets = sig.results.map((r, k) => `t${k}`).join(', ');
+    return { name, owner: P.jobNo(owner), text: `${targets ? `${targets} = ` : ''}${name}(${sig.params.map((q) => q.name).join(', ')})\n` };
   });
   await t.program(call.text);
   const sess = await S(() => { const s = window.__app.screen.session; return { errors: s.errors.map((e) => e.message), used: s.libraryUsed }; });

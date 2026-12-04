@@ -153,7 +153,7 @@ only when n = 4. Use a loop over <code>range(n)</code>.` },
   routines: [{
     name: 'total',
     params: [vector('v', 'in'), scalar('s', 'out')],
-    starter: `# s = v[0] + v[1] + ... + v[n - 1]\nreturn s\n`,
+    starter: `# s = v[0] + v[1] + ... + v[n - 1], then: return s\n`,
   }],
   tests(rng) {
     const decks = [

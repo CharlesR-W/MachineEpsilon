@@ -38,7 +38,14 @@ const measure = () => S(() => {
     sideways: document.documentElement.scrollWidth > innerWidth || document.querySelector('.jobscreen').scrollWidth > innerWidth,
     leftScrollers: [left, ...left.querySelectorAll('*')].filter(scrolls).map((el) => el.className.split(' ')[0]),
     nested: [...left.querySelectorAll('*')].filter(scrolls).some((el) => [...el.querySelectorAll('*')].some(scrolls)),
-    sig: (() => { const el = document.querySelector('.sigline span:last-child'); return el ? el.getClientRects().length : 0; })(),
+    // the def line above the editor: on one line; its comment beside it or wrapped below it, never cut off
+    sig: (() => {
+      const el = document.querySelector('.sigline'), def = el && el.querySelector('.sig-def'), note = el && el.querySelector('.sig-note');
+      if (!def) return null;
+      const lh = parseFloat(getComputedStyle(def).lineHeight), box = el.getBoundingClientRect();
+      const inside = (n) => { const r = n.getBoundingClientRect(); return r.height >= lh * 0.9 && r.left >= box.left - 0.5 && r.right <= box.right + 0.5 && r.bottom <= box.bottom + 0.5; };
+      return { oneLine: def.getBoundingClientRect().height < lh * 1.5, whole: inside(def) && (!note || inside(note)) && el.scrollWidth <= el.clientWidth + 1 };
+    })(),
   };
 });
 
@@ -57,7 +64,7 @@ for (const theme of ['light', 'dark']) {
       const m = await measure();
       ok(m.task && m.run && !m.sideways, `${no} at ${w}×${h}, ${theme}: the task line and RUN are whole, nothing scrolls sideways${m.task ? '' : ' (task clipped)'}${m.run ? '' : ' (RUN clipped)'}`);
       ok(m.leftScrollers.length <= 1 && !m.nested, `${no} at ${w}×${h}, ${theme}: at most one scroll region in the card column (${m.leftScrollers.join(', ') || 'none'})`);
-      ok(m.sig <= 1, `${no} at ${w}×${h}, ${theme}: the routine heading is on one line`);
+      ok(m.sig && m.sig.oneLine && m.sig.whole, `${no} at ${w}×${h}, ${theme}: the def line is on one line and its comment is whole (${JSON.stringify(m.sig)})`);
       // memory draws the deck's own numbers, also when a low panel lays a vector flat
       if (id === 'total') {
         const drawn = await S(() => {
@@ -97,7 +104,7 @@ eq(await S(() => window.__app.screen.job.id), 'add', 'Start opens 0.0 ADD');
 await run();
 ok((await t.status()).kind === 'bad', '0.0: the starter program is not accepted');
 const step2 = await text('.nbox.steps li.cur');
-ok(/Not accepted: s is 7\.50?\b/.test(step2 || ''), `0.0: step 2 quotes the failed result ("${(step2 || '').slice(0, 40)}…")`);
+ok(/Not accepted: your routine returned s = 7\.50?\b/.test(step2 || ''), `0.0: step 2 quotes the failed result ("${(step2 || '').slice(0, 40)}…")`);
 ok(await count('.jobcard dt') >= 3 && /Accepted when/.test(await text('.jobcard dl') || ''), '0.0: the card still shows its acceptance rule after RUN');
 await t.open('');
 await page.click('[data-title="continue"]');
@@ -111,7 +118,7 @@ await run();
 ok(/ACCEPTED/.test(await text('.result-panel:not([hidden]) .stamp') || ''), '0.0: accepted');
 await S(() => { window.__app.screen.notes.stepsOpen = true; window.__app.screen.notes.render(); });
 const done2 = await text('.nbox.steps li.done.open:nth-child(2)') || await text('.nbox.steps li:nth-child(2)');
-ok(/s is 7\.50?\b/.test(done2 || '') && !/s is 108/.test(done2 || ''), 'the finished step 2 keeps the wording it had: it does not quote the accepted run');
+ok(/returned s = 7\.50?\b/.test(done2 || '') && !/s = 108\b/.test(done2 || ''), 'the finished step 2 keeps the wording it had: it does not quote the accepted run');
 await t.open('');
 await page.click('[data-title="continue"], [data-title="board"]');
 await wait(300);
@@ -121,7 +128,7 @@ ok(await count('.result-panel:not([hidden]) [data-next-job]') === 1, 'after a re
 // ------------------------------------------------------------------ 0.1: notes two at a time, gone on acceptance; tips retire
 await t.job('total');
 ok(await count('.notes [data-unlock]') === 2 && await count('.notes [data-ui-fold="unlocks"]') === 1, '0.1: two unlock notes, the third folded into one line');
-await t.program('s = v[1] + v[2] + v[3] + v[4]\n');
+await t.program('s = v[0] + v[1] + v[2] + v[3]\nreturn s\n');
 await run();
 ok(await count('.notes [data-tip]') >= 1 && await count('.notes [data-tip]') <= 2, '0.1: a tip answers the failed check; at most two show');
 ok(await count('.coach:not([hidden])') === 0 || !(await S(() => window.__app.screen.coachUnlock)), '0.1: no "New" outline once a check has run');
