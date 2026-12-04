@@ -41,7 +41,7 @@ function eigenFigures(A, v, lam, target) {
 
 /** One verdict from the three figures, each against its own limit. */
 function eigenVerdict(f, tol, tolValue = tol, tolResid = tol) {
-  const msg = `The length of v is off 1 by ${fmt(f.norm)}; A·v is off lambda·v by ${fmt(f.resid)} × ‖A‖; lambda is off the eigenvalue by ${fmt(f.value)} × ‖A‖`;
+  const msg = `The length of v is off from 1 by ${fmt(f.norm)}; A·v is off from lambda·v by ${fmt(f.resid)} × ‖A‖; lambda is off from the eigenvalue by ${fmt(f.value)} × ‖A‖`;
   if (tol === tolValue && tol === tolResid) {
     return verdict(Math.max(f.norm, f.resid, f.value), tol, 'the largest of the three misses below', msg);
   }
@@ -973,7 +973,7 @@ sum such as &tau; + &radic;(&tau;<sup>2</sup> + 1), the two terms cancelled to 0
     if (mem.c === undefined || mem.s === undefined) return { ok: false, message: 'c or s has no value: assign both' };
     const f = axesFigure(a, b, d, mem.c, mem.s);
     return verdict(Math.max(f.norm / AXES_NORM_TOL, f.shear / AXES_TOL, f.wide / AXES_TOL), 1, 'the largest of the three misses below, each divided by its own limit,',
-      `c² + s² is off 1 by ${fmt(f.norm)}; the shear is ${fmt(f.shear)} × the size of the matrix; |s| is larger than c by ${fmt(f.wide)}`);
+      `c² + s² is off from 1 by ${fmt(f.norm)}; the shear is ${fmt(f.shear)} × the size of the matrix; |s| is larger than c by ${fmt(f.wide)}`);
   },
   limits: { cyclesPerTest: 500 },
   par: { cycles: 593, size: 8, error: 0.329 },

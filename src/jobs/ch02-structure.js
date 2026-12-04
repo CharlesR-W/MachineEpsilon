@@ -705,7 +705,7 @@ export const inverse = {
   id: 'inverse', chapter: 2, order: 5, title: 'INVERSE',
   brief: card({
     ret: `Set <code>X</code> to the inverse of A, so that A&middot;X = I: column j of X is the solution of
-A&middot;x = e<sub>j</sub>, where e<sub>j</sub> is 1 in place j and 0 elsewhere.`,
+A&middot;x = e<sub>j</sub>, where e<sub>j</sub> has 1 in entry j and 0 elsewhere.`,
     budget: `At most ${PER_FIGURE} cycles per entry of X: ${PER_FIGURE}&middot;n&sup2; cycles per deck
 (19,200 for n = 40).`,
     given: `<code>A</code>, the same kind of matrix as in BAND: <code>n</code> by <code>n</code>

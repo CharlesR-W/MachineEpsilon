@@ -177,8 +177,8 @@ function rankOneCheck(test, mem, info) {
   if (sigma === undefined) return { ok: false, message: 'sigma has no value: set it before the routine ends' };
   const [ex] = layerExcess(A, [{ s: sigma, u, v }]);
   return worstOf([
-    [Math.abs(ref.norm2(u) - 1), ONE_TOL, 'the miss of the length of u from 1,'],
-    [Math.abs(ref.norm2(v) - 1), ONE_TOL, 'the miss of the length of v from 1,'],
+    [Math.abs(ref.norm2(u) - 1), ONE_TOL, 'the miss of the length of u from 1'],
+    [Math.abs(ref.norm2(v) - 1), ONE_TOL, 'the miss of the length of v from 1'],
     [ex, ONE_TOL, '√(your layer\'s squared distance from A − the best layer\'s), as a fraction of |A|,'],
   ]);
 }
@@ -315,8 +315,8 @@ function rankKCheck(test, mem, info) {
   const layers = Array.from({ length: k }, (_, j) => ({ s: S[j], u: U.map((r) => r[j]), v: V.map((r) => r[j]) }));
   const ex = layerExcess(A, layers);
   return worstOf([
-    [ref.orthogonalityError(U), K_ORTH, 'the combined error of the columns of U (length 1, right angles),'],
-    [ref.orthogonalityError(V), K_ORTH, 'the combined error of the columns of V (length 1, right angles),'],
+    [ref.orthogonalityError(U), K_ORTH, 'the combined error of the columns of U (from length 1 and right angles)'],
+    [ref.orthogonalityError(V), K_ORTH, 'the combined error of the columns of V (from length 1 and right angles)'],
     [Math.max(...ex), K_TOL, 'the largest √(squared distance of the first j layers from A − the best j layers\'), as a fraction of |A|,'],
   ]);
 }

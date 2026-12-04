@@ -205,8 +205,8 @@ function surveyDeck(rng, name, m, n, kappa) {
 export const survey = {
   id: 'survey', chapter: 4, order: 1, title: 'SURVEY',
   brief: card({
-    ret: `Find <code>x</code> (n numbers) that makes the sum of the squares of the misfits
-b[i] &minus; (A[i,1]x[1] + &hellip; + A[i,n]x[n]), for i = 1 to m, as small as possible.`,
+    ret: `Find <code>x</code> (n numbers) that makes the sum of the squares of the misfits as small as
+possible, where each misfit is b[i] &minus; (A[i,1]x[1] + &hellip; + A[i,n]x[n]) for i = 1 to m.`,
     given: `<code>A</code>, m rows by n columns (n &lt; m &le; 12, n &le; 5), not all zero.
 <code>b</code>, m numbers, not all zero. Every number is zero or between 10<sup>&minus;3</sup> and
 100 in size. No column of A is close to a combination of the others: |A&middot;y| &ge;
@@ -295,7 +295,7 @@ function qrCheck(test, mem, info) {
   const A = info.loaded.A, Q = mem.Q, R = mem.R;
   const orth = ref.orthogonalityError(Q);
   const fac = fro(ref.matsub(A, ref.matmul(Q, R))) / fro(A);
-  return worstOf([[orth, ORTH_TOL, 'how far the columns of Q are from length 1 and right angles (all dot products together),'], [fac, FAC_TOL, 'the difference between Q·R and A, in % of |A|,', PCT]]);
+  return worstOf([[orth, ORTH_TOL, 'how far the columns of Q are from length 1 and right angles (all dot products together)'], [fac, FAC_TOL, 'the difference between Q·R and A, in % of |A|,', PCT]]);
 }
 
 const qrAccept = `|Q<sup>T</sup>Q &minus; I| &le; ${ORTH_TOL} and |A &minus; Q&middot;R| &le;
@@ -511,9 +511,9 @@ export const curve = {
   id: 'curve', chapter: 4, order: 4, title: 'CURVE',
   brief: card({
     ret: `Find <code>c</code> (n numbers), the coefficients of the polynomial
-c[1] + c[2]&middot;t + c[3]&middot;t<sup>2</sup> + &hellip; + c[n]&middot;t<sup>n&minus;1</sup>
-that makes the sum of the squares of the misfits y[i] &minus; (polynomial at t[i]), for i = 1 to
-m, as small as possible.`,
+c[1] + c[2]&middot;t + c[3]&middot;t<sup>2</sup> + &hellip; + c[n]&middot;t<sup>n&minus;1</sup>.
+Choose c to make the sum of the squares of the misfits as small as possible, where each misfit is
+y[i] &minus; (polynomial at t[i]) for i = 1 to m.`,
     given: `<code>t</code>, m points evenly spaced from t[1] = &minus;1 to t[m] = 1.
 <code>y</code>, m readings, not all zero, each zero or between 10<sup>&minus;3</sup> and
 10<sup>3</sup> in size. n &le; 8 and n + 2 &le; m &le; 16. The best polynomial misses no reading
@@ -610,7 +610,7 @@ function mirrorCheck(test, mem, info) {
   const hx = x.map((xi, i) => xi - beta * v[i] * vx - (i === 0 ? alpha : 0));
   const eMirror = Math.abs(beta * vv / 2 - 1);
   const eMap = ref.norm2(hx) / nx;
-  return verdict(Math.max(eMirror, eMap), MIRROR_TOL, 'the larger miss, in %, of beta·(v·v) from 2 and of H·x from (alpha, 0, …, 0),', '', PCT);
+  return verdict(Math.max(eMirror, eMap), MIRROR_TOL, 'the larger miss of beta·(v·v) from 2 and of H·x from (alpha, 0, …, 0), in %,', '', PCT);
 }
 
 export const mirror = {
@@ -1021,8 +1021,8 @@ function turnDeck(name, x, y, k, u, w) { return { name, dims: { n: x.length }, i
 export const turn = {
   id: 'turn', chapter: 4, order: 7, title: 'TURN',
   brief: card({
-    ret: `Write <code>turn(x, y, k, c, s)</code>, which chooses c and s with c<sup>2</sup> + s<sup>2</sup> = 1
-that make y[k] zero and applies that turn to x and y, and <code>rotate(x, y, c, s)</code>, which
+    ret: `Write two routines: <code>turn(x, y, k, c, s)</code> chooses c and s with c<sup>2</sup> +
+s<sup>2</sup> = 1 to make y[k] zero and applies that turn to x and y; <code>rotate(x, y, c, s)</code>
 applies a given turn to x and y. The turn replaces each pair (x[j], y[j]) by
 (c&middot;x[j] + s&middot;y[j], &minus;s&middot;x[j] + c&middot;y[j]).`,
     given: `Four vectors <code>x</code>, <code>y</code>, <code>u</code>, <code>w</code> of n

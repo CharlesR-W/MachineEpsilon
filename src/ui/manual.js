@@ -244,7 +244,7 @@ r[i] = acc                  ${c('rounded to p digits here')}</pre>
 <tr><td>SIZE</td><td>statements in your own routines (section 3)</td></tr></table>
 <p>ERROR is shown to 2 significant digits. A value above 1 that would round to 1.0 is shown as “&gt; 1”. A deck that faults shows the fault instead of an ERROR figure. Most jobs set no limit on TIME or SIZE. The result panel shows the Bureau's own figures for comparison, and a limit column when the job has a limit.</p>
 <h3>Slots</h3>
-<p>Each job has three <b>slots</b>, A, B and C, each holding a separate version of the program. Use the ⋯ menu to copy one slot to another, clear a slot, or restart the deck. Your first accepted version goes into the library. When a different version is accepted later, the result panel offers <i>Pin this version</i> to put it there instead (section 9).</p>
+<p>Each job has three <b>slots</b>, A, B and C, each holding a separate version of the program. Use the ⋯ menu to copy one slot to another, clear a slot, or restart the deck. Your first accepted version goes into the library. When a different version is accepted later, you can press <i>Pin this version</i> on the result panel to put it in the library instead (section 9).</p>
 <h3>Hints</h3>
 <p>From job 0.1 on, each job has hints from the senior analyst in its notes. Each hint is more specific than the one before, and the last one describes the method. Hint 2 opens only after hint 1. Opening a hint costs nothing, and hints are not counted in any score.</p>
 <h3>Skipping a job</h3>

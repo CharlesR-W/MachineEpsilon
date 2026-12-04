@@ -558,7 +558,7 @@ each column of A<sup>&minus;1</sup>.`,
     if (mem.kappa === undefined) return { ok: false, message: 'kappa has no value: assign it before the routine ends' };
     if (!(mem.kappa > 0)) return { ok: false, message: 'kappa must be a positive number' };
     const k = ref.cond1(info.loaded.A);
-    return verdict(Math.abs(Math.log10(mem.kappa / k)), Math.log10(SUS_FACTOR), `log10 of the factor between kappa and the exact κ (a factor of ${SUS_FACTOR} is ${Math.log10(SUS_FACTOR).toFixed(2)}),`);
+    return verdict(Math.abs(Math.log10(mem.kappa / k)), Math.log10(SUS_FACTOR), `log10 of the factor between kappa and the exact κ (a factor of ${SUS_FACTOR} is ${Math.log10(SUS_FACTOR).toFixed(2)})`);
   },
   par: { cycles: 25710, size: 49, error: 0.101 },
   solutions: {
