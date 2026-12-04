@@ -1,27 +1,30 @@
-// store.js — the save: slots, memos, solved/skipped, the library, settings.
+// store.js — the save: slots, results, notes progress, the library, unlocked controls, settings.
 // Everything lives in one JSON object in localStorage; export/import moves it whole.
+// The shape, validation and the migration from version 1 are in save-format.js.
+import { blank, blankJob, normalize, SLOTS } from './save-format.js';
 
-const KEY = 'machine-epsilon.save.v1';
-const SLOTS = 3;
+const KEY = 'machine-epsilon.save.v2';
+const KEY_V1 = 'machine-epsilon.save.v1';     // read once for migration, never written
 export const SLOT_NAMES = ['A', 'B', 'C'];
 
-function blank() {
-  return { version: 1, settings: { sound: false, speed: 4, view: 'value' }, jobs: {}, library: {}, seen: { chapters: [] }, last: null };
-}
-
-let save = load();
+let info = null;        // the campaign (job order, syntax ids), needed to migrate version-1 saves
+let save = blank();
 let saveTimer = null;
 let dirty = false;      // only a tab that changed something writes (another tab may hold newer records)
 const listeners = new Set();
 
 function load() {
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return blank();
-    const s = JSON.parse(raw);
-    if (!s || s.version !== 1) return blank();
-    return { ...blank(), ...s, settings: { ...blank().settings, ...(s.settings || {}) }, seen: { chapters: [], ...(s.seen || {}) } };
-  } catch { return blank(); }
+    const raw = localStorage.getItem(KEY) ?? localStorage.getItem(KEY_V1);
+    return raw ? normalize(JSON.parse(raw), info) : blank();
+  } catch (e) { console.warn('the save could not be read; starting a new one', e); return blank(); }
+}
+
+/** Load the save. Called once at boot, after the campaign is known. */
+export function init(campaignInfo) {
+  info = campaignInfo;
+  save = load();
+  if (localStorage.getItem(KEY) === null && localStorage.getItem(KEY_V1) !== null) { dirty = true; flush(); }
 }
 
 /** Write soon (coalesced) — keystrokes call this. */
@@ -49,13 +52,13 @@ function changed() { persist(); for (const fn of listeners) fn(); }
 export const settings = () => save.settings;
 export function setSetting(k, v) { save.settings[k] = v; persist(); }
 
+/** No job accepted, skipped or opened yet: the title screen offers Start. */
+export const isFresh = () => save.ui.reached < 0 && !Object.values(save.jobs).some((r) => r.solved || r.skipped);
+
+// ------------------------------------------------------------------ jobs
 /** Per-job record, created on demand. */
 export function jobRec(id) {
-  let r = save.jobs[id];
-  if (!r) {
-    r = save.jobs[id] = { slot: 0, slots: Array.from({ length: SLOTS }, () => ({ sources: null, result: null })), memos: [], solved: false, skipped: false };
-  }
-  return r;
+  return save.jobs[id] || (save.jobs[id] = blankJob());
 }
 export function hasRec(id) { return !!save.jobs[id]; }
 
@@ -81,16 +84,14 @@ export function copySlot(jobId, from, to) {
   changed();
 }
 export function clearSlot(jobId, slot) { jobRec(jobId).slots[slot] = { sources: null, result: null }; changed(); }
-
 export function setSlotResult(jobId, slot, result) { jobRec(jobId).slots[slot].result = result; changed(); }
-
-export function openMemo(jobId, k) {
-  const rec = jobRec(jobId);
-  if (!rec.memos.includes(k)) { rec.memos.push(k); changed(); }
-}
 
 export function markSolved(jobId) { const r = jobRec(jobId); r.solved = true; changed(); }
 export function markSkipped(jobId) { const r = jobRec(jobId); r.skipped = true; changed(); }
+/** The player has run this job's program at least once (the card then folds). */
+export function markRan(jobId) { const r = jobRec(jobId); if (!r.ran) { r.ran = true; persist(); } }
+/** Merge into save.jobs[id].notes = { step, tips, hints } (INTERFACES §2.5). */
+export function setNotes(jobId, patch) { Object.assign(jobRec(jobId).notes, patch); persist(); }
 
 // --------------------------------------------------------------- library
 // library[jobId] = { sources: {routine: text}, slot, version, from: 'player'|'bureau', at, figures }
@@ -101,6 +102,17 @@ export function pin(jobId, entry) {
   changed();
 }
 
+// --------------------------------------------------- what the player has seen
+export const ui = () => save.ui;
+const addAll = (list, ids) => { const fresh = ids.filter((id) => !list.includes(id)); list.push(...fresh); if (fresh.length) persist(); return fresh; };
+/** Add unlock ids; returns the ones that were new. */
+export const unlock = (ids) => addAll(save.ui.unlocked, ids);
+/** These unlock notes have been shown. */
+export const introduce = (ids) => addAll(save.ui.introduced, ids);
+/** These syntax items have been shown in a "New in this job" box. */
+export const seeSyntax = (ids) => addAll(save.ui.syntaxSeen, ids);
+export function setReached(i) { if (i > save.ui.reached) { save.ui.reached = i; persist(); } }
+
 export function markChapterSeen(n) { if (!save.seen.chapters.includes(n)) { save.seen.chapters.push(n); persist(); } }
 export const chapterSeen = (n) => save.seen.chapters.includes(n);
 export function setLast(jobId) { save.last = jobId; persist(); }
@@ -108,49 +120,20 @@ export const last = () => save.last;
 
 // ------------------------------------------------------------ export/import
 export function exportJSON() { flush(); return JSON.stringify(save, null, 1); }
+/** Replace the save with a file's contents (version 1 files are migrated). Throws if unusable. */
 export function importJSON(text) {
-  const s = validate(JSON.parse(text));
-  save = s;
+  save = normalize(JSON.parse(text), info);
   dirty = true;
   flush();
   changed();
 }
 export function resetAll() { save = blank(); dirty = true; flush(); changed(); }
 
-/** Check a whole save before it replaces the current one; returns a normalised copy or throws. */
-function validate(s) {
-  const bad = (why) => { throw new Error(`not a usable MACHINE EPSILON save: ${why}`); };
-  const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
-  if (!isObj(s) || s.version !== 1) bad('version 1 expected');
-  if (!isObj(s.jobs)) bad('no job records');
-  const out = blank();
-  out.settings = { ...out.settings, ...(isObj(s.settings) ? s.settings : {}) };
-  for (const [id, r] of Object.entries(s.jobs)) {
-    if (!isObj(r) || !Array.isArray(r.slots) || r.slots.length !== SLOTS) bad(`job ${id}`);
-    const slots = r.slots.map((sl, k) => {
-      if (!isObj(sl)) bad(`job ${id} slot ${k}`);
-      const src = sl.sources;
-      if (src !== null && src !== undefined && (!isObj(src) || Object.values(src).some((t) => typeof t !== 'string'))) bad(`job ${id} slot ${k} sources`);
-      return { sources: src ?? null, result: isObj(sl.result) ? sl.result : null };
-    });
-    out.jobs[id] = { slot: Number.isInteger(r.slot) && r.slot >= 0 && r.slot < SLOTS ? r.slot : 0, slots,
-      memos: Array.isArray(r.memos) ? r.memos.filter(Number.isInteger) : [], solved: !!r.solved, skipped: !!r.skipped,
-      ...(isObj(r.accepted) ? { accepted: r.accepted } : {}) };
-  }
-  if (s.library !== undefined && !isObj(s.library)) bad('library');
-  for (const [id, e] of Object.entries(s.library || {})) {
-    if (!isObj(e) || !isObj(e.sources) || Object.values(e.sources).some((t) => typeof t !== 'string') || !Number.isInteger(e.version)) bad(`library entry ${id}`);
-    out.library[id] = e;
-  }
-  out.seen = { chapters: isObj(s.seen) && Array.isArray(s.seen.chapters) ? s.seen.chapters.filter(Number.isInteger) : [] };
-  out.last = typeof s.last === 'string' ? s.last : null;
-  return out;
-}
-
-/** Short stable hash of a sources object (to tell whether a slot changed since its verify). */
+/** Short stable hash of a sources object (to tell whether a slot changed since its last check). */
 export function hashSources(src) {
   const t = Object.keys(src).sort().map((k) => k + '\u0000' + src[k]).join('\u0001');
   let h = 2166136261;
   for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); }
   return (h >>> 0).toString(36);
 }
+export { SLOTS };

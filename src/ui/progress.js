@@ -1,22 +1,34 @@
-// progress.js — the campaign: ordering, unlocking, library resolution, staleness.
+// progress.js — the campaign: ordering, which jobs are open, which controls are unlocked,
+// library resolution, staleness.
 import * as store from './store.js';
 import { jobExports, jobReference } from '../engine/index.js';
+import { UNLOCK_BY_ID, uiVisible, unlocksThrough, unlocksForTrigger } from './unlocks.js';
 
-export const campaign = { chapters: [], jobs: [], byId: new Map(), exporter: new Map(), fixture: false };
+export const campaign = { chapters: [], jobs: [], order: [], byId: new Map(), exporter: new Map(), fixture: false };
 
 export function initCampaign(chapters, jobs, fixture = false) {
   campaign.fixture = fixture;
   campaign.chapters = [...chapters].sort((a, b) => a.number - b.number);
   campaign.jobs = [...jobs].sort((a, b) => (a.chapter - b.chapter) || ((a.order ?? 0) - (b.order ?? 0)));
+  campaign.order = campaign.jobs.map((j) => j.id);
   campaign.byId = new Map(campaign.jobs.map((j) => [j.id, j]));
   campaign.exporter = new Map();
   for (const j of campaign.jobs) for (const name of exportsOf(j)) if (!campaign.exporter.has(name)) campaign.exporter.set(name, j);
+}
+
+/** What save-format.js needs to migrate an old save: job order and each job's syntax item ids. */
+export function saveInfo() {
+  return {
+    order: campaign.order,
+    syntax: Object.fromEntries(campaign.jobs.map((j) => [j.id, ((j.notes && j.notes.syntax) || []).map((s) => s.id)])),
+  };
 }
 
 export const exportsOf = (job) => jobExports(job);
 export const chapterOf = (job) => campaign.chapters.find((c) => c.number === job.chapter);
 export const jobsIn = (n) => campaign.jobs.filter((j) => j.chapter === n);
 export const jobNo = (job) => `${job.chapter}.${job.order ?? '?'}`;
+export const indexOf = (job) => campaign.order.indexOf(job.id);
 export const referenceSources = (job) => { const r = jobReference(job); return r && Object.keys(r).length ? r : null; };
 
 export const isDone = (job) => { const r = store.jobRec(job.id); return r.solved || r.skipped; };
@@ -37,22 +49,48 @@ export function jobOpen(job) {
   return true;
 }
 
+// ------------------------------------------------------------ unlocked controls
+/** Is the control with this data-ui id shown (ONBOARDING §2)? */
+export const visible = (id) => uiVisible(id, store.ui(), store.settings());
+
+/** Unlock ids whose note has not been shown yet (none while every control is shown anyway). */
+function pendingNotes() {
+  const u = store.ui();
+  const ids = u.unlocked.filter((id) => !u.introduced.includes(id) && UNLOCK_BY_ID[id]);
+  if (store.settings().showAllControls) { store.introduce(ids); return []; }
+  return ids;
+}
+
+/**
+ * The player opens a job: it becomes the furthest reached, and every control scheduled at or
+ * before it unlocks. Returns the unlock ids to introduce on this visit (note and coach mark).
+ */
+export function visit(job) {
+  const ids = unlocksThrough(job.id, campaign.order);
+  if (job.natives && Object.keys(job.natives).length) ids.push(...unlocksForTrigger('natives-job'));
+  store.unlock(ids);
+  store.setReached(indexOf(job));
+  return pendingNotes();
+}
+
+/** An event-driven unlock happened (UNLOCK_TRIGGERS). Returns the ids to introduce now. */
+export function trigger(name) {
+  const fresh = store.unlock(unlocksForTrigger(name));
+  return fresh.length ? pendingNotes().filter((id) => fresh.includes(id)) : [];
+}
+
+// ------------------------------------------------------------------ library
 /** Were these library versions ({jobId: version}) the current pins? */
 export function versionsCurrent(lv) {
   for (const [jid, ver] of Object.entries(lv || {})) { const e = store.libEntry(jid); if (!e || e.version !== ver) return false; }
   return true;
 }
 
-/** Library versions this job's accepted result was verified against are now different. */
+/** The accepted result no longer stands: a library routine it used changed, or the job's decks did. */
 export function isStale(job) {
-  const rec = store.jobRec(job.id);
-  const acc = rec.accepted;
-  if (!acc || !acc.libVersions) return false;
-  for (const [jid, ver] of Object.entries(acc.libVersions)) {
-    const e = store.libEntry(jid);
-    if (!e || e.version !== ver) return true;
-  }
-  return false;
+  const acc = store.jobRec(job.id).accepted;
+  if (!acc) return false;
+  return !!acc.stale || !versionsCurrent(acc.libVersions);
 }
 
 /** 'locked' | 'open' | 'solved' | 'skipped' */
@@ -110,7 +148,7 @@ export function dependents(jobId) {
   });
 }
 
-/** Static dependency edges for the wall chart: [fromJob, toJob, routineName]. */
+/** Library use between jobs: [fromJob, toJob, routineName]. */
 export function edges() {
   const out = [];
   for (const j of campaign.jobs) for (const name of j.library || []) {
@@ -120,20 +158,45 @@ export function edges() {
   return out;
 }
 
+// ------------------------------------------------------------- moving on
 export function nextJob(job) {
   const i = campaign.jobs.indexOf(job);
+  for (let k = i + 1; k < campaign.jobs.length; k++) if (jobOpen(campaign.jobs[k]) && !isDone(campaign.jobs[k]) && !campaign.jobs[k].optional) return campaign.jobs[k];
   for (let k = i + 1; k < campaign.jobs.length; k++) if (jobOpen(campaign.jobs[k]) && !isDone(campaign.jobs[k])) return campaign.jobs[k];
   for (let k = i + 1; k < campaign.jobs.length; k++) if (jobOpen(campaign.jobs[k])) return campaign.jobs[k];
   return null;
 }
 
-/** Record a Verify result for the current slot; returns what changed. */
-export function recordVerify(job, slot, sources, result, opts = {}) {
+/** The first open job the player has not finished (for Start and for the board's ring). */
+export function currentJob() {
+  return campaign.jobs.find((j) => jobOpen(j) && !isDone(j) && !j.optional) || campaign.jobs.find((j) => jobOpen(j) && !isDone(j)) || null;
+}
+
+/** Continue: the last job opened if it is still to do, else null (the board). */
+export function continueTarget() {
+  const j = campaign.byId.get(store.last());
+  return j && jobOpen(j) && !store.jobRec(j.id).solved ? j : null;
+}
+
+/**
+ * Skip the introduction (ONBOARDING §4.1): every control shown, steps and tips off, 0.0 ADD
+ * counted as accepted with no figures. Returns the job to open.
+ */
+export function skipIntroduction() {
+  store.setSetting('showAllControls', true);
+  store.setSetting('guidedSteps', false);
+  const add = campaign.byId.get('add');
+  if (add && !isDone(add)) store.markSolved(add.id);
+  return campaign.byId.get('total') || currentJob() || campaign.jobs[0];
+}
+
+/** Record a full check of the current slot; returns what changed. */
+export function recordCheck(job, slot, sources, result) {
   const rec = store.jobRec(job.id);
   const lv = libVersions(result.libraryUsed);
   const r = {
     passed: result.passed, time: result.time, size: result.size, error: result.error,
-    hash: store.hashSources(sources), libVersions: lv, memos: rec.memos.length, at: Date.now(),
+    hash: store.hashSources(sources), libVersions: lv, at: Date.now(),
   };
   store.setSlotResult(job.id, slot, r);
   const out = { firstSolve: false, pinned: false, canPin: false };
@@ -143,7 +206,7 @@ export function recordVerify(job, slot, sources, result, opts = {}) {
   if (!rec.solved) store.markSolved(job.id);
   const entry = store.libEntry(job.id);
   const same = entry && entry.from === 'player' && store.hashSources(entry.sources) === r.hash;
-  // the first acceptance pins; a player's routine always replaces a bureau issue
+  // the first acceptance pins; a player's routine always replaces a Bureau routine
   if (!entry || entry.from === 'bureau') {
     pinSlot(job, slot, sources, r);
     out.pinned = true;
@@ -156,7 +219,8 @@ export function pinSlot(job, slot, sources, figures) {
   store.pin(job.id, { sources: { ...sources }, slot, from: 'player', figures: figures ? { time: figures.time, size: figures.size, error: figures.error } : null });
 }
 
-export function requisition(job) {
+/** Skip a job: it counts as done and the Bureau's sealed routine stands in for it in the library. */
+export function skip(job) {
   const src = referenceSources(job);
   if (!src) return false;
   store.markSkipped(job.id);
