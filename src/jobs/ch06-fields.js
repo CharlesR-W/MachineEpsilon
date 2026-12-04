@@ -120,7 +120,7 @@ function fieldResidual(test, f, u) {
   return nf === 0 ? Infinity : ref.norm2(r) / nf;
 }
 
-const fieldCheck = (tol) => (test, mem, info) => verdict(fieldResidual(test, info.loaded.f, mem.u), tol, '|f − A·u| / |f|');
+const fieldCheck = (tol) => (test, mem, info) => verdict(fieldResidual(test, info.loaded.f, mem.u), tol, 'the length of the residual f − A·u, in % of the length of f,', '', { percent: true });
 
 /** The same measured in common units: each cell's equation divided by √d[k]. */
 function unitResidual(test, f, d, u) {
@@ -240,7 +240,7 @@ for it = 1 to 2000
 export const relax = {
   id: 'relax', chapter: 6, order: 1, title: 'RELAX',
   brief: card({
-    ret: `<code>u</code>, the temperature of every cell, with A&middot;u = f.`,
+    ret: `Solve A&middot;u = f for <code>u</code>, the temperature of every cell.`,
     budget: applyBudget(RELAX_CAP),
     given: `${CELLS_TEXT} <code>r</code> is a spare field. A is the 144 &times; 144 matrix of the
 plate's equations: 4 on the diagonal, and &minus;1 for each of a cell's neighbours. A is not
@@ -375,7 +375,7 @@ const PLATE_SET = () => ({ copper: PLATES.copper(), halves: PLATES.halves(), rin
 export const inPlace = {
   id: 'in-place', chapter: 6, order: 2, title: 'IN PLACE',
   brief: card({
-    ret: `<code>u</code>, the temperature of every cell, with A&middot;u = f.`,
+    ret: `Solve A&middot;u = f for <code>u</code>, the temperature of every cell.`,
     budget: `At most ${n0(INPLACE_CAP)} cycles on each deck. One call of <code>stencil</code> costs
 ${STENCIL_COST} of them.`,
     given: INPLACE_GIVEN,
@@ -455,7 +455,7 @@ SRC.overshoot = SRC.inplace.replace('    u[k] = s / a[1]\n', '    u[k] = u[k] + 
 export const overshoot = {
   id: 'overshoot', chapter: 6, order: 3, title: 'OVERSHOOT',
   brief: card({
-    ret: `<code>u</code>, the temperature of every cell, with A&middot;u = f.`,
+    ret: `Solve A&middot;u = f for <code>u</code>, the temperature of every cell.`,
     budget: `At most ${n0(OVER_CAP)} cycles on each deck: about 70 sweeps of the IN PLACE method.`,
     given: INPLACE_GIVEN,
     accept: RESIDUAL_ACCEPT(OVER_TOL),
@@ -563,7 +563,7 @@ function scaledDecks(rng) {
 export const downhill = {
   id: 'downhill', chapter: 6, order: 4, title: 'DOWNHILL',
   brief: card({
-    ret: `<code>u</code>, the temperature of every cell, with A&middot;u = f.`,
+    ret: `Solve A&middot;u = f for <code>u</code>, the temperature of every cell.`,
     budget: applyBudget(DOWN_CAP),
     given: spdGiven(2, `<code>r</code> and <code>w</code> are spare fields.`),
     accept: RESIDUAL_ACCEPT(DOWN_TOL),
@@ -654,7 +654,7 @@ for it = 1 to 2000
 export const twoDirections = {
   id: 'two-directions', chapter: 6, order: 5, title: 'TWO DIRECTIONS',
   brief: card({
-    ret: `<code>u</code>, the temperature of every cell, with A&middot;u = f.`,
+    ret: `Solve A&middot;u = f for <code>u</code>, the temperature of every cell.`,
     budget: applyBudget(TWO_CAP),
     given: spdGiven(4, `<code>r</code>, <code>p</code>, <code>w</code> and <code>q</code> are spare
 fields.`),
@@ -734,7 +734,7 @@ for it = 1 to 2000
 export const conjugate = {
   id: 'conjugate', chapter: 6, order: 6, title: 'CONJUGATE',
   brief: card({
-    ret: `<code>u</code>, the temperature of every cell, with A&middot;u = f.`,
+    ret: `Solve A&middot;u = f for <code>u</code>, the temperature of every cell.`,
     budget: applyBudget(CG_CAP),
     given: spdGiven(4, `<code>r</code>, <code>p</code> and <code>w</code> are spare fields; there
 is no fourth.`),
@@ -836,7 +836,7 @@ function unitDecks(rng) {
 export const precondition = {
   id: 'precondition', chapter: 6, order: 7, title: 'PRECONDITION', optional: true,
   brief: card({
-    ret: `<code>u</code>, the temperature of every cell, with A&middot;u = f.`,
+    ret: `Solve A&middot;u = f for <code>u</code>, the temperature of every cell.`,
     budget: applyBudget(PRE_CAP),
     given: `${CELLS_TEXT} <code>d</code> is the diagonal of A: d[k] = A[k,k], all positive.
 <code>r</code>, <code>p</code>, <code>w</code> and <code>z</code> are spare fields. A is symmetric
@@ -895,7 +895,7 @@ early on this deck. Compare r&middot;z with f&middot;(f/d), the card's own measu
   routines: [{ name: 'precondition', params: [vector('f', 'in'), vector('d', 'in'), vector('u', 'inout'), vector('r', 'scratch'), vector('p', 'scratch'), vector('w', 'scratch'), vector('z', 'scratch')], starter: '' }],
   tests(rng) { return unitDecks(rng); },
   check(test, mem, info) {
-    return verdict(unitResidual(test, info.loaded.f, info.loaded.d, mem.u), PRE_TOL, '|(f − A·u)/√d| / |f/√d|');
+    return verdict(unitResidual(test, info.loaded.f, info.loaded.d, mem.u), PRE_TOL, 'the length of the residual in common units, in % of the length of f in the same units,', '', { percent: true });
   },
   limits: { cyclesPerTest: PRE_CAP },
   par: { cycles: 769024, size: 22, error: 0.299 },

@@ -149,14 +149,13 @@ const RES_FLOOR = 1e-300; // the machine flushes anything smaller to nought; all
 export const residue = {
   id: 'residue', chapter: 3, order: 1, title: 'RESIDUE',
   brief: card({
-    ret: `<code>r</code>, the residual of each equation (how far it is from balancing):
+    ret: `Set <code>r</code> to the residual of each equation (how far it is from balancing):
 r[i] = b[i] &minus; A[i,1]x[1] &minus; &hellip; &minus; A[i,n]x[n], computed from the numbers
 exactly as sent.`,
     given: `<code>A</code>, <code>m</code> by <code>n</code> (m, n &le; 8); <code>x</code>, a vector
 of <code>n</code> numbers; <code>b</code>, a vector of <code>m</code> numbers. No number is larger
 than 10<sup>8</sup> in size. <code>A</code>, <code>x</code> and <code>b</code> are read-only.
-<code>r</code> is not cleared before your routine runs and may hold numbers from an earlier
-deck.`,
+<code>r</code> may hold old numbers when your routine starts: write every entry.`,
     accept: `for every i, |r[i] &minus; exact r[i]| &le; ${RES_REL} &times; |exact r[i]| +
 10<sup>&minus;6</sup> &times; (|b[i]| + |A[i,1]x[1]| + &hellip; + |A[i,n]x[n]|) +
 (n + 1) &times; 10<sup>&minus;300</sup>. The last term allows for products and results smaller than
@@ -228,7 +227,7 @@ t = acc               # rounded to 4 digits once, here`,
       const A = randMat(rng, 6, 3), b = randVec(rng, 6);
       const At = ref.transpose(A);
       const x = ref.solve(ref.matmul(At, A), ref.matvec(At, b)).map(r4);
-      decks.push({ name: '6 equations, 3 unknowns', dims: { m: 6, n: 3 }, inputs: { A, b, x } });
+      decks.push({ name: 'six equations, three unknowns', dims: { m: 6, n: 3 }, inputs: { A, b, x } });
     }
     {
       const n = 5, A = randMat(rng, n, n), b = randVec(rng, n, -99.99, 99.99);
@@ -259,7 +258,7 @@ t = acc               # rounded to 4 digits once, here`,
       const e = err / allow;
       if (!(e <= worst)) worst = Number.isNaN(e) ? Infinity : e;
     }
-    return verdict(worst, 1, 'largest error in r / its allowance');
+    return verdict(worst, 1, 'the largest error in an r[i], as a multiple of its allowance,');
   },
   limits: { cyclesPerTest: 1e4 },
   par: { cycles: 424, size: 3, error: 0.138 },
@@ -293,13 +292,14 @@ t = acc               # rounded to 4 digits once, here`,
 // ----------------------------------------------------------------------------- 3.2 REFINE
 
 const REF_TOL = 1e-3;
+const REF_LABEL = 'the largest error in an entry of x, as a fraction of the largest entry of the exact solution,';
 const REF_KMAX = 300;
 
 export const refine = {
   id: 'refine', chapter: 3, order: 2, title: 'REFINE',
   brief: card({
-    ret: `<code>x</code>, the solution of A&middot;x = b, with every entry within ${REF_TOL} times
-the largest entry of the exact solution.`,
+    ret: `Solve A&middot;x = b for <code>x</code>, with every entry within ${REF_TOL} times the largest
+entry of the exact solution.`,
     given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 7), with
 &Vert;A&Vert;&middot;&Vert;A<sup>&minus;1</sup>&Vert; at most ${REF_KMAX}, where &Vert;M&Vert; is the
 largest column sum of the sizes of M's entries. <code>b</code>, a vector of <code>n</code> numbers.
@@ -307,8 +307,7 @@ Every number is zero or between 10<sup>&minus;4</sup> and 10<sup>4</sup> in size
 the exact solution is larger than 10<sup>6</sup> in size. <code>A</code> and <code>b</code> are
 exact as written and read-only. <code>F</code> (<code>n</code> by <code>n</code>), <code>p</code>
 (<code>n</code> integers), <code>r</code>, <code>d</code> and <code>w</code> (<code>n</code> numbers
-each) are scratch for your own use. <code>x</code> is not cleared before your routine runs and may
-hold numbers from an earlier deck.`,
+each) are scratch for your own use. <code>x</code> may hold old numbers when your routine starts: write every entry.`,
     accept: `|x[i] &minus; exact x[i]| &le; ${REF_TOL} &times; (largest |exact x[j]|) for every i,
 where exact x is the exact solution of the equations as sent.`,
     acceptPlain: `Every entry of <code>x</code> must be within ${REF_TOL} times the size of the
@@ -387,8 +386,8 @@ for a second test after an <code>if</code>.`,
     const xs = ref.solve(info.loaded.A, info.loaded.b);
     const big = ref.normInf(xs);
     const err = ref.normInf(ref.sub(mem.x, xs));
-    if (big === 0) return err === 0 ? { quantity: 0, tolerance: REF_TOL, label: 'largest error in x / largest |exact x|' } : { ok: false, message: 'b is zero, so every entry of x must be zero' };
-    return verdict(err / big, REF_TOL, 'largest error in x / largest |exact x|');
+    if (big === 0) return err === 0 ? verdict(0, REF_TOL, REF_LABEL) : { ok: false, message: 'b is zero, so every entry of x must be zero' };
+    return verdict(err / big, REF_TOL, REF_LABEL);
   },
   limits: { cyclesPerTest: 2e4 },
   par: { cycles: 2284, size: 17, error: 0.336 },
@@ -449,7 +448,7 @@ function susDeck(name, A) {
 export const suspect = {
   id: 'suspect', chapter: 3, order: 3, title: 'SUSPECT',
   brief: card({
-    ret: `<code>kappa</code>, an estimate of &kappa; = &Vert;A&Vert;&middot;&Vert;A<sup>&minus;1</sup>&Vert;
+    ret: `Set <code>kappa</code> to an estimate of &kappa; = &Vert;A&Vert;&middot;&Vert;A<sup>&minus;1</sup>&Vert;,
 within a factor of ${SUS_FACTOR} either way, where &Vert;M&Vert; is the largest column sum of the
 sizes of M's entries.`,
     budget: `At most ${SUS_PER}&middot;n&sup2; + ${SUS_BASE} cycles per deck (48,100 for
@@ -559,7 +558,7 @@ each column of A<sup>&minus;1</sup>.`,
     if (mem.kappa === undefined) return { ok: false, message: 'kappa has no value: assign it before the routine ends' };
     if (!(mem.kappa > 0)) return { ok: false, message: 'kappa must be a positive number' };
     const k = ref.cond1(info.loaded.A);
-    return verdict(Math.abs(Math.log10(mem.kappa / k)), Math.log10(SUS_FACTOR), '|log10(kappa / exact κ)|');
+    return verdict(Math.abs(Math.log10(mem.kappa / k)), Math.log10(SUS_FACTOR), `log10 of the factor between kappa and the exact κ (a factor of ${SUS_FACTOR} is ${Math.log10(SUS_FACTOR).toFixed(2)})`);
   },
   par: { cycles: 25710, size: 49, error: 0.101 },
   solutions: {

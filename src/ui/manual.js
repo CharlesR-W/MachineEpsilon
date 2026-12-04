@@ -231,7 +231,7 @@ r[i] = acc                  ${c('rounded to p digits here')}</pre>
 <pre>› A[2, 2] * 3
 › t = sqrt(2.)
 › x[1:3]</pre>
-<p>Only clean runs are scored. If you change memory or a variable from the immediate line, or edit the program while the machine is paused, RUN still finishes the deck, but then checks it again from its inputs, without animation, using the current program.</p>
+<p>Only clean runs are scored. If you change memory or a variable from the immediate line while the machine is paused, RUN still finishes the deck, but then checks it again from its inputs, without animation. Editing the program is different: any edit stops the run, the deck in memory goes back to its inputs, and the result line says <i>Ready</i>.</p>
 <h3>The result line and panel</h3>
 <p>The result line under the editor is the one place that shows the machine's state: <i>Ready</i>, running, paused, a fault, or why a deck failed. A fresh job is Ready and nothing has run. When every deck passes, the result panel covers memory. It shows the acceptance figures, your routine's outputs for the deck in memory, and <i>Next job ▸</i>.</p>
 <p>From Chapter 5, while the machine is paused, the result line also shows what ERROR would be if the routine stopped at that point. It is shown in grey and is not a verdict. If an <code>out</code> scalar has no value yet, it says it is waiting for that scalar instead.</p>` },
@@ -239,12 +239,12 @@ r[i] = acc                  ${c('rounded to p digits here')}</pre>
   { id: 'scoring', title: '15. Scores, slots, hints and the Menu', html: `
 <h3>Scores</h3>
 <table><tr><th>figure</th><th>meaning</th></tr>
-<tr><td>ERROR</td><td>the job's acceptance measure on the worst deck, divided by what the card allows. 1 or less passes.</td></tr>
+<tr><td>ERROR</td><td>the job's acceptance measure on the worst deck, divided by what the card allows. 1 or less passes. Hover over a deck in the deck list, or read the result panel, to see one deck's measure and its ERROR, for example “… is 0.47; allowed 2. ERROR for this deck (the measure ÷ the allowed amount) is 0.23”.</td></tr>
 <tr><td>TIME</td><td>cycles over all decks, library calls included (section 12)</td></tr>
 <tr><td>SIZE</td><td>statements in your own routines (section 3)</td></tr></table>
 <p>ERROR is shown to 2 significant digits. A value above 1 that would round to 1.0 is shown as “&gt; 1”. A deck that faults shows the fault instead of an ERROR figure. Most jobs set no limit on TIME or SIZE. The result panel shows the Bureau's own figures for comparison, and a limit column when the job has a limit.</p>
 <h3>Slots</h3>
-<p>Each job has three <b>slots</b>, A, B and C, each holding a separate version of the program. Use the ⋯ menu to copy one slot to another, clear a slot, or restart the deck. The library uses the version you pin (section 9).</p>
+<p>Each job has three <b>slots</b>, A, B and C, each holding a separate version of the program. Use the ⋯ menu to copy one slot to another, clear a slot, or restart the deck. Your first accepted version goes into the library. When a different version is accepted later, you can press <i>Pin this version</i> on the result panel to put it in the library instead (section 9).</p>
 <h3>Hints</h3>
 <p>From job 0.1 on, each job has hints from the senior analyst in its notes. Each hint is more specific than the one before, and the last one describes the method. Hint 2 opens only after hint 1. Opening a hint costs nothing, and hints are not counted in any score.</p>
 <h3>Skipping a job</h3>
@@ -265,7 +265,7 @@ export function showManual(app, at) {
   const toc = h('nav', { class: 'toc' });
   const doc = h('div', { class: 'doc' });
   doc.append(h('h1', {}, 'EPSILON order code manual'),
-    h('div', { class: 'imprint' }, 'Computation Bureau · Programming Division · Issue 3'));
+    h('div', { class: 'imprint' }, 'Bureau of Computation · Programming Division · Issue 3'));
   const links = [];
   const jump = (id) => (e) => { e.preventDefault(); doc.querySelector(`#m-${id}`).scrollIntoView({ block: 'start' }); };
   for (const s of SECTIONS) {
