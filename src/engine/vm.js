@@ -1189,7 +1189,7 @@ class Compiler {
       case 'int': { const v = node.value; return () => v; }
       case 'real': {
         let r;
-        try { r = fp.fromString(node.text, P); } catch (e) { throw new LangError(`number ${node.text} is out of range: reals must be smaller than 10³⁰¹`, node.line, node.col, this.r.name); }
+        try { r = fp.fromString(node.text, P); } catch (e) { throw new LangError(`number ${node.text} is out of range: a real's size must round to less than 10³⁰¹`, node.line, node.col, this.r.name); }
         return () => r;
       }
       case 'acc':

@@ -173,7 +173,7 @@ test('feature gating and disabled built-ins', () => {
 test('compile errors that teach: the fix, with the line\'s own names', () => {
   const outS = [P('v', 'vector', 'in'), P('s', 'scalar', 'out')];
   assert.match(errs('s = v[1]\nreturn s', { params: outS })[0], /^2:return takes no value: s is an out parameter.*Remove 's' after return/);
-  assert.match(errs('t = v[1]\nreturn t * 2', { params: outS })[0], /Write s = t \* 2 instead/);
+  assert.match(errs('t = v[1]\nreturn t * 2', { params: outS })[0], /Write s = t \* 2 instead, then .return. alone/);
   assert.match(errs('return v[1]', { params: [...outS, P('r', 'scalar', 'out')] })[0], /Assign the result to an out parameter/);
   assert.equal(parse('if n > 0\n  return').length, 1);           // a bare return still compiles
   assert.deepEqual(errs('if v[1] > 0\n  return\ns = 1', { params: outS }), []);

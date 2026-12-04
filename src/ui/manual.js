@@ -30,7 +30,7 @@ t = 7.        ${c('a real')}</pre>
 1.00 + 0.005 = 1.005     → 1.00     ${c('halfway: 1.00 has the even last digit')}
 1.00 + 0.015 = 1.015     → 1.02     ${c('halfway: 1.02 has the even last digit')}
 1.00 / 3     = 0.333333… → 0.333</pre>
-<p>Reals are always shown with all p digits, so <code>1.20</code> means the stored number is 1.20. Reals range in size from 1.00 × 10<sup>−300</sup> to 9.99 × 10<sup>300</sup> (with p = 3). A result that rounds to 10<sup>301</sup> or more stops the machine with an <i>overflow</i> fault. A nonzero result that rounds to less than 10<sup>−300</sup> is replaced by zero.</p>
+<p>Reals are always shown with all p digits, so <code>1.20</code> means the stored number is 1.20. Reals range in size from 1.00 × 10<sup>−300</sup> to 9.99 × 10<sup>300</sup> (with p = 3). A result whose size rounds to 10<sup>301</sup> or more stops the machine with an <i>overflow</i> fault. A nonzero result that rounds to less than 10<sup>−300</sup> is replaced by zero.</p>
 <h3>Integers</h3>
 <p>Integers are exact, and integer arithmetic costs no cycles. Use them for indices, counters and sizes. An integer, and every intermediate result of integer arithmetic, must stay between −10<sup>9</sup> and 10<sup>9</sup>. A value outside that range stops the machine with an <i>integer overflow</i> fault.</p>
 <h3>Literals</h3>
@@ -186,7 +186,7 @@ r[i] = acc                  ${c('rounded to p digits here')}</pre>
 <table><tr><th>fault</th><th>cause</th></tr>
 <tr><td>division by zero</td><td>a real divided by zero, or <code>div</code>/<code>mod</code> by zero</td></tr>
 <tr><td>square root of a negative</td><td><code>sqrt</code> of a negative machine value</td></tr>
-<tr><td>overflow</td><td>a real result that rounds to 10<sup>301</sup> or more</td></tr>
+<tr><td>overflow</td><td>a real result whose size rounds to 10<sup>301</sup> or more</td></tr>
 <tr><td>integer overflow</td><td>an integer result beyond ±10<sup>9</sup></td></tr>
 <tr><td>index</td><td>an index or slice outside its array, such as <code>v[0]</code>; or an entry outside a stored triangle</td></tr>
 <tr><td>type</td><td>a real used as an index or loop bound; a real stored in an integer array</td></tr>

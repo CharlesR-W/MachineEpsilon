@@ -253,7 +253,7 @@ function returnValueMessage(s, scalarParams) {
   const outs = [...scalarParams.values()].filter((q) => q.mode !== 'in').map((q) => q.name);
   const v = s.value.type === 'name' ? s.value.name : null;
   if (v && outs.includes(v)) return `return takes no value: ${v} is an out parameter, so its value is handed back when the routine ends. Remove '${s.valueText}' after return (write 'return' alone to leave early)`;
-  if (outs.length === 1) return `return takes no value: a routine hands back results through its out parameters. Write ${outs[0]} = ${s.valueText} instead; the routine ends after its last line`;
+  if (outs.length === 1) return `return takes no value: a routine hands back results through its out parameters. Write ${outs[0]} = ${s.valueText} instead, then 'return' alone if the routine must stop here`;
   return `return takes no value: a routine hands back results through its out parameters. Assign the result to an out parameter instead`;
 }
 
