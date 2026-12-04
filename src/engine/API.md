@@ -335,7 +335,7 @@ Validates the job, collects library routines, parses and checks all sources, and
 | `session.libraryUsed` | reachable library routine names |
 | `session.p` | precision |
 | `session.startDeck(i, { tracing = true })` | a new `DeckRun` on deck i (fresh memory); throws if `!ok` |
-| `session.verify()` | a new `Verify` (all decks, fresh, untraced) |
+| `session.verify(opts?)` | a new `Verify` (fresh, untraced). `opts`: `order` (deck indices to run, in that order; default all), `stopAtFail` (finish at the first deck not accepted), `keep` (a deck index whose finished `DeckRun` is kept) |
 
 Make a new session whenever a source changes (editing stops the run, §7.3).
 
@@ -359,6 +359,7 @@ After a fault the call stack is **kept**: `state().position` is the faulting sta
 | `frame(depth?)` | see §4.2 |
 | `memory()` | see §4.3 |
 | `checkNow()` | the job's check on the current memory, normalised (works while paused; for the live acceptance quantity, §7.4) |
+| `checkLive()` | the check as it would come out if the routine stopped now: memory plus every `out` scalar the outermost routine has assigned so far. Returns `{ waiting: [names] }` while a memory scalar still has no value |
 | `execImmediate(text, { stepCap })` | see §4.5 |
 | `snapshot()` | plain copy of memory (as `check` sees it) |
 | `loaded` | plain copy of memory just after inputs were loaded |
@@ -382,6 +383,9 @@ function frame() { if (!v.advance(8)) requestAnimationFrame(frame); else show(v.
 | `done`, `result` | the `Result` of §3.1 once done |
 | `progress` | `{ deck, of }` |
 | `stop()` | abandon |
+| `failed` | with `stopAtFail`: the `DeckRun` of the deck that failed (memory as it ended), else `null` |
+| `kept` | the finished `DeckRun` of deck `opts.keep`, once it has run |
+| `decks` | `DeckResult`s in the order run (`result.decks` is sorted by deck index; `result.complete` is false when not every deck ran) |
 
 Verify always builds fresh memory from the decks, so immediate-line experiments never affect a score.
 

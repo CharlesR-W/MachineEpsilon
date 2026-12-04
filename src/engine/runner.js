@@ -344,9 +344,12 @@ export class JobSession {
     if (!this.ok) throw new Error('cannot run: the program has errors');
     return new DeckRun(this, i, opts);
   }
-  /** Time-sliced verification of every deck (fresh inputs, no tracing). */
-  verify() {
-    return new Verify(this);
+  /**
+   * Time-sliced verification of every deck (fresh inputs, no tracing).
+   * opts: { order, stopAtFail, keep } (see Verify).
+   */
+  verify(opts = {}) {
+    return new Verify(this, opts);
   }
 }
 
@@ -607,13 +610,30 @@ export class DeckRun {
     if (c.checkError) return { ...base, ok: false, error: Infinity, quantity: null, tolerance: null, label: null, message: `check failed: ${c.checkError}`, checkError: c.checkError };
     return { ...base, ...c };
   }
-  /** Run the job's check on the current memory (works while paused). */
-  checkNow() {
+  /**
+   * The check as it would come out if the routine stopped now, for a paused run: memory plus
+   * every `out` scalar the outermost routine has assigned so far (an `out` scalar reaches
+   * memory only when the routine returns). Returns { waiting: [names] } instead of a verdict
+   * while a memory scalar the routine must set has no value yet. An `out` parameter is matched
+   * to the memory scalar of the same name.
+   */
+  checkLive() {
+    if (this.finished || !this.vm.stack.length) return this.checkNow();
+    const snap = this.snapshot();
+    for (const s of this.vm.frameInfo(0).scalars) {
+      if ((s.role === 'out' || s.role === 'inout') && s.type !== null && this.scalarNames.includes(s.name)) snap[s.name] = s.value;
+    }
+    const waiting = this.scalarNames.filter((n) => snap[n] === undefined);
+    if (waiting.length) return { waiting };
+    return this.checkNow(snap);
+  }
+  /** Run the job's check on the current memory (works while paused). `snap` replaces the snapshot. */
+  checkNow(snap = null) {
     const job = this.session.job;
     if (this.driverFailure != null) return { ok: false, error: Infinity, quantity: null, tolerance: null, label: null, message: this.driverFailure, driverFailure: this.driverFailure };
     const info = { loaded: this.loaded, result: this.driverResult, p: this.p, dims: this.test.dims, cycles: this.vm.cycles, steps: this.vm.steps, finished: this.finished };
     try {
-      return normalizeCheck(job.check(this.test, this.snapshot(), info));
+      return normalizeCheck(job.check(this.test, snap || this.snapshot(), info));
     } catch (e) {
       return { ok: false, error: Infinity, message: String(e && e.message || e), checkError: String(e && e.message || e) };
     }
@@ -663,30 +683,50 @@ export class DeckRun {
 
 // ----------------------------------------------------------------- verify
 
+/**
+ * opts.order: deck indices in the order to run them (default: every deck, in deck order).
+ * opts.stopAtFail: finish at the first deck that is not accepted; `failed` is then its DeckRun
+ *   (memory as the deck ended) and `result.complete` is false.
+ * opts.keep: a deck index whose finished DeckRun is kept in `kept`.
+ * `decks` holds the DeckResults in the order run; `result.decks` is sorted by deck index.
+ */
 export class Verify {
-  constructor(session) {
+  constructor(session, opts = {}) {
     this.session = session;
+    this.order = opts.order ? [...opts.order] : session.decks.map((_, i) => i);
+    this.stopAtFail = !!opts.stopAtFail;
+    this.keep = opts.keep ?? null;
+    this.kept = null;
+    this.failed = null;
     this.i = 0;
     this.decks = [];
     this.current = null;
     this.done = false;
     this.stopped = false;
     this.result = null;
-    if (!session.ok) { this.done = true; this.result = aggregate(session, []); }
+    if (!session.ok || !this.order.length) this.finishAll();
   }
-  get progress() { return { deck: this.i, of: this.session.decks.length }; }
+  get progress() { return { deck: this.i, of: this.order.length }; }
+  finishAll() {
+    this.done = true;
+    this.result = aggregate(this.session, [...this.decks].sort((a, b) => a.index - b.index));
+    this.result.complete = this.session.ok && this.decks.length === this.session.decks.length;
+  }
   /** Work for about `ms` milliseconds (Infinity: to the end). Returns true when finished. */
   advance(ms = 8) {
     if (this.done || this.stopped) return this.done;
     const deadline = ms === Infinity ? Infinity : now() + ms;
     while (!this.done) {
-      if (!this.current) this.current = new DeckRun(this.session, this.i, { tracing: false });
+      if (!this.current) this.current = new DeckRun(this.session, this.order[this.i], { tracing: false });
       this.current.run({ ms: deadline === Infinity ? Infinity : Math.max(0, deadline - now()) });
       if (this.current.finished) {
-        this.decks.push(this.current.result);
+        const run = this.current;
+        this.decks.push(run.result);
+        if (run.index === this.keep) this.kept = run;
         this.current = null;
         this.i++;
-        if (this.i >= this.session.decks.length) { this.done = true; this.result = aggregate(this.session, this.decks); }
+        if (this.stopAtFail && !run.result.ok) { this.failed = run; this.finishAll(); }
+        else if (this.i >= this.order.length) this.finishAll();
       }
       if (deadline !== Infinity && now() >= deadline) break;
     }
