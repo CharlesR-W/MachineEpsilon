@@ -268,7 +268,7 @@ round.` },
   limits: { cyclesPerTest: 3e5 },
   par: { cycles: 102453, size: 23, error: 0.18 },
   reference: {
-    rankone: `# Bureau standard routine: checks |u| and works sigma out afresh as u·(A·v) every round; stops late
+    rankone: `# Bureau standard routine: never trusts the stop before round 25, and checks |u| every round
 big = 0
 q = 1
 for j = 1 to n
@@ -293,10 +293,7 @@ for round = 1 to 1000
   t = sqrt(dot(u, u))
   if abs(t - 1) > 0.0000005
     u = u / t
-  sigma = 0
-  for i = 1 to m
-    sigma = sigma + u[i] * dot(A[i, :], v)
-  if d <= 1e-11 * sigma * sigma
+  if round >= 25 and d <= 1e-10 * sigma * sigma
     return
 `,
   },
