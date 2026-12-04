@@ -256,7 +256,7 @@ ever adds positive numbers.</p>`,
       expect: 'fail', failsOn: 'x = 10',
     },
     'series for large x': {
-      // 1/(2x) - 1/(8x^3) is within 0.1 % of the excess for x > 2, where the direct form is still good
+      // 1/(2x) - 1/(8x^3) is within 1 % of the excess for x > 2, where the direct form is still good
       sources: { excess: `if x > 2\n  e = 0.5 / x - 0.125 / (x * x * x)\nelse\n  e = sqrt(x * x + 1) - x\n` },
       expect: 'pass',
     },
@@ -282,9 +282,9 @@ time is charged to Accounts at no more than six cycles an entry.</p>`,
 1000 in size.`,
     ret: `<code>s</code> = v[1] + &hellip; + v[n].`,
     accept: `s is within ${LEDGER_TOL} units of the third figure of the true total: for a total
-of 12.7&hellip;, within 0.2 of it. When the entries largely cancel, so that the total is less than
-a tenth of |v[1]| + &hellip; + |v[n]|, the units are those of a tenth of that sum. The run takes
-at most 6 cycles per entry.`,
+of 12.7&hellip;, within 0.2 of it. When the entries largely cancel, so that the magnitude of the
+total is less than a tenth of |v[1]| + &hellip; + |v[n]|, the units are those of a tenth of that
+sum; if every entry is zero, s must be zero. The run takes at most 6 cycles per entry.`,
   }),
   hints: [
     `<p>Step through <em>pence after pounds</em> with the tape open. Each small entry is added

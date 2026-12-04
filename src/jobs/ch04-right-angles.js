@@ -52,7 +52,8 @@ it sends any ray y to</p>
     given: `<code>x</code>, a column of <code>n</code> figures (2 &le; n &le; 8), not all zero; each
 figure is zero or between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size.`,
     ret: `<code>v</code> (not zero), <code>beta</code> and <code>alpha</code> with
-H x = (alpha, 0, &hellip;, 0).`,
+H x = (alpha, 0, &hellip;, 0). Write the whole of <code>v</code>: the sheet is reused and may
+hold old figures on arrival.`,
     accept: `|&beta;&middot;(v&middot;v)/2 &minus; 1| &le; ${MIRROR_TOL} and
 |H x &minus; (alpha, 0, &hellip;, 0)| &le; ${MIRROR_TOL} &times; |x|, lengths measured
 straight (square root of the sum of squares), computed from the x loaded and the v, alpha, beta
@@ -80,7 +81,7 @@ other entries of v are those of x, and &beta; = 2/(v&middot;v). (Householder's c
       { name: 'leaning back', dims: { n: 3 }, inputs: { x: [-2, 1, 2] } },
       { name: 'nearly along the axis', dims: { n: 3 }, inputs: { x: [2, 0.003, 0.004] } },
       { name: 'nearly along, backwards', dims: { n: 3 }, inputs: { x: [-2, 0.003, 0.004] } },
-      { name: 'on the axis', dims: { n: 4 }, inputs: { x: [5, 0, 0, 0] } },
+      { name: 'on the axis', dims: { n: 4 }, inputs: { x: [5, 0, 0, 0], v: [0, 0.5, 0, 0] } },
       { name: 'square to the axis', dims: { n: 3 }, inputs: { x: [0, 3, 4] } },
     ];
     for (let k = 1; k <= 4; k++) {
@@ -107,6 +108,10 @@ other entries of v are those of x, and &beta; = 2/(v&middot;v). (Householder's c
     'always the far end the other way': {
       sources: { mirror: `s = sqrt(dot(x, x))\nalpha = -s\nv[1:n] = x[1:n]\nv[1] = x[1] + s\nbeta = 2 / dot(v, v)\n` },
       expect: 'fail', failsOn: 'nearly along, backwards',
+    },
+    'short cut on the axis': {
+      sources: { mirror: `t = dot(x[2:n], x[2:n])\nif t == 0\n  v[1] = 2 * x[1]\n  alpha = -x[1]\n  beta = 2 / (v[1] * v[1])\n  return\n` + SRC.mirror },
+      expect: 'fail', failsOn: 'on the axis',
     },
     'sign by division': {
       sources: { mirror: SRC.mirror.replace('-sign(x[1]) * s', '-(x[1] / abs(x[1])) * s') },
