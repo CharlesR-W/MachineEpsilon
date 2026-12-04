@@ -21,7 +21,7 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
 
 function fault(kind, msg) { throw new MachineFault(kind, msg); }
 const CYCLE_CAP = (cap) => `over the cycle limit: this deck allows at most ${cap} cycles`;
-const STEP_CAP = (cap) => `stopped after ${cap} steps: the program is probably in an endless loop. Check that every while condition can become false`;
+const STEP_CAP = (cap) => `stopped after ${cap} steps, the step limit for this deck. The program may be in an endless loop: check that every while condition can become false`;
 
 // ------------------------------------------------------------------ arrays
 
@@ -75,6 +75,7 @@ const entries = (n) => `${n} entr${n === 1 ? 'y' : 'ies'}`;
 
 function addr1(V, i) {
   if (typeof i !== 'number') fault('type', INDEX_REAL(i));
+  if (V.n0 === 0) fault('index', `${V.label}[${i}] is out of range: ${V.label} is empty (it has no entries)`);
   if (i < 1) fault('index', `${V.label}[${i}] is out of range: arrays count from 1, so the first entry is ${V.label}[1]`);
   if (i > V.n0) fault('index', `${V.label}[${i}] is out of range: ${V.label} has ${entries(V.n0)}${V.n0 > 0 ? `, ${V.label}[1] to ${V.label}[${V.n0}]` : ''}`);
   const k = V.off + (i - 1) * V.s0;
@@ -83,15 +84,16 @@ function addr1(V, i) {
 }
 function addr2(V, i, j) {
   if (typeof i !== 'number' || typeof j !== 'number') fault('type', INDEX_REAL(typeof i !== 'number' ? i : j));
+  if (V.n0 === 0 || V.n1 === 0) fault('index', `${V.label}[${i}, ${j}] is out of range: ${V.label} is empty (it has no entries)`);
   if (i < 1 || j < 1) fault('index', `${V.label}[${i}, ${j}] is out of range: rows and columns count from 1, so the first entry is ${V.label}[1, 1]`);
   if (i > V.n0 || j > V.n1) fault('index', `${V.label}[${i}, ${j}] is out of range: ${V.label} has ${V.n0} row${V.n0 === 1 ? '' : 's'} and ${V.n1} column${V.n1 === 1 ? '' : 's'}`);
   const d = i - j;
   if (d < V.dlo || d > V.dhi) {
     const lower = V.dlo > -Infinity;
-    fault('index', `${V.label}[${i}, ${j}] does not exist here: this routine may use only the ${lower ? 'lower' : 'upper'} triangle of ${V.label}, the entries with row ${lower ? '≥' : '≤'} column`);
+    fault('index', `${V.label}[${i}, ${j}] does not exist here: it lies outside the ${lower ? 'lower' : 'upper'} triangular part of ${V.label}, the only part this routine may use`);
   }
   const k = V.off + (i - 1) * V.s0 + (j - 1) * V.s1;
-  if (V.buf.exists !== null && V.buf.exists[k] === 0) fault('index', `${V.label}[${i}, ${j}] does not exist: only the ${V.buf.mask} triangle of ${V.buf.name} is stored, the entries with row ${V.buf.mask === 'lower' ? '≥' : '≤'} column`);
+  if (V.buf.exists !== null && V.buf.exists[k] === 0) fault('index', `${V.label}[${i}, ${j}] does not exist: only the ${V.buf.mask} triangle of ${V.buf.name} is stored${V.label === V.buf.name ? `, the entries with row ${V.buf.mask === 'lower' ? '≥' : '≤'} column` : ''}`);
   return k;
 }
 
@@ -236,7 +238,7 @@ export class VM {
   }
   rsqrt(a, P) {
     const x = typeof a === 'number' ? this.conv(a, P) : a;
-    if (x.m < 0) fault('sqrt-negative', `square root of a negative number: sqrt(${fp.toText(x)}). If it should be positive, rounding may have pushed it below zero; the tape shows how it was computed`);
+    if (x.m < 0) fault('sqrt-negative', `square root of a negative number: sqrt(${fp.toText(x)}). If it should be positive, rounding may have pushed it below zero`);
     const r = fp.sqrt(x, P);
     this.cycles += COST.sqrt;
     if (this.tracing) this.tapeOp('sqrt', x, null, r, P);
@@ -1139,7 +1141,7 @@ class Compiler {
         if (!R || !C) return new View(V.buf, V.off, 0, 1, 1, 1, false, V.readonly, -Infinity, Infinity, `${label}[slice]`);
         // check the view-level triangle restriction over the whole slice
         const dmin = R[0] - C[1], dmax = R[1] - C[0];
-        if (dmin < V.dlo || dmax > V.dhi) fault('index', `${label}[${R[0]}${R[0] !== R[1] ? ':' + R[1] : ''}, ${C[0]}${C[0] !== C[1] ? ':' + C[1] : ''}] reaches outside the ${V.dlo > -Infinity ? 'lower' : 'upper'} triangle, the only part of ${label} this routine may use`);
+        if (dmin < V.dlo || dmax > V.dhi) fault('index', `${label}[${R[0]}${R[0] !== R[1] ? ':' + R[1] : ''}, ${C[0]}${C[0] !== C[1] ? ':' + C[1] : ''}] reaches outside the part of ${label} this routine may use (its ${V.dlo > -Infinity ? 'lower' : 'upper'} triangular part)`);
         const off = V.off + (R[0] - 1) * V.s0 + (C[0] - 1) * V.s1;
         if (isRowFixed) return new View(V.buf, off, C[1] - C[0] + 1, V.s1, 1, 1, false, V.readonly, -Infinity, Infinity, `${label}[${R[0]}, ${C[0]}:${C[1]}]`);
         return new View(V.buf, off, R[1] - R[0] + 1, V.s0, 1, 1, false, V.readonly, -Infinity, Infinity, `${label}[${R[0]}:${R[1]}, ${C[0]}]`);
@@ -1187,7 +1189,7 @@ class Compiler {
       case 'int': { const v = node.value; return () => v; }
       case 'real': {
         let r;
-        try { r = fp.fromString(node.text, P); } catch (e) { throw new LangError(`number ${node.text} is out of range: reals must be smaller than 10³⁰⁰`, node.line, node.col, this.r.name); }
+        try { r = fp.fromString(node.text, P); } catch (e) { throw new LangError(`number ${node.text} is out of range: reals must be smaller than 10³⁰¹`, node.line, node.col, this.r.name); }
         return () => r;
       }
       case 'acc':

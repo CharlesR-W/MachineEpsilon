@@ -51,7 +51,7 @@ export function ndig(n) {
 /** Faults on overflow; returns true when the result underflows (it then flushes to zero). */
 function rangeCheck(ex, P) {
   const E = ex + P - 1;
-  if (E > EXP_LIMIT) throw new MachineFault('overflow', 'overflow: the result is 10³⁰⁰ or larger, beyond the largest number the machine holds');
+  if (E > EXP_LIMIT) throw new MachineFault('overflow', 'overflow: the result rounds to 10³⁰¹ or more, beyond the largest number the machine holds');
   return E < -EXP_LIMIT;
 }
 

@@ -105,7 +105,7 @@ class LineParser {
     if (x.t === 'op' && x.v === '=' && what === 'call') this.err(`a routine call cannot be assigned to; results come back through its out parameters`);
     if (x.t === 'name' && (x.v === 'then' || x.v === 'do') && (what === 'condition' || what === 'loop header')) this.err(`remove '${x.v}'; the block is the indented lines below`);
     if (x.t === 'name' && (x.v === 'step' || x.v === 'by') && what === 'loop header') this.err(`a for loop counts up by 1 ('to') or down by 1 ('downto'); for other steps, use a while loop with your own counter`);
-    if (x.t === 'op' && x.v === '=' && what === 'statement') this.err(`one assignment per line: write each '=' on a line of its own`);
+    if (x.t === 'op' && x.v === '=' && what === 'assignment') this.err(`one assignment per line: write each '=' on a line of its own`);
     this.err(`unexpected ${this.describe(x)} after the ${what}`);
   }
 
@@ -187,7 +187,7 @@ class LineParser {
       if (x.v === 'acc') return { type: 'acc', line, col: x.col };
       return { type: 'name', name: x.v, line, col: x.col };
     }
-    if (x.t === 'kw') this.err(`'${x.v}' is a keyword and cannot be used inside an expression`, x.col);
+    if (x.t === 'kw') this.err(`expected a value here, found the keyword '${x.v}'`, x.col);
     this.err(`expected a value, found ${this.describe(x)}`, x.col);
   }
   args() {
@@ -234,6 +234,29 @@ class LineParser {
   }
 }
 
+/** Source text of a run of tokens, spaced the way the manual writes code. */
+function tokensText(toks) {
+  let out = '';
+  for (const t of toks) {
+    const v = t.v;
+    if (!out) out = v;
+    else if (v === ',') out += ',';
+    else if (v === ']' || v === ')' || v === ':' || out.endsWith('[') || out.endsWith('(') || out.endsWith(':')) out += v;
+    else if ((v === '[' || v === '(') && /[A-Za-z0-9_]$/.test(out)) out += v;
+    else out += ' ' + v;
+  }
+  return out;
+}
+
+/** 'return <value>': say where the value should go instead, using the routine's out scalars. */
+function returnValueMessage(s, scalarParams) {
+  const outs = [...scalarParams.values()].filter((q) => q.mode !== 'in').map((q) => q.name);
+  const v = s.value.type === 'name' ? s.value.name : null;
+  if (v && outs.includes(v)) return `return takes no value: ${v} is an out parameter, so its value is handed back when the routine ends. Remove '${s.valueText}' after return (write 'return' alone to leave early)`;
+  if (outs.length === 1) return `return takes no value: a routine hands back results through its out parameters. Write ${outs[0]} = ${s.valueText} instead; the routine ends after its last line`;
+  return `return takes no value: a routine hands back results through its out parameters. Assign the result to an out parameter instead`;
+}
+
 const DECL_WORDS = new Set(['let', 'var', 'int', 'real', 'float', 'double', 'integer', 'local', 'dim']);
 const END_WORDS = new Set(['end', 'endif', 'endfor', 'endwhile', 'next', 'done', 'fi', 'wend']);
 
@@ -251,7 +274,7 @@ function forInMessage(v, rest) {
     const tail = end > 0 ? rest.slice(end + 1) : null;
     if (end > 2 && tail && (tail.length === 0 || (tail.length === 1 && tail[0].v === ':'))) {
       const arg = rest.slice(2, end).map((t) => t.v).join(' ').replace(/\( /g, '(').replace(/ \)/g, ')');
-      return `the order code has no 'in' or range; arrays count from 1, so write 'for ${v} = 1 to ${arg}'`;
+      return `the order code has no 'in' or range; arrays count from 1, so to visit ${arg} entries write 'for ${v} = 1 to ${arg}'`;
     }
   }
   return `the order code has no 'in'; write 'for ${v} = a to b', as in for ${v} = 1 to n`;
@@ -353,11 +376,12 @@ export function parse(src, opts = {}) {
         case 'return': {
           p.next();
           if (!p.done()) {
-            const nx = p.peek();
-            const what = nx.t === 'name' && !p.peek(1) ? nx.v : null;
-            p.err(what
-              ? `return takes no value: a routine hands back results through its parameters. Assign ${what} instead; the routine ends after its last line (write 'return' alone to leave early)`
-              : `return takes no value: a routine hands back results through its parameters. Assign the result to an out parameter instead`);
+            // 'return <value>' is not allowed; keep it so analyze can name the out parameter in its message
+            const start = p.i;
+            const value = p.expr();
+            const valueText = tokensText(ln.tokens.slice(start, p.i));
+            p.expectEnd();
+            return { type: 'return', value, valueText, line, col };
           }
           return { type: 'return', line, col };
         }
@@ -366,7 +390,7 @@ export function parse(src, opts = {}) {
     }
     if (first.t === 'name') {
       if (first.v === 'elif') p.err(`write 'else if' instead of 'elif'`, col);
-      if (END_WORDS.has(first.v) && ln.tokens.length === 1) p.err(`blocks end by indentation; remove '${first.v}'`, col);
+      if (END_WORDS.has(first.v) && ln.tokens.length === 1 && !opts.allowExpr) p.err(`blocks end by indentation; remove '${first.v}'`, col);
       if (first.v === 'def' || first.v === 'function' || first.v === 'routine') p.err(`the job declares the routine and its heading; write only the body here`, col);
       const second = p.peek(1);
       if (DECL_WORDS.has(first.v) && second && second.t === 'name') p.err(`variables need no declaration: remove '${first.v}' and assign a value, as in ${second.v} = 0`, col);
@@ -395,12 +419,12 @@ export function parse(src, opts = {}) {
       if (!op || op.t !== 'op' || !['=', '+=', '-=', '*=', '/='].includes(op.v)) {
         if (op && op.t === 'op' && op.v === '==') p.err(`use '=' to assign; '==' is only for comparisons in an if or while`);
         const op2 = p.peek(1);
-        if (op && op.t === 'op' && (op.v === '+' || op.v === '-') && op2 && op2.t === 'op' && op2.v === op.v) p.err(`there is no '${op.v}${op.v}'; write ${target.name || 'i'} ${op.v}= 1`);
+        if (op && op.t === 'op' && (op.v === '+' || op.v === '-') && op2 && op2.t === 'op' && op2.v === op.v) p.err(`there is no '${op.v}${op.v}'; write ${tokensText(ln.tokens.slice(0, p.i))} ${op.v}= 1`);
         p.err(`expected '=' after ${target.type === 'index' ? 'the array entry' : `'${target.name || 'acc'}'`}, found ${p.describe(op)}`);
       }
       p.next();
       const expr = p.expr();
-      p.expectEnd();
+      p.expectEnd('assignment');
       return { type: 'assign', target, op: op.v, expr, line, col };
     }
     if (opts.allowExpr) { const e = p.expr(); p.expectEnd('expression'); return { type: 'expr', expr: e, line, col }; }
@@ -544,6 +568,7 @@ export function analyze(body, env) {
     if (arrays.has(n)) return arrays.get(n).kind === 'matrix' ? 'm' : 'v';
     if (dims.has(n) || assigned.has(n)) return 's';
     if (n in BUILTINS) { E(`'${n}' is a built-in function; call it like ${n}(x)`, node); return 's'; }
+    if (env.callables.has(n)) { E(`'${n}' is a routine; call it on its own line, like ${n}(…), and its results come back through its out parameters`, node); return 's'; }
     const hint = didYouMean(n);
     E(`unknown name '${n}': it is not a parameter, and no line of this routine assigns to it${hint || `. Assign it first, as in ${n} = 0`}`, node);
     return 's';
@@ -554,7 +579,10 @@ export function analyze(body, env) {
     const a = arrays.get(node.name);
     if (!a) {
       if (dims.has(node.name) || assigned.has(node.name)) E(`'${node.name}' is a single number, not an array, so it takes no index`, node);
-      else E(`unknown array '${node.name}'${didYouMean(node.name) || '; your routine can use only the arrays in its heading'}`, node);
+      else {
+        const m = closestName(node.name, [...arrays.keys()]);
+        E(`unknown array '${node.name}'${m ? `; did you mean '${m}'?` : '; your routine can use only the arrays in its heading'}`, node);
+      }
       return 's';
     }
     const want = a.kind === 'matrix' ? 2 : 1;
@@ -676,12 +704,16 @@ export function analyze(body, env) {
       const n = t.name;
       if (arrays.has(n)) {
         const a = arrays.get(n);
-        if (a.kind === 'matrix') { E(`cannot assign to the whole matrix '${n}'; assign its entries one at a time, like ${n}[i, j]`, t); t.shape = 'm'; return 'm'; }
+        if (a.kind === 'matrix') {
+          E(a.mode === 'in' ? `'${n}' is read-only: it is an 'in' parameter, so this routine cannot change it`
+            : `cannot assign to the whole matrix '${n}'; assign its entries one at a time, like ${n}[i, j]`, t);
+          t.shape = 'm'; return 'm';
+        }
         if (needVector(t, `assigning a whole vector`)) { /* ok */ }
         if (a.mode === 'in') E(`'${n}' is read-only: it is an 'in' parameter, so this routine cannot change it`, t);
         t.shape = 'v'; return 'v';
       }
-      if (dims.has(n)) E(`'${n}' is an array size set by the deck and cannot be changed; use another name for your variable`, t);
+      if (dims.has(n)) E(`'${n}' is an array size and cannot be changed; use another name for your variable`, t);
       else if (n in BUILTINS) E(`'${n}' is a built-in function and cannot be assigned`, t);
       else if (env.callables.has(n)) E(`'${n}' is a routine and cannot be assigned`, t);
       t.shape = 's';
@@ -707,7 +739,7 @@ export function analyze(body, env) {
         const r = expr(s.expr);
         if (r === 'b') E(`a comparison cannot be stored; use it directly in an if or while`, s.expr);
         else if (r === 'm') E(`a matrix cannot be assigned`, s.expr);
-        else if (t === 's' && r === 'v') E(`a vector cannot be stored in a single number; for the sum of products use dot(u, v)`, s.expr);
+        else if (t === 's' && r === 'v') E(`a vector cannot be stored in a single number${features.has('vector') && !disabled.has('dot') ? '; for the sum of products use dot(u, v)' : ''}`, s.expr);
         else if (t === 'v' && r === 'v' && (s.op === '*=' || s.op === '/=')) E(`vectors cannot be multiplied or divided element by element`, s);
         if (t === 'v') s.vector = true;
         break;
@@ -715,7 +747,7 @@ export function analyze(body, env) {
       case 'for': {
         const n = s.var;
         if (arrays.has(n)) E(`'${n}' is an array and cannot be a loop variable`, s, s.varCol);
-        else if (dims.has(n)) E(`'${n}' is an array size set by the deck and cannot be a loop variable; use another name, like i`, s, s.varCol);
+        else if (dims.has(n)) E(`'${n}' is an array size and cannot be a loop variable; use another name, like i`, s, s.varCol);
         else if (n === 'acc') E(`'acc' cannot be a loop variable`, s, s.varCol);
         else if (n in BUILTINS) E(`'${n}' is a built-in function`, s, s.varCol);
         expect(s.from, 's', 'a loop bound');
@@ -736,7 +768,9 @@ export function analyze(body, env) {
         break;
       }
       case 'break': if (!inLoop) E(`'break' is only allowed inside a loop; to leave the routine early, write 'return'`, s); break;
-      case 'return': break;
+      case 'return':
+        if (s.value) E(returnValueMessage(s, scalarParams), s, s.value.col);
+        break;
       case 'call': {
         calls.add(s.name);
         if (s.name === routine) { E(`a routine cannot call itself; use a loop instead`, s); break; }
@@ -792,10 +826,11 @@ export function analyze(body, env) {
       if (a.kind === 'vector' && sh.length === 1) return `there is no ${n}(); the length of ${a0.name} is ${sh[0]}`;
       if (a.kind === 'matrix' && sh.length === 2) return `there is no ${n}(); ${a0.name} has ${sh[0]} rows and ${sh[1]} columns`;
     }
-    const list = Object.keys(BUILTINS).filter((b) => !BUILTINS[b].feature || features.has(BUILTINS[b].feature)).join(', ');
+    const avail = Object.keys(BUILTINS).filter((b) => (!BUILTINS[b].feature || features.has(BUILTINS[b].feature)) && !disabled.has(b));
+    const list = avail.join(', ');
     if (n === 'pow') return `unknown function 'pow'; there is no power function, so multiply instead, like x * x. The functions are ${list}`;
     if (n === 'print') return `there is no print; memory shows every variable and array as the program runs`;
-    const m = closestName(n, Object.keys(BUILTINS));
+    const m = closestName(n, avail);
     return `unknown function '${n}'${m ? `; did you mean '${m}'?` : ''}; the functions are ${list}`;
   }
 

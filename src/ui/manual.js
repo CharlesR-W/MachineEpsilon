@@ -13,7 +13,7 @@ const SECTIONS = [
   { id: 'intro', title: 'About this manual', html: `
 <p>This manual is the reference for EPSILON, the Bureau's computer, and for its <b>order code</b>, the language you write routines in. You do not need to read it before you start. Each job's notes introduce the syntax that job needs, with a short example and a link to the section here that gives the full rules. Sections 3 to 11 are the language reference.</p>
 <h3>How a job works</h3>
-<p>The job card says what your routine must compute, what it is given, and how the result is checked. You write the routine in the editor and press RUN. A <b>test deck</b> (or deck) is one set of test inputs, and each job has several. RUN runs the deck in memory, then checks every other deck. The job is accepted when every deck passes. Accepted routines go into your library, and later jobs can call them.</p>
+<p>The job card says what your routine must compute, what it is given, and how the result is checked. You write the routine in the editor and press RUN. A <b>test deck</b> (or deck) is one set of test inputs, and most jobs have several. RUN runs the deck in memory, then checks every other deck. The job is accepted when every deck passes and the program is within any TIME or SIZE limit the card sets. Accepted routines go into your library, and later jobs can call them.</p>
 <h3>Rounding</h3>
 <p>EPSILON is a decimal machine that keeps a fixed number of significant digits: 3 in Chapters 0 and 1, more in later chapters. It rounds the result of every arithmetic operation to that many digits (section 1). Most of the work in this game is keeping that rounding from spoiling the answer.</p>
 <h3>Controls</h3>
@@ -30,17 +30,17 @@ t = 7.        ${c('a real')}</pre>
 1.00 + 0.005 = 1.005     → 1.00     ${c('halfway: 1.00 has the even last digit')}
 1.00 + 0.015 = 1.015     → 1.02     ${c('halfway: 1.02 has the even last digit')}
 1.00 / 3     = 0.333333… → 0.333</pre>
-<p>Reals are always shown with all p digits, so <code>1.20</code> means the stored number is 1.20. Reals range from 10<sup>−300</sup> to just under 10<sup>300</sup>. A result of 10<sup>300</sup> or more stops the machine with an <i>overflow</i> fault. A nonzero result smaller than 10<sup>−300</sup> is replaced by zero.</p>
+<p>Reals are always shown with all p digits, so <code>1.20</code> means the stored number is 1.20. Reals range in size from 1.00 × 10<sup>−300</sup> to 9.99 × 10<sup>300</sup> (with p = 3). A result that rounds to 10<sup>301</sup> or more stops the machine with an <i>overflow</i> fault. A nonzero result that rounds to less than 10<sup>−300</sup> is replaced by zero.</p>
 <h3>Integers</h3>
 <p>Integers are exact, and integer arithmetic costs no cycles. Use them for indices, counters and sizes. An integer, and every intermediate result of integer arithmetic, must stay between −10<sup>9</sup> and 10<sup>9</sup>. A value outside that range stops the machine with an <i>integer overflow</i> fault.</p>
 <h3>Literals</h3>
-<p>A number written with a decimal point or an exponent is a real: <code>0.5</code>, <code>2.</code>, <code>1e-3</code>. It is rounded to p digits when the program is compiled. A number written with neither is an integer: <code>3</code>, <code>100</code>.</p>` },
+<p>A number written with a decimal point or an exponent is a real: <code>0.5</code>, <code>2.</code>, <code>1e-3</code>. It is rounded to p digits when the program is compiled (to 2p digits in a statement that assigns to <code>acc</code>, section 11). A number written with neither is an integer: <code>3</code>, <code>100</code>.</p>` },
 
   { id: 'shadow', title: '2. Drift', html: `
 <pre>drift = |machine value − unrounded value| / max(|unrounded value|, 10^−p × largest |unrounded value| in the array)</pre>
-<p>Alongside your program, the console runs the same program a second time without rounding. Every real gets an <b>unrounded value</b>: the result of the same operations on the same inputs, computed exactly. The inputs themselves are taken as loaded, already rounded to p digits. So the difference between the two runs is the rounding done by your program alone.</p>
+<p>Alongside your program, the console runs the same program a second time with about 16 significant digits instead of p. Against p = 3 to 7 digits this is close enough to no rounding at all, so the game calls it the unrounded run. Every real gets an <b>unrounded value</b>: the result of the same operations on the same inputs in that run. The inputs themselves are taken as loaded, already rounded to p digits. So the difference between the two runs is the rounding done by your program alone.</p>
 <p>The unrounded run is for display only. Your program never sees it. Every comparison and every branch uses the machine value, and the unrounded run follows the same branches.</p>
-<p>The <b>drift</b> of a number is given by the formula above: the distance between the machine value and the unrounded value, relative to the size of the unrounded value. The second term in <code>max</code> stops entries near zero from showing huge drift; for a variable outside an array it uses the variable's own size. A drift of about 10<sup>−p</sup> is one rounding. A drift near 1 means no digit of the machine value is right.</p>
+<p>The <b>drift</b> of a number is given by the formula above: the distance between the machine value and the unrounded value, relative to the size of the unrounded value. The second term in <code>max</code> stops entries near zero from showing huge drift; for a variable outside an array it uses the variable's own size. A drift of about 10<sup>−p</sup> is one rounding. A drift near 1 means no digit of the machine value can be trusted.</p>
 <p>Drift measures rounding only. A wrong method that rounds nothing has zero drift. The acceptance check on the job card measures whether the answer is right.</p>
 <p>The unrounded run can break down where the machine run does not: for example, when it takes the square root of an unrounded value that has gone negative while the machine value has not. That cell is drawn hatched and labelled <i>diverged</i>. The machine run is not affected.</p>` },
 
@@ -61,7 +61,7 @@ y = s / n            ${c('not indented: runs once, after the loop')}</pre>
 s = s + x[1]     ${c('s is now a real')}
 s += x[2]        ${c('the same as s = s + x[2]')}
 swap x[1], x[2]</pre>
-<p>A name is made of letters, digits and <code>_</code>, and starts with a letter. Capitals and small letters are different: <code>A</code> and <code>a</code> are two names.</p>
+<p>A name is made of letters, digits and <code>_</code>, and starts with a letter or <code>_</code>. Capitals and small letters are different: <code>A</code> and <code>a</code> are two names.</p>
 <p>The parameters in the heading already exist. The sizes of the job's arrays (<code>n</code>, <code>m</code>, …) are integers that you can read but not assign to. Any other name becomes a variable of the routine the first time you assign to it. You do not declare variables. A variable is local to one call of the routine. It holds an integer or a real, whichever was stored in it last. Reading a variable before any value has been stored in it stops the machine with an <i>unassigned</i> fault, so set totals and counters (for example <code>s = 0</code>) before a loop adds to them.</p>
 <p>Assignment is <code>=</code>. Equality comparison is <code>==</code>, and is allowed only in conditions (section 7). The compound forms <code>+=</code>, <code>-=</code>, <code>*=</code> and <code>/=</code> are shorthand: <code>b[i] -= m * b[k]</code> means <code>b[i] = b[i] - m * b[k]</code>.</p>
 <p><code>swap a, b</code> exchanges two variables or two array entries in one statement. It costs no cycles.</p>` },
@@ -84,7 +84,7 @@ q = x[i] * x[i]    ${c('x[i] squared: there is no power operator')}</pre>
 <p>Your program cannot create arrays. Every array it can use is a parameter in the routine's heading, and memory shows each one. Each parameter has a mode:</p>
 <table><tr><th>mode</th><th>meaning</th></tr>
 <tr><td><code>in</code></td><td>Loaded by the deck. Your routine may read it but not change it.</td></tr>
-<tr><td><code>out</code></td><td>Your result, read by the acceptance check. It is not cleared before your routine runs and may hold numbers from an earlier job, so write every entry.</td></tr>
+<tr><td><code>out</code></td><td>Your result, read by the acceptance check. It is not cleared before your routine runs: a deck may load old numbers into it, so write every entry.</td></tr>
 <tr><td><code>inout</code></td><td>Loaded by the deck. You may read it and overwrite it.</td></tr>
 <tr><td><code>scratch</code></td><td>Working space for your routine. It is set to zero at the start of each deck.</td></tr></table>
 <p>Some matrices store only one triangle: <i>lower</i> (entries with i ≥ j) or <i>upper</i> (i ≤ j). Memory draws the other triangle as missing cells. Reading or writing one of them is an <i>index</i> fault.</p>
@@ -111,7 +111,7 @@ else if abs(A[i, k]) > big
 else
   …</pre>
 <h3>Conditions</h3>
-<p>The comparisons are <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>, <code>==</code> and <code>!=</code>. Join conditions with <code>and</code>, <code>or</code> and <code>not</code>. The right side of <code>and</code> or <code>or</code> is not evaluated when the left side already decides the result. Comparisons cannot be chained: write <code>a &lt; b and b &lt; c</code>. A comparison can appear only in an <code>if</code>, <code>else if</code> or <code>while</code>. It cannot be stored or used as a number. Comparisons use machine values. A comparison involving a real costs 1 cycle.</p>
+<p>The comparisons are <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>, <code>==</code> and <code>!=</code>. Join conditions with <code>and</code>, <code>or</code> and <code>not</code>. The right side of <code>and</code> or <code>or</code> is not evaluated when the left side already decides the result. Comparisons cannot be chained: write <code>a &lt; b and b &lt; c</code>. A comparison can appear only in an <code>if</code>, <code>else if</code> or <code>while</code> (or on the immediate line, which prints true or false). It cannot be stored or used as a number. Comparisons use machine values. A comparison involving a real costs 1 cycle.</p>
 <h3>break and return</h3>
 <p><code>break</code> leaves the innermost loop. <code>return</code> leaves the routine at once. It takes no value: a routine passes back its results through its parameters (section 9). A routine also ends after its last line, so most routines need no <code>return</code>.</p>` },
 
@@ -127,7 +127,7 @@ q = div(k, 2)     ${c('7 div 2 is 3')}</pre>
 <tr><td><code>max(a, b)</code>, <code>min(a, b)</code></td><td>the larger or smaller of a and b, by machine value</td><td>1 if either is real, else 0</td></tr>
 <tr><td><code>div(a, b)</code></td><td>integer quotient, rounded down: <code>div(7, 2)</code> is 3, <code>div(-7, 2)</code> is −4. Integers only; b = 0 is a fault.</td><td>0</td></tr>
 <tr><td><code>mod(a, b)</code></td><td>remainder, with the sign of b: <code>mod(7, 2)</code> is 1, <code>mod(-7, 2)</code> is 1. Always a = b × div(a, b) + mod(a, b).</td><td>0</td></tr>
-<tr><td><code>dot(u, v)</code></td><td>u[1] × v[1] + … + u[n] × v[n], added left to right with p digits. Needs the vector unit (section 10).</td><td>2n − 1</td></tr></table>
+<tr><td><code>dot(u, v)</code></td><td>u[1] × v[1] + … + u[n] × v[n], added left to right with p digits. Needs the vector unit (section 10).</td><td>2n − 1 (0 for empty vectors)</td></tr></table>
 <p>Functions give a value inside an expression. They cannot be used as statements on their own. If a job disables a function, its card says so.</p>` },
 
   { id: 'calls', title: '9. Calling routines', html: `
@@ -155,7 +155,7 @@ A[i, a:b]      ${c('part of row i')}
 A[a:b, j]      ${c('part of column j')}
 A[i, :]        ${c('all of row i')}
 A[a:b, c:d]    ${c('a block; allowed only as an argument to a routine')}</pre>
-<p>A slice with b &lt; a is empty, and an empty slice is never out of range. Where a vector is expected, the bare name <code>v</code> means the whole vector.</p>
+<p>A slice with b &lt; a is empty, and an empty range is never out of range (the other index of a matrix slice must still be in range). Where a vector is expected, the bare name <code>v</code> means the whole vector.</p>
 <h3>Vector statements</h3>
 <pre>x = x + r                     ${c('lengths must match, or it is a shape fault')}
 y[1:n] = 0                    ${c('sets every entry to 0')}
@@ -175,18 +175,18 @@ r[i] = acc                  ${c('rounded to p digits here')}</pre>
 <tr><td>real + − ×, real comparison, real max or min</td><td>1</td></tr>
 <tr><td>real ÷</td><td>4</td></tr>
 <tr><td>sqrt</td><td>8</td></tr>
-<tr><td>everything on integers, conversion, abs, sign, unary −, assignment, swap, indexing, slicing, loops, conditions, calls</td><td>0</td></tr>
+<tr><td>integer + − × and comparisons, div, mod, conversion, abs, sign, unary −, assignment, swap, indexing, slicing, loops, conditions, calls</td><td>0</td></tr>
 <tr><td>a Bureau routine supplied with a job</td><td>as stated on the card</td></tr></table>
 <p><b>TIME</b> is the number of cycles summed over every deck, including the cycles of the library routines your program calls.</p>
 <p>Division and square roots are expensive. To divide many numbers by the same d, compute <code>r = 1 / d</code> once and multiply by <code>r</code>: this is faster, but each result is rounded one more time.</p>
-<p>Some jobs limit the cycles per deck; the card states the limit, and a deck that goes over it fails. Separately, every deck has a step limit (5 000 000 steps unless the job sets another). A step is one statement, one loop test, one call or one vector entry. A deck that reaches the step limit is stopped, because that almost always means an endless loop.</p>` },
+<p>Some jobs limit the cycles per deck; the card states the limit, and a deck that goes over it fails. Separately, every deck has a step limit (5 000 000 steps unless the job sets another). A step is one statement, one loop test, one call or one vector entry. A deck that goes over the step limit is stopped. The usual cause is an endless loop.</p>` },
 
   { id: 'faults', title: '13. Faults and compile errors', html: `
 <p>A <b>fault</b> stops the deck at once, and the deck fails. The result line shows the fault, the routine and the line. The deck stays loaded as it was when it stopped, so you can look at memory and the tape.</p>
 <table><tr><th>fault</th><th>cause</th></tr>
 <tr><td>division by zero</td><td>a real divided by zero, or <code>div</code>/<code>mod</code> by zero</td></tr>
 <tr><td>square root of a negative</td><td><code>sqrt</code> of a negative machine value</td></tr>
-<tr><td>overflow</td><td>a real result of 10<sup>300</sup> or more</td></tr>
+<tr><td>overflow</td><td>a real result that rounds to 10<sup>301</sup> or more</td></tr>
 <tr><td>integer overflow</td><td>an integer result beyond ±10<sup>9</sup></td></tr>
 <tr><td>index</td><td>an index or slice outside its array, such as <code>v[0]</code>; or an entry outside a stored triangle</td></tr>
 <tr><td>type</td><td>a real used as an index or loop bound; a real stored in an integer array</td></tr>
@@ -219,11 +219,11 @@ r[i] = acc                  ${c('rounded to p digits here')}</pre>
 <p>Memory shows every array and variable of the routine as cells. Small arrays show their digits; large ones are drawn smaller. Use − and + to change the size. Some vectors are drawn as a two-dimensional plate. A cell flashes when it is read or written. Hover over a cell to see its machine value, its unrounded value and its drift.</p>
 <table><tr><th>view</th><th>colour shows</th></tr>
 <tr><td>VALUE</td><td>sign and size of each number</td></tr>
-<tr><td>DRIFT</td><td>drift (section 2): pale where the machine value is close to the unrounded value, red where no digit is right, hatched where diverged</td></tr>
+<tr><td>DRIFT</td><td>drift (section 2): pale where the machine value is close to the unrounded value, red where no digit can be trusted, hatched where diverged</td></tr>
 <tr><td>LOG</td><td>order of magnitude, so a tiny number among large ones stands out</td></tr></table>
 <p>An <code>out</code> scalar shows its current value with a small <i>out</i> tag. While a called routine runs, the line above memory shows where it was called from (“in backsolve, called from eliminate line 7”). Click that line to see the caller's variables. When the job has <code>acc</code>, memory shows it too, and the digits label gives its length.</p>
 <h3>The tape</h3>
-<p>While the machine runs with animation or when you use STEP, the tape prints every real operation: the operands, the exact result, the number stored, and the cycles it cost.</p>
+<p>While the machine runs with animation or when you use STEP, the tape prints each real +, −, ×, ÷ and sqrt: the operands, the exact result, the number stored, and the cycles it cost.</p>
 <pre>L4  1.23 × 4.56 = 5.6088 → 5.61   1c</pre>
 <h3>The immediate line</h3>
 <p>The immediate line is under the tape. Type one statement or expression and press Enter. It runs at once, in the paused routine, and costs no cycles.</p>
@@ -233,7 +233,7 @@ r[i] = acc                  ${c('rounded to p digits here')}</pre>
 <p>Only clean runs are scored. If you change memory or a variable from the immediate line, or edit the program while the machine is paused, RUN still finishes the deck, but then checks it again from its inputs, without animation, using the current program.</p>
 <h3>The result line and panel</h3>
 <p>The result line under the editor is the one place that shows the machine's state: <i>Ready</i>, running, paused, a fault, or why a deck failed. A fresh job is Ready and nothing has run. When every deck passes, the result panel covers memory. It shows the acceptance figures, your routine's outputs for the deck in memory, and <i>Next job ▸</i>.</p>
-<p>From Chapter 5, while the machine is paused, the result line also shows what ERROR would be if the routine stopped at that point. It is shown in grey and is not a verdict.</p>` },
+<p>From Chapter 5, while the machine is paused, the result line also shows what ERROR would be if the routine stopped at that point. It is shown in grey and is not a verdict. If an <code>out</code> scalar has no value yet, it says it is waiting for that scalar instead.</p>` },
 
   { id: 'scoring', title: '15. Scores, slots, hints and the Menu', html: `
 <h3>Scores</h3>
@@ -245,7 +245,7 @@ r[i] = acc                  ${c('rounded to p digits here')}</pre>
 <h3>Slots</h3>
 <p>Each job has three <b>slots</b>, A, B and C, each holding a separate version of the program. Use the ⋯ menu to copy one slot to another, clear a slot, or restart the deck. The library uses the version you pin (section 9).</p>
 <h3>Hints</h3>
-<p>Each job has hints from the senior analyst in its notes. Each hint is more specific than the one before, and the last one describes the method. Hint 2 opens only after hint 1. Opening a hint costs nothing, and hints are not counted in any score.</p>
+<p>From job 0.1 on, each job has hints from the senior analyst in its notes. Each hint is more specific than the one before, and the last one describes the method. Hint 2 opens only after hint 1. Opening a hint costs nothing, and hints are not counted in any score.</p>
 <h3>Skipping a job</h3>
 <p>If you are stuck, choose <i>Skip this job…</i> under the last hint or in the Menu. The job is marked skipped and the next job opens. If the job adds a routine to your library, the Bureau's own routine stands in for yours. It works, but you cannot read it. You can come back to a skipped job at any time.</p>
 <h3>The job board</h3>

@@ -62,7 +62,7 @@ test('integer overflow faults before the value is formed; repeated squaring does
 test('step cap stops an integer-only infinite loop ("stopped after N steps")', () => {
   const r = machine('i = 0\nwhile i >= 0\n  i = i + 1 - 1', { limits: { stepsPerTest: 10000 } });
   assert.equal(r.fault.kind, 'step-cap');
-  assert.match(r.fault.message, /stopped after 10000 steps: the program is probably in an endless loop/);
+  assert.match(r.fault.message, /stopped after 10000 steps, the step limit for this deck. The program may be in an endless loop/);
   assert.equal(r.run.vm.cycles, 0);
   assert.ok(r.run.vm.steps > 10000 && r.run.vm.steps <= 10001);
 });

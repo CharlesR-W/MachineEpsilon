@@ -127,7 +127,7 @@ test('static checks: names, routines, argument counts', () => {
   assert.match(errs('norm(A, s)', { params, callables })[0], /must be a vector/);
   assert.match(errs('y = solve(A, b, x)', { params, callables })[0], /is a routine; call it on its own line/);
   assert.match(errs('y = b(1)', { params, callables })[0], /square brackets/);
-  assert.match(errs('n = 3', { params })[0], /array size set by the deck and cannot be changed/);
+  assert.match(errs('n = 3', { params })[0], /array size and cannot be changed/);
   assert.match(errs('sqrt = 3', { params })[0], /built-in function/);
   assert.match(errs('break', { params })[0], /only allowed inside a loop/);
   assert.deepEqual(errs('while k > 0\n  if k == 2\n    break\n  k = k - 1', { params }), []);
@@ -139,7 +139,7 @@ test('static checks: names, routines, argument counts', () => {
   assert.match(errs('y = A', { params })[0], /is a matrix/);
   assert.match(errs('y = sqrt(1, 2)', { params })[0], /takes 1 argument/);
   assert.match(errs('y = foo(1)', { params })[0], /unknown function/);
-  assert.match(errs('for n = 1 to 3\n  y = 1', { params })[0], /array size set by the deck and cannot be a loop variable/);
+  assert.match(errs('for n = 1 to 3\n  y = 1', { params })[0], /array size and cannot be a loop variable/);
 });
 
 test('static checks: vectors, slices, matrices', () => {
@@ -171,11 +171,13 @@ test('feature gating and disabled built-ins', () => {
 });
 
 test('compile errors that teach: the fix, with the line\'s own names', () => {
-  let e = parseErr('return s');
-  assert.match(e.message, /return takes no value/); assert.match(e.message, /Assign s/);
-  e = parseErr('return s + 1');
-  assert.match(e.message, /Assign the result to an out parameter/);
+  const outS = [P('v', 'vector', 'in'), P('s', 'scalar', 'out')];
+  assert.match(errs('s = v[1]\nreturn s', { params: outS })[0], /^2:return takes no value: s is an out parameter.*Remove 's' after return/);
+  assert.match(errs('t = v[1]\nreturn t * 2', { params: outS })[0], /Write s = t \* 2 instead/);
+  assert.match(errs('return v[1]', { params: [...outS, P('r', 'scalar', 'out')] })[0], /Assign the result to an out parameter/);
   assert.equal(parse('if n > 0\n  return').length, 1);           // a bare return still compiles
+  assert.deepEqual(errs('if v[1] > 0\n  return\ns = 1', { params: outS }), []);
+  let e;
   e = parseErr('for i in range(n):\n  s = s + v[i]');
   assert.match(e.message, /write 'for i = 1 to n'/);
   e = parseErr('for k in range(n - 1)\n  s = 1');
@@ -190,6 +192,11 @@ test('compile errors that teach: the fix, with the line\'s own names', () => {
   assert.match(e.message, /need no declaration.*s = 0/);
   e = parseErr('i++');
   assert.match(e.message, /write i \+= 1/);
+  e = parseErr('v[k + 1]++');
+  assert.match(e.message, /write v\[k \+ 1\] \+= 1/);
+  assert.equal(parse('done', { allowExpr: true })[0].type, 'expr');  // block-end words are names on the immediate line
+  e = parseErr('break = 0');
+  assert.doesNotMatch(e.message, /one assignment per line/);
   e = parseErr('if x > 0 then\n  y = 1');
   assert.match(e.message, /remove 'then'/);
   e = parseErr('for i = 1 to n step 2\n  y = 1');
@@ -208,4 +215,7 @@ test('static checks suggest names and list what exists', () => {
   assert.match(errs('y = sqr(v[1])', { params })[0], /did you mean 'sqrt'/);
   assert.match(errs('backsolv(A, v, v)', { params, callables })[0], /unknown routine 'backsolv'; did you mean 'backsolve'\?. This job may call backsolve/);
   assert.match(errs('print(total)', { params })[0], /there is no print/);
+  assert.match(errs('y = sqr(v[1])', { params, disabled: ['sqrt'] })[0], /^1:unknown function 'sqr'; the functions are abs,/);
+  assert.match(errs('total = backsolve + 1', { params, callables })[0], /'backsolve' is a routine; call it on its own line/);
+  assert.match(errs('y = totl[1]\ntotal = 1', { params })[0], /unknown array 'totl'; your routine can use only/);
 });
