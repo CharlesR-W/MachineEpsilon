@@ -8,7 +8,7 @@
 
 import * as fp from './fp.js';
 import { MachineFault } from './fp.js';
-import { parseShapeEntry, LangError } from './lang.js';
+import { parseShapeEntry, LangError, RESERVED, routineResults } from './lang.js';
 import { prepareProgram, VM, Buffer, View, Frame, makeRootRoutine, describeValue, DEFAULT_STEP_CAP, DEFAULT_CYCLE_CAP } from './vm.js';
 import { makeRng } from './ref.js';
 
@@ -41,20 +41,29 @@ export function validateJob(job) {
     if ((d.shape || []).length !== want) probs.push(`${where} ${d.name}: a ${d.kind} needs a shape of length ${want}`);
     for (const s of d.shape || []) { try { parseShapeEntry(s); } catch (e) { probs.push(`${where} ${d.name}: ${e.message}`); } }
   };
+  // routine and native parameters (API §6.1): no inout scalars, no reserved names
+  const checkParams = (params, where) => {
+    const seen = new Set();
+    for (const prm of params || []) {
+      checkDecl(prm, `${where} param`);
+      if (seen.has(prm.name)) probs.push(`${where}: duplicate param ${prm.name}`);
+      seen.add(prm.name);
+      if (prm.kind === 'scalar' && prm.mode === 'inout') probs.push(`${where} ${prm.name}: a scalar parameter is 'in' or 'out' (a result), not 'inout'`);
+      if (RESERVED.has(prm.name)) probs.push(`${where} ${prm.name}: '${prm.name}' is a reserved word of the order code`);
+    }
+  };
   for (const r of job.routines || []) {
     if (!r.name) probs.push('every routine needs a name');
-    const seen = new Set();
-    for (const prm of r.params || []) {
-      checkDecl(prm, `routine ${r.name} param`);
-      if (seen.has(prm.name)) probs.push(`routine ${r.name}: duplicate param ${prm.name}`);
-      seen.add(prm.name);
-    }
+    else if (RESERVED.has(r.name)) probs.push(`routine ${r.name}: '${r.name}' is a reserved word or built-in name of the order code`);
+    checkParams(r.params, `routine ${r.name}`);
   }
   for (const d of job.memory || []) checkDecl(d, 'memory');
   for (const [n, d] of Object.entries(job.natives || {})) {
     if (typeof d.run !== 'function') probs.push(`native ${n}: run(io) must be a function`);
-    for (const prm of d.params || []) checkDecl(prm, `native ${n} param`);
+    if (RESERVED.has(n)) probs.push(`native ${n}: '${n}' is a reserved word or built-in name of the order code`);
+    checkParams(d.params, `native ${n}`);
   }
+  for (const d of job.dims || []) if (RESERVED.has(d)) probs.push(`dimension ${d}: '${d}' is a reserved word of the order code`);
   try { memoryDecls(job); } catch (e) { probs.push(e.message); }
   const names = new Set((job.routines || []).map((r) => r.name));
   if (job.exports !== undefined) {
@@ -112,6 +121,48 @@ function shapeOf(decl, dims, where) {
     if (!(se.sym in dims)) throw new Error(`${where}: deck has no dimension '${se.sym}' (needed by ${decl.name})`);
     return dims[se.sym] + se.off;
   });
+}
+
+// ------------------------------------------------------------- signature
+
+/**
+ * The read-only signature line of a routine (API §6.10), generated from its declaration:
+ * { def, note, params, results, dims }. `job` is the job that declares the routine.
+ */
+export function signature(job, routineName) {
+  const r = job.routines.find((x) => x.name === routineName);
+  if (!r) throw new Error(`signature: job ${job.id} has no routine '${routineName}'`);
+  const params = (r.params || []).filter((p) => !(p.kind === 'scalar' && p.mode === 'out'));
+  const results = routineResults(r.params || []).map((p) => ({ name: p.name, type: p.type || 'real' }));
+  const def = `def ${r.name}(${params.map((p) => ((p.type || 'real') === 'int' ? `${p.name}: int` : p.name)).join(', ')}):`;
+  // every (param, axis, offset) binding a dimension; vectors before matrices, offset 0 first
+  const binds = [];
+  params.forEach((p, k) => (p.shape || []).forEach((e, axis) => {
+    const se = parseShapeEntry(e);
+    if (se.sym) binds.push({ sym: se.sym, p, axis, off: se.off, rank: (p.kind === 'vector' ? 0 : axis === 0 ? 1 : 2) * 2 + (se.off === 0 ? 0 : 1), k });
+  }));
+  const order = [];
+  for (const b of binds) if (!order.includes(b.sym)) order.push(b.sym);
+  for (const d of job.dims || []) if (!order.includes(d)) order.push(d);
+  const dims = order.map((name) => {
+    const cand = binds.filter((b) => b.sym === name).sort((a, b) => a.rank - b.rank || a.k - b.k);
+    if (!cand.length) return { name, text: job.dimText && job.dimText[name] ? `${name} = ${job.dimText[name]}` : `${name} given` };
+    const b = cand[0];
+    const base = b.p.kind === 'vector' ? `len(${b.p.name})` : b.axis === 0 ? `len(${b.p.name})` : `columns of ${b.p.name}`;
+    const adj = b.off > 0 ? ` - ${b.off}` : b.off < 0 ? ` + ${-b.off}` : '';
+    return { name, text: `${name} = ${base}${adj}` };
+  });
+  const mode = (m) => params.filter((p) => p.kind !== 'scalar' && p.mode === m).map((p) => p.name);
+  const parts = [...dims.map((d) => d.text)];
+  if (mode('inout').length) parts.push(`changes ${mode('inout').join(', ')}`);
+  if (mode('out').length) parts.push(`writes ${mode('out').join(', ')}`);
+  if (mode('scratch').length) parts.push(`scratch ${mode('scratch').join(', ')}`);
+  if (results.length) parts.push(`returns ${results.map((x) => x.name).join(', ')}`);
+  return {
+    def, note: parts.join('; '),
+    params: params.map((p) => ({ name: p.name, kind: p.kind, type: p.type || 'real', mode: p.mode })),
+    results, dims,
+  };
 }
 
 // ------------------------------------------------------------- library
@@ -176,24 +227,25 @@ export class MemArray {
   get shape() { return this.buf.kind === 'matrix' ? [this.buf.rows, this.buf.cols] : [this.buf.rows]; }
   get rows() { return this.buf.rows; }
   get cols() { return this.buf.cols; }
-  index(i, j = 1) { return (i - 1) * this.buf.cols + (j - 1); }
-  exists(i, j = 1) { const b = this.buf; return !b.exists || b.exists[this.index(i, j)] === 1; }
+  /** flat index of the 0-based cell (i, j) */
+  index(i, j = 0) { return i * this.buf.cols + j; }
+  exists(i, j = 0) { const b = this.buf; return !b.exists || b.exists[this.index(i, j)] === 1; }
   /** machine value as a double (0 for cells that do not exist) */
-  value(i, j = 1) { return this.valueAt(this.index(i, j)); }
+  value(i, j = 0) { return this.valueAt(this.index(i, j)); }
   valueAt(k) {
     const b = this.buf;
     if (b.exists && !b.exists[k]) return 0;
     return b.isReal ? fp.toNumber({ m: b.m[k], e: b.e[k] }) : b.iv[k];
   }
   /** exact decimal text of the machine value, e.g. "1.20" ('' for cells that do not exist) */
-  text(i, j = 1) {
+  text(i, j = 0) {
     const b = this.buf, k = this.index(i, j);
     if (b.exists && !b.exists[k]) return '';
     return b.isReal ? fp.toText({ m: b.m[k], e: b.e[k] }) : String(b.iv[k]);
   }
-  shadow(i, j = 1) { const b = this.buf, k = this.index(i, j); return b.isReal ? b.s[k] : b.iv[k]; }
+  shadow(i, j = 0) { const b = this.buf, k = this.index(i, j); return b.isReal ? b.s[k] : b.iv[k]; }
   /** |v - s| / max(|s|, 10^-p · max|s| over the array) — the drift measure of DESIGN §7.4 (NaN if the shadow diverged) */
-  drift(i, j = 1, p) {
+  drift(i, j = 0, p) {
     const b = this.buf; if (!b.isReal) return 0;
     const k = this.index(i, j), v = this.valueAt(k), s = b.s[k];
     if (!Number.isFinite(s)) return NaN;
@@ -247,13 +299,13 @@ export class MemArray {
     if (b.kind === 'matrix') {
       if (!Array.isArray(values) || values.length !== b.rows) throw new Error(`input ${b.name}: expected ${b.rows} rows`);
       values.forEach((row, r) => {
-        if (!Array.isArray(row) || row.length !== b.cols) throw new Error(`input ${b.name}: row ${r + 1} should have ${b.cols} entries`);
-        row.forEach((x, c) => put(r * b.cols + c, x, `[${r + 1}, ${c + 1}]`));
+        if (!Array.isArray(row) || row.length !== b.cols) throw new Error(`input ${b.name}: row ${r} should have ${b.cols} entries`);
+        row.forEach((x, c) => put(r * b.cols + c, x, `[${r}, ${c}]`));
       });
     } else {
       if (!Array.isArray(values) && !ArrayBuffer.isView(values)) throw new Error(`input ${b.name}: expected an array`);
       if (values.length !== b.rows) throw new Error(`input ${b.name}: expected ${b.rows} entries, got ${values.length}`);
-      for (let r = 0; r < b.rows; r++) put(r, values[r], `[${r + 1}]`);
+      for (let r = 0; r < b.rows; r++) put(r, values[r], `[${r}]`);
     }
   }
 }
@@ -481,15 +533,15 @@ export class DeckRun {
       /** MemArray inspector for a memory array */
       array(name) { return run.arrays.get(name); },
       /**
-       * A view of a memory array for binding: rows/cols are an index (number),
-       * [lo, hi] (inclusive, 1-based) or null for all. view('B', null, 3) is column 3.
+       * A view of a memory array for binding (API §6.16): per axis an index, a half-open 0-based
+       * [lo, hi) pair, or null for all. view('B', null, 2) is column 2 of B; view('x', [0, 3]) is x[0:3].
        */
       view(name, rows = null, cols = null) {
         const V = run.views.get(name);
         if (!V) throw new Error(`view: no memory array '${name}'`);
         const range = (sel, n, what) => {
-          const [lo, hi] = sel === null ? [1, n] : typeof sel === 'number' ? [sel, sel] : sel;
-          if (!Number.isInteger(lo) || !Number.isInteger(hi) || lo < 1 || hi > n || hi < lo - 1)
+          const [lo, hi] = sel === null ? [0, n] : typeof sel === 'number' ? [sel, sel + 1] : sel;
+          if (!Number.isInteger(lo) || !Number.isInteger(hi) || lo < 0 || hi > n || hi < lo)
             throw new Error(`view: ${what} ${JSON.stringify(sel)} is out of range for '${name}' (size ${n})`);
           return [lo, hi];
         };
@@ -497,13 +549,13 @@ export class DeckRun {
           if (cols !== null) throw new Error(`view: '${name}' is a vector; give only rows`);
           if (rows === null) return V;
           const [lo, hi] = range(rows, V.n0, 'rows');
-          return new View(V.buf, (lo - 1) * V.s0, hi - lo + 1, V.s0, 1, 1, false, false, -Infinity, Infinity, `${name}[${lo}:${hi}]`);
+          return new View(V.buf, lo * V.s0, hi - lo, V.s0, 1, 1, false, false, -Infinity, Infinity, `${name}[${lo}:${hi}]`);
         }
         const R = range(rows, V.n0, 'rows'), C = range(cols, V.n1, 'cols');
-        const off = (R[0] - 1) * V.s0 + (C[0] - 1) * V.s1;
-        if (typeof rows === 'number') return new View(V.buf, off, C[1] - C[0] + 1, V.s1, 1, 1, false, false, -Infinity, Infinity, `${name}[${rows}, :]`);
-        if (typeof cols === 'number') return new View(V.buf, off, R[1] - R[0] + 1, V.s0, 1, 1, false, false, -Infinity, Infinity, `${name}[:, ${cols}]`);
-        return new View(V.buf, off, R[1] - R[0] + 1, V.s0, C[1] - C[0] + 1, V.s1, true, false, -Infinity, Infinity, `${name}[sub]`);
+        const off = R[0] * V.s0 + C[0] * V.s1;
+        if (typeof rows === 'number') return new View(V.buf, off, C[1] - C[0], V.s1, 1, 1, false, false, -Infinity, Infinity, `${name}[${rows}, :]`);
+        if (typeof cols === 'number') return new View(V.buf, off, R[1] - R[0], V.s0, 1, 1, false, false, -Infinity, Infinity, `${name}[:, ${cols}]`);
+        return new View(V.buf, off, R[1] - R[0], V.s0, C[1] - C[0], V.s1, true, false, -Infinity, Infinity, `${name}[sub]`);
       },
       /**
        * Call a routine (yield* ctx.call(name, bindings)). bindings map a param
@@ -618,19 +670,20 @@ export class DeckRun {
     return { ...base, ...c };
   }
   /**
-   * The check as it would come out if the routine stopped now, for a paused run: memory plus
-   * every `out` scalar the outermost routine has assigned so far (an `out` scalar reaches
-   * memory only when the routine returns). Returns { waiting: [names] } instead of a verdict
-   * while a memory scalar the routine must set has no value yet. An `out` parameter is matched
-   * to the memory scalar of the same name.
+   * The check as it would come out if the routine stopped now, for a paused run (API §6.9): a
+   * result of the outermost routine does not exist until it returns, so each result is taken
+   * from the routine's variable of the same name when it has a value; otherwise the result is
+   * waiting (whatever memory holds is not the routine's answer). Returns { waiting: [names] }
+   * instead of a verdict while a memory scalar the check needs has no value.
    */
   checkLive() {
     if (this.finished || !this.vm.stack.length) return this.checkNow();
     const snap = this.snapshot();
-    for (const s of this.vm.frameInfo(0).scalars) {
-      if (!this.scalarNames.includes(s.name)) continue;
-      if ((s.role === 'out' || s.role === 'inout') && s.type !== null) snap[s.name] = s.value;
-      else if (s.role === 'out') snap[s.name] = undefined;          // not assigned yet: whatever memory holds is not the routine's answer
+    const fr = this.vm.frameInfo(0);
+    for (const o of this.vm.stack[0].outs || []) {
+      if (o.ref.frame !== this.root || !this.scalarNames.includes(o.ref.name)) continue;
+      const v = fr.scalars.find((x) => x.name === o.name && x.type !== null);
+      snap[o.ref.name] = v ? v.value : undefined;
     }
     const waiting = this.scalarNames.filter((n) => snap[n] === undefined);
     if (waiting.length) return { waiting };
