@@ -619,8 +619,8 @@ compile error ("the def line is given above; write only the body").
   10⁹ is a compile error ("write 2000000000.0 to make it a real").
 - **real**: a p-digit decimal with a float64 shadow (DESIGN §7.2). A real literal has a `.` or an
   exponent (`0.5`, `2.`, `.5`, `1e-3`, `1.5E+4`). It is rounded from its decimal text to the
-  precision of the statement it is in (p digits; 2p digits in a statement that assigns to `acc`,
-  §6.11), and its shadow is that rounded value. A literal out of range is a compile error.
+  precision it is evaluated at (p digits; 2p digits in the value part of a statement that assigns
+  to `acc`, §6.11), and its shadow is that rounded value. A literal out of range is a compile error.
   Underscores in numbers, hex, and `j` suffixes are compile errors.
 - **Truth values** come only from comparisons and `and`/`or`/`not`, and may be used only as the
   condition of `if`, `elif` and `while`. They cannot be stored or used in arithmetic. `True`,
@@ -663,8 +663,8 @@ There are no strings, lists, tuples as values, dicts, sets, classes or objects.
 | `A[i, a:b]`, `A[i, :]` (and omitted bounds) | part of row i | anywhere a vector is |
 | `A[a:b, j]`, `A[:, j]` | part of column j | anywhere a vector is |
 | `A[a:b, c:d]`, `A[:, c:d]`, `A[a:b, :]`, `A[:, :]` | a sub-matrix, a strided view | only as a call argument to a matrix parameter |
-| `v` (bare vector name) | all of v | anywhere a vector is |
-| `A` (bare matrix name) | all of A | only as a call argument |
+| `v` (bare vector name) | all of v | anywhere a vector is, except as a swap target (write `v[:]`) |
+| `A` (bare matrix name) | all of A | only as a call argument, and in `len(A)` |
 
 - **Half-open**: `v[a:b]` is entries a, a+1, …, b−1 and has b − a entries when b > a.
 - **Bounds**, checked on every axis whenever the slice is evaluated, empty or not: each written
@@ -676,9 +676,10 @@ There are no strings, lists, tuples as values, dicts, sets, classes or objects.
 - A slice step (`v[a:b:c]`, `v[::-1]`) is a compile error.
 - A slice is a view of the array: storing into it stores into the array, and passing it to a
   routine passes that part of the array by reference, strides and all.
-- A slice or bare array name is a vector operand: in vector expressions, `dot`, `len`, slice
-  assignment and swaps, and as a call argument. A matrix operand (bare name or sub-matrix) is
-  only a call argument (and the argument of `len`).
+- A slice or bare vector name is a vector operand: in vector expressions, `dot`, `len`, slice
+  assignment and swaps (a swap names slices, §6.8), and as a call argument. A matrix operand
+  (bare name or sub-matrix) is only a call argument; a bare matrix name may also be the argument
+  of `len`.
 
 ### 6.6 Expressions
 
@@ -709,8 +710,9 @@ Operators, lowest precedence first:
 - **Vector expressions** (vector unit): `u + v` and `u - v` (equal lengths, else fault `shape`),
   `s * v`, `v * s`, `v / s`, `-v`, with `s` a scalar. Each element costs what the scalar
   operation costs. `u * v` and `u / v` are compile errors ("there is no element-by-element
-  product; for the sum of products use dot(u, v)"); so are `v + s` and `s - v` ("add a number to
-  every entry with a loop, or v[:] += s"). A matrix never appears in arithmetic.
+  product; for the sum of products use dot(u, v)"); so are `v + s`, `s + v`, `v - s` and `s - v`
+  ("write a loop over the entries, like w[i] = v[i] + s", adding "or v[:] += s to change v
+  itself" where the vector comes first). A matrix never appears in arithmetic.
 - Not in the language (compile errors that say what to write): `**` and `^` ("multiply:
   x * x"), `@` ("no matrix product operator: write the loop"), bitwise operators, conditional
   expressions (`a if c else b`), `lambda`, attribute access (`x.shape`, `np.dot`, `math.sqrt`).
@@ -724,7 +726,7 @@ Operators, lowest precedence first:
 | `abs(x)` | same type as x | free |
 | `sign(x)` | int: 1 if x ≥ 0, −1 if x < 0. **`sign(0) == 1`** (NumPy's `sign(0)` is 0). Machine-only, no shadow | free |
 | `min(a, b)`, `max(a, b)` | exactly two scalar arguments; an int if both are ints | ints free, else 1 |
-| `len(a)` | int, a shape query (reads no entry, takes no step): the length of a vector operand (§6.5); the number of rows of a bare matrix name. Slice bounds inside are checked as in §6.5 | free |
+| `len(a)` | int: the number of entries of a bare vector name or a vector slice (`v[a:b]`, `A[i, a:b]`, `A[a:b, j]`, omitted bounds allowed), or the number of rows of a bare matrix name. Nothing else: not a sub-matrix, a vector expression or a number (compile error). The slice's bounds and row or column index are evaluated as anywhere else (their reads, cycles and faults count); the query itself reads no entry, costs nothing and takes no step. Needs the vector unit only for a slice argument | free |
 | `dot(u, v)` | vector unit; real; u, v vector operands of equal length (else fault `shape`). For n = 0 the real 0 at no cost; otherwise n products and n − 1 additions, accumulated left to right (`u[0]v[0] + u[1]v[1]`, then `+ u[2]v[2]`, …), each rounded; int entries are converted to reals first | 2n − 1 (0 for n = 0); n steps |
 
 - Built-ins are used only inside expressions. A job may disable any of them (`job.disabled`);
@@ -766,9 +768,10 @@ A fault at any point before the stores leaves memory unchanged.
 - Right sides: a variable, an element or `acc` takes a scalar. A slice takes a vector of the same
   length or a scalar (every entry gets it: `x[:] = 0`, `x[a:b] += 1.0`).
 - Augmented assignment `t op= e` computes `t op e` once with the target's address evaluated once
-  (so `v[k] += e` reads and writes the same cell), the same arithmetic, cost and rounding as
-  `t = t op e` where the address has no side effects. On a variable it needs the variable to have
-  a value (fault `unassigned`). On a bare vector name it works in place, as in NumPy: `v /= s`,
+  (so `v[k] += e` reads and writes the same cell): the same arithmetic, cost and rounding as
+  `t = t op e` apart from the cycles of evaluating the address a second time. On a variable it
+  needs the variable to have a value (fault `unassigned`, checked before the right side is
+  evaluated). On a bare vector name it works in place, as in NumPy: `v /= s`,
   `x += y`, `x -= t * y` (vector unit). On a bare matrix name it is a compile error.
 - A bare array name with `=` is a compile error: "x is an array: to store into every entry write
   x[:] = …" (vector unit) or "store its entries one at a time, as in x[i] = …" (otherwise); for a
@@ -786,7 +789,9 @@ written (spacing aside): `a, b = b, a`, `x[i], x[k] = x[k], x[i]`,
 `A[k, :], A[q, :] = A[q, :], A[k, :]`. Order of work: the left target's address, then the right
 target's; then both values are read (slices copied in full); then the left target is stored, then
 the right. Both targets are scalars (variables or elements) or both are vector operands of equal
-length (else fault `shape`); `acc` cannot be swapped. A swap costs nothing.
+length (else fault `shape`); `acc` cannot be swapped. Vectors are swapped by naming slices:
+`x[:], y[:] = y[:], x[:]` exchanges the contents; `x, y = y, x` with x, y arrays is a compile error
+saying so (in Python it would only exchange the names). A swap costs nothing.
 
 Two deliberate differences from Python, both stated in the manual:
 - Slices swap by value. In NumPy `A[0, :], A[1, :] = A[1, :], A[0, :]` leaves both rows equal to
@@ -872,19 +877,25 @@ c, s = turn(x, y, k)        # two results, in the order of the signature line
   the end (or by an early `return`) to one that ends with `return s` (and has `return s` where it
   had `return`) changes neither steps nor SIZE.
 - **Natives** are called the same way. A native's result handles (`io.args[name].set(…)`) stage
-  the value; the caller's targets are assigned only when `run` finishes without a fault. A native
-  that finishes without setting every result is the fault `native` ("… did not give a value for
-  s"), a job authoring bug.
+  the value; the caller's targets are assigned only after `run` has returned, every result has a
+  value, and the native's cost has been charged and the cycle and step caps checked. A native that
+  finishes without setting every result is the fault `native` ("… did not give a value for s"), a
+  job authoring bug. Only results are staged: what `run` wrote into arrays stays written whatever
+  happens after.
 - No recursion (compile error over the whole call graph; fault `call-depth` as a backstop); at
   most 32 nested calls.
 
 The driver (`ctx.call`, §2.5) is unchanged: results are stored in the memory scalars bound to the
 `out` parameters (by default those of the same name), under the same rules.
 
-**While a routine runs** its results do not exist yet. For display only, the console shows a
-result as the outermost routine's variable of the same name if it has one (so `s` accumulating in
-TOTAL shows as the live `s`), and `checkLive()` (§3.3) uses that variable for the live acceptance
-figure, or reports the result as waiting. The value that counts is always the one returned.
+**While a routine runs** its results do not exist yet. What the console and `checkLive()` (§3.3)
+show for one is a **provisional preview**, labelled as such: the outermost routine's variable that
+its final return names in that result's position (`return t` previews the result from `t`), while
+that variable has a value. If the routine has no final return, or the final return gives `acc` in
+that position, the result is shown as waiting. The preview reaches the memory scalar the result is
+bound to (`bindings`), and it belongs to the call that is running: a driver's later call starts
+with its results waiting again. A deck run gives these as
+`previews(): { memoryName: value | undefined }`. The value that counts is always the one returned.
 
 ### 6.10 Dimensions and the signature line
 
@@ -915,11 +926,14 @@ shows above the editor, also for read-only library tabs (where `job` is the owni
 
 ### 6.11 The accumulator (feature `acc`)
 
-`acc` is a register with 2p digits, one per routine activation, starting at 0. A statement that
-assigns to `acc` (`acc = …`, `acc += …`) is evaluated at 2p digits: its real literals are rounded
-from their text to 2p digits, ints met in real arithmetic are converted at 2p, products of p-digit
-numbers are therefore exact, and `acc` itself is read unrounded; int-only subexpressions stay
-ints. Reading `acc` in any other statement rounds it to p digits (free; tape entry `round`).
+`acc` is a register with 2p digits, one per routine activation, starting at 0. The value of a
+statement that assigns to `acc` (`acc = …`, `acc += …`) is evaluated at 2p digits: its real
+literals are rounded from their text to 2p digits, ints met in real arithmetic are converted at
+2p, products of p-digit numbers are therefore exact, and `acc` itself is read unrounded; int-only
+subexpressions stay ints. **Addresses are not widened**: an index or slice bound inside such a
+statement (`acc += A[i, k + sign(t - 1.0)] * x[k]`) is evaluated at p digits like anywhere else,
+`acc` read there rounded to p. Reading `acc` in any other statement rounds it to p digits (free;
+tape entry `round`).
 `acc` cannot be swapped, be a loop variable or receive a call's result; it may be passed to an
 `in` scalar parameter and returned (`return acc`), both rounded to p.
 
@@ -930,7 +944,7 @@ as the old ones were:
 
 - Cycles: real `+ − ×` 1; real comparison (including int with real) 1; real `max`/`min` 1; real
   `/` 4; `sqrt` 8; `dot` of length n 2n − 1 (0 when n = 0). Free: everything on ints
-  (`+ - * // %`, comparisons, `min`/`max`), int↔real conversion, `abs`, unary minus, `sign`,
+  (`+ - * // %`, comparisons, `min`/`max`), converting an int to a real, `abs`, unary minus, `sign`,
   `len`, assignment, swap, indexing, slicing, control flow, calls and returns. Natives cost their
   stated cost. Vector expressions cost per element what the scalar loop would.
 - Steps: one per executed statement (each `if`/`elif` condition evaluated, each loop test
@@ -939,6 +953,21 @@ as the old ones were:
   plus one per driver `ctx.call`. `pass` and the final return take none.
 - **SIZE** counts statements as in §6.8: not counted are `else:` lines, comments, `pass` and the
   final return (§6.9).
+- **When faults fall.** These orders are the old machine's and are kept exactly, since a run that
+  faults reports the cycles and steps spent up to the fault:
+  - cycles are charged by each primitive operation as it succeeds (the one that faults charges
+    nothing); the cycle and step caps are checked between statements and after each native;
+  - a statement's step is charged before it executes;
+  - `dot(u, v)` evaluates both operands, checks their lengths, then charges its n element steps,
+    then multiplies and adds left to right (a fault in the second product still leaves all n steps
+    charged);
+  - an augmented assignment to a variable reads the variable (fault `unassigned`) before
+    evaluating the right side; to an element, it evaluates the address, then the right side, then
+    reads the old value; to a slice or bare vector, it evaluates the target's view, then the right
+    side, then compares lengths, then reads the old entries;
+  - a slice store checks the target is writable and that every destination entry exists (masks)
+    before storing any, then stores from the first entry to the last, then charges one step per
+    entry.
 
 ### 6.13 The immediate line
 
@@ -952,9 +981,10 @@ expression").
 ### 6.14 Differences from Python, in one place
 
 Python habits that the machine treats differently, or rejects. The manual repeats this table.
-Every rejection is a compile error whose message says what to write instead.
+Every rejection says what to write instead; all are compile errors except negative indices and
+`//`/`%` on reals, which fault when they execute.
 
-**Works differently (no error):**
+**Works differently (runs, with a different result):**
 
 | Python / NumPy | the order code |
 |---|---|
@@ -972,7 +1002,9 @@ Every rejection is a compile error whose message says what to write instead.
 
 | written | message says |
 |---|---|
-| `x[-1]`, `x[:-1]` (when run) | fault `index`: a negative index does not count from the end; the last entry is `x[len(x) - 1]` |
+| `x[-1]` (when run) | fault `index`: a negative index does not count from the end; the last entry is `x[len(x) - 1]` |
+| `x[:-1]` (when run) | fault `index`: all but the last entry is `x[:len(x) - 1]` |
+| `x, y = y, x` (arrays) | `x[:], y[:] = y[:], x[:]` exchanges the contents |
 | `x ** 2`, `x ^ 2`, `pow(x, 2)` | multiply: `x * x` |
 | `[0] * n`, `[1, 2]`, `np.zeros(n)`, `np.array(…)` | arrays cannot be created; use the def line's arrays (scratch included) |
 | `A[i][j]` | write `A[i, j]` |
@@ -991,7 +1023,7 @@ Every rejection is a compile error whose message says what to write instead.
 | `div(a, b)`, `mod(a, b)` | write `a // b`, `a % b` |
 | `int(x)`, `float(k)`, `round(x)` | ints become reals by themselves when mixed with a real; a real never becomes an int |
 | `sum(v)`, `max(v)`, `min(a, b, c)` | write the loop; `max(a, b)` takes two numbers |
-| `v + 1` (vector plus number) | `v[:] += 1` or a loop |
+| `w[:] = v + 1` (vector plus number) | a loop: `w[i] = v[i] + 1`; or `v[:] += 1` to change v itself |
 | `print(…)` | memory shows every variable and array as the program runs |
 | `def …`, `class`, `import`, `from`, `lambda`, `global`, `try`, `with`, `assert`, `del`, `yield`, `raise`, `is` | not in the order code (each named) |
 | `x.shape`, `np.dot(…)`, `math.sqrt(…)` | no modules or attributes: `sqrt` and `dot` are built in; sizes are `n`, `len(x)` |
@@ -1005,8 +1037,7 @@ Every rejection is a compile error whose message says what to write instead.
 
 ### 6.15 From the old order code
 
-For authors converting sources. The game converts nothing: old saved programs are kept as
-comments and their library pins are set aside (`src/ui/save-format.js`).
+For authors converting sources:
 
 | old | new |
 |---|---|
@@ -1014,7 +1045,7 @@ comments and their library pins are set aside (`src/ui/save-format.js`).
 | `for i = n downto 1` | `for i in range(n - 1, -1, -1):` |
 | `for j = i+1 to n` | `for j in range(i + 1, n):` (with i already 0-based) |
 | `while c` / `if c` / `else if c` / `else` | `while c:` / `if c:` / `elif c:` / `else:` |
-| `swap a, b` | `a, b = b, a` |
+| `swap a, b` | `a, b = b, a` (`a[:], b[:] = b[:], a[:]` for whole vectors) |
 | `div(a, b)`, `mod(a, b)` | `a // b`, `a % b` |
 | `v[a:b]` (inclusive, 1-based) | `v[a-1:b]` (half-open, 0-based) |
 | `v = expr` (whole vector) | `v[:] = expr` |
@@ -1030,8 +1061,45 @@ Only **addresses** shift. A loop variable used as a number keeps its old value: 
 `for it = 1 to 400`) keeps its old range: `for it in range(1, 401):` with `if it % 4 == 0:`. Keep
 the old statements (a converted routine should have the same statements, so the same steps and
 SIZE): `c = 1`, `s = 0`, `return` becomes `c = 1`, `s = 0`, `return c, s`, not `return 1, 0`.
-`test/migration-baseline.test.js` compares every converted solution and Bureau source deck by deck
-with the figures of the old code (`test/fixtures/order-code-baseline.json`).
+
+**What is preserved, and the exceptions.** The machine did not change, so a faithful conversion of
+a program gives the same cycles, steps, acceptance, ERROR and fault kind on every deck, and leaves
+the same real values and shadows in memory. `test/migration-baseline.test.js` holds every listed
+solution and Bureau source to that, deck by deck (decks by position, since their names may now
+read `x[0]`), against figures frozen on the old code: `test/fixtures/order-code-baseline.json`
+(`scripts/baseline.mjs`) and `test/fixtures/order-code-state.json`
+(`scripts/baseline-state.mjs`, fingerprints of the real inputs and of the real memory and scalars
+left behind; int arrays are left out because index data moved to 0-based). Old programs in
+general can behave differently in these ways, all deliberate:
+
+- a slice with a bound out of range now faults even when it would be empty (old `x[9:3]` on three
+  entries was empty; `x[8:3]` faults);
+- a routine's results reach the caller together, at `return`, after all are checked: a fault part
+  way through no longer leaves some results assigned; a native's results likewise, after its cost
+  and the caps; a native that sets no value for a result faults `native`;
+- a routine with results that ends without `return` faults `unassigned`, where it used to leave
+  its unset `out` scalars as they were;
+- negative indices fault as before, with a message about counting from the end.
+
+**Saves** (`src/ui/save-format.js`, save version 3). The game converts no player program. When a
+version 1 or 2 save is loaded or imported:
+
+- every non-empty routine text in every slot becomes a comment block: one notice line ("# Written
+  in the old order code, which counted from 1. Kept as comments; write the routine below.") and
+  the old lines, each behind `# `, then an empty line. The routine body is otherwise empty, so it
+  does not compile until rewritten. Comment lines never count as typed code (tutorial steps,
+  "has the player written anything");
+- each slot's recorded result and the job's accepted figures are kept and marked `oldCode: true`;
+  the UI shows them as figures of the old code. A job accepted before stays accepted (`solved`),
+  so no chapter locks again;
+- the player's library pins move out of `library` into `archivedLibrary`, which nothing resolves:
+  every library routine is the Bureau's again (version 0) until the player pins anew. A new pin
+  takes a version above the archived one, so no old record of library versions can look current;
+  accepted figures that used old pins are therefore stale as well as old;
+- `view.checked` (the hash of the checked program on screen) is cleared;
+- the migration is idempotent (a version 3 save passes through unchanged) and the save is written
+  under a new storage key (`machine-epsilon.save.v3`), so an old tab still open on version 2 code
+  cannot overwrite it; the version 2 key is read once for migration and never written.
 
 ### 6.16 Index conventions outside the order code
 

@@ -6,7 +6,7 @@
 
 import * as fp from './fp.js';
 import { Real, MachineFault } from './fp.js';
-import { parse, analyze, parseShapeEntry, countStatements, LangError, INT_LIMIT, routineResults } from './lang.js';
+import { parse, analyze, parseShapeEntry, countStatements, finalReturn, LangError, INT_LIMIT, routineResults } from './lang.js';
 
 export { MachineFault };
 
@@ -489,15 +489,16 @@ export class VM {
     const cost = typeof native.cost === 'function' ? native.cost(io) : (native.cost || 0);
     native.run(io);
     for (const n of outNames) if (!staged.has(n)) fault('native', `native ${name} did not give a value for ${n}`);
+    this.cycles += cost;
+    // caps apply here too, so natives called directly by a driver are bounded; results are
+    // published only after them (API §6.9). Array writes made by run are not undone by a fault.
+    if (this.cycles > this.cycleCap) fault('cycle-cap', CYCLE_CAP(this.cycleCap));
+    if (this.steps > this.stepCap) fault('step-cap', STEP_CAP(this.stepCap));
     for (const n of outNames) {
       const { ref, value } = staged.get(n);
       ref.frame.vars[ref.slot] = value;
       if (this.tracing) this.noteVar(ref.frame, ref.name);
     }
-    this.cycles += cost;
-    // caps apply here too, so natives called directly by a driver are bounded
-    if (this.cycles > this.cycleCap) fault('cycle-cap', CYCLE_CAP(this.cycleCap));
-    if (this.steps > this.stepCap) fault('step-cap', STEP_CAP(this.stepCap));
     return null;
   }
 
@@ -857,6 +858,9 @@ function compileRoutine(vm, info) {
   }
   for (const d of info.analysis.dims) { r.dimSlot.set(d, r.nSlots); r.varSlot.set(d, r.nSlots++); r.roles.set(d, 'dim'); r.dimNames.add(d); }
   for (const l of info.analysis.locals) if (!r.varSlot.has(l)) r.varSlot.set(l, r.nSlots++);
+  // the provisional preview of each result (API §6.9): the variable the final return names
+  const fin = finalReturn(info.ast);
+  r.preview = fin && fin.values.length ? fin.values.map((v) => (v.type === 'name' ? v.name : null)) : null;
   const c = new Compiler(vm, r, null);
   const ops = [];
   c.block(info.ast, ops, null);

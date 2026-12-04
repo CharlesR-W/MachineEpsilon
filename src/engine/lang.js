@@ -792,7 +792,7 @@ export function analyze(body, env) {
         else {
           sh = 'v';
           if (node.op === '+' || node.op === '-') {
-            if (l !== r) E(`cannot ${node.op === '+' ? 'add' : 'subtract'} a vector and a number: to change every entry by the same amount, write v[:] ${node.op}= s`, node);
+            if (l !== r) E(`cannot ${node.op === '+' ? 'add' : 'subtract'} a vector and a number: write a loop over the entries, like w[i] = ${l === 'v' ? `v[i] ${node.op} s` : `s ${node.op} v[i]`}${l === 'v' ? ` (or v[:] ${node.op}= s to change v itself)` : ''}`, node);
           } else if (node.op === '*') {
             if (l === 'v' && r === 'v') E(`there is no element-by-element product of vectors; for the sum of products use dot(u, v)`, node);
           } else if (node.op === '/') {
@@ -899,7 +899,7 @@ export function analyze(body, env) {
         if (t === 'm') { expr(s.expr, true); break; }
         const r = expr(s.expr, true);
         if (r === 'b') E(`a comparison cannot be stored; use it directly in an if, elif or while`, s.expr);
-        else if (r === 'm') E(`a matrix cannot be assigned`, s.expr);
+        else if (r === 'm') E(s.expr.type === 'index' ? `a sub-matrix like ${s.expr.name}[a:b, c:d] can only be passed to a routine; copy entries one at a time, or one row at a time with slices` : `a matrix cannot be assigned; copy its entries one at a time`, s.expr);
         else if (t === 's' && r === 'v') {
           if (s.target.type === 'name' && (s.expr.type === 'name' || s.expr.type === 'index')) E(`a variable holds one number, not an array; to copy into another array write z[:] = ${s.expr.type === 'name' ? s.expr.name : `${s.expr.name}[…]`}`, s.expr);
           else E(`a vector cannot be stored in a single number${vectorUnit && !disabled.has('dot') ? '; for the sum of products use dot(u, v)' : ''}`, s.expr);
@@ -927,6 +927,10 @@ export function analyze(body, env) {
         const a = target(s.a, 'swap'), b = target(s.b, 'swap');
         if (a === 'acc' || b === 'acc') E(`'acc' cannot be swapped`, s);
         else if (a !== b) E(`cannot swap a ${a === 'v' ? 'vector' : 'number'} with a ${b === 'v' ? 'vector' : 'number'}`, s);
+        else if (a === 'v' && (s.a.type === 'name' || s.b.type === 'name')) {
+          const sl = (t) => (t.type === 'name' ? `${t.name}[:]` : tokensTextOf(t));
+          E(`to exchange the contents of two vectors write ${sl(s.a)}, ${sl(s.b)} = ${sl(s.b)}, ${sl(s.a)} (in Python, swapping bare names would only swap the names)`, s);
+        }
         if (a === 'v' || b === 'v') s.vector = true;
         break;
       }

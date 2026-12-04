@@ -671,23 +671,38 @@ export class DeckRun {
   }
   /**
    * The check as it would come out if the routine stopped now, for a paused run (API §6.9): a
-   * result of the outermost routine does not exist until it returns, so each result is taken
-   * from the routine's variable of the same name when it has a value; otherwise the result is
-   * waiting (whatever memory holds is not the routine's answer). Returns { waiting: [names] }
-   * instead of a verdict while a memory scalar the check needs has no value.
+   * result of the outermost routine does not exist until it returns. Its provisional preview is
+   * the variable that the routine's final return names in that position (`return t` previews the
+   * result from t), when that variable has a value; otherwise the result is waiting (whatever
+   * memory holds is not the routine's answer). Returns { waiting: [names] } instead of a verdict
+   * while a memory scalar the check needs has no value.
    */
   checkLive() {
     if (this.finished || !this.vm.stack.length) return this.checkNow();
     const snap = this.snapshot();
-    const fr = this.vm.frameInfo(0);
-    for (const o of this.vm.stack[0].outs || []) {
-      if (o.ref.frame !== this.root || !this.scalarNames.includes(o.ref.name)) continue;
-      const v = fr.scalars.find((x) => x.name === o.name && x.type !== null);
-      snap[o.ref.name] = v ? v.value : undefined;
-    }
+    for (const [mem, v] of Object.entries(this.previews())) snap[mem] = v;
     const waiting = this.scalarNames.filter((n) => snap[n] === undefined);
     if (waiting.length) return { waiting };
     return this.checkNow(snap);
+  }
+  /**
+   * Provisional values of the outermost routine's results while it runs, by the memory scalar
+   * each is bound to: { memoryName: value | undefined } (undefined: waiting). Empty when no
+   * routine is running. Display only: the value that counts is the one returned.
+   */
+  previews() {
+    const out = {};
+    const f = this.vm.stack[0];
+    if (!f || !f.outs) return out;
+    const fr = this.vm.frameInfo(0);
+    const names = f.routine.preview || [];
+    f.outs.forEach((o, k) => {
+      if (o.ref.frame !== this.root || !this.scalarNames.includes(o.ref.name)) return;
+      const local = names[k];
+      const v = local ? fr.scalars.find((x) => x.name === local && x.type !== null) : null;
+      out[o.ref.name] = v ? v.value : undefined;
+    });
+    return out;
   }
   /** Run the job's check on the current memory (works while paused). `snap` replaces the snapshot. */
   checkNow(snap = null) {
