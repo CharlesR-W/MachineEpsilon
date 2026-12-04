@@ -49,7 +49,8 @@ either way along it. We describe a mirror by a vector <code>v</code> at right an
 it sends any ray y to</p>
 <p class="formula">H y = y &minus; &beta; v (v&middot;y),&nbsp;&nbsp; with &beta;&middot;(v&middot;v) = 2.</p>
 <p>Several of this season's rays arrive almost along the axis already.</p>`,
-    given: `<code>x</code>, a column of <code>n</code> figures, not all zero.`,
+    given: `<code>x</code>, a column of <code>n</code> figures (2 &le; n &le; 8), not all zero; each
+figure is zero or between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size.`,
     ret: `<code>v</code> (not zero), <code>beta</code> and <code>alpha</code> with
 H x = (alpha, 0, &hellip;, 0).`,
     accept: `|&beta;&middot;(v&middot;v)/2 &minus; 1| &le; ${MIRROR_TOL} and
@@ -59,17 +60,17 @@ returned.`,
     note: `Filed in the library as <code>mirror(x, v, alpha, beta)</code>.`,
   }),
   hints: [
-    `<p>Step through <em>nearly along the axis</em> with the drift display on. Which figure of
-<code>v</code> decides how far the mirror is tilted off square, and what did the machine leave
-there?</p>`,
-    `<p>A mirror that sends x onto the axis keeps its length, so alpha is |x| or &minus;|x|, and
-v must point along x &minus; (alpha, 0, &hellip;, 0). That gives two mirrors, one for each sign.
-For one of them the first figure of v is the difference of two nearly equal numbers when x is
-nearly along the axis. Compare <em>nearly along, backwards</em>.</p>`,
-    `<p>Choose alpha with the sign opposite to x[1]: alpha = &minus;sign(x[1])&middot;|x|. Then
-v[1] = x[1] &minus; alpha adds two figures of the same sign and nothing cancels; the ray is sent
-to the far end of the axis instead of the near one. The other entries of v are those of x, and
-&beta; = 2/(v&middot;v). (Householder's choice, 1958.)</p>`,
+    `<p>Try <em>three, four</em> with pencil first. A mirror keeps lengths, so the ray can only
+leave along the axis as (5, 0) or as (&minus;5, 0). The card's formula says H x is x less some
+multiple of v; so v must point from x towards where it is sent, along x &minus; (5, 0) or along
+x &minus; (&minus;5, 0). Either gives a mirror.</p>`,
+    `<p>Now step through <em>nearly along the axis</em> with the drift display on and look at
+v[1]. Sending x to the near end of the axis makes v[1] = x[1] &minus; |x|: the difference of two
+nearly equal numbers, the SMALL DIFFERENCE trouble again. And v[1] is the figure that sets how far
+the mirror is tilted. Compare <em>nearly along, backwards</em>.</p>`,
+    `<p>Send x to the far end: alpha = &minus;sign(x[1])&middot;|x|. Then v[1] = x[1] &minus; alpha
+adds two figures of the same sign and nothing cancels, even when x lies exactly on the axis. The
+other entries of v are those of x, and &beta; = 2/(v&middot;v). (Householder's choice, 1958.)</p>`,
   ],
   precision: P, features: ['vector', 'acc'], library: [], dims: ['n'],
   routines: [{ name: 'mirror', params: [vector('x', 'in'), vector('v', 'out'), scalar('alpha', 'out'), scalar('beta', 'out')], starter: '' }],
@@ -80,6 +81,7 @@ to the far end of the axis instead of the near one. The other entries of v are t
       { name: 'nearly along the axis', dims: { n: 3 }, inputs: { x: [2, 0.003, 0.004] } },
       { name: 'nearly along, backwards', dims: { n: 3 }, inputs: { x: [-2, 0.003, 0.004] } },
       { name: 'on the axis', dims: { n: 4 }, inputs: { x: [5, 0, 0, 0] } },
+      { name: 'square to the axis', dims: { n: 3 }, inputs: { x: [0, 3, 4] } },
     ];
     for (let k = 1; k <= 4; k++) {
       const n = rng.int(2, 6);
@@ -88,14 +90,14 @@ to the far end of the axis instead of the near one. The other entries of v are t
     for (let k = 1; k <= 3; k++) {
       const n = rng.int(2, 6);
       const big = r6(rng.choice([-1, 1]) * rng.uniform(1, 10));
-      const x = [big, ...Array.from({ length: n - 1 }, () => r6(big * rng.uniform(-3e-3, 3e-3)))];
+      const x = [big, ...Array.from({ length: n - 1 }, () => r6(big * rng.choice([-1, 1]) * rng.uniform(1e-3, 3e-3)))];
       decks.push({ name: `low sun ${k}`, dims: { n }, inputs: { x } });
     }
     return decks;
   },
   check: mirrorCheck,
   limits: { cyclesPerTest: 1e3 },
-  par: { cycles: 324, size: 5, error: 0.14 },
+  par: { cycles: 348, size: 5, error: 0.201 },
   solutions: {
     intended: { sources: { mirror: SRC.mirror }, expect: 'pass' },
     naive: {
@@ -105,6 +107,10 @@ to the far end of the axis instead of the near one. The other entries of v are t
     'always the far end the other way': {
       sources: { mirror: `s = sqrt(dot(x, x))\nalpha = -s\nv[1:n] = x[1:n]\nv[1] = x[1] + s\nbeta = 2 / dot(v, v)\n` },
       expect: 'fail', failsOn: 'nearly along, backwards',
+    },
+    'sign by division': {
+      sources: { mirror: SRC.mirror.replace('-sign(x[1]) * s', '-(x[1] / abs(x[1])) * s') },
+      expect: 'fail', failsOn: 'square to the axis',
     },
     'naive at double length': {
       // the cancelling subtraction done in the 12-digit accumulator: sound, but still no mirror on the axis

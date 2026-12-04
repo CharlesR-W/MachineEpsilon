@@ -33,14 +33,48 @@ function randUpper(rng, n) {
   return U;
 }
 
-/** Strictly diagonally dominant, one-decimal entries. */
-function randDominant(rng, n) {
-  const A = Array.from({ length: n }, () => Array.from({ length: n }, () => Math.round(rng.uniform(-5, 5) * 10) / 10));
+/** Strictly diagonally dominant; one-decimal entries, or whole numbers. */
+function randDominant(rng, n, whole = false) {
+  const entry = () => (whole ? rng.int(-5, 5) : Math.round(rng.uniform(-5, 5) * 10) / 10);
+  const A = Array.from({ length: n }, () => Array.from({ length: n }, entry));
   for (let i = 0; i < n; i++) {
     const off = A[i].reduce((s, v, j) => (j === i ? s : s + Math.abs(v)), 0);
-    A[i][i] = r3((rng.next() < 0.5 ? -1 : 1) * (off + rng.uniform(1, 4)));
+    const d = whole ? off + rng.int(1, 4) : off + rng.uniform(1, 4);
+    A[i][i] = r3((rng.next() < 0.5 ? -1 : 1) * d) || 0;
   }
   return A;
+}
+
+/**
+ * A control for STANDING ORDER: solve that eliminates afresh for every right-hand side, keeping
+ * its working copy of A in scalar variables (unrolled for each n up to maxN). Only the cycle budget
+ * stops it.
+ */
+function unrolledResolve(maxN) {
+  const out = [];
+  for (let N = 1; N <= maxN; N++) {
+    const L = (t, d = 1) => out.push('  '.repeat(d) + t);
+    out.push(`if n == ${N}`);
+    for (let i = 1; i <= N; i++) { for (let j = 1; j <= N; j++) L(`a${i}${j} = A[${i},${j}]`); L(`c${i} = b[${i}]`); }
+    for (let k = 1; k < N; k++) {
+      for (let i = k + 1; i <= N; i++) {
+        L(`if abs(a${i}${k}) > abs(a${k}${k})`);
+        for (let j = k; j <= N; j++) L(`swap a${k}${j}, a${i}${j}`, 2);
+        L(`swap c${k}, c${i}`, 2);
+      }
+      for (let i = k + 1; i <= N; i++) {
+        L(`m = a${i}${k} / a${k}${k}`);
+        for (let j = k + 1; j <= N; j++) L(`a${i}${j} = a${i}${j} - m * a${k}${j}`);
+        L(`c${i} = c${i} - m * c${k}`);
+      }
+    }
+    for (let i = N; i >= 1; i--) {
+      L(`s = c${i}`);
+      for (let j = i + 1; j <= N; j++) L(`s = s - a${i}${j} * x[${j}]`);
+      L(`x[${i}] = s / a${i}${i}`);
+    }
+  }
+  return out.join('\n') + '\n';
 }
 
 /** General matrix with a modest condition number. */
@@ -183,9 +217,12 @@ export const triangle = {
     from: 'Bridge Office, Structures Section',
     body: `<p>Our clerks have already reduced this week's equations to the form below: the
 last equation has one unknown, the one above it two, and so on up. Nothing below the diagonal of
-<code>U</code> is written down at all. Please finish the job.</p>`,
+<code>U</code> is written down at all. Please finish the job.</p>
+<p>The answer sheet <code>x</code> is reused from job to job; whatever it holds on arrival is not
+ours.</p>`,
     given: `<code>U</code>, an upper triangular table of <code>n</code> rows (entries on and above
-the diagonal; the diagonal entries are not zero), and <code>b</code>, a column of <code>n</code> figures.`,
+the diagonal), and <code>b</code>, a column of <code>n</code> figures; n &le; 8, no figure larger
+than 100 in size and no diagonal entry smaller than 1.`,
     ret: `<code>x</code> with U&middot;x = b.`,
     accept: BALANCE.replace(/A\[/g, 'U['),
     note: `Filed in the library as <code>backsolve(U, b, x)</code>. It reads only the upper
@@ -202,6 +239,7 @@ it has only one unknown left. Work upwards.</p>`,
     const decks = [
       { name: 'two rows', dims: { n: 2 }, inputs: { U: [[2, 3], [0, 4]], b: [8, 8] } },
       { name: 'three rows', dims: { n: 3 }, inputs: { U: [[1, 2, 3], [0, 4, 5], [0, 0, 6]], b: [14, 23, 18] } },
+      { name: 'figures left on the sheet', dims: { n: 3 }, inputs: { U: [[2, 1, -1], [0, 3, 2], [0, 0, 4]], b: [1, 12, 12], x: [5, 5, 5] } },
       { name: 'one row', dims: { n: 1 }, inputs: { U: [[5]], b: [2] } },
     ];
     for (let k = 1; k <= 4; k++) {
@@ -212,7 +250,7 @@ it has only one unknown left. Work upwards.</p>`,
   },
   check(test, mem, info) { return verdict(rowError(upperOf(info.loaded.U), mem.x, info.loaded.b), TOL, LABEL); },
   limits: { cyclesPerTest: 1e4 },
-  par: { cycles: 236, size: 5, error: 0.06 },
+  par: { cycles: 254, size: 5, error: 0.06 },
   solutions: {
     intended: { sources: { backsolve: SRC.backsolve }, expect: 'pass' },
     'top down': {
@@ -222,6 +260,10 @@ it has only one unknown left. Work upwards.</p>`,
     'by columns': {
       sources: { backsolve: `for i = 1 to n\n  x[i] = b[i]\nfor j = n downto 1\n  x[j] = x[j] / U[j,j]\n  for i = 1 to j-1\n    x[i] = x[i] - U[i,j] * x[j]\n` },
       expect: 'pass',
+    },
+    'by columns, trusting a blank sheet': {
+      sources: { backsolve: `for j = n downto 1\n  x[j] = (b[j] - x[j]) / U[j,j]\n  for i = 1 to j-1\n    x[i] = x[i] + U[i,j] * x[j]\n` },
+      expect: 'fail', failsOn: 'figures left on the sheet',
     },
   },
 };
@@ -234,10 +276,11 @@ export const lower = {
     from: 'Bridge Office, Structures Section',
     body: `<p>A second batch, triangular the other way up. To save card space the clerks did not
 write the diagonal: every diagonal coefficient is exactly 1. The diagonal places of the table
-hold figures belonging to another calculation, which are not part of these equations.</p>`,
+hold figures belonging to another calculation, which are not part of these equations.</p>
+<p>As before, whatever the answer sheet <code>x</code> holds on arrival is not ours.</p>`,
     given: `<code>L</code>, a lower triangular table of <code>n</code> rows: the entries below
 the diagonal are coefficients; each diagonal coefficient is 1, whatever is written there.
-<code>b</code>, a column of <code>n</code> figures.`,
+<code>b</code>, a column of <code>n</code> figures. n &le; 8; no figure larger than 100 in size.`,
     ret: `<code>x</code> with L&middot;x = b, taking every diagonal coefficient as 1.`,
     accept: BALANCE.replace(/A\[/g, 'L['),
     note: `Filed in the library as <code>lowersolve(L, b, x)</code>. It reads only what is
@@ -254,6 +297,7 @@ diagonal: the coefficient there is 1, and the figure stored in that place is not
     const decks = [
       { name: 'two rows', dims: { n: 2 }, inputs: { L: [[0, 0], [3, 0]], b: [2, 7] } },
       { name: 'figures on the diagonal', dims: { n: 3 }, inputs: { L: [[4, 0, 0], [2, 5, 0], [1, 3, 6]], b: [1, 4, 10] } },
+      { name: 'figures left on the sheet', dims: { n: 3 }, inputs: { L: [[7, 0, 0], [1, 8, 0], [2, -1, 9]], b: [1, 3, 3], x: [4, 4, 4] } },
     ];
     for (let k = 1; k <= 4; k++) {
       const n = rng.int(3, 7);
@@ -265,7 +309,7 @@ diagonal: the coefficient there is 1, and the figure stored in that place is not
   },
   check(test, mem, info) { return verdict(rowError(unitLowerOf(info.loaded.L), mem.x, info.loaded.b), TOL, LABEL); },
   limits: { cyclesPerTest: 1e4 },
-  par: { cycles: 106, size: 5, error: 0.098 },
+  par: { cycles: 112, size: 5, error: 0.098 },
   solutions: {
     intended: { sources: { lowersolve: SRC.lowersolve }, expect: 'pass' },
     'divides by the diagonal': {
@@ -275,6 +319,10 @@ diagonal: the coefficient there is 1, and the figure stored in that place is not
     'by columns': {
       sources: { lowersolve: `for i = 1 to n\n  x[i] = b[i]\nfor j = 1 to n\n  for i = j+1 to n\n    x[i] = x[i] - L[i,j] * x[j]\n` },
       expect: 'pass',
+    },
+    'by columns, trusting a blank sheet': {
+      sources: { lowersolve: `for j = 1 to n\n  x[j] = b[j] - x[j]\n  for i = j+1 to n\n    x[i] = x[i] + L[i,j] * x[j]\n` },
+      expect: 'fail', failsOn: 'figures left on the sheet',
     },
   },
 };
@@ -290,7 +338,8 @@ appear in every equation. In each equation the coefficient of its own unknown is
 the others in that equation put together.</p>
 <p>You may write over <code>A</code> and <code>b</code>; we have copies.</p>`,
     given: `<code>A</code>, <code>n</code> by <code>n</code>, with |A[i,i]| greater than the sum
-of the other |A[i,j]| in row i; <code>b</code>, a column of <code>n</code> figures.`,
+of the other |A[i,j]| in row i; <code>b</code>, a column of <code>n</code> figures; n &le; 8, no
+figure larger than 100 in size.`,
     ret: `<code>x</code> with A&middot;x = b.`,
     accept: BALANCE,
     note: `Library available: <code>backsolve</code>.`,
@@ -320,7 +369,7 @@ whatever is left below the diagonal.</p>`,
   },
   check: solveCheck,
   limits: { cyclesPerTest: 2e4 },
-  par: { cycles: 568, size: 7, error: 0.067 },
+  par: { cycles: 568, size: 7, error: 0.099 },
   solutions: {
     intended: { sources: { eliminate: SRC.eliminate }, expect: 'pass' },
     'forgets b': {
@@ -343,8 +392,10 @@ export const zero = {
     body: `<p>Equations from the tabulating section. Not every unknown appears in every equation,
 and nothing is arranged for your convenience. The equations do have a solution, and only one.</p>
 <p>You may write over <code>A</code> and <code>b</code>.</p>`,
-    given: `<code>A</code>, <code>n</code> by <code>n</code>, not singular, small whole-number
-coefficients; <code>b</code>, a column of <code>n</code> figures.`,
+    given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 6), not singular, whole-number
+coefficients no larger than 30 in size; <code>b</code>, a column of <code>n</code> figures no
+larger than 100. The Office has checked these particular equations: no figure met in the course of
+the working is small without being exactly zero.`,
     ret: `<code>x</code> with A&middot;x = b.`,
     accept: BALANCE,
     note: `Library available: <code>backsolve</code>.`,
@@ -357,7 +408,9 @@ Nothing obliges you to eliminate with the equation that happens to be in row k.<
     `<p>When the coefficient in the k-th place is zero, find an equation further down with a
 nonzero coefficient in column k and exchange the two rows (with their b) before going on. The
 deck called <em>zero appears later</em> shows that this can be needed at any stage, not only at
-the start.</p>`,
+the start. Any nonzero coefficient avoids the fault. Whether every nonzero coefficient is a good
+one to eliminate with is another question, which the Census Office's figures are kind enough not
+to ask.</p>`,
   ],
   precision: P, features: [], library: ['backsolve'], dims: ['n'],
   routines: [{ name: 'zsolve', params: systemParams(), starter: '' }],
@@ -369,11 +422,11 @@ the start.</p>`,
     ];
     for (let k = 1; k <= 3; k++) {
       const n = rng.int(3, 6);
-      decks.push({ name: `census ${k}`, dims: { n }, inputs: { A: randZeroCorner(rng, n), b: randVec(rng, n, -9, 9).map(Math.round) } });
+      decks.push({ name: `census ${k}`, dims: { n }, inputs: { A: randZeroCorner(rng, n), b: randVec(rng, n, -9, 9).map((v) => Math.round(v) || 0) } });
     }
     for (let k = 1; k <= 2; k++) {
       const n = rng.int(3, 6);
-      decks.push({ name: `tidy ${k}`, dims: { n }, inputs: { A: randDominant(rng, n), b: randVec(rng, n) } });
+      decks.push({ name: `tidy ${k}`, dims: { n }, inputs: { A: randDominant(rng, n, true), b: randVec(rng, n) } });
     }
     return decks;
   },
@@ -404,8 +457,9 @@ export const smallPivot = {
     body: `<p>General equations, any coefficients at all, from several departments. They have
 a solution, and only one, and it does not depend delicately on the figures.</p>
 <p>You may write over <code>A</code> and <code>b</code>.</p>`,
-    given: `<code>A</code>, <code>n</code> by <code>n</code>, not singular and not nearly so;
-<code>b</code>, a column of <code>n</code> figures.`,
+    given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 8), not singular and not
+nearly so, its rows written to comparable scales; <code>b</code>, a column of <code>n</code>
+figures. Every figure is zero or between 10<sup>&minus;8</sup> and 10<sup>6</sup> in size.`,
     ret: `<code>x</code> with A&middot;x = b.`,
     accept: BALANCE,
     note: `Library available: <code>backsolve</code>.`,
@@ -419,8 +473,8 @@ equation swamps the one it is subtracted from: its own coefficients are rounded 
 answer then solves a different set of equations. Zero was the extreme case of a coefficient
 being too small to eliminate with.</p>`,
     `<p>At each stage, look down column k from row k and exchange so that the coefficient of
-largest size is in the k-th place. Then every multiplier is at most 1 in size and nothing gets
-swamped.</p>`,
+largest size is in the k-th place. Then every multiplier is at most 1 in size, and with
+equations written to comparable scales nothing gets swamped.</p>`,
   ],
   precision: P, features: [], library: ['backsolve'], dims: ['n'],
   routines: [{ name: 'gsolve', params: systemParams(), starter: '' }],
@@ -429,6 +483,7 @@ swamped.</p>`,
       { name: 'tiny corner', dims: { n: 2 }, inputs: { A: [[0.0001, 1], [1, 1]], b: [1, 2] } },
       { name: 'tiny on the way', dims: { n: 3 }, inputs: { A: [[1, 1, 1], [1, 1.01, 2], [1, 2, 3]], b: [-3, 9, 3] } },
       { name: 'tiny everywhere', dims: { n: 2 }, inputs: { A: [[1e-7, 0.001], [0.001, 0.001]], b: [0.001, 0.002] } },
+      { name: 'large everywhere', dims: { n: 2 }, inputs: { A: [[10, 100000], [100000, 100000]], b: [100000, 200000] } },
     ];
     for (let k = 1; k <= 5; k++) {
       const n = rng.int(3, 7);
@@ -438,13 +493,18 @@ swamped.</p>`,
   },
   check: solveCheck,
   limits: { cyclesPerTest: 3e4 },
-  par: { cycles: 1342, size: 15, error: 0.16 },
+  par: { cycles: 1361, size: 15, error: 0.16 },
   solutions: {
     intended: { sources: { gsolve: SRC.gsolve }, expect: 'pass' },
     naive: { sources: { gsolve: SRC.zsolve }, expect: 'fail', failsOn: 'tiny corner' },
     'exchange below a threshold': {
       sources: { gsolve: SRC.zsolve.replace('  while A[q,k] == 0\n', '  while abs(A[q,k]) < 0.01\n') },
       expect: 'fail', failsOn: 'tiny everywhere',
+    },
+    'exchange when below 2': {
+      sources: { gsolve: SRC.gsolve.replace('  q = k\n  for i = k+1 to n\n    if abs(A[i,k]) > abs(A[q,k])\n      q = i\n',
+        '  q = k\n  if abs(A[k,k]) < 2\n    for i = k+1 to n\n      if abs(A[i,k]) > abs(A[q,k])\n        q = i\n') },
+      expect: 'fail', failsOn: 'large everywhere',
     },
     'swaps whole rows': { sources: { gsolve: SRC.gsolve.replace('for j = k to n', 'for j = 1 to n') }, expect: 'pass' },
   },
@@ -453,6 +513,7 @@ swamped.</p>`,
 // ----------------------------------------------------------------------------- 1.6 STANDING ORDER
 
 const RHS = 8;
+const WEEK = 1800; // cycles per deck: factor once and solve RHS times
 
 export const standingOrder = {
   id: 'standing-order', chapter: 1, order: 6, title: 'STANDING ORDER',
@@ -464,11 +525,13 @@ of demands <code>b</code>, one after another, and we want the pressures <code>x<
 <p>Two routines. <code>factor</code> is run once, on <code>A</code>, and may leave in
 <code>A</code> and <code>p</code> whatever it likes. <code>solve</code> is then run ${RHS} times,
 once for each <code>b</code>; it may read <code>A</code> and <code>p</code> but not alter them,
-and it has one spare column, <code>w</code>. There is no other storage.</p>`,
-    given: `<code>A</code>, <code>n</code> by <code>n</code>, as for SMALL PIVOT; then ${RHS}
-columns <code>b</code> in turn.`,
+and it has one spare column, <code>w</code>. There are no other arrays.</p>
+<p>The Board pays for ${WEEK} cycles of machine time a week, ${RHS} solutions included.</p>`,
+    given: `<code>A</code>, <code>n</code> by <code>n</code> with n &le; 7, otherwise as for SMALL PIVOT; then ${RHS}
+columns <code>b</code> in turn. <code>p</code> is a column of <code>n</code> whole numbers, blank
+when <code>factor</code> starts, for <code>factor</code> to fill as it sees fit.`,
     ret: `for each <code>b</code>, <code>x</code> with A&middot;x = b (A as it was sent).`,
-    accept: `for every <code>b</code>, ${BALANCE}.`,
+    accept: `for every <code>b</code>, ${BALANCE}; and the week's work takes at most ${WEEK} cycles.`,
     note: `Library available: <code>backsolve</code>, <code>lowersolve</code>. Filed as
 <code>factor(A, p)</code> and <code>solve(A, p, b, x, w)</code>.`,
   }),
@@ -498,7 +561,7 @@ rows of the original A in their new order. To solve, put <code>b</code> into tha
       { name: 'tiny corner', dims: { n: 2 }, inputs: { A: [[0.0001, 1], [1, 1]] }, rhs: rhsFor(2) },
     ];
     for (let k = 1; k <= 4; k++) {
-      const n = rng.int(4, 8);
+      const n = k === 1 ? 7 : rng.int(4, 7);
       decks.push({ name: `network ${k}`, dims: { n }, inputs: { A: randGeneral(rng, n) }, rhs: rhsFor(n) });
     }
     return decks;
@@ -519,8 +582,8 @@ rows of the original A in their new order. To solve, put <code>b</code> into tha
     info.result.forEach((x, k) => { worst = Math.max(worst, rowError(info.loaded.A, x, test.rhs[k].map(r3))); });
     return verdict(worst, TOL, LABEL);
   },
-  limits: { cyclesPerTest: 2e4 },
-  par: { cycles: 2849, size: 19, error: 0.308 },
+  limits: { cyclesPerTest: WEEK },
+  par: { cycles: 3116, size: 19, error: 0.237 },
   solutions: {
     intended: { sources: { factor: SRC.factor, solve: SRC.solve }, expect: 'pass' },
     'keeps only the triangle': {
@@ -530,6 +593,10 @@ rows of the original A in their new order. To solve, put <code>b</code> into tha
         solve: `for i = 1 to n\n  w[i] = b[p[i]]\nbacksolve(A, w, x)\n`,
       },
       expect: 'fail', failsOn: 'exchange at the second step',
+    },
+    'eliminates afresh every time': {
+      sources: { factor: '', solve: unrolledResolve(7) },
+      expect: 'fail', failsOn: 'network 1',
     },
     'exchanges only the working columns': {
       sources: { factor: SRC.factor.replace('    for j = 1 to n\n      swap A[k,j], A[q,j]', '    for j = k to n\n      swap A[k,j], A[q,j]'), solve: SRC.solve },
@@ -554,9 +621,10 @@ equation in its own units: tons, pounds sterling, thousandths of an inch. One eq
 written in figures ten thousand times larger than the next. Each department will check its own
 equation.</p>
 <p>You may write over <code>A</code> and <code>b</code>.</p>`,
-    given: `<code>A</code>, <code>n</code> by <code>n</code>, which would be not nearly
-singular if each equation were written in sensible units; <code>b</code>, a column of
-<code>n</code> figures.`,
+    given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 6), which would be not
+nearly singular if each equation were written in sensible units; <code>b</code>, a column of
+<code>n</code> figures. Every figure is zero or between 10<sup>&minus;8</sup> and 10<sup>7</sup> in
+size.`,
     ret: `<code>x</code> with A&middot;x = b.`,
     accept: BALANCE,
     note: `Library available: <code>backsolve</code>, <code>gsolve</code>.`,
@@ -577,21 +645,37 @@ relative to the largest entry in its own row.</p>`,
     const decks = [
       { name: 'sensible units', dims: { n: 2 }, inputs: { A: [[1, 2], [3, 1]], b: [5, 5] } },
       { name: 'different units', dims: { n: 2 }, inputs: { A: [[2, 20000], [1, 1]], b: [20000, 2] } },
+      { name: 'different units, other way up', dims: { n: 2 }, inputs: { A: [[1, 1], [2, 20000]], b: [2, 20000] } },
+      { name: 'nothing owed', dims: { n: 2 }, inputs: { A: [[3, 1], [1, 2]], b: [0, 5] } },
     ];
     for (let k = 1; k <= 5; k++) {
       const n = rng.int(3, 6);
       const A = randScaledRows(rng, n);
       const b = A.map((row) => r3(row.reduce((s, v) => s + Math.abs(v), 0) * rng.uniform(-1, 1)));
+      if (k % 2) b[rng.int(0, n - 1)] = 0;
       decks.push({ name: `estimates ${k}`, dims: { n }, inputs: { A, b } });
     }
     return decks;
   },
   check: solveCheck,
   limits: { cyclesPerTest: 3e4 },
-  par: { cycles: 1427, size: 8, error: 0.22 },
+  par: { cycles: 1224, size: 8, error: 0.096 },
   solutions: {
     intended: { sources: { ssolve: SRC.ssolve }, expect: 'pass' },
     naive: { sources: { ssolve: 'gsolve(A, b, x)\n' }, expect: 'fail', failsOn: 'different units' },
+    'turn the card over': {
+      // reverse the order of the equations, then eliminate without exchanges
+      sources: { ssolve: `i = 1\nj = n\nwhile i < j\n  for c = 1 to n\n    swap A[i,c], A[j,c]\n  swap b[i], b[j]\n  i = i + 1\n  j = j - 1\n` + SRC.eliminate },
+      expect: 'fail', failsOn: 'different units, other way up',
+    },
+    'scale by the right-hand side': {
+      sources: { ssolve: `for i = 1 to n\n  d = abs(b[i])\n  for j = 1 to n\n    A[i,j] = A[i,j] / d\n  b[i] = b[i] / d\ngsolve(A, b, x)\n` },
+      expect: 'fail', failsOn: 'nothing owed',
+    },
+    'pivot relative to its row': {
+      sources: { ssolve: `for k = 1 to n-1\n  q = k\n  best = 0\n  for i = k to n\n    big = 0\n    for j = k to n\n      big = max(big, abs(A[i,j]))\n    r = abs(A[i,k]) / big\n    if r > best\n      best = r\n      q = i\n  for j = k to n\n    swap A[k,j], A[q,j]\n  swap b[k], b[q]\n  for i = k+1 to n\n    m = A[i,k] / A[k,k]\n    for j = k+1 to n\n      A[i,j] = A[i,j] - m * A[k,j]\n    b[i] = b[i] - m * b[k]\nbacksolve(A, b, x)\n` },
+      expect: 'pass',
+    },
   },
 };
 

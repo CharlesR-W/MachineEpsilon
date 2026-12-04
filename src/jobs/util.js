@@ -70,3 +70,12 @@ export function verdict(quantity, tolerance, label, message = '') {
   }
   return { quantity, tolerance, label, message };
 }
+
+/**
+ * Error measured against a scale (e.g. the sum of the sizes of the terms). When the scale is
+ * zero every term is zero, and only an exact zero is accepted.
+ */
+export function sizedError(err, scale, tolerance, label) {
+  if (scale === 0) return err === 0 ? { quantity: 0, tolerance, label } : { ok: false, label, message: 'every term is zero, so the answer must be 0' };
+  return verdict(Math.abs(err) / scale, tolerance, label);
+}

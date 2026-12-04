@@ -59,13 +59,36 @@ test('decks: every figure on a deck is exactly what the machine loads', () => {
   for (const job of jobs) {
     const session = new JobSession(job, job.solutions.intended.sources, { library: referenceLibrary });
     for (const deck of session.decks) {
-      for (const [name, value] of Object.entries(deck.inputs)) {
+      const figures = { ...deck.inputs, ...(deck.rhs ? { rhs: deck.rhs } : {}) };
+      for (const [name, value] of Object.entries(figures)) {
         const flat = [value].flat(2);
         for (const x of flat) {
           const loaded = fp.toNumber(fp.fromValue(x, job.precision));
           assert.ok(loaded === x, `${job.id} deck '${deck.name}' ${name}: ${x} loads as ${loaded}`);
         }
       }
+    }
+  }
+});
+
+// The input family each card states: largest dimension, smallest nonzero and largest magnitude
+// of any figure on a deck (output sheets that arrive holding old figures are not inputs).
+const FAMILY = {
+  total: [20, 0, 1000], product: [20, 0, 1000], table: [8, 0, 1000], 'small-difference': [0, 0, 5000], ledger: [200, 0, 1000],
+  triangle: [8, 0, 100], lower: [8, 0, 100], eliminate: [8, 0, 100], zero: [6, 0, 100],
+  'small-pivot': [8, 1e-8, 1e6], 'standing-order': [7, 1e-8, 1e6], scale: [6, 1e-8, 1e7], mirror: [8, 1e-3, 1e3],
+};
+
+test('decks: every deck lies in the input family its card states', () => {
+  for (const job of jobs) {
+    const fam = FAMILY[job.id];
+    assert.ok(fam, `${job.id}: no stated family recorded in this test`);
+    const outputs = new Set(job.routines.flatMap((r) => r.params.filter((q) => q.mode === 'out').map((q) => q.name)));
+    const session = new JobSession(job, job.solutions.intended.sources, { library: referenceLibrary });
+    for (const deck of session.decks) {
+      for (const n of Object.values(deck.dims || {})) assert.ok(n <= fam[0], `${job.id} '${deck.name}': dimension ${n}`);
+      const figs = [...Object.entries(deck.inputs).filter(([k]) => !outputs.has(k)).flatMap(([, v]) => [v].flat(2)), ...(deck.rhs || []).flat()];
+      for (const x of figs) assert.ok(x === 0 || (Math.abs(x) >= fam[1] && Math.abs(x) <= fam[2]), `${job.id} '${deck.name}': figure ${x}`);
     }
   }
 });
@@ -134,18 +157,24 @@ for (const job of jobs.filter((j) => j.library.length)) {
   });
 }
 
-test('a sloppy library routine bites downstream', () => {
-  const bad = jobById.triangle.solutions['top down'].sources.backsolve;
-  const r = run(jobById.eliminate, jobById.eliminate.solutions.intended.sources, libraryWith({ backsolve: bad }));
-  assert.equal(r.passed, false);
-  const lbad = jobById.lower.solutions['divides by the diagonal'].sources.lowersolve;
-  const r2 = run(jobById['standing-order'], jobById['standing-order'].solutions.intended.sources, libraryWith({ lowersolve: lbad }));
-  assert.equal(r2.passed, false);
+test('routines rejected by their own job would break the jobs downstream', () => {
+  // the decks that reject them exist because a later job depends on the property they lack
+  const cases = [
+    ['eliminate', 'backsolve', jobById.triangle.solutions['top down']],
+    ['standing-order', 'lowersolve', jobById.lower.solutions['divides by the diagonal']],
+    ['standing-order', 'backsolve', jobById.triangle.solutions['by columns, trusting a blank sheet']],
+    ['standing-order', 'lowersolve', jobById.lower.solutions['by columns, trusting a blank sheet']],
+  ];
+  for (const [id, name, sol] of cases) {
+    const r = run(jobById[id], jobById[id].solutions.intended.sources, libraryWith({ [name]: sol.sources[name] }));
+    assert.equal(r.passed, false, `${id} with a rejected ${name} should fail`);
+  }
 });
 
-test('STANDING ORDER: the triangular solves work on the packed factors in place', () => {
-  // the library solves read only their own triangle of the packed matrix
+test('STANDING ORDER: the library triangular solves, handed the packed factors, give accepted answers', () => {
+  // backsolve and lowersolve each read only their own triangle of the one packed matrix
   const job = jobById['standing-order'];
   const r = run(job, job.solutions.intended.sources);
+  assert.equal(r.passed, true, describe(r));
   assert.deepEqual(r.libraryUsed.sort(), ['backsolve', 'lowersolve']);
 });
