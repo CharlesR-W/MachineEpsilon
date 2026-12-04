@@ -556,29 +556,406 @@ The static checks: syntax; unknown names, routines and functions; argument count
 
 ## 6. The order code
 
-This section states precisely what the engine does; the in-game manual can be written from it.
+The order code reads like Python with NumPy arrays, cut down to what the machine does. This
+section is its specification: the engine implements exactly this, and the in-game manual is
+written from it. The machine underneath (decimal arithmetic, costs, faults, shadows, steps,
+scoring) is unchanged from earlier versions; only the surface changed (DESIGN §7.14). §6.15 maps
+the old surface to the new one.
 
-**Lines and blocks.** One statement per line, `#` comments, blocks by indentation (a tab advances to the next multiple of 4 columns). The routine body may be uniformly indented. Statements: `lhs = expr` and `+= -= *= /=`; `for v = a to b` / `downto`; `while cond`; `if cond` / `else if cond` / `else`; `swap lhs, lhs`; `break`; `return`; `name(arg, …)`.
+### 6.1 Routines, parameters, results
 
-**Numbers.** Integers are exact within ±10⁹; every integer value and intermediate outside that faults (`integer-overflow`). Reals are p-digit decimals, every operation computed exactly and rounded once, ties to even. Literals with `.` or an exponent (`0.5`, `1e-3`, `2.`) are reals, correctly rounded from their text at compile time; others are ints.
+The job declares each routine's signature (`routines[].params`, §2.1); the player writes only the
+body. The UI shows the signature as a read-only line above the editor (§6.10):
 
-**Types.** Variables take the type of the value last assigned (`s = 0` then `s = s + x[i]` makes `s` real). `int ∘ int → int` for `+ − *`; `/` is always real; mixing converts the int to a real rounded to p digits (free). Comparisons and `and`/`or`/`not` (short-circuit) give truth values, which may only be used in `if`/`while` conditions. Indices, slice bounds and loop bounds must be ints. Storing an int into a real array converts it; storing a real into an int array faults.
+```python
+def backsolve(U, b, x):      # n = len(b); writes x
+    for i in range(n - 1, -1, -1):
+        s = b[i]
+        for j in range(i + 1, n):
+            s -= U[i, j] * x[j]
+        x[i] = s / U[i, i]
+```
 
-**Built-ins** (expressions only): `sqrt(x)`, `abs(x)`, `sign(x)` (int ±1, `sign(0) = 1`), `max(a, b)`, `min(a, b)`, `div(a, b)` and `mod(a, b)` (integers only: floored division, so `mod` has the sign of `b` and `a = b·div(a, b) + mod(a, b)`; `mod(-7, 2) = 1`, `div(-7, 2) = -4`; a real argument faults `type`, `b = 0` faults `divide-by-zero`), and with the vector unit `dot(u, v)` (always real). Routines are called only as statements and return results through `out` parameters; in statement position a declared routine wins over a built-in of the same name.
+- **Parameters** (in the `def` line, in declaration order): every array parameter, whatever its
+  mode, and every `in` scalar.
+- **Results**: the routine's `out` scalars, in declaration order. They are not parameters and not
+  variables of the routine: the routine hands them back with `return` (§6.9). Their names are the
+  names of the memory scalars the default driver stores them in, and the names shown in the
+  signature line; inside the body they mean nothing special.
+- **Dimensions** (`n`, `m`, …) are read-only ints available by name (§6.10). They are neither
+  parameters nor results.
+- An `inout` scalar parameter is no longer allowed in a job definition (`validateJob` reports
+  it): a value that goes in and comes back out is an `in` scalar plus an `out` scalar of another
+  name. Array modes (`in`, `out`, `inout`, `scratch`) are unchanged.
 
-**Costs (cycles, §2.2).** Real `+ − ×`: 1; real comparison (including int-vs-real): 1; real `max`/`min`: 1; real `/`: 4; `sqrt`: 8. Free: integer arithmetic and comparison (including `div` and `mod`), int↔real conversion, `abs`, unary minus, `sign`, assignment, `swap`, indexing, slicing, control flow, calls. Natives cost their stated cost. Statements assigning to `acc` cost the same per operation. `dot(u, v)` of length n is n multiplications and n − 1 additions (int elements are converted to reals first, so an int dot costs the same); vector expressions cost per element exactly as the scalar loop would.
+**The body** is the text in the editor. Its first statement may start in any column; every
+top-level statement must start in that same column (so a body written at column 0 and one pasted
+from a Python file with 4-space indentation both work). A line beginning with `def` in the body is
+a compile error ("the def line is given above; write only the body").
 
-**Steps (unscored, §7.3).** One per executed statement, per loop-header evaluation (including the final test that leaves the loop), per call statement, per driver `ctx.call`; plus one per element for each vector store, vector swap and `dot`.
+### 6.2 Lines, blocks and comments
 
-**Loops.** `for i = a to b` evaluates `a` and `b` once (ints); an empty range runs zero times. Each iteration assigns the next counter value to `i`; assigning to `i` inside the body does not change the iteration. After the loop `i` holds the last value it was given (unchanged if the loop ran zero times). `break` leaves the innermost loop; `return` leaves the routine.
+- One statement per line. `;` is a compile error. A statement may not continue onto the next line:
+  a `\` at the end of a line, or a bracket left open at the end of a line, is a compile error
+  ("a statement must fit on one line").
+- `#` starts a comment, to the end of the line. Blank lines and comment-only lines are ignored
+  (also for indentation). There are no docstrings: a quote character is a compile error.
+- **Blocks.** `if`, `elif`, `else`, `while` and `for` lines end with `:` and own the lines below
+  them that are indented further. The first line of a block sets its indentation; every line of
+  the block has exactly that indentation (a line indented less ends the block, one indented to a
+  column between the two is a compile error). A tab advances to the next multiple of 4 columns. A
+  block has at least one statement (write `pass` for none). The block may not share the header's
+  line: `if x > 0: y = 1` is a compile error ("put the block on the next line, indented").
 
-**Shadows.** Every real carries a float64 shadow computed by the same operations without rounding (`max`/`min`/`abs`/negation apply to the shadow too; conversion from int gives the exact int). Literals and loaded inputs start with shadow = machine value. Control flow uses machine values only. `sign(x)` is an integer, machine-only observation: its result has no shadow of its own (like a branch, it follows the machine value). A NaN or infinite shadow never faults.
+### 6.3 Values, types, names
 
-**Vector unit** (feature `vector`). Slices `v[a:b]`, `A[i, a:b]`, `A[a:b, j]`, `:` for the whole range; `b < a` is an empty slice (bounds are checked only when non-empty). `A[a:b, c:d]` only as a call argument. A bare vector name is the whole vector in vector contexts; a bare matrix name only as a call argument. Bare array names may always be passed to routines (no feature needed). Vector expressions: `u ± v` (equal lengths or `shape` fault), `s * v`, `v * s`, `v / s`, `-v`. Assignment `slice = vecexpr`, `slice = scalar` (fill), compound forms, `swap slice, slice`. The right side is fully evaluated before anything is stored, so overlapping slices behave as copies.
+- **int**: an exact integer. Every int value and every int intermediate is within ±10⁹;
+  beyond that is the fault `integer-overflow`. An int literal is digits only (`0`, `42`); one above
+  10⁹ is a compile error ("write 2000000000.0 to make it a real").
+- **real**: a p-digit decimal with a float64 shadow (DESIGN §7.2). A real literal has a `.` or an
+  exponent (`0.5`, `2.`, `.5`, `1e-3`, `1.5E+4`), is rounded to p digits at compile time, and is a
+  compile error if out of range. Underscores in numbers, hex, and `j` suffixes are compile errors.
+- **Truth values** come only from comparisons and `and`/`or`/`not`, and may be used only as the
+  condition of `if`, `elif` and `while`. They cannot be stored or used in arithmetic. `True`,
+  `False` and `None` do not exist (compile error saying what to write instead).
+- **Variables** are created by assignment, are local to one activation of one routine, and take
+  the type of the value last assigned (`s = 0` then `s += x[i]` makes `s` real). Reading a
+  variable before it has a value is the fault `unassigned`. A variable holds one number, never an
+  array.
+- **Names** are `[A-Za-z_][A-Za-z0-9_]*`. Reserved, and so not assignable: the keywords of §6.8,
+  the built-in names of §6.7, `acc`, `range`, the routine's dimension names, its array names
+  (except as targets of element, slice or in-place assignment), and the names of routines and
+  natives it may call.
 
-**Accumulator** (feature `acc`). `acc` is a register with 2p digits, one per routine activation, starting at 0. A statement that assigns to `acc` (including `acc += …`) is evaluated entirely at 2p digits: literals and ints are converted at 2p, products of p-digit numbers are exact, and `acc` itself is read unrounded. Reading `acc` in any other statement rounds it to p digits (free; shown on the tape as `round`). `acc` cannot be swapped, passed as an `out` argument or used as a loop variable.
+There are no strings, lists, tuples as values, dicts, sets, classes or objects.
 
-**Calls.** Arguments are checked and bound as in §2.1. No recursion (static error, and a run-time fault as a backstop); at most 32 nested calls.
+### 6.4 Arrays and indexing
+
+- The routine's arrays are its array parameters and nothing else. Arrays cannot be created:
+  `np.zeros(n)`, `[0] * n`, `[1, 2]` and the like are compile errors ("arrays cannot be created
+  here; the arrays you may use are the ones in the def line, including its scratch arrays").
+- Indices are ints and count from 0: `v[i]` for 0 ≤ i < len(v); `A[i, j]` for 0 ≤ i < rows and
+  0 ≤ j < columns.
+- **A negative index is out of range.** It is the fault `index` with the message
+  "x[-1] is out of range: x has 5 entries, x[0] to x[4]; a negative index does not count from the
+  end here (write x[n - 1] for the last entry)". A literal negative index (`x[-1]`, `A[i, -2]`) is
+  a compile error with the same advice.
+- A real index is the fault `type` ("an index must be an integer … use // for a whole-number
+  quotient").
+- `A[i][j]` is a compile error ("write A[i, j]"). `A[i]` on a matrix is a compile error ("write
+  A[i, j] for one entry, or A[i, :] for row i").
+- Masks (§2.1) are unchanged: a cell outside the stored triangle faults `index`; a routine
+  parameter's mask limits its view the same way.
+
+### 6.5 Slices (vector unit)
+
+- Forms: `v[a:b]`; `A[i, a:b]` (part of row i); `A[a:b, j]` (part of column j); `A[a:b, c:d]` (a
+  sub-matrix, only as a call argument). Either bound may be left out: `v[:b]` starts at 0, `v[a:]`
+  ends at the end, `v[:]` is all of v; in a matrix position `:` alone is the whole range.
+- **Half-open**: `v[a:b]` is entries a, a+1, …, b−1, so it has b − a entries.
+- `b ≤ a` gives an empty slice, and no bound is checked for an empty slice. Otherwise both bounds
+  must satisfy 0 ≤ a and b ≤ length, else the fault `index` ("x[2:9] is out of range: x has 5
+  entries; a slice may run from 0 to 5"). Python clamps out-of-range slice bounds silently; the
+  machine does not.
+- A slice step (`v[a:b:c]`, `v[::-1]`) is a compile error.
+- A slice is a view of the array: storing into it stores into the array, and passing it to a
+  routine passes that part of the array by reference.
+- A bare array name is the whole array: as a call argument always; as a vector operand in a
+  vector expression or `dot` (vector unit). A bare matrix name is allowed only as a call argument.
+
+### 6.6 Expressions
+
+Operators, lowest precedence first:
+
+| level | operators | notes |
+|---|---|---|
+| 1 | `or` | short-circuit; both sides are conditions |
+| 2 | `and` | short-circuit |
+| 3 | `not` | |
+| 4 | `<` `<=` `>` `>=` `==` `!=` | not chained: `a < b < c` is a compile error ("write a < b and b < c") |
+| 5 | `+` `-` | |
+| 6 | `*` `/` `//` `%` | left to right |
+| 7 | unary `-`, `+` | |
+| 8 | literal, name, `v[…]`, `A[…, …]`, built-in call, `( … )` | |
+
+- `+ - *`: int with int gives an int; with a real involved the int is converted to a real (rounded
+  to p digits, free) and the result is real.
+- `/` always gives a real (`7 / 2` is 3.5, as in Python 3).
+- `//` and `%` take ints only and are **floored**, as in Python: `-7 // 2 == -4`,
+  `-7 % 2 == 1`, `7 % -2 == -1`, and `a == b * (a // b) + a % b`. A real operand is the fault
+  `type` ("// works on integers only; for reals use /"); it is a compile error when the operand is
+  a real literal. A zero divisor is the fault `divide-by-zero`. They are free.
+- Comparisons of two ints are free; a comparison involving a real is a real comparison (1 cycle),
+  the int converted first. `==` and `!=` on reals compare machine values exactly.
+- **Vector expressions** (vector unit): `u + v` and `u - v` (equal lengths, else fault `shape`),
+  `s * v`, `v * s`, `v / s`, `-v`, with `s` a scalar. `u * v` and `u / v` are compile errors
+  ("there is no element-by-element product; for the sum of products use dot(u, v)"). A matrix
+  never appears in arithmetic.
+- Not in the language (compile errors that say what to write): `**` and `^` ("multiply: x * x"),
+  `@` ("no matrix product operator: write the loop, or call matvec where the job allows it"),
+  bitwise operators, conditional expressions (`a if c else b`), `lambda`, attribute access
+  (`x.shape`, `np.dot`, `math.sqrt`).
+- A routine call is never part of an expression (§6.9).
+
+### 6.7 Built-in functions
+
+| call | result | cost |
+|---|---|---|
+| `sqrt(x)` | real; a negative machine value is the fault `sqrt-negative` | 8 |
+| `abs(x)` | same type as x | free |
+| `sign(x)` | int: 1 if x ≥ 0, −1 if x < 0. **`sign(0) == 1`** (NumPy's `sign(0)` is 0). Machine-only, no shadow | free |
+| `min(a, b)`, `max(a, b)` | exactly two scalar arguments; int if both are ints | ints free, else 1 |
+| `len(a)` | int: the length of a vector or vector slice; the number of rows of a matrix or sub-matrix | free |
+| `dot(u, v)` | vector unit; real; u, v vectors of equal length (else fault `shape`) | 2n − 1 |
+
+- Built-ins are used only inside expressions. A job may disable any of them (`job.disabled`); using
+  a disabled built-in is a compile error.
+- Not available, each a compile error with the replacement: `div(a, b)` and `mod(a, b)` (the old
+  names: "write a // b" / "write a % b"), `pow`, `round`, `int`, `float`, `sum`, `print`, `zip`,
+  `enumerate`, `range` outside a `for` header, and anything written `module.name`.
+- `max(v)` or `min(v)` of one vector, and three or more arguments, are compile errors.
+
+### 6.8 Statements
+
+| statement | form | SIZE | steps |
+|---|---|---|---|
+| assignment | `target = expr` | 1 | 1 (+1 per element stored for a slice) |
+| augmented | `target += expr`, `-=`, `*=`, `/=` | 1 | as assignment |
+| swap | `a, b = b, a` | 1 | 1 (+1 per element per side for slices) |
+| call | `f(args)`, `t = f(args)`, `t1, t2 = f(args)` | 1 | 1 |
+| `if` / `elif` / `else` | `if cond:` … `elif cond:` … `else:` … | 1 per `if` and per `elif`; `else:` 0 | 1 per condition evaluated |
+| `while` | `while cond:` | 1 | 1 per test, including the last |
+| `for` | `for i in range(…):` | 1 | 1 on entry, 1 per further test, including the last |
+| `break`, `continue` | | 1 | 1 |
+| `return` | `return`, `return e`, `return e1, e2, …` | 1, except a final `return` (below) | 1 |
+| `pass` | | 0 | 0 |
+
+Keywords: `if elif else while for in range break continue pass return and or not`. These are
+reserved but rejected with a message: `def class import from as lambda global nonlocal try except
+finally raise with assert del yield is True False None async await`.
+
+**Assignment targets**: a variable; an element `v[i]` or `A[i, j]`; a slice (vector unit); `acc`.
+
+- A bare array name with `=` is a compile error: "x is an array: to store into every entry write
+  x[:] = …" (for a vector) or "assign A's entries one at a time, like A[i, j] = …" (matrix).
+  This catches the NumPy habit `x = y`, which would rebind a name rather than copy.
+- Augmented assignment to a bare vector name works in place, as in NumPy: `v /= s`, `x += y`,
+  `x -= t * y` (vector unit). On a bare matrix name it is a compile error.
+- A variable cannot be given an array: `y = x` with x an array, or `y = x[0:3]`, is a compile
+  error ("a variable holds one number; to copy x into another array write z[:] = x").
+- `//=`, `%=` and `**=` are compile errors ("write k = k // 2"). Chained assignment
+  (`a = b = 0`) is a compile error.
+- An augmented assignment to a variable needs the variable to have a value (fault `unassigned`).
+- `+=` etc. compute `target op expr` with the same cost and rounding as writing it out.
+
+**Swap.** A line with two targets on the left and two expressions on the right is a swap when the
+right side is exactly the left side's two targets in the other order (compared as written, token
+by token): `a, b = b, a`, `x[i], x[k] = x[k], x[i]`, `A[k, :], A[q, :] = A[q, :], A[k, :]`. Both
+targets are read before either is written, and slices are swapped by value (NumPy's view
+semantics would make both rows equal; the machine swaps them). The two targets must be of the
+same kind (two scalars or two slices of equal length, else fault `shape`). A swap costs nothing.
+`acc` cannot be swapped. Any other tuple assignment (`a, b = 1, 2`, `a, b = b, a + b`) is a
+compile error: "write one assignment per line (a, b = b, a is the only two-target form, for a
+swap)", except the results of a call (§6.9).
+
+**Conditions** of `if`, `elif` and `while` are comparisons, possibly joined by `and`, `or`,
+`not` and parentheses. A bare number or variable as a condition is a compile error ("write the
+comparison: if x != 0:"). `else if` is a compile error ("write elif").
+
+**`for i in range(…)`**: `range(stop)`, `range(start, stop)` or `range(start, stop, step)`.
+
+- The arguments are evaluated once, on entry, left to right. They must be ints (fault `type`
+  naming the real value), and `step` must not be 0 (fault `type`: "range step must not be 0").
+- The values are start, start + step, start + 2·step, … while < stop (step > 0) or > stop
+  (step < 0). `start` defaults to 0 and `step` to 1. An empty range runs the body zero times.
+  `range(n - 1, -1, -1)` counts n − 1 down to 0.
+- Each iteration assigns the next value to the loop variable. Assigning to the loop variable in
+  the body does not change the iteration. After the loop the variable holds the last value it was
+  given (unchanged if the body never ran).
+- The loop variable may not be an array, a dimension, `acc` or a built-in name.
+- `for x in v:`, `for i, x in enumerate(v):` and `for` over anything but `range(…)` are compile
+  errors ("for loops count: for i in range(len(v)): … v[i]"). `for … else` and `while … else`
+  are compile errors.
+
+**`break`** leaves the innermost loop; **`continue`** goes to the innermost loop's next test.
+Outside a loop both are compile errors.
+
+**`pass`** does nothing: it is not counted in SIZE, executes no step and cannot carry a
+breakpoint.
+
+### 6.9 Calls and results
+
+A routine (or native) the job may call is called only as a statement:
+
+```python
+backsolve(A, b, x)          # a routine without results
+s = inner(x, y)             # one result
+c, s = turn(x, y, k)        # two results, in the order of the signature line
+```
+
+- **Arguments**: one per parameter of the def line, in order; keyword arguments (`f(x=1)`) are
+  compile errors. An array parameter takes a bare array name or a slice (a sub-matrix
+  `A[a:b, c:d]` only here); an `in` scalar takes any scalar expression (an `int` parameter faults
+  `type` on a real). Arrays bind by reference, dimensions are bound from the argument shapes, and
+  the read-only rules hold (§2.1).
+- **Results**: a routine with k results must be called with exactly k targets on the left, each a
+  plain variable name (not an element, slice, array, dimension or `acc`): "a routine's results go
+  into variables: write t = inner(x, y), then v[i] = t". Calling it without targets (discarding
+  its results) is a compile error. A routine without results cannot have targets.
+- A call inside an expression (`y = 2 * inner(x, y)`, `if inner(x, y) > 0:`, `s += inner(x, y)`)
+  is a compile error: "call inner on a line of its own: t = inner(x, y), then use t". So a call
+  is always one statement, and stepping and cost are as before.
+- In statement position a routine the job may call wins over a built-in of the same name.
+- **`return`** ends the routine. In a routine with k results it must give exactly k values,
+  `return e1, …, ek`. The values are evaluated left to right with the routine's precision, then
+  checked against the result types (a real for an `int` result is the fault `type`; an int for a
+  real result is converted, free). The caller's targets are assigned in order when the routine has
+  returned; the call statement takes no extra step.
+  - `return` with no value in a routine that has results is a compile error ("inner returns s:
+    write return s").
+  - A routine with results whose body has no `return` with values is a compile error ("inner
+    must end with return s").
+  - Reaching the end of the body without a `return` in a routine with results is the fault
+    `unassigned`: "inner ended without returning s: end it with return s".
+  - In a routine without results, `return` alone leaves early and `return e` is a compile error
+    ("backsolve returns nothing: its results are written into x").
+  - A routine's result cannot be an array (`return x` with x an array is a compile error).
+- No recursion (compile error over the whole call graph; fault `call-depth` as a backstop); at
+  most 32 nested calls.
+
+The driver (`ctx.call`, §2.5) is unchanged: results are stored in the memory scalars bound to the
+`out` parameters (by default those of the same name).
+
+### 6.10 Dimensions and the signature line
+
+A routine's dimension names (§2.1) are read-only ints inside it. `signature(job, routineName)`
+(exported by `runner.js`) returns what the UI shows above the editor:
+
+```js
+{ def: 'def eliminate(A, b, x):', note: 'n = len(b); changes A, b; writes x',
+  params: [{ name, kind, type, mode }], results: ['s'], dims: [{ name, from: 'len(b)' | null }] }
+```
+
+- `def` lists the parameters (§6.1); an `int` parameter is written `p: int`.
+- `note` is the comment, its parts joined by `; `:
+  1. **dimensions**, in order of first appearance in the params' shapes, each as
+     `n = len(x)` for the first vector whose shape entry is exactly `n`, else `m = len(A)` for the
+     first matrix whose row entry is `m`, else `n = columns of A`; a shape entry `n-1` or `n+1` on
+     the only parameter that carries n gives `n = len(e) + 1` / `n = len(e) - 1`. A job dimension
+     that no shape mentions is written `m given` (the card says what it is).
+  2. `changes A, b` for `inout` arrays; `writes x` for `out` arrays; `scratch w` for `scratch`
+     arrays (`in` arrays are not listed: the routine only reads them).
+  3. `returns s` / `returns c, s` for results.
+- The card's `given` names every dimension the routine uses and says what it is.
+
+### 6.11 The accumulator (feature `acc`)
+
+Unchanged: `acc` is a register with 2p digits, one per routine activation, starting at 0. A
+statement that assigns to `acc` (`acc = …`, `acc += …`) is evaluated entirely at 2p digits;
+reading `acc` in any other statement rounds it to p digits (free; tape entry `round`). `acc` cannot
+be swapped, be a loop variable, receive a call's result, or be passed as an argument; `return acc`
+returns it rounded.
+
+### 6.12 Costs, steps and SIZE
+
+Costs and steps are exactly those of the machine (§2.7, DESIGN §2.2, §7.3), with the new
+operators placed as the old ones were:
+
+- Cycles: real `+ − ×` 1; real comparison (including int with real) 1; real `max`/`min` 1; real
+  `/` 4; `sqrt` 8; `dot` of length n 2n − 1. Free: everything on ints (`+ - * // %`,
+  comparisons, `min`/`max`), int↔real conversion, `abs`, unary minus, `sign`, `len`, assignment,
+  swap, indexing, slicing, control flow, calls and returns. Natives cost their stated cost.
+  Vector expressions cost per element what the scalar loop would.
+- Steps: one per executed statement (each `if`/`elif` condition evaluated, each loop test
+  including the one that leaves the loop, each call, `break`, `continue`, `return`); plus one per
+  element for each slice store, slice swap and `dot`; plus one per driver `ctx.call`. `pass`
+  takes none.
+- **SIZE** counts statements: 1 each as in the table of §6.8. Not counted: `else:` lines,
+  comments, `pass`, and the **final return**: a `return` that is the last statement of the body at
+  top level and whose values (if any) are each a variable name, `acc` or a literal (handing back
+  what was computed is part of ending the routine, as writing an `out` scalar was). Any other
+  `return` counts 1 (a `return` with arithmetic in it, and every `return` inside a block).
+
+### 6.13 The immediate line
+
+One simple statement or one expression, in the same syntax, run against the paused frame (§4.5):
+an assignment (including augmented and slice assignment), a swap, a call with its results assigned
+(`t = inner(x, y)`), or an expression whose value is shown (`A[0, 0] * 2`, `x[0:3]`,
+`dot(x, y)`, `A[1, 1] < 0`). `return`, `break`, `continue`, `pass` and block headers are rejected
+("the immediate line takes one simple statement or expression").
+
+### 6.14 What Python has and the order code does not
+
+Every item is a compile error whose message says what to write instead. This list is the
+reference for those messages.
+
+| written | message says |
+|---|---|
+| `x[-1]`, `x[-k]` (literal) | negative indices do not count from the end; write `x[n - 1]` |
+| `x ** 2`, `x ^ 2`, `pow(x, 2)` | multiply: `x * x` |
+| `[0] * n`, `[1, 2]`, `np.zeros(n)`, `np.array(…)` | arrays cannot be created; use the def line's arrays (scratch included) |
+| `A[i][j]` | write `A[i, j]` |
+| `A[i]` (matrix) | write `A[i, :]` for row i |
+| `x = y` (x an array) | write `x[:] = y` to copy |
+| `y = x` (x an array, y a variable) | a variable holds one number; copy into a declared array with `z[:] = x` |
+| `x = 0` (x an array) | write `x[:] = 0` to fill |
+| `x[a:b:c]`, `x[::-1]` | slices have no step |
+| `a < b < c` | write `a < b and b < c` |
+| `if x:`, `while k:` | write the comparison: `if x != 0:` |
+| `True`, `False`, `None` | conditions are comparisons; there are no truth values to store |
+| `else if` | write `elif` |
+| `for x in v:`, `enumerate`, `zip` | `for i in range(len(v)):` and use `v[i]` |
+| `for … else`, `while … else` | not in the order code |
+| `a, b = 1, 2`; `a = b = 0` | one assignment per line (two targets only for a swap or a call's results) |
+| `k //= 2`, `k %= 2`, `x **= 2` | write `k = k // 2` |
+| `div(a, b)`, `mod(a, b)` | write `a // b`, `a % b` |
+| `int(x)`, `float(k)`, `round(x)` | ints become reals by themselves when mixed with a real; a real never becomes an int |
+| `sum(v)`, `max(v)`, `min(a, b, c)` | write the loop; `max(a, b)` takes two numbers |
+| `print(…)` | memory shows every variable and array as the program runs |
+| `def …`, `class`, `import`, `from`, `lambda`, `global`, `try`, `with`, `assert`, `del`, `yield`, `raise` | not in the order code (each named) |
+| `x.shape`, `np.dot(…)`, `math.sqrt(…)` | no modules or attributes: `sqrt` and `dot` are built in; sizes are `n`, `len(x)` |
+| `A @ x` | no matrix product operator: write the loop |
+| `"…"`, `'…'` | there are no strings |
+| `;`, `\` at the end of a line, a bracket left open at the end of a line | one statement per line, on one line |
+| `if x > 0: y = 1` | put the block on the next line, indented |
+| `return` without a value where results are due; `return x` in a routine without results | see §6.9 |
+| `y = 2 * f(x)` (a routine call in an expression), `f(x)` with its results dropped | see §6.9 |
+| `f(x=1)` | arguments are given in the order of the def line |
+
+### 6.15 From the old order code
+
+For authors converting sources (the game converts nothing; old saved programs are kept as
+comments, see `src/ui/save-format.js`):
+
+| old | new |
+|---|---|
+| `for i = 1 to n` | `for i in range(n):` (and every index of i shifts down by one) |
+| `for i = n downto 1` | `for i in range(n - 1, -1, -1):` |
+| `for j = i+1 to n` (row i of a triangle) | `for j in range(i + 1, n):` |
+| `while c` / `if c` / `else if c` / `else` | `while c:` / `if c:` / `elif c:` / `else:` |
+| `swap a, b` | `a, b = b, a` |
+| `div(a, b)`, `mod(a, b)` | `a // b`, `a % b` |
+| `v[a:b]` (inclusive, 1-based) | `v[a-1:b]` (half-open, 0-based) |
+| `v = expr` (whole vector) | `v[:] = expr` |
+| `s = …` into an `out` scalar | `return s` at the end (and `return s` where the old code had `return`) |
+| `f(x, y, s)` with s an `out` scalar | `s = f(x, y)` |
+| permutation and index vectors holding 1 … n | holding 0 … n − 1 |
+
+### 6.16 Index conventions outside the order code
+
+Everything that holds or takes an index is 0-based, so that a job author's JS and a player's code
+agree:
+
+- Natives: `io.args[name].get(i[, j])`, `shadow(i[, j])`, `set(i[, j], value, shadow)` take
+  0-based indices. A native that returns indices (in an int array) returns 0-based ones.
+- Drivers: `ctx.view(name, rows, cols)` takes an index or a half-open `[lo, hi)` pair, 0-based
+  (`ctx.view('B', null, 2)` is column 2 of B, the third column).
+- `MemArray.value/text/shadow/exists/drift(i, j)` and `state().access` reads/writes (`i`, `j`) are
+  0-based. (`mem`, `toPlain()` and flat `index` already were.)
+- Deck data and check messages: permutation vectors, index lists and any index a message prints
+  are 0-based.
+- Source line and column numbers (compile errors, faults, breakpoints, positions) stay 1-based.
+
 
 ---
 
