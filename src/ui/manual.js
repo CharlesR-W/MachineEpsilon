@@ -144,7 +144,7 @@ norm2(r, s)                 ${c('s is an out scalar: pass a variable name')}</pr
 <h3>The library</h3>
 <p>When a job is accepted, its routines go into your library under their own names. A later job's card lists the library routines it may call, under <i>You may call</i>. Click a name to read that routine. A library call runs the source you wrote, with the current job's number of digits. Its cycles count towards this job's TIME and its rounding towards this job's ERROR, so a slow or inaccurate routine makes every job that calls it slow or inaccurate too.</p>
 <p>The first accepted version of a routine goes into the library automatically. If a different version is accepted later, the result panel offers to <b>pin</b> the new version in its place. Jobs that call the routine are then marked <i>stale</i> on the job board until you run them again.</p>
-<p>If you skipped a job, the Bureau's own routine stands in for yours in the library. It works, but you cannot read it.</p>` },
+<p>Until a job is accepted, the Bureau's own routine stands in for yours wherever a later job calls it. The card says so: <i>Bureau routine: you have not solved 1.1 TRIANGLE yet</i>. The Bureau's routine is correct but plain, usually slower than a good one of your own, and you cannot read it. Once your routine is accepted it takes the Bureau's place, and jobs accepted with the Bureau's routine are marked <i>stale</i> until you run them again.</p>` },
 
   { id: 'vector', title: '10. The vector unit', feature: 'vector', html: `
 <pre>A[i, k:n] -= m * A[k, k:n]    ${c('replaces a loop over j = k to n')}
@@ -247,14 +247,14 @@ r[i] = acc                  ${c('rounded to p digits here')}</pre>
 <p>Each job has three <b>slots</b>, A, B and C, each holding a separate version of the program. Use the ⋯ menu to copy one slot to another, clear a slot, or restart the deck. Your first accepted version goes into the library. When a different version is accepted later, you can press <i>Pin this version</i> on the result panel to put it in the library instead (section 9).</p>
 <h3>Hints</h3>
 <p>From job 0.1 on, each job has hints from the senior analyst in its notes. Each hint is more specific than the one before, and the last one describes the method. Hint 2 opens only after hint 1. Opening a hint costs nothing, and hints are not counted in any score.</p>
-<h3>Skipping a job</h3>
-<p>If you are stuck, choose <i>Skip this job…</i> under the last hint or in the Menu. The job is marked skipped and the next job opens. If the job adds a routine to your library, the Bureau's own routine stands in for yours. It works, but you cannot read it. You can come back to a skipped job at any time.</p>
+<h3>Leaving a job for later</h3>
+<p>Every job is open from the start, so nothing has to be finished before you move on. If you are stuck, use the link under the last hint to go to the next job, or pick any job on the job board. Where a later job calls a routine from a job you have not solved, the Bureau's own routine stands in for yours. You can come back to any job at any time.</p>
 <h3>The job board</h3>
-<p>◂ Jobs opens the job board, which lists every open chapter and its jobs. A chapter opens when every job in the chapter before it is accepted or skipped, apart from the optional jobs marked ★. Skipping a ★ job never blocks anything.</p>
+<p>◂ Jobs opens the job board, which lists every chapter and its jobs. All of them can be opened. The outlined job is the next one in order: the first job you have not solved, leaving aside the optional jobs marked ★. The jobs build on each other, so that order is the easiest one.</p>
 <h3>The Menu</h3>
-<p>The Menu, top right, holds <i>Manual</i> (this manual, also <kbd>F1</kbd>), <i>Keyboard</i> (the list of shortcuts), <i>Skip this job…</i> and <i>Settings</i>:</p>
+<p>The Menu, top right, holds <i>Manual</i> (this manual, also <kbd>F1</kbd>), <i>Keyboard</i> (the list of shortcuts) and <i>Settings</i>:</p>
 <table><tr><th>setting</th><th>what it does</th></tr>
-<tr><td>Show all controls</td><td>shows every control immediately, instead of waiting for jobs to introduce them. Turning it off returns to the controls you have reached.</td></tr>
+<tr><td>Show all controls</td><td>shows every control immediately, instead of waiting for jobs to introduce them. Turning it off returns to the controls of the jobs you have opened.</td></tr>
 <tr><td>Guided steps and tips</td><td>shows the step-by-step instructions on the first jobs, and tips after common mistakes. Hints, syntax notes and notes on new controls are not affected.</td></tr>
 <tr><td>Sound</td><td>turns sound on or off</td></tr>
 <tr><td>Save to file… / Load from file…</td><td>moves your records to another browser or computer</td></tr>

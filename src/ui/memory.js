@@ -359,7 +359,7 @@ export class MemoryPanel {
       } else if (this.reads.has(key)) {                  // read: teal outline
         ctx.strokeStyle = css(T['teal-line']); ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(x + 1, y + 1, w - 2, h - 2, 3); ctx.stroke();
       }
-      const i = r + 1, j = A.kind === 'matrix' ? c + 1 : 1;
+      const i = A.kind === 'matrix' ? r + 1 : k + 1, j = A.kind === 'matrix' ? c + 1 : 1;     // a vector lying flat runs along c
       ctx.fillStyle = css(ink);
       ctx.fillText(A.text(i, j).replace('-', '−'), x + w - (B.fs >= 14 ? 8 : 5), y + h / 2 + 1);
     }

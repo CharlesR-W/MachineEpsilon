@@ -58,6 +58,18 @@ for (const theme of ['light', 'dark']) {
       ok(m.task && m.run && !m.sideways, `${no} at ${w}×${h}, ${theme}: the task line and RUN are whole, nothing scrolls sideways${m.task ? '' : ' (task clipped)'}${m.run ? '' : ' (RUN clipped)'}`);
       ok(m.leftScrollers.length <= 1 && !m.nested, `${no} at ${w}×${h}, ${theme}: at most one scroll region in the card column (${m.leftScrollers.join(', ') || 'none'})`);
       ok(m.sig <= 1, `${no} at ${w}×${h}, ${theme}: the routine heading is on one line`);
+      // memory draws the deck's own numbers, also when a low panel lays a vector flat
+      if (id === 'total') {
+        const drawn = await S(() => {
+          const mem = window.__app.screen.mem, proto = CanvasRenderingContext2D.prototype, real = proto.fillText, seen = [];
+          proto.fillText = function (s, ...rest) { seen.push(String(s)); return real.call(this, s, ...rest); };
+          try { mem.layoutDirty = true; mem.draw(); } finally { proto.fillText = real; }
+          const v = window.__app.screen.session.decks[window.__app.screen.deck].inputs.v;
+          return { flat: mem.blocks.some((b) => b.flat), cells: seen.filter((s) => /^[−\d.]+$/.test(s) && s.includes('.')), want: v.map((x) => x.toFixed(2)) };
+        });
+        eq(drawn.cells.slice(0, drawn.want.length), drawn.want, `${no} at ${w}×${h}, ${theme}: memory shows the deck's numbers in order${drawn.flat ? ' (vector lying flat)' : ''}`);
+        if (h === 420) ok(drawn.flat, `${no} at ${w}×${h}, ${theme}: the vector lies flat in the low panel`);
+      }
       if (theme === 'light' && w === 1366) await t.shot(`40-layout-${no.replace('.', '-')}-${id}-1366`);
       if (id === 'total' || (id === 'small-pivot' && theme === 'light')) await t.shot(`41-layout-${no.replace('.', '-')}-${w}x${h}-${theme}`);
       // the drawer of a low window, closed: the task stays on the strip and the editor is whole
