@@ -441,7 +441,7 @@ export class JobScreen {
     clearTimeout(this.compileTimer); this.compileTimer = 0;
     const lib = P.libraryFor(this.job);
     try {
-      this.session = new JobSession(this.job, { ...this.sources }, { library: lib.map });
+      this.session = new JobSession(this.job, { ...this.sources }, { library: lib.map, unavailable: lib.unavailable });
     } catch (e) {
       console.error(e);
       this.session = null; this.run = null;

@@ -296,7 +296,9 @@ function invalid(why, c = {}) {
 export class JobSession {
   /**
    * job: job definition; sources: { routineName: bodyText };
-   * opts: { library: { name: { source, job } } }
+   * opts: { library: { name: { source, job } }, unavailable: { name: 'how to get it' } }
+   * A routine listed in job.library but absent from the library map is an error only where
+   * a program calls it; `unavailable` supplies the end of that message.
    */
   constructor(job, sources = {}, opts = {}) {
     const probs = validateJob(job);
@@ -308,8 +310,13 @@ export class JobSession {
     this.memDecls = memoryDecls(job);
     const { list, missing } = collectRoutines(job, sources, this.library);
     this.program = prepareProgram({ p: this.p, routines: list, natives: job.natives || {} });
-    this.errors = missing.map((m) => new LangError(`library routine '${m}' is not available`, 1, 1, job.routines[0].name));
-    this.errors.push(...this.program.errors);
+    this.missing = missing;
+    const how = opts.unavailable || {};
+    for (const e of this.program.errors) {
+      const m = /^unknown routine '([^']+)'/.exec(e.message);
+      if (m && missing.includes(m[1])) e.message = `library routine '${m[1]}' is not available${how[m[1]] ? `: ${how[m[1]]}` : ''}`;
+    }
+    this.errors = [...this.program.errors];
     // literal range errors surface when compiling
     if (!this.errors.length) {
       try { new VM(this.program); } catch (e) { if (e instanceof LangError) this.errors.push(e); else throw e; }

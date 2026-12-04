@@ -12,8 +12,9 @@ export function blank() {
     version: VERSION,
     settings: { sound: false, speed: DEFAULT_SPEED, view: 'value', showAllControls: false, guidedSteps: true, theme: 'auto' },
     // unlocked: ui ids earned; introduced: ids whose note has been shown; syntaxSeen: syntax item
-    // ids shown in a "New in this job" box; reached: index of the furthest job opened (-1: none)
-    ui: { unlocked: [], introduced: [], syntaxSeen: [], reached: -1 },
+    // ids shown in a "New in this job" box; reached: index of the furthest job opened (-1: none);
+    // granted: chapter numbers open whatever the chapters before them say (set by the migration)
+    ui: { unlocked: [], introduced: [], syntaxSeen: [], reached: -1, granted: [] },
     jobs: {}, library: {}, seen: { chapters: [] }, last: null,
   };
 }
@@ -22,7 +23,11 @@ export function blankJob() {
   return {
     slot: 0, slots: Array.from({ length: SLOTS }, () => ({ sources: null, result: null })),
     solved: false, skipped: false, ran: false,
-    notes: { step: 0, tips: [], hints: 0 },
+    // step: guided steps completed; texts: their wording as it stood when each was completed;
+    // tips: tips retired; hints: hints opened
+    notes: { step: 0, tips: [], hints: 0, texts: [] },
+    // what was on screen: the deck loaded, and whether a finished check of the current program was showing
+    view: { deck: 0, checked: false },
   };
 }
 
@@ -69,7 +74,9 @@ export function normalize(s, info = null) {
         step: Number.isInteger(n.step) && n.step >= 0 ? n.step : 0,
         tips: strings(n.tips),
         hints: Number.isInteger(n.hints) && n.hints >= 0 ? n.hints : memos,
+        texts: Array.isArray(n.texts) ? n.texts.map((t) => (typeof t === 'string' ? t : '')) : [],
       },
+      view: { deck: isObj(r.view) && Number.isInteger(r.view.deck) && r.view.deck >= 0 ? r.view.deck : 0, checked: isObj(r.view) && !!r.view.checked },
       ...(isObj(r.accepted) ? { accepted: { ...r.accepted } } : {}),
     };
   }
@@ -83,7 +90,11 @@ export function normalize(s, info = null) {
   if (v1) migrateV1(out, info);
   else {
     const ui = isObj(s.ui) ? s.ui : {};
-    out.ui = { unlocked: strings(ui.unlocked), introduced: strings(ui.introduced), syntaxSeen: strings(ui.syntaxSeen), reached: Number.isInteger(ui.reached) ? ui.reached : -1 };
+    out.ui = {
+      unlocked: strings(ui.unlocked), introduced: strings(ui.introduced), syntaxSeen: strings(ui.syntaxSeen),
+      reached: Number.isInteger(ui.reached) ? ui.reached : -1,
+      granted: Array.isArray(ui.granted) ? [...new Set(ui.granted.filter(Number.isInteger))] : [],
+    };
   }
   return out;
 }
@@ -100,7 +111,23 @@ const touched = (r) => r.solved || r.skipped || r.notes.hints > 0
  * - Unlocks, introduced notes and seen syntax are filled up to ui.reached: a returning player
  *   gets no flood of "new" notes. The event-driven unlocks count as seen too.
  * - PRODUCT's saved results are marked stale. Drafts are kept as they are.
+ * - Chapters 5 and 6 were inserted before the old last chapter. A player who had earned that
+ *   chapter (every required job of the chapters before 5 done, or work in the chapter itself)
+ *   keeps it open through ui.granted; the new chapters are open to them and not marked done.
  */
+const V1_INSERTED = [5, 6];
+function grantedChapters(save, info) {
+  const chapter = (info && info.chapters) || {};
+  const optional = new Set((info && info.optional) || []);
+  const after = Math.max(...V1_INSERTED);
+  const next = Math.min(...Object.values(chapter).filter((c) => c > after));
+  if (!Number.isFinite(next)) return [];
+  const done = (id) => save.jobs[id] && (save.jobs[id].solved || save.jobs[id].skipped);
+  const before = Object.keys(chapter).filter((id) => chapter[id] < Math.min(...V1_INSERTED) && !optional.has(id));
+  const worked = Object.keys(chapter).some((id) => chapter[id] >= next && save.jobs[id] && touched(save.jobs[id]));
+  return worked || (before.length && before.every(done)) ? [next] : [];
+}
+
 function migrateV1(save, info) {
   const order = (info && info.order) || [];
   const recs = Object.entries(save.jobs);
@@ -122,6 +149,7 @@ function migrateV1(save, info) {
     unlocked: [...through, ...events], introduced: [...through, ...events],
     syntaxSeen: [...new Set(order.slice(0, reached + 1).flatMap((id) => (info.syntax && info.syntax[id]) || []))],
     reached,
+    granted: grantedChapters(save, info),
   };
   const p = save.jobs.product;
   if (p) {

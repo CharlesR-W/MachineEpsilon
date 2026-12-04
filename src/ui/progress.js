@@ -16,10 +16,12 @@ export function initCampaign(chapters, jobs, fixture = false) {
   for (const j of campaign.jobs) for (const name of exportsOf(j)) if (!campaign.exporter.has(name)) campaign.exporter.set(name, j);
 }
 
-/** What save-format.js needs to migrate an old save: job order and each job's syntax item ids. */
+/** What save-format.js needs to migrate an old save: job order, chapters, and each job's syntax item ids. */
 export function saveInfo() {
   return {
     order: campaign.order,
+    chapters: Object.fromEntries(campaign.jobs.map((j) => [j.id, j.chapter])),
+    optional: campaign.jobs.filter((j) => j.optional).map((j) => j.id),
     syntax: Object.fromEntries(campaign.jobs.map((j) => [j.id, ((j.notes && j.notes.syntax) || []).map((s) => s.id)])),
   };
 }
@@ -35,7 +37,7 @@ export const isDone = (job) => { const r = store.jobRec(job.id); return r.solved
 
 export function chapterOpen(n) {
   const idx = campaign.chapters.findIndex((c) => c.number === n);
-  if (idx <= 0) return true;
+  if (idx <= 0 || (store.ui().granted || []).includes(n)) return true;
   const prev = campaign.chapters[idx - 1];
   return chapterOpen(prev.number) && jobsIn(prev.number).filter((j) => !j.optional).every(isDone);
 }
@@ -125,7 +127,12 @@ export function libraryFor(job) {
     }
     if (direct.has(name)) info.push({ name, owner, from: entry ? entry.from : null, slot: entry ? entry.slot : null, available: typeof source === 'string', version: entry ? entry.version : null });
   }
-  return { map, info };
+  const unavailable = {};
+  for (const name of seen) if (!map[name]) {
+    const owner = campaign.exporter.get(name);
+    unavailable[name] = owner ? `accept or skip ${jobNo(owner)} ${owner.title} first` : 'no job supplies it';
+  }
+  return { map, info, unavailable };
 }
 
 /** {jobId: version} of the library jobs behind the routine names in `used`. */

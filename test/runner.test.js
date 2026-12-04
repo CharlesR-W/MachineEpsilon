@@ -155,9 +155,17 @@ test('example job ELIMINATE calls the player\'s backsolve from the library', () 
   assert.equal(run.frame().arrays.find((a) => a.name === 'U').readonly, true);
   run.run();
   assert.equal(run.result.ok, true);
-  // missing library routine is a compile error
-  const s2 = new JobSession(ELIMINATE, { gauss: GAUSS_PIVOT }, { library: {} });
-  assert.match(s2.errors[0].message, /library routine 'backsolve' is not available/);
+  // a missing library routine is a compile error where it is called, and only there
+  const s2 = new JobSession(ELIMINATE, { gauss: GAUSS_PIVOT }, { library: {}, unavailable: { backsolve: 'accept or skip 1.1 TRIANGLE first' } });
+  assert.equal(s2.errors.length, 1);
+  assert.equal(s2.errors[0].message, "library routine 'backsolve' is not available: accept or skip 1.1 TRIANGLE first");
+  assert.equal(s2.errors[0].routine, 'gauss');
+  assert.ok(s2.errors[0].line > 1, 'reported at the call');
+  const s3 = new JobSession(ELIMINATE, { gauss: 'x[1] = 0' }, { library: {} });
+  assert.deepEqual(s3.errors, []);
+  assert.deepEqual(s3.missing, ['backsolve']);
+  const r3 = s3.startDeck(0); r3.run();
+  assert.ok(r3.finished, 'a program that does not call the missing routine runs');
 });
 
 test('nested library calls resolve transitively; the running job\'s disabled built-ins apply to library code', () => {
