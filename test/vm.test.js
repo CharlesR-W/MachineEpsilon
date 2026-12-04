@@ -59,10 +59,10 @@ test('integer overflow faults before the value is formed; repeated squaring does
   assert.equal(r.fault.kind, 'overflow');
 });
 
-test('step cap stops an integer-only infinite loop ("machine stopped by operator")', () => {
+test('step cap stops an integer-only infinite loop ("stopped after N steps")', () => {
   const r = machine('i = 0\nwhile i >= 0\n  i = i + 1 - 1', { limits: { stepsPerTest: 10000 } });
   assert.equal(r.fault.kind, 'step-cap');
-  assert.match(r.fault.message, /machine stopped by operator/);
+  assert.match(r.fault.message, /stopped after 10000 steps: the program is probably in an endless loop/);
   assert.equal(r.run.vm.cycles, 0);
   assert.ok(r.run.vm.steps > 10000 && r.run.vm.steps <= 10001);
 });
@@ -630,4 +630,24 @@ test('div and mod: floored integer division, mod has the sign of b, free, ints o
   assert.match(machine('q = mod(3)', { params }).errors[0].message, /mod takes 2 arguments/);
   assert.match(machine('q = div(3, 2)', { params, disabled: ['div'] }).errors[0].message, /disabled/);
   assert.ok(machine('mod = 3', { params }).errors.length > 0);
+});
+
+test('fault messages say what went wrong and how to fix it', () => {
+  const p = { params: [VEC('v'), MAT('A', 'inout', ['n', 'n'])], dims: { n: 4 }, inputs: { v: [1, 2, 3, 4] } };
+  let r = machine('y = v[0]', p);
+  assert.equal(r.fault.kind, 'index');
+  assert.match(r.fault.message, /v\[0\] is out of range: arrays count from 1, so the first entry is v\[1\]/);
+  r = machine('y = v[5]', p);
+  assert.match(r.fault.message, /v has 4 entries, v\[1\] to v\[4\]/);
+  r = machine('y = A[0, 1]', p);
+  assert.match(r.fault.message, /rows and columns count from 1/);
+  r = machine('s = s + v[1]', p);
+  assert.equal(r.fault.kind, 'unassigned');
+  assert.match(r.fault.message, /'s' has no value yet.*s = 0 before the loop/);
+  r = machine('i = 1000000 * 1000000', p);
+  assert.equal(r.fault.kind, 'integer-overflow');
+  assert.match(r.fault.message, /beyond ±10⁹/);
+  r = machine('y = v[1 / 1]', p);
+  assert.equal(r.fault.kind, 'type');
+  assert.match(r.fault.message, /index must be an integer.*div\(a, b\)/);
 });

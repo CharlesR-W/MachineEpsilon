@@ -61,12 +61,18 @@ export function tokenize(src) {
         pos += v.length;
         continue;
       }
+      if (text.startsWith('**', pos)) throw new LangError(`there is no power operator '**'; multiply instead, for example x * x for x squared`, line, tcol);
       const op = OPS.find((o) => text.startsWith(o, pos));
       if (op) { tokens.push({ t: 'op', v: op, col: tcol }); pos += op.length; continue; }
+      if (c === '^') throw new LangError(`there is no power operator '^'; multiply instead, for example x * x for x squared`, line, tcol);
       let hint = '';
-      if (c === '^' || text.startsWith('**', pos)) hint = ' (there is no power operator; multiply instead)';
-      else if (c === ';') hint = ' (put one statement on each line)';
-      else if (c === '{' || c === '}') hint = ' (blocks are marked by indentation)';
+      if (c === ';') hint = ': put one statement on each line';
+      else if (c === '{' || c === '}') hint = ': blocks are marked by indentation alone';
+      else if (c === '&') hint = `: write 'and' to join two conditions`;
+      else if (c === '|') hint = `: write 'or' to join two conditions`;
+      else if (c === '!') hint = `: write 'not' to negate a condition, or '!=' for "not equal"`;
+      else if (c === '"' || c === "'") hint = ': the order code has no text strings';
+      else if (c === '%') hint = ': for a remainder use mod(a, b)';
       throw new LangError(`unexpected character '${c}'${hint}`, line, tcol);
     }
     out.push({ line, indent, tokens, endCol: text.length + 1 });
@@ -93,10 +99,13 @@ class LineParser {
   expectEnd(what = 'statement') {
     if (this.done()) return;
     const x = this.peek();
-    if (x.t === 'op' && x.v === ':') this.err(`no ':' is needed here; the block is the indented lines below`);
-    if (x.t === 'op' && x.v === '[') this.err(`write A[i, j] for a matrix element, not A[i][j]`);
-    if (x.t === 'op' && x.v === '=' && what === 'condition') this.err(`use '==' to compare`);
+    if (x.t === 'op' && x.v === ':') this.err(`remove the ':'; the block is the indented lines below, with no ':' before them`);
+    if (x.t === 'op' && x.v === '[') this.err(`write a matrix entry as A[i, j] (one pair of brackets, with a comma), not A[i][j]`);
+    if (x.t === 'op' && x.v === '=' && what === 'condition') this.err(`'=' assigns; to compare two numbers write '=='`);
     if (x.t === 'op' && x.v === '=' && what === 'call') this.err(`a routine call cannot be assigned to; results come back through its out parameters`);
+    if (x.t === 'name' && (x.v === 'then' || x.v === 'do') && (what === 'condition' || what === 'loop header')) this.err(`remove '${x.v}'; the block is the indented lines below`);
+    if (x.t === 'name' && (x.v === 'step' || x.v === 'by') && what === 'loop header') this.err(`a for loop counts up by 1 ('to') or down by 1 ('downto'); for other steps, use a while loop with your own counter`);
+    if (x.t === 'op' && x.v === '=' && what === 'statement') this.err(`one assignment per line: write each '=' on a line of its own`);
     this.err(`unexpected ${this.describe(x)} after the ${what}`);
   }
 
@@ -123,7 +132,7 @@ class LineParser {
       this.next();
       const r = this.sum();
       const y = this.peek();
-      if (y && y.t === 'op' && ['<', '<=', '>', '>=', '==', '!='].includes(y.v)) this.err(`comparisons cannot be chained; use 'and'`, y.col);
+      if (y && y.t === 'op' && ['<', '<=', '>', '>=', '==', '!='].includes(y.v)) this.err(`comparisons cannot be chained; write two comparisons joined by 'and', like a < b and b < c`, y.col);
       return { type: 'cmp', op: x.v, left: l, right: r, line: this.ln.line, col: x.col };
     }
     return l;
@@ -157,7 +166,7 @@ class LineParser {
     if (x.t === 'int') {
       this.next();
       const v = Number(x.v);
-      if (!(v <= INT_LIMIT)) this.err(`integer ${x.v} is too large (integers are limited to ±10^9; write ${x.v}.0 for a real)`, x.col);
+      if (!(v <= INT_LIMIT)) this.err(`integer ${x.v} is too large: integers must stay within ±10⁹ (1 000 000 000). Write ${x.v}.0 to make it a real`, x.col);
       return { type: 'int', value: v, text: x.v, line, col: x.col };
     }
     if (x.t === 'real') { this.next(); return { type: 'real', text: x.v, line, col: x.col }; }
@@ -178,7 +187,7 @@ class LineParser {
       if (x.v === 'acc') return { type: 'acc', line, col: x.col };
       return { type: 'name', name: x.v, line, col: x.col };
     }
-    if (x.t === 'kw') this.err(`'${x.v}' cannot be used inside an expression`, x.col);
+    if (x.t === 'kw') this.err(`'${x.v}' is a keyword and cannot be used inside an expression`, x.col);
     this.err(`expected a value, found ${this.describe(x)}`, x.col);
   }
   args() {
@@ -203,7 +212,7 @@ class LineParser {
         const lo = this.expr();
         if (this.atOp(':')) {
           this.next();
-          if (this.atOp(',') || this.atOp(']')) this.err(`a slice needs both ends, like v[a:b], or ':' alone for the whole range`);
+          if (this.atOp(',') || this.atOp(']')) this.err(`a slice needs both ends, like v[a:b]; write ':' alone for the whole range, like A[i, :]`);
           parts.push({ type: 'range', lo, hi: this.expr(), col: c });
         } else parts.push({ type: 'at', expr: lo, col: c });
       }
@@ -211,8 +220,8 @@ class LineParser {
       this.expectOp(']', 'to close the index');
       break;
     }
-    if (parts.length > 2) this.err('at most two indices are allowed', open.col);
-    if (this.atOp('[')) this.err(`write A[i, j] for a matrix element, not A[i][j]`);
+    if (parts.length > 2) this.err('at most two indices are allowed: v[i] for a vector, A[i, j] for a matrix', open.col);
+    if (this.atOp('[')) this.err(`write a matrix entry as A[i, j] (one pair of brackets, with a comma), not A[i][j]`);
     return { type: 'index', name: nameTok.v, parts, line: this.ln.line, col: nameTok.col };
   }
   target() {
@@ -223,6 +232,29 @@ class LineParser {
     if (x.v === 'acc') return { type: 'acc', line: this.ln.line, col: x.col };
     return { type: 'name', name: x.v, line: this.ln.line, col: x.col };
   }
+}
+
+const DECL_WORDS = new Set(['let', 'var', 'int', 'real', 'float', 'double', 'integer', 'local', 'dim']);
+const END_WORDS = new Set(['end', 'endif', 'endfor', 'endwhile', 'next', 'done', 'fi', 'wend']);
+
+/** Message for Python-style 'for i in …', suggesting the order code form with the line's own names. */
+function forInMessage(v, rest) {
+  // for i in range(X): one argument X, balanced parentheses, then the end of the line (or a ':')
+  if (rest.length >= 4 && rest[0].t === 'name' && rest[0].v === 'range' && rest[1].t === 'op' && rest[1].v === '(') {
+    let depth = 0, end = -1;
+    for (let k = 1; k < rest.length; k++) {
+      const t = rest[k];
+      if (t.t === 'op' && t.v === '(') depth++;
+      else if (t.t === 'op' && t.v === ')') { depth--; if (depth === 0) { end = k; break; } }
+      else if (t.t === 'op' && t.v === ',' && depth === 1) break;
+    }
+    const tail = end > 0 ? rest.slice(end + 1) : null;
+    if (end > 2 && tail && (tail.length === 0 || (tail.length === 1 && tail[0].v === ':'))) {
+      const arg = rest.slice(2, end).map((t) => t.v).join(' ').replace(/\( /g, '(').replace(/ \)/g, ')');
+      return `the order code has no 'in' or range; arrays count from 1, so write 'for ${v} = 1 to ${arg}'`;
+    }
+  }
+  return `the order code has no 'in'; write 'for ${v} = a to b', as in for ${v} = 1 to n`;
 }
 
 /**
@@ -238,7 +270,7 @@ export function parse(src, opts = {}) {
     while (i < lines.length) {
       const ln = lines[i];
       if (ln.indent < indent) break;
-      if (ln.indent > indent) throw new LangError('unexpected indentation (only the lines inside a for, while, if or else are indented)', ln.line, ln.indent + 1);
+      if (ln.indent > indent) throw new LangError('unexpected indentation: indent a line only when it belongs to the for, while, if or else above it', ln.line, ln.indent + 1);
       stmts.push(parseStatement(ln, indent, depth));
     }
     return stmts;
@@ -246,7 +278,7 @@ export function parse(src, opts = {}) {
   function parseBody(header, indent, depth) {
     const nxt = lines[i];
     if (!nxt || nxt.indent <= indent) {
-      throw new LangError(`expected an indented block after this ${header.word}`, header.line, header.col);
+      throw new LangError(`expected an indented block after this ${header.word}: indent the lines that belong to it`, header.line, header.col);
     }
     return parseBlock(nxt.indent, depth + 1);
   }
@@ -260,15 +292,15 @@ export function parse(src, opts = {}) {
         case 'for': {
           p.next();
           const v = p.peek();
-          if (!v || v.t !== 'name') p.err(`expected the loop variable after 'for' (for i = 1 to n)`);
+          if (!v || v.t !== 'name') p.err(`expected the loop variable after 'for', as in for i = 1 to n`);
           p.next();
-          if (p.at('name', 'in')) p.err(`write 'for ${v.v} = a to b'`);
-          p.expectOp('=', 'after the loop variable (for i = 1 to n)');
+          if (p.at('name', 'in')) p.err(forInMessage(v.v, ln.tokens.slice(p.i + 1)));
+          p.expectOp('=', `after the loop variable, as in for ${v.v} = 1 to n`);
           const from = p.expr();
           let down;
           if (p.at('kw', 'to')) down = false;
           else if (p.at('kw', 'downto')) down = true;
-          else p.err(`expected 'to' or 'downto', found ${p.describe(p.peek())}`);
+          else p.err(`expected 'to' or 'downto', found ${p.describe(p.peek())}; write for ${v.v} = 1 to n, or for ${v.v} = n downto 1`);
           p.next();
           const to = p.expr();
           p.expectEnd('loop header');
@@ -307,26 +339,37 @@ export function parse(src, opts = {}) {
           return { type: 'if', branches, elseBody, elseLine, line, col };
         }
         case 'else':
-          p.err(`'else' without a matching 'if' at the same indentation`, col);
+          p.err(`'else' without a matching 'if': an else must line up with an if above it, at the same indentation`, col);
           break;
         case 'swap': {
           p.next();
           const a = p.target();
-          p.expectOp(',', 'between the two things to swap');
+          p.expectOp(',', 'between the two things to swap, as in swap x[i], x[j]');
           const b = p.target();
           p.expectEnd();
           return { type: 'swap', a, b, line, col };
         }
         case 'break': p.next(); p.expectEnd(); return { type: 'break', line, col };
-        case 'return': p.next(); p.expectEnd(); return { type: 'return', line, col };
+        case 'return': {
+          p.next();
+          if (!p.done()) {
+            const nx = p.peek();
+            const what = nx.t === 'name' && !p.peek(1) ? nx.v : null;
+            p.err(what
+              ? `return takes no value: a routine hands back results through its parameters. Assign ${what}, and the routine ends after its last line (write 'return' alone to leave early)`
+              : `return takes no value: a routine hands back results through its parameters. Assign the result to an out parameter instead`);
+          }
+          return { type: 'return', line, col };
+        }
         default: p.err(`a statement cannot start with '${first.v}'`, col);
       }
     }
     if (first.t === 'name') {
-      if (first.v === 'elif') p.err(`write 'else if'`, col);
-      if ((first.v === 'end' || first.v === 'endif' || first.v === 'endfor' || first.v === 'next') && ln.tokens.length === 1) p.err(`blocks end by indentation; remove '${first.v}'`, col);
-      if (first.v === 'def' || first.v === 'function' || first.v === 'routine') p.err(`routines are declared by the job; write only the body here`, col);
+      if (first.v === 'elif') p.err(`write 'else if' instead of 'elif'`, col);
+      if (END_WORDS.has(first.v) && ln.tokens.length === 1) p.err(`blocks end by indentation; remove '${first.v}'`, col);
+      if (first.v === 'def' || first.v === 'function' || first.v === 'routine') p.err(`the job declares the routine and its heading; write only the body here`, col);
       const second = p.peek(1);
+      if (DECL_WORDS.has(first.v) && second && second.t === 'name') p.err(`variables need no declaration: remove '${first.v}' and assign a value, as in ${second.v} = 0`, col);
       if (second && second.t === 'op' && second.v === '(') {
         // routine call statement, or (immediate only) an expression statement
         // on the immediate line, a built-in name is an expression unless the job declares a routine of that name
@@ -350,8 +393,10 @@ export function parse(src, opts = {}) {
       const target = p.target();
       const op = p.peek();
       if (!op || op.t !== 'op' || !['=', '+=', '-=', '*=', '/='].includes(op.v)) {
-        if (op && op.t === 'op' && op.v === '==') p.err(`use '=' to assign ('==' compares)`);
-        p.err(`expected '=' after ${target.type === 'index' ? 'the array element' : `'${target.name || 'acc'}'`}, found ${p.describe(op)}`);
+        if (op && op.t === 'op' && op.v === '==') p.err(`use '=' to assign; '==' only compares, inside an if or while`);
+        const op2 = p.peek(1);
+        if (op && op.t === 'op' && (op.v === '+' || op.v === '-') && op2 && op2.t === 'op' && op2.v === op.v) p.err(`there is no '${op.v}${op.v}'; write ${target.name || 'i'} ${op.v}= 1`);
+        p.err(`expected '=' after ${target.type === 'index' ? 'the array entry' : `'${target.name || 'acc'}'`}, found ${p.describe(op)}`);
       }
       p.next();
       const expr = p.expr();
@@ -368,7 +413,7 @@ export function parse(src, opts = {}) {
   const body = parseBlock(base, 0);
   if (i < lines.length) {
     const ln = lines[i];
-    throw new LangError('this line is indented less than the first line of the routine', ln.line, ln.indent + 1);
+    throw new LangError('this line is indented less than the first line of the routine; line up the top-level statements with the first line', ln.line, ln.indent + 1);
   }
   return body;
 }
@@ -414,6 +459,36 @@ export function parseShapeEntry(x) {
  * Annotates expression nodes with .shape ('s' scalar, 'v' vector, 'm' matrix,
  * 'b' boolean) and returns { errors: LangError[], locals: string[], dims: string[], calls: Set }.
  */
+function unknownRoutine(n, callables) {
+  if (n === 'print') return `there is no print; memory shows every variable and array as the program runs`;
+  const names = [...callables.keys()];
+  if (!names.length) return `unknown routine '${n}'; this job does not let you call any routines`;
+  const m = closestName(n, names);
+  return `unknown routine '${n}'${m ? `; did you mean '${m}'?` : ''}. This job may call ${names.join(', ')}`;
+}
+
+/** The closest name to n in names: same letters in another case, or one edit away (two for longer names). */
+export function closestName(n, names) {
+  let best = null, bestD = Infinity;
+  const lim = n.length <= 1 ? 0 : n.length <= 3 ? 1 : 2;
+  for (const c of new Set(names)) {
+    if (c === n) continue;
+    const d = c.toLowerCase() === n.toLowerCase() ? 0 : editDistance(n, c);
+    if (d <= lim && d < bestD) { best = c; bestD = d; }
+  }
+  return best;
+}
+function editDistance(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 99;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
 export function analyze(body, env) {
   const errors = [];
   const routine = env.name;
@@ -454,15 +529,23 @@ export function analyze(body, env) {
   collect(body);
 
   const needVector = (node, what) => {
-    if (!features.has('vector')) { E(`${what} needs the vector unit, which this job does not have`, node); return false; }
+    if (!features.has('vector')) { E(`${what} needs the vector unit, which this job does not have; use a for loop over the entries instead`, node); return false; }
     return true;
   };
+
+  // known names, for "did you mean" suggestions
+  const known = () => [...arrays.keys(), ...dims, ...assigned];
+  function didYouMean(n) {
+    const m = closestName(n, known());
+    return m ? `; did you mean '${m}'?` : '';
+  }
 
   function nameKind(n, node) {
     if (arrays.has(n)) return arrays.get(n).kind === 'matrix' ? 'm' : 'v';
     if (dims.has(n) || assigned.has(n)) return 's';
     if (n in BUILTINS) { E(`'${n}' is a built-in function; call it like ${n}(x)`, node); return 's'; }
-    E(`unknown name '${n}'`, node);
+    const hint = didYouMean(n);
+    E(`unknown name '${n}': it is not a parameter, and no line of this routine assigns to it${hint || `. Assign it first, as in ${n} = 0`}`, node);
     return 's';
   }
 
@@ -470,8 +553,8 @@ export function analyze(body, env) {
   function indexShape(node, asArg) {
     const a = arrays.get(node.name);
     if (!a) {
-      if (dims.has(node.name) || assigned.has(node.name)) E(`'${node.name}' is not an array`, node);
-      else E(`unknown array '${node.name}'`, node);
+      if (dims.has(node.name) || assigned.has(node.name)) E(`'${node.name}' is a single number, not an array, so it takes no index`, node);
+      else E(`unknown array '${node.name}'${didYouMean(node.name) || '; your routine can use only the arrays in its heading'}`, node);
       return 's';
     }
     const want = a.kind === 'matrix' ? 2 : 1;
@@ -502,8 +585,8 @@ export function analyze(body, env) {
       else if (got === 'v') E(`a vector cannot be used as ${what}`, node);
       else if (got === 'm') E(`a matrix cannot be used as ${what}`, node);
     } else if (want === 'b') {
-      if (got === 's') E(`a condition must be a comparison, like x > 0`, node);
-      else E(`a condition must be a comparison`, node);
+      if (got === 's') E(`a condition must be a comparison, like x > 0 or x != 0`, node);
+      else E(`a condition must be a comparison, like x > 0`, node);
     }
     return got;
   }
@@ -513,13 +596,13 @@ export function analyze(body, env) {
     switch (node.type) {
       case 'int': case 'real': sh = 's'; break;
       case 'acc':
-        if (!features.has('acc')) E(`the accumulator 'acc' is not available in this job`, node);
+        if (!features.has('acc')) E(`the accumulator 'acc' is not available in this job (machines have it from Chapter 3)`, node);
         sh = 's'; break;
       case 'name': {
         sh = nameKind(node.name, node);
         if ((sh === 'v' || sh === 'm') && !asArg) {
-          if (sh === 'm') E(`'${node.name}' is a matrix; use an element like ${node.name}[i, j]`, node);
-          else if (!features.has('vector')) E(`'${node.name}' is an array; use an element like ${node.name}[i]`, node);
+          if (sh === 'm') E(`'${node.name}' is a matrix; use one entry, like ${node.name}[i, j]`, node);
+          else if (!features.has('vector')) E(`'${node.name}' is an array; use an element like ${node.name}[i], one entry at a time`, node);
         }
         break;
       }
@@ -559,19 +642,19 @@ export function analyze(body, env) {
       case 'func': {
         const b = BUILTINS[node.name];
         if (!b) {
-          if (env.callables.has(node.name)) E(`'${node.name}' is a routine; call it on its own line, results come back through its out parameters`, node);
-          else if (arrays.has(node.name)) E(`use square brackets to index an array: ${node.name}[...]`, node);
-          else E(`unknown function '${node.name}'`, node);
+          if (env.callables.has(node.name)) E(`'${node.name}' is a routine; call it on its own line, and its results come back through its out parameters`, node);
+          else if (arrays.has(node.name)) E(`use square brackets to index an array: ${node.name}[${arrays.get(node.name).kind === 'matrix' ? 'i, j' : 'i'}]`, node);
+          else E(unknownFunction(node), node);
           node.args.forEach((a) => expr(a));
           sh = 's'; break;
         }
-        if (disabled.has(node.name)) E(`'${node.name}' is disabled in this job`, node);
-        if (b.feature && !features.has(b.feature)) E(`'${node.name}' needs the vector unit, which this job does not have`, node);
+        if (disabled.has(node.name)) E(`'${node.name}' is disabled in this job (the card says so); compute it another way`, node);
+        if (b.feature && !features.has(b.feature)) E(`'${node.name}' needs the vector unit, which this job does not have; use a for loop instead`, node);
         if (node.args.length !== b.args) E(`${node.name} takes ${b.args} argument${b.args > 1 ? 's' : ''}, not ${node.args.length}`, node);
         if (node.name === 'dot') {
           for (const a of node.args) {
             const s = expr(a);
-            if (s !== 'v') E(`dot takes two vectors`, a);
+            if (s !== 'v') E(`dot takes two vectors, like dot(x, y) or dot(A[i, 1:n], x)`, a);
           }
         } else for (const a of node.args) expect(a, 's', `an argument of ${node.name}`);
         sh = 's'; break;
@@ -585,7 +668,7 @@ export function analyze(body, env) {
   // targets: returns 's' (scalar variable or element), 'v' (slice or whole vector), 'acc'
   function target(t, how) {
     if (t.type === 'acc') {
-      if (!features.has('acc')) E(`the accumulator 'acc' is not available in this job`, t);
+      if (!features.has('acc')) E(`the accumulator 'acc' is not available in this job (machines have it from Chapter 3)`, t);
       t.shape = 's';
       return 'acc';
     }
@@ -593,12 +676,12 @@ export function analyze(body, env) {
       const n = t.name;
       if (arrays.has(n)) {
         const a = arrays.get(n);
-        if (a.kind === 'matrix') { E(`cannot assign to the whole matrix '${n}'; assign elements like ${n}[i, j]`, t); t.shape = 'm'; return 'm'; }
+        if (a.kind === 'matrix') { E(`cannot assign to the whole matrix '${n}'; assign its entries one at a time, like ${n}[i, j]`, t); t.shape = 'm'; return 'm'; }
         if (needVector(t, `assigning a whole vector`)) { /* ok */ }
-        if (a.mode === 'in') E(`'${n}' is read-only in this routine (it is an 'in' parameter)`, t);
+        if (a.mode === 'in') E(`'${n}' is read-only: it is an 'in' parameter, which this routine may read but not change`, t);
         t.shape = 'v'; return 'v';
       }
-      if (dims.has(n)) E(`'${n}' is a dimension and cannot be changed`, t);
+      if (dims.has(n)) E(`'${n}' is an array size set by the deck and cannot be changed; use another name for your variable`, t);
       else if (n in BUILTINS) E(`'${n}' is a built-in function and cannot be assigned`, t);
       else if (env.callables.has(n)) E(`'${n}' is a routine and cannot be assigned`, t);
       t.shape = 's';
@@ -607,7 +690,7 @@ export function analyze(body, env) {
     // index
     const sh = indexShape(t, false);
     const a = arrays.get(t.name);
-    if (a && a.mode === 'in') E(`'${t.name}' is read-only in this routine (it is an 'in' parameter)`, t);
+    if (a && a.mode === 'in') E(`'${t.name}' is read-only: it is an 'in' parameter, which this routine may read but not change`, t);
     t.shape = sh;
     return sh;
   }
@@ -622,9 +705,9 @@ export function analyze(body, env) {
         if (t === 'acc') { s.acc = true; expect(s.expr, 's', 'the value for acc'); break; }
         if (t === 'm') { expr(s.expr); break; }
         const r = expr(s.expr);
-        if (r === 'b') E(`a comparison cannot be stored; it can only be used in if or while`, s.expr);
+        if (r === 'b') E(`a comparison cannot be stored; use it directly in an if or while`, s.expr);
         else if (r === 'm') E(`a matrix cannot be assigned`, s.expr);
-        else if (t === 's' && r === 'v') E(`a vector cannot be stored in a single number`, s.expr);
+        else if (t === 's' && r === 'v') E(`a vector cannot be stored in a single number; for the sum of products use dot(u, v)`, s.expr);
         else if (t === 'v' && r === 'v' && (s.op === '*=' || s.op === '/=')) E(`vectors cannot be multiplied or divided element by element`, s);
         if (t === 'v') s.vector = true;
         break;
@@ -632,7 +715,7 @@ export function analyze(body, env) {
       case 'for': {
         const n = s.var;
         if (arrays.has(n)) E(`'${n}' is an array and cannot be a loop variable`, s, s.varCol);
-        else if (dims.has(n)) E(`'${n}' is a dimension and cannot be a loop variable`, s, s.varCol);
+        else if (dims.has(n)) E(`'${n}' is an array size set by the deck and cannot be a loop variable; use another name, like i`, s, s.varCol);
         else if (n === 'acc') E(`'acc' cannot be a loop variable`, s, s.varCol);
         else if (n in BUILTINS) E(`'${n}' is a built-in function`, s, s.varCol);
         expect(s.from, 's', 'a loop bound');
@@ -652,17 +735,17 @@ export function analyze(body, env) {
         if (a === 'v' || b === 'v') s.vector = true;
         break;
       }
-      case 'break': if (!inLoop) E(`'break' is only allowed inside a loop`, s); break;
+      case 'break': if (!inLoop) E(`'break' is only allowed inside a loop; to leave the routine early, write 'return'`, s); break;
       case 'return': break;
       case 'call': {
         calls.add(s.name);
-        if (s.name === routine) { E(`a routine cannot call itself`, s); break; }
+        if (s.name === routine) { E(`a routine cannot call itself; use a loop instead`, s); break; }
         const c = env.callables.get(s.name);
         // statement position resolves declared routines first (a library routine may be called 'dot')
         if (!c && s.name in BUILTINS) { E(`'${s.name}' is a built-in function; use its value in an expression, like y = ${s.name}(...)`, s); break; }
         if (!c) {
-          if (arrays.has(s.name)) E(`use square brackets to index an array: ${s.name}[...]`, s);
-          else E(`unknown routine '${s.name}'`, s);
+          if (arrays.has(s.name)) E(`use square brackets to index an array: ${s.name}[${arrays.get(s.name).kind === 'matrix' ? 'i, j' : 'i'}]`, s);
+          else E(unknownRoutine(s.name, env.callables), s);
           s.args.forEach((a) => expr(a, true));
           break;
         }
@@ -700,6 +783,22 @@ export function analyze(body, env) {
       default: E(`unexpected statement ${s.type}`, s);
     }
   }
+  function unknownFunction(node) {
+    const n = node.name;
+    const a0 = node.args[0];
+    if (['len', 'length', 'size', 'numel'].includes(n) && a0 && a0.type === 'name' && arrays.has(a0.name)) {
+      const a = arrays.get(a0.name);
+      const sh = (a.shape || []).map((x) => String(x));
+      if (a.kind === 'vector' && sh.length === 1) return `there is no ${n}(); the length of ${a0.name} is ${sh[0]}`;
+      if (a.kind === 'matrix' && sh.length === 2) return `there is no ${n}(); ${a0.name} has ${sh[0]} rows and ${sh[1]} columns`;
+    }
+    const list = Object.keys(BUILTINS).filter((b) => !BUILTINS[b].feature || features.has(BUILTINS[b].feature)).join(', ');
+    if (n === 'pow') return `unknown function 'pow'; there is no power function, so multiply instead, like x * x. The functions are ${list}`;
+    if (n === 'print') return `there is no print; memory shows every variable and array as the program runs`;
+    const m = closestName(n, Object.keys(BUILTINS));
+    return `unknown function '${n}'${m ? `; did you mean '${m}'?` : ''}; the functions are ${list}`;
+  }
+
   stmts(body, false);
 
   const locals = [...assigned].filter((n) => !scalarParams.has(n) && !dims.has(n) && !(env.extraScalars && env.extraScalars.has(n)));
