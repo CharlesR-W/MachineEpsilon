@@ -1,0 +1,14 @@
+import { open } from './lib.mjs';
+import { writeFileSync } from 'node:fs';
+const { browser, page, shot, text } = await open();
+await page.getByText(/^total$/i).first().click(); await page.waitForTimeout(800);
+await page.getByText('Memo 1').click(); await page.waitForTimeout(300);
+await shot('05-job01-memo1');
+await page.evaluate(()=>document.querySelector('.memo-head') && 0);
+const m2 = page.getByText('Memo 2'); await m2.click(); await page.waitForTimeout(300);
+await shot('06-job01-memo2');
+writeFileSync('/tmp/claude-1000/me-job01.txt', await text());
+await page.keyboard.press('F1'); await page.waitForTimeout(600);
+await shot('07-manual');
+writeFileSync('/tmp/claude-1000/me-manual.txt', await text());
+await browser.close();

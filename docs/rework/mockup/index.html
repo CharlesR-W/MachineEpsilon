@@ -1,0 +1,964 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MACHINE EPSILON: visual mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Serif:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
+<style>
+/* ============================================================ tokens */
+:root {
+  --ui: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --cond: "IBM Plex Sans Condensed", "IBM Plex Sans", "Arial Narrow", sans-serif;
+  --mono: "IBM Plex Mono", "DejaVu Sans Mono", ui-monospace, monospace;
+  --serif: "IBM Plex Serif", Georgia, serif;
+
+  --paper-0: #ECE5D3;   /* desk: app background */
+  --paper-1: #F8F4E9;   /* panel */
+  --paper-2: #FFFDF6;   /* card, input, number cell */
+  --paper-3: #EFE9DA;   /* sunken: gutter, panel header, disabled */
+  --rule: #D3CAB3;
+  --rule-strong: #8A826A;
+  --ink: #1E2B2B;
+  --ink-2: #465352;
+  --ink-3: #586462;
+  --teal: #1E5E5A;      /* the one action colour */
+  --teal-deep: #123F3C;
+  --teal-tint: #DBE9E4;
+  --teal-line: #23857E; /* "read" outline, focus ring */
+  --on-teal: #FFFDF6;
+  --note: #E4EFEA;      /* analyst's note slip */
+  --fail: #A8322B;
+  --fail-tint: #F4DDD6;
+  --inv-bg: #1E2B2B; --inv-ink: #FFFDF6;
+
+  /* drift ramp: fill of a number cell. Warm colours are used for nothing else. */
+  --d1: #F8E7B0; --d2: #F3C873; --d3: #EA9C4C; --d4: #E07243; --d5: #A8322B;
+  --d1-ink: #1E2B2B; --d2-ink: #1E2B2B; --d3-ink: #1E2B2B; --d4-ink: #1E2B2B; --d5-ink: #FFFDF6;
+
+  --shadow-card: 0 1px 0 rgba(60,50,30,.10), 0 8px 18px -10px rgba(60,50,30,.35);
+  --r-cell: 3px; --r: 6px;
+}
+html[data-theme="dark"] {
+  --paper-0: #101B1B; --paper-1: #172625; --paper-2: #1E3130; --paper-3: #132120;
+  --rule: #2E4442; --rule-strong: #648480;
+  --ink: #ECE6D6; --ink-2: #B9C2BC; --ink-3: #93A09B;
+  --teal: #6CC5BA; --teal-deep: #3E8F86; --teal-tint: #1F3F3C; --teal-line: #5FD0C4; --on-teal: #0E1A1A;
+  --note: #1C3835;
+  --fail: #F0776B; --fail-tint: #43231F;
+  --inv-bg: #ECE6D6; --inv-ink: #101B1B;
+  --d1: #3F3A1F; --d2: #6E551C; --d3: #C07A22; --d4: #E07A45; --d5: #F45B4E;
+  --d1-ink: #ECE6D6; --d2-ink: #ECE6D6; --d3-ink: #101B1B; --d4-ink: #101B1B; --d5-ink: #101B1B;
+  --shadow-card: 0 1px 0 rgba(0,0,0,.4), 0 8px 18px -10px rgba(0,0,0,.8);
+}
+
+/* ============================================================ mockup chrome (not part of the game) */
+* { box-sizing: border-box; }
+body { margin: 0; background: #BDB7A8; font: 400 15px/22px var(--ui); color: #1E2B2B; }
+html[data-theme="dark"] body { background: #070C0C; color: #ECE6D6; }
+.mock-nav { position: sticky; top: 0; z-index: 50; display: flex; gap: 6px; align-items: center; padding: 10px 20px;
+  background: #1E2B2B; color: #FFFDF6; font: 500 14px var(--ui); }
+.mock-nav b { margin-right: 14px; font-weight: 600; }
+.mock-nav button { font: inherit; color: inherit; background: transparent; border: 1px solid #556; border-radius: 5px; padding: 5px 11px; cursor: pointer; }
+.mock-nav button[aria-pressed="true"] { background: #FFFDF6; color: #1E2B2B; border-color: #FFFDF6; }
+.mock-nav .sp { flex: 1; }
+.stage { width: 1366px; margin: 28px auto 44px; }
+.stage > h2 { font: 600 17px/24px var(--ui); margin: 0 0 4px; }
+.stage > p { margin: 0 0 12px; max-width: 980px; font-size: 14px; line-height: 21px; opacity: .85; }
+body[data-only] .stage { display: none; }
+body[data-only="A"] #A, body[data-only="B"] #B, body[data-only="C"] #C, body[data-only="D"] #D,
+body[data-only="E1"] #E1, body[data-only="E2"] #E2, body[data-only="K"] #K { display: block; }
+
+/* ============================================================ the game */
+.screen { width: 1366px; height: 768px; position: relative; overflow: hidden; background: var(--paper-0); color: var(--ink);
+  font: 400 15px/22px var(--ui); box-shadow: 0 10px 40px -12px rgba(0,0,0,.5); }
+.screen button { font-family: var(--ui); }
+.mono, code { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+code { font-size: .96em; background: var(--paper-3); padding: 1px 5px; border-radius: 3px; }
+
+/* ---- top bar */
+.topbar { height: 48px; display: flex; align-items: center; gap: 14px; padding: 0 16px; border-bottom: 1px solid var(--rule); background: var(--paper-1); }
+.brand { display: flex; align-items: center; gap: 9px; font: 700 16px var(--cond); letter-spacing: .08em; }
+.brand i { width: 24px; height: 24px; border-radius: 4px; background: var(--teal); color: var(--on-teal); display: grid; place-items: center;
+  font: italic 500 17px var(--serif); letter-spacing: 0; }
+.crumb { display: flex; align-items: baseline; gap: 10px; }
+.crumb .ch { color: var(--ink-3); font-size: 14px; }
+.crumb .job { font: 700 18px var(--cond); letter-spacing: .03em; }
+.topbar .sp { flex: 1; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 1px solid var(--rule-strong); border-radius: 13px;
+  font: 500 13.5px var(--ui); color: var(--ink-2); background: var(--paper-2); white-space: nowrap; }
+.chip.teal { border-color: var(--teal); color: var(--teal); }
+
+/* ---- buttons */
+.btn { height: 40px; padding: 0 16px; border-radius: var(--r); border: 1px solid var(--rule-strong); background: var(--paper-2); color: var(--ink);
+  font: 600 15px var(--ui); display: inline-flex; align-items: center; gap: 8px; cursor: pointer; white-space: nowrap; box-shadow: 0 2px 0 var(--rule); }
+.btn kbd { font: 400 12.5px var(--mono); color: var(--ink-3); }
+.btn.secondary { border: 1.5px solid var(--teal); color: var(--teal); box-shadow: 0 2px 0 var(--teal-tint); }
+.btn.primary { background: var(--teal); border-color: var(--teal-deep); color: var(--on-teal); box-shadow: 0 3px 0 var(--teal-deep); }
+.btn.primary kbd { color: var(--on-teal); opacity: .75; }
+.btn.quiet { background: transparent; border-color: transparent; box-shadow: none; color: var(--ink-2); font-weight: 500; padding: 0 10px; }
+.btn.quiet.line { border-color: var(--rule); }
+.btn[disabled] { background: var(--paper-3); color: var(--ink-3); border: 1px dashed var(--rule-strong); box-shadow: none; cursor: default; }
+.btn.sm { height: 32px; font-size: 14px; padding: 0 12px; }
+.btn.run { height: 56px; min-width: 158px; justify-content: center; font: 700 21px var(--cond); letter-spacing: .08em; }
+.btn.run kbd { font-size: 13px; letter-spacing: 0; }
+.btn.big { height: 52px; padding: 0 28px; font-size: 17px; }
+
+/* ---- segmented control */
+.seg { display: inline-flex; border: 1px solid var(--rule-strong); border-radius: var(--r); overflow: hidden; background: var(--paper-2); }
+.seg span { padding: 4px 12px; font: 500 14px/20px var(--ui); color: var(--ink-2); border-left: 1px solid var(--rule); }
+.seg span:first-child { border-left: 0; }
+.seg span.on { background: var(--teal); color: var(--on-teal); font-weight: 600; }
+
+/* ---- job screen frame */
+.job-screen { display: grid; grid-template-rows: 48px minmax(0,1fr) 44px 88px; }
+.work { display: grid; gap: 12px; padding: 12px; min-height: 0; }
+.col { display: grid; gap: 12px; min-height: 0; align-content: start; }
+.panel { background: var(--paper-1); border: 1px solid var(--rule); border-radius: var(--r); min-height: 0; overflow: hidden; display: flex; flex-direction: column; position: relative; }
+.panel > header { height: 40px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 14px; border-bottom: 1px solid var(--rule); }
+.panel > header h3 { margin: 0; font: 600 15px var(--ui); }
+.panel > header .meta { color: var(--ink-3); font-size: 14px; }
+.panel > header .sp { flex: 1; }
+.panel .body { padding: 12px 14px; min-height: 0; flex: 1; }
+
+/* ---- job card (index card) */
+.card { background: var(--paper-2); border: 1px solid var(--rule); border-radius: 4px; box-shadow: var(--shadow-card); padding: 16px 18px 14px; position: relative; }
+.card::before { content: ""; position: absolute; top: 14px; right: 16px; width: 12px; height: 12px; border-radius: 50%; background: var(--paper-0); box-shadow: inset 0 1px 2px rgba(0,0,0,.25); }
+.card .num { font: 600 15px var(--mono); color: var(--teal); }
+.card h2 { margin: 0 0 2px; font: 700 26px/30px var(--cond); letter-spacing: .03em; }
+.card .from { color: var(--ink-3); font-size: 14px; padding-bottom: 9px; border-bottom: 2px solid var(--teal); margin-bottom: 11px; }
+.card .letter { font: 400 16px/24px var(--serif); margin: 0 0 12px; }
+.card dl { margin: 0; display: grid; grid-template-columns: 78px 1fr; gap: 7px 10px; font-size: 15px; line-height: 21px; }
+.card dt { color: var(--ink-3); font-weight: 500; }
+.card dd { margin: 0; }
+.card hr { border: 0; border-top: 1px dashed var(--rule-strong); margin: 12px 0 10px; }
+.memos { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 14.5px; color: var(--ink-2); }
+.memo { height: 30px; padding: 0 11px; display: inline-flex; align-items: center; gap: 6px; border-radius: 3px; background: var(--note); border: 1px solid var(--teal-tint); color: var(--teal); font: 500 14px var(--ui); }
+.memo.read { background: transparent; border-color: var(--rule); color: var(--ink-2); }
+.textlink { color: var(--teal); text-decoration: underline; text-underline-offset: 3px; font-weight: 500; }
+.lib { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.lib li { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: baseline; padding-bottom: 8px; border-bottom: 1px solid var(--rule); }
+.lib li:last-child { border: 0; padding-bottom: 0; }
+.lib .sig { font: 500 14.5px var(--mono); }
+.lib .what { grid-column: 1 / -1; font-size: 14px; line-height: 19px; color: var(--ink-2); }
+.tag { font: 500 13px var(--ui); padding: 1px 8px; border-radius: 10px; border: 1px solid var(--rule-strong); color: var(--ink-2); white-space: nowrap; }
+.tag.yours { border-color: var(--teal); color: var(--teal); }
+
+/* ---- editor */
+.tabs { display: flex; align-items: flex-end; gap: 3px; height: 40px; padding: 0 10px; border-bottom: 1px solid var(--rule); background: var(--paper-3); flex: none; }
+.tab { height: 33px; padding: 0 13px; display: flex; align-items: center; gap: 7px; border: 1px solid var(--rule); border-bottom: 0; border-radius: 5px 5px 0 0;
+  font: 500 14.5px var(--mono); color: var(--ink-2); background: var(--paper-1); position: relative; top: 1px; }
+.tab small { font: 400 13px var(--ui); color: var(--ink-3); white-space: nowrap; }
+.tab.on { background: var(--paper-2); color: var(--ink); font-weight: 600; border-top: 3px solid var(--teal); height: 36px; }
+.tab .run-dot { color: var(--teal); font-size: 11px; }
+.tabs .sp { flex: 1; }
+.tabs .right { align-self: center; display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--ink-3); }
+.sigline { flex: none; padding: 7px 14px; font: 400 14px/20px var(--mono); color: var(--ink-2); border-bottom: 1px solid var(--rule); background: var(--paper-1); }
+.sigline b { color: var(--ink); font-weight: 600; }
+.sigline i { font-style: normal; color: var(--ink-3); }
+.code { background: var(--paper-2); flex: 1; min-height: 0; font: 400 16px/26px var(--mono); padding: 8px 0; position: relative; }
+.ln { display: grid; grid-template-columns: 52px 1fr; white-space: pre; position: relative; }
+.ln > b { font-weight: 400; color: var(--ink-3); text-align: right; padding-right: 14px; font-size: 14px; user-select: none; }
+.ln .kw { color: var(--teal); font-weight: 600; }
+.ln .cm { color: var(--ink-3); font-style: italic; }
+.ln .call { border-bottom: 1px dotted var(--ink-3); }
+.ln.next { background: var(--teal-tint); box-shadow: inset 4px 0 0 var(--teal); }
+.ln.next > b { color: var(--teal); font-weight: 600; }
+.ln.next > b::before { content: "▶"; font-size: 10px; position: absolute; left: 10px; }
+.ln.ran > b::before { content: "•"; position: absolute; left: 11px; color: var(--ink-3); }
+.ln .inline { font: 400 13.5px var(--ui); color: var(--ink-3); margin-left: 18px; }
+.caret { display: inline-block; width: 2px; height: 20px; background: var(--teal); vertical-align: -4px; }
+
+/* ---- tape */
+.tape { width: 100%; border-collapse: collapse; font: 400 14.5px/27px var(--mono); font-variant-numeric: tabular-nums; }
+.tape th { font: 500 13.5px var(--ui); color: var(--ink-3); text-align: right; padding: 3px 10px 1px; border-bottom: 1px solid var(--rule); }
+.tape td { padding: 0 10px; text-align: right; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+.tape th:first-child, .tape td:first-child { text-align: left; color: var(--ink-3); padding-left: 14px; width: 60px; }
+.tape td.cost, .tape th.cost { color: var(--ink-3); width: 70px; padding-right: 14px; }
+.tape .drop { color: var(--fail); font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.tape tr.last td { background: var(--paper-2); font-weight: 600; }
+.tape .arrow { color: var(--ink-3); padding: 0 2px; }
+.tape.tight { font-size: 14px; } .tape.tight td, .tape.tight th { padding-left: 7px; padding-right: 7px; } .tape.tight td:first-child, .tape.tight th:first-child { padding-left: 14px; width: 74px; } .tape.tight .cost { width: 58px; padding-right: 12px; }
+.immediate { flex: none; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 14px; border-top: 1px solid var(--rule); background: var(--paper-2); font: 400 15px var(--mono); }
+.immediate .prompt { color: var(--teal); font-weight: 600; }
+.immediate .res { margin-left: auto; color: var(--ink-2); }
+.immediate .hint { font: 400 14px var(--ui); color: var(--ink-3); white-space: nowrap; } .immediate span { white-space: nowrap; }
+
+/* ---- memory */
+.arr { margin-bottom: 14px; }
+.arr-h { display: flex; align-items: baseline; gap: 8px; margin-bottom: 5px; }
+.arr-h b { font: 600 16px var(--mono); }
+.arr-h span { font-size: 14px; color: var(--ink-3); }
+.arr-h .fold { margin-left: auto; font-size: 14px; color: var(--teal); }
+.grid { display: grid; gap: 3px; width: max-content; }
+.grid .ix { font: 400 13px var(--mono); color: var(--ink-3); display: grid; place-items: center; min-width: 16px; }
+.cell { min-width: var(--cw, 76px); height: var(--chh, 38px); padding: 0 9px; display: flex; align-items: center; justify-content: flex-end;
+  font: 500 var(--cfs, 16px) var(--mono); font-variant-numeric: tabular-nums; background: var(--paper-2); color: var(--ink);
+  border: 1px solid var(--rule); border-radius: var(--r-cell); position: relative; white-space: nowrap; }
+.cell.int { color: var(--ink-2); }
+.cell.unset { border-style: dashed; color: var(--ink-3); justify-content: center; background: transparent; }
+.cell.d1 { background: var(--d1); color: var(--d1-ink); border-color: transparent; }
+.cell.d2 { background: var(--d2); color: var(--d2-ink); border-color: transparent; }
+.cell.d3 { background: var(--d3); color: var(--d3-ink); border-color: transparent; }
+.cell.d4 { background: var(--d4); color: var(--d4-ink); border-color: transparent; }
+.cell.d5 { background: var(--d5); color: var(--d5-ink); border-color: transparent; }
+/* second, non-colour channel for heavy drift: a notched top-left corner */
+.cell.d4::before, .cell.d5::before { content: ""; position: absolute; left: 0; top: 0; border: 5px solid transparent; border-left-color: currentColor; border-top-color: currentColor; border-radius: 2px 0 0 0; }
+.cell.d4::before { border-width: 3.5px; }
+.cell.rd { box-shadow: inset 0 0 0 2px var(--teal-line), 0 0 0 1px var(--teal-line); }
+.cell.wr { box-shadow: inset 0 0 0 1px var(--paper-2), 0 0 0 3px var(--ink); z-index: 1; }
+.cell.wr::after { content: "written"; position: absolute; right: -3px; top: calc(100% + 3px); background: var(--ink); color: var(--paper-2); font: 500 12px/16px var(--ui); padding: 0 6px; border-radius: 0 0 3px 3px; }
+.cell.rd.tagged::after { content: "read"; position: absolute; right: -1px; top: calc(100% + 1px); background: var(--teal-line); color: var(--paper-2); font: 500 12px/16px var(--ui); padding: 0 6px; border-radius: 0 0 3px 3px; }
+.cell.notag::after { display: none; }
+.cell.fault { background: repeating-linear-gradient(135deg, var(--fail) 0 7px, color-mix(in srgb, var(--fail) 82%, #000) 7px 14px); color: #FFFDF6; border-color: var(--fail); font-weight: 600; justify-content: center; }
+.cell.div { background: repeating-linear-gradient(135deg, var(--paper-3) 0 5px, var(--rule) 5px 7px); color: var(--ink-2); }
+.cell.masked { background: transparent; border: 0; }
+.legend { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink-2); margin-bottom: 12px; }
+.legend .ramp { display: flex; }
+.legend .ramp i { width: 30px; height: 14px; border: 1px solid var(--rule); border-left-width: 0; }
+.legend .ramp i:first-child { border-left-width: 1px; border-radius: 3px 0 0 3px; background: var(--paper-2); }
+.legend .ramp i:last-child { border-radius: 0 3px 3px 0; }
+.inspect { margin: 8px 0 14px; padding: 8px 11px; border-left: 4px solid var(--d5); background: var(--paper-2); border-radius: 0 4px 4px 0; font-size: 14.5px; line-height: 21px; }
+.inspect b { font-family: var(--mono); font-weight: 600; }
+.vars { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+.var { display: flex; align-items: center; gap: 6px; font: 500 15px var(--mono); }
+.var .cell { --cw: 0; min-width: 44px; height: 32px; font-size: 15px; }
+.subh { font: 600 14px var(--ui); color: var(--ink-2); margin: 0 0 6px; display: flex; gap: 8px; align-items: baseline; }
+.subh span { font-weight: 400; color: var(--ink-3); }
+.stack { font: 500 14.5px var(--mono); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.stack span { padding: 2px 9px; border: 1px solid var(--rule-strong); border-radius: 4px; background: var(--paper-2); }
+.stack span.on { border-color: var(--teal); background: var(--teal-tint); font-weight: 600; }
+
+.vec { display: grid; grid-template-columns: 19px auto 1fr; align-items: center; margin-bottom: 6px; }
+.vec > b { font: 600 15px var(--mono); }
+.vec .scale { font: 500 13.5px var(--mono); color: var(--ink-2); padding-left: 7px; white-space: nowrap; }
+.grid .cell { padding: 0 6px; }
+/* ---- status line */
+.status { margin: 0 12px; height: 40px; align-self: center; display: flex; align-items: center; gap: 12px; padding: 0 14px; border-radius: var(--r);
+  background: var(--paper-1); border: 1px solid var(--rule); font-size: 15px; }
+.status .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ink-3); flex: none; }
+.status.paused .dot { background: var(--teal); border-radius: 2px; }
+.status.ok { background: var(--teal-tint); border-color: var(--teal); }
+.status.ok .dot { background: var(--teal); }
+.status.bad { background: var(--fail-tint); border-color: var(--fail); }
+.status b { font-weight: 600; }
+.status .sp { flex: 1; }
+
+/* ---- console */
+.console { display: flex; align-items: center; gap: 0; padding: 0 16px; border-top: 1px solid var(--rule); background: var(--paper-1); }
+.console .grp { display: flex; align-items: center; gap: 8px; padding: 0 18px; height: 60px; border-left: 1px solid var(--rule); }
+.console .grp:first-child { border-left: 0; padding-left: 0; }
+.console .grp.last { margin-left: auto; padding-right: 0; }
+.console .label { font: 500 14px/18px var(--ui); color: var(--ink-2); }
+.console .label b { color: var(--ink); font-weight: 600; }
+.decks { display: grid; gap: 5px; }
+.deckrow { display: flex; gap: 4px; }
+.deck { width: 29px; height: 34px; border-radius: 4px; border: 1px solid var(--rule-strong); background: var(--paper-2); display: grid; grid-template-rows: 17px 15px; justify-items: center;
+  font: 500 13px/17px var(--mono); color: var(--ink-2); }
+.deck i { font: normal 700 12px/13px var(--ui); }
+.deck.pass { background: var(--teal-tint); border-color: var(--teal); color: var(--teal); }
+.deck.failed { background: var(--fail-tint); border-color: var(--fail); color: var(--fail); }
+.deck.cur { box-shadow: 0 0 0 2px var(--paper-1), 0 0 0 4px var(--ink); }
+.fig { min-width: 84px; }
+.fig .k { font: 500 14px/18px var(--ui); color: var(--ink-2); }
+.fig .v { font: 600 22px/27px var(--mono); font-variant-numeric: tabular-nums; }
+.fig .s { font: 400 13px/16px var(--ui); color: var(--ink-3); white-space: nowrap; }
+.fig .v.ok { color: var(--teal); }
+
+/* ---- tutorial note + coach mark */
+.note { position: absolute; width: 400px; background: var(--note); border: 1px solid var(--teal); border-left: 5px solid var(--teal); border-radius: 4px; padding: 12px 16px 12px 14px;
+  box-shadow: var(--shadow-card); font: 400 15px/22px var(--ui); white-space: normal; z-index: 5; }
+.note::before { content: ""; position: absolute; width: 14px; height: 14px; background: var(--note); border: 1px solid var(--teal); border-right: 0; border-bottom: 0; transform: rotate(45deg); top: -8px; left: 44px; }
+.note .who { display: flex; align-items: center; gap: 8px; font: 600 14px var(--ui); color: var(--teal); margin-bottom: 6px; }
+.note .who i { width: 24px; height: 24px; border-radius: 50%; background: var(--teal); color: var(--on-teal); display: grid; place-items: center; font: normal 600 12px var(--ui); }
+.note .who span { margin-left: auto; font-weight: 400; color: var(--ink-3); }
+.note p { margin: 0 0 8px; }
+.note pre { margin: 0 0 10px; padding: 8px 12px; background: var(--paper-2); border-radius: 3px; font: 400 15px/23px var(--mono); border: 1px solid var(--teal-tint); }
+.note pre em { color: var(--ink-3); }
+.note .acts { display: flex; gap: 8px; align-items: center; }
+.coach { position: absolute; z-index: 6; pointer-events: none; }
+.coach .ring { position: absolute; inset: 0; border: 2px solid var(--teal-line); border-radius: 9px; animation: pulse 1.8s ease-out infinite; }
+.coach .tip { position: absolute; white-space: nowrap; background: var(--inv-bg); color: var(--inv-ink); font: 400 14px/20px var(--ui); padding: 7px 12px; border-radius: 5px; box-shadow: var(--shadow-card); }
+.coach .tip b { font-weight: 600; }
+.coach .tip::after { content: ""; position: absolute; width: 10px; height: 10px; background: var(--inv-bg); transform: rotate(45deg); }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--teal-line) 55%, transparent); } 100% { box-shadow: 0 0 0 12px transparent; } }
+@media (prefers-reduced-motion: reduce) { .coach .ring { animation: none; box-shadow: 0 0 0 4px color-mix(in srgb, var(--teal-line) 30%, transparent); } }
+
+/* ---- A: title */
+.title-screen { background: #2a2520 url(../concept/bureau.png) center / cover no-repeat; }
+.title-screen::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(20,18,14,0) 45%, rgba(20,18,14,.55) 100%); }
+html[data-theme="dark"] .title-screen::after { background: linear-gradient(180deg, rgba(8,14,14,.35) 0%, rgba(8,14,14,.8) 100%); }
+.title-card { position: absolute; z-index: 2; left: 50%; bottom: 44px; transform: translateX(-50%); width: 620px; text-align: center; padding: 22px 30px 18px; }
+.title-card p { font: 400 17px/26px var(--serif); margin: 0 0 16px; }
+.title-card .links { margin-top: 14px; display: flex; justify-content: center; gap: 22px; font-size: 14.5px; color: var(--ink-2); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* ---- E: job select */
+.select { display: grid; grid-template-rows: 48px 1fr; }
+.early { padding: 52px 56px 0; }
+.early h1 { font: 700 34px/40px var(--cond); letter-spacing: .02em; margin: 0; }
+.early .sub { color: var(--ink-2); font-size: 16px; margin: 4px 0 26px; }
+.jobrow { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; }
+.jc { min-height: 236px; display: flex; flex-direction: column; padding: 16px 16px 14px; }
+.jc h2 { font-size: 22px; line-height: 26px; margin-top: 2px; }
+.jc p { font: 400 15px/22px var(--ui); margin: 10px 0 0; color: var(--ink-2); padding-top: 10px; border-top: 2px solid var(--teal); }
+.jc .foot { margin-top: auto; font-size: 14.5px; color: var(--ink-2); display: grid; gap: 8px; }
+.jc.locked { box-shadow: none; background: var(--paper-1); border-style: dashed; border-color: var(--rule-strong); }
+.jc.locked h2, .jc.locked .num { color: var(--ink-3); }
+.jc.locked p { border-top-color: var(--rule-strong); color: var(--ink-3); }
+.jc.next { outline: 3px solid var(--teal); outline-offset: 3px; }
+.jc .stamp { justify-self: start; font: 700 14px var(--cond); letter-spacing: .08em; color: var(--teal); border: 2px solid var(--teal); padding: 1px 9px; border-radius: 3px; transform: rotate(-2deg); }
+.figs3 { display: flex; gap: 14px; font: 500 14.5px var(--mono); color: var(--ink); }
+.figs3 span small { font: 400 13px var(--ui); color: var(--ink-3); margin-right: 4px; }
+.teaser { margin-top: 30px; padding: 16px 20px; border: 1px dashed var(--rule-strong); border-radius: var(--r); color: var(--ink-2); display: flex; align-items: center; gap: 14px; font-size: 15px; }
+.teaser b { font: 700 18px var(--cond); letter-spacing: .02em; color: var(--ink); }
+
+.chart { padding: 10px 20px 0; display: grid; grid-template-rows: 46px auto 1fr; min-height: 0; }
+.chart-h { display: flex; align-items: center; gap: 16px; }
+.chart-h h1 { margin: 0; font: 700 24px var(--cond); letter-spacing: .02em; }
+.chart-h .key { display: flex; gap: 14px; font-size: 14px; color: var(--ink-2); margin-left: auto; align-items: center; }
+.chart-h .key i { font-style: normal; font-weight: 700; margin-right: 4px; }
+.cols { display: grid; grid-template-columns: repeat(8, minmax(0,1fr)); gap: 7px; }
+.chcol { display: flex; flex-direction: column; gap: 5px; }
+.chh { height: 50px; padding: 5px 10px; border-bottom: 2px solid var(--ink); margin-bottom: 3px; }
+.chh b { display: block; font: 700 17px/21px var(--cond); letter-spacing: .02em; white-space: nowrap; }
+.chh span { font-size: 13.5px; line-height: 17px; color: var(--ink-3); white-space: nowrap; }
+.chcol.lockedcol .chh { border-bottom-color: var(--rule-strong); }
+.chcol.lockedcol .chh b { color: var(--ink-3); }
+.tile { height: 48px; padding: 5px 6px 4px 9px; border: 1px solid var(--rule); border-radius: 4px; background: var(--paper-2); display: grid; grid-template-columns: 1fr auto; grid-template-rows: 20px 17px; column-gap: 4px; position: relative; }
+.tile .t { grid-column: 1 / -1; font: 600 14px/20px var(--cond); letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .no { font: 500 13px/17px var(--mono); color: var(--ink-3); }
+.tile .g { font-weight: 700; color: var(--teal); margin-right: 5px; }
+.tile .st { font: 400 13.5px/17px var(--ui); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile.open { border: 1.5px solid var(--teal); }
+.tile.open .st { color: var(--teal); font-weight: 500; }
+.tile.skipped { border-style: dashed; border-color: var(--rule-strong); background: var(--paper-1); }
+.tile.skipped .g { color: var(--ink-3); }
+.tile.stale .g, .tile.stale .st { color: var(--ink); font-weight: 600; }
+.tile.stale { border: 1.5px solid var(--ink); }
+.tile.locked { background: transparent; border-color: var(--rule); }
+.tile.locked .t, .tile.locked .g { color: var(--ink-3); font-weight: 500; }
+.tile.feeds .g, .tile.feeds .no { display: none; } .tile.feeds .st { grid-column: 1 / -1; }
+.tile.feeds { background: var(--teal-tint); border-color: var(--teal); box-shadow: inset 4px 0 0 var(--teal); }
+.tile.feeds .st { color: var(--teal); font-weight: 600; }
+.tile.sel { background: var(--teal); border-color: var(--teal-deep); box-shadow: 0 0 0 2px var(--paper-0), 0 0 0 4px var(--teal); }
+.tile.sel .t, .tile.sel .no, .tile.sel .st, .tile.sel .g { color: var(--on-teal); }
+.drawer { margin: 0 20px 14px; padding: 12px 18px; display: grid; grid-template-columns: 1fr auto; gap: 4px 24px; align-items: center; }
+.drawer::before { display: none; }
+.drawer h2 { font-size: 22px; line-height: 26px; }
+.drawer p { margin: 0; font-size: 15px; color: var(--ink-2); }
+.drawer .uses { font-size: 14.5px; color: var(--ink-2); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.drawer .side { grid-row: 1 / 4; grid-column: 2; display: flex; align-items: center; gap: 18px; }
+.late { display: grid; grid-template-rows: 48px minmax(0,1fr) auto; }
+
+/* ---- K: component sheet */
+.sheet { height: auto; padding: 24px 28px 28px; display: grid; grid-template-columns: 1fr 1fr; gap: 26px 40px; }
+.sheet h4 { margin: 0 0 12px; font: 600 15px var(--ui); color: var(--ink-2); border-bottom: 1px solid var(--rule); padding-bottom: 6px; }
+.sheet .row { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+.sheet figure { margin: 0; display: grid; gap: 22px; justify-items: center; }
+.sheet figcaption { font-size: 14px; color: var(--ink-2); }
+.sheet .rel { position: relative; }
+.swatches { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
+.sw { height: 56px; border-radius: 4px; border: 1px solid var(--rule); display: flex; align-items: flex-end; padding: 4px 6px; font: 500 12.5px var(--mono); }
+</style>
+</head>
+<body>
+
+<nav class="mock-nav" aria-label="Mockup stages">
+  <b>MACHINE EPSILON mockup</b>
+  <button data-show="">All</button>
+  <button data-show="A">A Title</button>
+  <button data-show="B">B First job</button>
+  <button data-show="C">C Mid-game</button>
+  <button data-show="D">D Late game</button>
+  <button data-show="E1">E Jobs, early</button>
+  <button data-show="E2">E Jobs, late</button>
+  <button data-show="K">Components</button>
+  <span class="sp"></span>
+  <button id="theme">Dark mode</button>
+</nav>
+
+<!-- ================================================================== A -->
+<section class="stage" id="A">
+  <h2>A. Title, first launch</h2>
+  <p>The painting carries the title. One card, one button. A returning player sees “Continue: 1.5 SMALL PIVOT” as the primary button and “Jobs” as the secondary.</p>
+  <div class="screen title-screen" role="img" aria-label="The Bureau of Computation, 1958: a sunlit office with the EPSILON drum computer.">
+    <h1 class="sr">Machine Epsilon</h1>
+    <div class="card title-card">
+      <p>It is 1958. The Bureau's computer, EPSILON, keeps every number to three significant digits. You are the new programmer.</p>
+      <button class="btn primary big">Start your first job</button>
+      <div class="links"><span class="textlink">Load a saved game</span><span class="textlink">Settings</span><span class="textlink">About</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================== B -->
+<section class="stage" id="B">
+  <h2>B. First job, 0.1 TOTAL</h2>
+  <p>Three panels and three buttons. No deck lights, score, tape, tabs or view switches yet. The tape panel appears after the first arithmetic step; the score appears after the first Verify. The note is step 1 of 3 (write, run, verify) and moves to the Run button next.</p>
+  <div class="screen job-screen">
+    <div class="topbar">
+      <div class="brand"><i>ε</i>MACHINE EPSILON</div>
+      <span class="sp"></span>
+      <span class="chip">EPSILON keeps 3 digits</span>
+      <button class="btn quiet sm">Manual <kbd>F1</kbd></button>
+      <button class="btn quiet sm">Menu</button>
+    </div>
+
+    <div class="work" style="grid-template-columns: 348px minmax(0,1fr) 332px; padding: 20px 24px 8px; gap: 20px;">
+      <div class="col">
+        <div class="card">
+          <div class="num">Job 0.1</div>
+          <h2>TOTAL</h2>
+          <div class="from">From the Stores Department</div>
+          <p class="letter">Please add up the column of numbers on the attached card.</p>
+          <dl>
+            <dt>Given</dt><dd><code>v</code>, a list of <code>n</code> numbers.</dd>
+            <dt>Return</dt><dd><code>s</code>, their sum.</dd>
+            <dt>Accepted</dt><dd>when <code>s</code> is the right total on all 8 test decks. A test deck is one set of input numbers.</dd>
+          </dl>
+          <hr>
+          <div class="memos">Stuck? <span class="memo">Open memo 1</span><span class="memo">Memo 2</span></div>
+        </div>
+      </div>
+
+      <div class="col" style="grid-template-rows: minmax(0,1fr);">
+        <div class="panel" style="height: 100%;">
+          <header><h3>Your routine</h3><span class="meta">Type the program here.</span></header>
+          <div class="sigline"><b>total</b>(<i>in</i> v, <i>out</i> s) &nbsp;·&nbsp; reads <b>v</b>, must set <b>s</b></div>
+          <div class="code">
+            <div class="ln"><b>1</b><span><span class="cm"># s = v[1] + v[2] + ... + v[n]</span></span></div>
+            <div class="ln"><b>2</b><span><span class="caret"></span></span></div>
+            <div class="note" style="left: 68px; top: 176px;">
+              <div class="who"><i>SA</i>Senior analyst<span>1 of 3</span></div>
+              <p>Write the routine here. Give <code>s</code> a starting value, then add each number of <code>v</code> to it. A loop looks like this:</p>
+<pre>for i = 1 to n
+  <em>the indented lines repeat</em></pre>
+              <p><code>v[i]</code> is the i-th number. Counting starts at 1.</p>
+              <div class="acts"><button class="btn sm secondary">Got it</button><span class="textlink" style="font-size:14.5px">Show me the manual page</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="col">
+        <div class="panel">
+          <header><h3>Memory</h3><span class="sp"></span><span class="meta">test deck 1 of 8</span></header>
+          <div class="body" style="padding-bottom: 4px;">
+            <div class="arr">
+              <div class="arr-h"><b>v</b><span>input, 4 numbers</span></div>
+              <div class="grid" style="grid-template-columns: repeat(4, auto); --cw: 66px; --chh: 42px;">
+                <div class="cell">1.00</div><div class="cell">2.00</div><div class="cell">3.00</div><div class="cell">4.00</div>
+                <div class="ix">1</div><div class="ix">2</div><div class="ix">3</div><div class="ix">4</div>
+              </div>
+            </div>
+            <div class="arr">
+              <div class="arr-h"><b>s</b><span>your answer</span></div>
+              <div class="grid" style="--cw: 66px; --chh: 42px;"><div class="cell unset">not set</div></div>
+            </div>
+            <div class="arr" style="margin-bottom:8px">
+              <div class="arr-h"><b>n</b><span>how many numbers</span></div>
+              <div class="grid" style="--cw: 66px; --chh: 42px;"><div class="cell int">4</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="status"><span class="dot"></span><span><b>Ready.</b> Write the routine, then press Run to watch EPSILON work through test deck 1.</span></div>
+
+    <div class="console" style="padding: 0 24px;">
+      <div class="grp">
+        <button class="btn">Step <kbd>F10</kbd></button>
+        <button class="btn primary run">▶ RUN <kbd>F5</kbd></button>
+      </div>
+      <div class="grp"><div class="label">Run plays your routine on deck 1.<br>Step runs one line at a time.</div></div>
+      <div class="grp last">
+        <div class="label" style="text-align:right">When deck 1 comes out right,<br>Verify tries all 8 decks.</div>
+        <button class="btn secondary">Verify <kbd>F9</kbd></button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================== C -->
+<section class="stage" id="C">
+  <h2>C. Mid-game, 1.5 SMALL PIVOT</h2>
+  <p>Paused in the naive elimination on a 3×3 deck with a small first pivot. The fill of a cell is its drift; the outline is what the last statement touched. The tape shows the same step as arithmetic. The coach mark appears once, the first time the Drift view has something to show.</p>
+  <div class="screen job-screen">
+    <div class="topbar">
+      <div class="brand"><i>ε</i>MACHINE EPSILON</div>
+      <button class="btn quiet line sm">‹ Jobs</button>
+      <div class="crumb"><span class="job">1.5 SMALL PIVOT</span><span class="ch">Chapter 1, Triangles</span></div>
+      <span class="sp"></span>
+      <span class="chip">EPSILON keeps 3 digits</span>
+      <button class="btn quiet sm">Manual <kbd>F1</kbd></button>
+      <button class="btn quiet sm">Menu</button>
+    </div>
+
+    <div class="work" style="grid-template-columns: 300px minmax(0,1fr) 420px;">
+      <div class="col">
+        <div class="card" style="padding: 14px 16px 12px;">
+          <div class="num">Job 1.5</div>
+          <h2>SMALL PIVOT</h2>
+          <div class="from">From the Statistical Office</div>
+          <p class="letter" style="font-size:15.5px; line-height:23px;">Solve our equations A·x = b. Each system has exactly one solution. You may overwrite <code>A</code> and <code>b</code>.</p>
+          <dl style="grid-template-columns: 70px 1fr;">
+            <dt>Given</dt><dd><code>A</code>, an n×n matrix (n ≤ 8), and <code>b</code>, a vector of n numbers.</dd>
+            <dt>Return</dt><dd><code>x</code> with A·x = b.</dd>
+            <dt>Accepted</dt><dd>when every equation balances to within 3% of the size of its terms.</dd>
+            <dt>Library</dt><dd><code>backsolve</code> <span class="tag yours">yours</span></dd>
+          </dl>
+          <hr>
+          <div class="memos">Memos <span class="memo read">1 ✓</span><span class="memo">Open 2</span><span class="memo">3</span></div>
+          <div style="margin-top:10px; font-size:14.5px;"><span class="textlink" style="color:var(--ink-2); font-weight:400;">Skip this job</span></div>
+        </div>
+      </div>
+
+      <div class="col" style="grid-template-rows: minmax(0,1fr) 216px;">
+        <div class="panel">
+          <header><h3>Your routine</h3><span class="meta mono" style="font-size:14px">gsolve(inout A, inout b, out x)</span><span class="sp"></span><span class="meta">7 statements</span></header>
+          <div class="code">
+            <div class="ln"><b>1</b><span><span class="kw">for</span> k = 1 <span class="kw">to</span> n - 1</span></div>
+            <div class="ln"><b>2</b><span>  <span class="kw">for</span> i = k + 1 <span class="kw">to</span> n</span></div>
+            <div class="ln"><b>3</b><span>    m = A[i,k] / A[k,k]</span></div>
+            <div class="ln"><b>4</b><span>    <span class="kw">for</span> j = k <span class="kw">to</span> n</span></div>
+            <div class="ln ran"><b>5</b><span>      A[i,j] = A[i,j] - m * A[k,j]<span class="inline">just ran</span></span></div>
+            <div class="ln next"><b>6</b><span>    b[i] = b[i] - m * b[k]<span class="inline" style="color:var(--teal)">next</span></span></div>
+            <div class="ln"><b>7</b><span><span class="call">backsolve</span>(A, b, x)</span></div>
+            <div class="ln"><b>8</b><span></span></div>
+          </div>
+        </div>
+        <div class="panel">
+          <header><h3>Tape</h3><span class="meta">every arithmetic step, newest last</span></header>
+          <table class="tape">
+            <thead><tr><th>Line</th><th>Operation</th><th>Exact result</th><th>Stored</th><th class="cost">Cycles</th></tr></thead>
+            <tbody>
+              <tr><td>3</td><td>−1730 ÷ −904</td><td>1.91<span class="drop">3716…</span></td><td>1.91</td><td class="cost">4</td></tr>
+              <tr><td>5</td><td>1.91 × −904</td><td>−172<span class="drop">6.64</span></td><td>−1730</td><td class="cost">1</td></tr>
+              <tr><td>5</td><td>−1730 − −1730</td><td>0</td><td>0</td><td class="cost">1</td></tr>
+              <tr><td>5</td><td>1.91 × −582</td><td>−111<span class="drop">1.62</span></td><td>−1110</td><td class="cost">1</td></tr>
+              <tr class="last"><td>5</td><td>−1120 − −1110</td><td>−10</td><td>−10</td><td class="cost">1</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="col" style="grid-template-rows: minmax(0,1fr);">
+        <div class="panel" style="overflow: visible;">
+          <header><h3>Memory</h3><span class="sp"></span><span class="seg"><span>Values</span><span class="on">Drift</span></span></header>
+          <div class="body">
+            <div class="legend"><span>Drift:</span><span>none</span>
+              <span class="ramp"><i></i><i style="background:var(--d1)"></i><i style="background:var(--d2)"></i><i style="background:var(--d3)"></i><i style="background:var(--d4)"></i><i style="background:var(--d5)"></i></span>
+              <span>no digit correct</span></div>
+            <div style="display:flex; gap: 22px; align-items:flex-start;">
+              <div class="arr">
+                <div class="arr-h"><b>A</b><span>3×3</span></div>
+                <div class="grid" style="grid-template-columns: 16px repeat(3, auto); --cw: 78px; --chh: 40px;">
+                  <div class="ix">1</div><div class="cell">0.00300</div><div class="cell">2.17</div><div class="cell">1.40</div>
+                  <div class="ix">2</div><div class="cell">0</div><div class="cell">−904</div><div class="cell d1 rd tagged">−582</div>
+                  <div class="ix">3</div><div class="cell">0</div><div class="cell">0</div><div class="cell d5 wr">−10.0</div>
+                </div>
+              </div>
+              <div class="arr">
+                <div class="arr-h"><b>b</b><span>3</span></div>
+                <div class="grid" style="--cw: 78px; --chh: 40px;">
+                  <div class="cell">3.57</div><div class="cell d2">−1490</div><div class="cell">−2850</div>
+                </div>
+              </div>
+            </div>
+            <p class="inspect"><b>A[3,3]</b> holds <b>−10.0</b>. Without rounding it would be <b>−6.25</b>.<br>Drift 60%: no digit of this number is correct.</p>
+            <div style="display:flex; gap: 22px; align-items:flex-start;">
+              <div class="arr" style="margin-bottom:10px">
+                <div class="arr-h"><b>x</b><span>your answer, 3</span></div>
+                <div class="grid" style="grid-template-columns: repeat(3, auto); --cw: 78px; --chh: 40px;">
+                  <div class="cell unset">not set</div><div class="cell unset">not set</div><div class="cell unset">not set</div>
+                </div>
+              </div>
+            </div>
+            <div class="subh">Variables</div>
+            <div class="vars">
+              <div class="var">k<div class="cell int">2</div></div>
+              <div class="var">i<div class="cell int">3</div></div>
+              <div class="var">j<div class="cell int">3</div></div>
+              <div class="var">n<div class="cell int">3</div></div>
+              <div class="var">m<div class="cell d1 rd">1.91</div></div>
+            </div>
+          </div>
+          <div class="coach" style="right: 12px; top: 3px; width: 134px; height: 34px;">
+            <div class="ring"></div>
+            <div class="tip" style="right: 146px; top: 0;"><b>New.</b> Colour shows how far rounding has moved each number.<span style="position:absolute; right:-5px; top:12px; width:10px; height:10px; background:var(--inv-bg); transform:rotate(45deg)"></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="status paused"><span class="dot"></span><span><b>Paused</b> before line 6, on deck 2 (3×3, first pivot 0.003).</span><span class="sp"></span><span style="color:var(--ink-2)">Edit the program at any time; the run restarts.</span></div>
+
+    <div class="console">
+      <div class="grp">
+        <button class="btn">Step <kbd>F10</kbd></button>
+        <button class="btn primary run">▶ RUN <kbd>F5</kbd></button>
+        <button class="btn">Fast <kbd>F6</kbd></button>
+        <button class="btn quiet line">Restart</button>
+      </div>
+      <div class="grp">
+        <div class="decks">
+          <div class="label">Test decks: <b>6 of 10 passed</b> at the last Verify</div>
+          <div class="deckrow">
+            <div class="deck failed">1<i>✕</i></div><div class="deck failed cur">2<i>✕</i></div><div class="deck failed">3<i>✕</i></div><div class="deck pass">4<i>✓</i></div><div class="deck failed">5<i>✕</i></div>
+            <div class="deck pass">6<i>✓</i></div><div class="deck pass">7<i>✓</i></div><div class="deck pass">8<i>✓</i></div><div class="deck pass">9<i>✓</i></div><div class="deck pass">10<i>✓</i></div>
+          </div>
+        </div>
+      </div>
+      <div class="grp">
+        <div class="fig"><div class="k">Time</div><div class="v">32</div><div class="s">cycles so far</div></div>
+        <div class="fig"><div class="k">Size</div><div class="v">7</div><div class="s">statements</div></div>
+        <div class="fig"><div class="k">Error</div><div class="v" style="color:var(--ink-3)">–</div><div class="s">when the run ends</div></div>
+      </div>
+      <div class="grp last"><button class="btn secondary">Verify <kbd>F9</kbd></button></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================== D -->
+<section class="stage" id="D">
+  <h2>D. Late game, 3.2 REFINE, everything unlocked</h2>
+  <p>Same frame, same type sizes. What changes: routine tabs (library routines open read-only), a library list under a folded job card, slots, the immediate line under the tape, a third memory view, the double-length register and the call stack. Input arrays that have not changed fold to one line so the working arrays keep full-size numbers.</p>
+  <div class="screen job-screen">
+    <div class="topbar">
+      <div class="brand"><i>ε</i>MACHINE EPSILON</div>
+      <button class="btn quiet line sm">‹ Jobs</button>
+      <div class="crumb"><span class="job">3.2 REFINE</span><span class="ch">Chapter 3, Trust</span></div>
+      <span class="sp"></span>
+      <span class="chip">Mark II keeps 4 digits</span>
+      <button class="btn quiet sm">Manual <kbd>F1</kbd></button>
+      <button class="btn quiet sm">Menu</button>
+    </div>
+
+    <div class="work" style="grid-template-columns: 272px minmax(0,1fr) 540px;">
+      <div class="col" style="grid-template-rows: auto minmax(0,1fr);">
+        <div class="card" style="padding: 12px 16px 12px;">
+          <div class="num">Job 3.2</div>
+          <h2 style="font-size:23px; line-height:27px">REFINE</h2>
+          <div class="from" style="margin-bottom:9px">From the Geodetic Survey</div>
+          <dl style="grid-template-columns: 70px 1fr; font-size:14.5px; line-height:20px;">
+            <dt>Return</dt><dd><code>x</code> with A·x = b, correct to 4 digits.</dd>
+            <dt>Accepted</dt><dd>when every entry of <code>x</code> is within 0.01% of the true solution.</dd>
+          </dl>
+          <div style="margin-top:9px; display:flex; gap:14px; font-size:14.5px;"><span class="textlink">Full card</span><span class="textlink">Memos (2 of 3 read)</span></div>
+        </div>
+        <div class="panel">
+          <header><h3>Library</h3><span class="sp"></span><span class="meta">click to read</span></header>
+          <div class="body" style="padding: 10px 14px;">
+            <ul class="lib">
+              <li><span class="sig">factor(LU, p)</span><span class="tag yours">yours</span><span class="what">Factors a matrix in place.</span></li>
+              <li><span class="sig">solve(LU, p, b, x)</span><span class="tag yours">yours</span><span class="what">Solves from a factored matrix.</span></li>
+              <li><span class="sig">residual(A, x, b, r)</span><span class="tag yours">yours</span><span class="what">r = b − A·x, using <code>acc</code>.</span></li>
+              <li><span class="sig">gsolve(A, b, x)</span><span class="tag">bureau</span><span class="what">Stands in for skipped job 1.5.</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="col" style="grid-template-rows: minmax(0,1fr) 214px;">
+        <div class="panel">
+          <div class="tabs">
+            <div class="tab on"><span class="run-dot">▶</span>refine</div>
+            <div class="tab"><span class="run-dot">❙❙</span>solve <small>library</small></div>
+            <div class="tab">residual <small>library</small></div>
+          </div>
+          <div class="sigline" style="display:flex; align-items:center; gap:10px; padding: 5px 10px 5px 14px;"><span><b>refine</b>(A, b, x, LU, p, r, d)</span>
+            <span style="margin-left:auto; font: 400 14px var(--ui); color: var(--ink-2); display:flex; align-items:center; gap:7px;">Slot <span class="seg"><span class="on">A</span><span>B</span><span>C</span></span></span></div>
+          <div class="code" style="font-size:15.5px; line-height:25px;">
+            <div class="ln"><b>1</b><span><span class="kw">for</span> i = 1 <span class="kw">to</span> n</span></div>
+            <div class="ln"><b>2</b><span>  LU[i, :] = A[i, :]</span></div>
+            <div class="ln"><b>3</b><span><span class="call">factor</span>(LU, p)</span></div>
+            <div class="ln"><b>4</b><span><span class="call">solve</span>(LU, p, b, x)</span></div>
+            <div class="ln"><b>5</b><span><span class="kw">for</span> pass = 1 <span class="kw">to</span> 3</span></div>
+            <div class="ln"><b>6</b><span>  <span class="call">residual</span>(A, x, b, r)</span></div>
+            <div class="ln next"><b>7</b><span>  <span class="call">solve</span>(LU, p, r, d)<span class="inline" style="color:var(--teal)">inside solve, line 4</span></span></div>
+            <div class="ln"><b>8</b><span>  x[:] = x[:] + d[:]</span></div>
+          </div>
+        </div>
+        <div class="panel">
+          <header><h3>Tape</h3><span class="meta">every arithmetic step, newest last</span><span class="sp"></span><span class="textlink" style="font-size:14px">Clear</span></header>
+          <table class="tape tight" style="line-height:25px">
+            <thead><tr><th>Line</th><th>Operation</th><th>Exact result</th><th>Stored</th><th class="cost">Cycles</th></tr></thead>
+            <tbody>
+              <tr><td>solve 4</td><td>−53.87 × 0.001204</td><td>−0.0648<span class="drop">5948</span></td><td>−0.06486</td><td class="cost">1</td></tr>
+              <tr><td>solve 4</td><td>0.03310 − −0.06486</td><td>0.09796</td><td>0.09796</td><td class="cost">1</td></tr>
+              <tr class="last"><td>solve 4</td><td>−76.46 × −0.0008513</td><td>0.0650<span class="drop">9040</span></td><td>0.06509</td><td class="cost">1</td></tr>
+            </tbody>
+          </table>
+          <span style="flex:1"></span>
+          <div class="immediate"><span class="hint">Try a statement</span><span class="prompt">›</span><span>r[2] / LU[2,2]</span><span class="res">= 0.0002950</span></div>
+        </div>
+      </div>
+
+      <div class="col" style="grid-template-rows: minmax(0,1fr);">
+        <div class="panel">
+          <header><h3>Memory</h3><span class="sp"></span><span class="seg"><span>Values</span><span class="on">Drift</span><span>Size</span></span></header>
+          <div class="body" style="padding: 10px 14px 8px;">
+            <div class="legend" style="margin-bottom:8px"><span>Drift:</span><span>none</span>
+              <span class="ramp"><i></i><i style="background:var(--d1)"></i><i style="background:var(--d2)"></i><i style="background:var(--d3)"></i><i style="background:var(--d4)"></i><i style="background:var(--d5)"></i></span>
+              <span>no digit correct</span></div>
+            <div class="arr" style="margin-bottom:8px"><div class="arr-h"><b>A</b><span>6×6 input, unchanged</span><span class="fold">Show ▾</span></div></div>
+            <div class="arr" style="margin-bottom:10px">
+              <div class="arr-h"><b>LU</b><span>6×6 scratch</span></div>
+              <div class="grid" id="LU" style="grid-template-columns: 16px repeat(6, 71px); --cw: 0; --chh: 29px; --cfs: 14px;"></div>
+            </div>
+            <div id="vecs"></div>
+            <div style="display:grid; grid-template-columns: 1fr auto; gap: 4px 18px; align-items:start; border-top:1px solid var(--rule); padding-top:8px; margin-top:4px;">
+              <div>
+                <div class="subh">Variables in solve <span>called from refine, line 7</span></div>
+                <div class="vars" style="--cfs:14.5px">
+                  <div class="var">i<div class="cell int">2</div></div>
+                  <div class="var">j<div class="cell int">4</div></div>
+                  <div class="var">t<div class="cell d1">0.09796</div></div>
+                </div>
+              </div>
+              <div>
+                <div class="subh">acc <span>8 digits</span></div>
+                <div class="cell" style="--cw: 0; height:32px; font-size:15px;">0.00033104</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="status paused"><span class="dot"></span><span><b>Paused</b> in <code>solve</code>, line 4, on deck 5.</span>
+      <span class="stack" style="margin-left:8px"><span>refine 7</span>›<span class="on">solve 4</span></span>
+      <span class="sp"></span><span style="color:var(--ink-2)">Slot A was accepted at the last Verify.</span></div>
+
+    <div class="console">
+      <div class="grp">
+        <button class="btn">Step <kbd>F10</kbd></button>
+        <button class="btn primary run">▶ RUN <kbd>F5</kbd></button>
+        <button class="btn">Fast <kbd>F6</kbd></button>
+        <button class="btn quiet line">Restart</button>
+      </div>
+      <div class="grp">
+        <div class="decks">
+          <div class="label">Test decks: <b>8 of 8 passed</b></div>
+          <div class="deckrow">
+            <div class="deck pass">1<i>✓</i></div><div class="deck pass">2<i>✓</i></div><div class="deck pass">3<i>✓</i></div><div class="deck pass">4<i>✓</i></div><div class="deck pass cur">5<i>✓</i></div>
+            <div class="deck pass">6<i>✓</i></div><div class="deck pass">7<i>✓</i></div><div class="deck pass">8<i>✓</i></div>
+          </div>
+        </div>
+      </div>
+      <div class="grp">
+        <div class="fig"><div class="k">Time</div><div class="v ok">1204</div><div class="s">limit 2000 · bureau 1150</div></div>
+        <div class="fig"><div class="k">Size</div><div class="v ok">8</div><div class="s">bureau 9</div></div>
+        <div class="fig"><div class="k">Error</div><div class="v ok">0.42</div><div class="s">passes at 1 or less</div></div>
+      </div>
+      <div class="grp last"><button class="btn secondary">Verify <kbd>F9</kbd></button></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================== E1 -->
+<section class="stage" id="E1">
+  <h2>E. Job select, early (after the first acceptance)</h2>
+  <p>Only the current chapter, as a row of index cards. The next job carries the single primary button. The next chapter is one dashed line; nothing else exists yet.</p>
+  <div class="screen select">
+    <div class="topbar">
+      <div class="brand"><i>ε</i>MACHINE EPSILON</div>
+      <span class="sp"></span>
+      <button class="btn quiet sm">Manual <kbd>F1</kbd></button>
+      <button class="btn quiet sm">Menu</button>
+    </div>
+    <div class="early">
+      <h1>Chapter 0: Orientation</h1>
+      <div class="sub">EPSILON Mark I keeps 3 significant digits. 1 of 4 jobs done; the starred job is optional.</div>
+      <div class="jobrow">
+        <div class="card jc"><div class="num">0.1</div><h2>TOTAL</h2><p>Add up a list of numbers.</p>
+          <div class="foot"><span class="stamp">ACCEPTED</span><div class="figs3"><span><small>Time</small>61</span><span><small>Size</small>3</span><span><small>Error</small>0.10</span></div></div></div>
+        <div class="card jc next"><div class="num">0.2</div><h2>PRODUCT</h2><p>Multiply two lists entry by entry and add the results.</p>
+          <div class="foot"><button class="btn primary" style="justify-content:center">Open job</button></div></div>
+        <div class="card jc locked"><div class="num">0.3</div><h2>TABLE</h2><p>Multiply a matrix by a vector.</p>
+          <div class="foot">Opens after 0.2</div></div>
+        <div class="card jc locked"><div class="num">0.4</div><h2>SMALL DIFFERENCE</h2><p>Subtract two nearly equal numbers without losing the answer.</p>
+          <div class="foot">Opens after 0.3</div></div>
+        <div class="card jc locked"><div class="num">0.5 ★</div><h2>LEDGER</h2><p>Add a long list accurately.</p>
+          <div class="foot">Optional. Opens after 0.4</div></div>
+      </div>
+      <div class="teaser"><b>Chapter 1: Triangles</b><span>opens when jobs 0.1 to 0.4 are each accepted or skipped.</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================== E2 -->
+<section class="stage" id="E2">
+  <h2>E. Job select, late (wall chart)</h2>
+  <p>All 45 jobs fit at 1366 wide with no scrolling. No dependency curves: selecting a job tints the jobs whose routines it calls and names the routine on each. Status is a glyph and a word on every tile, never colour alone.</p>
+  <div class="screen late">
+    <div class="topbar">
+      <div class="brand"><i>ε</i>MACHINE EPSILON</div>
+      <span class="sp"></span>
+      <button class="btn quiet sm">Manual <kbd>F1</kbd></button>
+      <button class="btn quiet sm">Menu</button>
+    </div>
+    <div class="chart">
+      <div class="chart-h"><h1>Work in hand</h1><span style="color:var(--ink-2)">26 accepted, 1 skipped, 45 jobs</span>
+        <div class="key"><span><i style="color:var(--teal)">✓</i>accepted</span><span><i>»</i>skipped</span><span><i>!</i>verify again: a routine it calls has changed</span><span><i>★</i>optional</span></div></div>
+      <div class="cols" id="cols"></div>
+    </div>
+    <div class="card drawer">
+      <div style="display:flex; align-items:baseline; gap:12px;"><span class="num">Job 5.3</span><h2>NEAREST</h2><span class="chip">Mark IV keeps 7 digits</span></div>
+      <p>Find the eigenvalue of A nearest a given number, and its eigenvector.</p>
+      <div class="uses">Calls from your library: <code>inner</code> <code>matvec</code> <code>factor</code> <code>solve</code> <code>dominant</code></div>
+      <div class="side"><span style="color:var(--ink-2); font-size:14.5px; text-align:right">Not yet accepted.<br>Slot A has 11 statements.</span><button class="btn primary big">Open job</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================== K -->
+<section class="stage" id="K">
+  <h2>Components</h2>
+  <p>Every state named in VISUAL-SPEC.md, drawn with the same CSS as the screens above.</p>
+  <div class="screen sheet">
+    <div style="grid-column: 1 / -1">
+      <h4>Number cell</h4>
+      <div class="row" style="gap: 26px; padding-bottom: 14px;">
+        <figure><div class="cell">1.23</div><figcaption>idle</figcaption></figure>
+        <figure><div class="cell rd tagged">1.23</div><figcaption>read</figcaption></figure>
+        <figure><div class="cell wr">1.23</div><figcaption>written</figcaption></figure>
+        <figure><div class="cell d1">1.23</div><figcaption>drift 1</figcaption></figure>
+        <figure><div class="cell d2">1.23</div><figcaption>drift 2</figcaption></figure>
+        <figure><div class="cell d3">1.23</div><figcaption>drift 3</figcaption></figure>
+        <figure><div class="cell d4">1.23</div><figcaption>drift 4</figcaption></figure>
+        <figure><div class="cell d5">1.23</div><figcaption>drift 5</figcaption></figure>
+        <figure><div class="cell d5 wr">1.23</div><figcaption>drift 5, written</figcaption></figure>
+        <figure><div class="cell fault">÷ 0</div><figcaption>fault</figcaption></figure>
+        <figure><div class="cell div">1.23</div><figcaption>diverged</figcaption></figure>
+        <figure><div class="cell unset">not set</div><figcaption>not set</figcaption></figure>
+      </div>
+    </div>
+    <div>
+      <h4>Buttons</h4>
+      <div class="row" style="align-items:center">
+        <button class="btn primary run">▶ RUN <kbd>F5</kbd></button>
+        <button class="btn primary">Open job</button>
+        <button class="btn secondary">Verify <kbd>F9</kbd></button>
+        <button class="btn">Step <kbd>F10</kbd></button>
+        <button class="btn quiet line">Restart</button>
+        <button class="btn quiet">Menu</button>
+        <button class="btn" disabled>Stop</button>
+      </div>
+    </div>
+    <div>
+      <h4>Tabs, segmented control, chips, decks</h4>
+      <div class="row" style="align-items:center">
+        <div class="tabs" style="border:0; background:transparent; padding:0; border-bottom:1px solid var(--rule)"><div class="tab on"><span class="run-dot">▶</span>refine</div><div class="tab">solve <small>library</small></div></div>
+        <span class="seg"><span>Values</span><span class="on">Drift</span><span>Size</span></span>
+        <span class="chip">EPSILON keeps 3 digits</span>
+        <div class="deckrow"><div class="deck">1<i>&nbsp;</i></div><div class="deck pass">2<i>✓</i></div><div class="deck failed">3<i>✕</i></div><div class="deck failed cur">4<i>✕</i></div></div>
+      </div>
+    </div>
+    <div>
+      <h4>Status line</h4>
+      <div style="display:grid; gap:8px">
+        <div class="status" style="margin:0"><span class="dot"></span><span><b>Ready.</b> Write the routine, then press Run.</span></div>
+        <div class="status paused" style="margin:0"><span class="dot"></span><span><b>Paused</b> before line 6, on deck 2.</span></div>
+        <div class="status ok" style="margin:0"><span class="dot"></span><span><b>Accepted.</b> All 10 decks pass. <code>gsolve</code> is now in your library.</span><span class="sp"></span><button class="btn sm primary">Next job</button></div>
+        <div class="status bad" style="margin:0"><span class="dot" style="background:var(--fail)"></span><span><b>Stopped at line 3:</b> division by zero. A[2,2] is 0.</span><span class="sp"></span><button class="btn sm">Go back one step</button></div>
+      </div>
+    </div>
+    <div>
+      <h4>Tutorial note and coach mark</h4>
+      <div class="rel" style="height: 190px;">
+        <div class="note" style="left:0; top:12px; width: 330px;">
+          <div class="who"><i>SA</i>Senior analyst<span>2 of 3</span></div>
+          <p>Press Run. Each line lights up as EPSILON reaches it, and Memory shows what it reads and writes.</p>
+          <div class="acts"><button class="btn sm secondary">Got it</button></div>
+        </div>
+        <div style="position:absolute; left: 380px; top: 110px;"><span class="seg"><span>Values</span><span class="on">Drift</span></span>
+          <div class="coach" style="left:-6px; top:-4px; width: 142px; height: 38px;"><div class="ring"></div>
+            <div class="tip" style="left: 0; top: -50px;"><b>New.</b> Colour shows rounding drift.<span style="position:absolute; left:20px; bottom:-5px; width:10px; height:10px; background:var(--inv-bg); transform:rotate(45deg)"></span></div></div>
+        </div>
+      </div>
+    </div>
+    <div style="grid-column: 1 / -1">
+      <h4>Palette (current theme)</h4>
+      <div class="swatches">
+        <div class="sw" style="background:var(--paper-0)">paper-0</div><div class="sw" style="background:var(--paper-1)">paper-1</div><div class="sw" style="background:var(--paper-2)">paper-2</div><div class="sw" style="background:var(--paper-3)">paper-3</div>
+        <div class="sw" style="background:var(--rule)">rule</div><div class="sw" style="background:var(--rule-strong)">rule-strong</div><div class="sw" style="background:var(--ink-3); color:var(--paper-2)">ink-3</div>
+        <div class="sw" style="background:var(--ink-2); color:var(--paper-2)">ink-2</div><div class="sw" style="background:var(--ink); color:var(--paper-2)">ink</div><div class="sw" style="background:var(--teal); color:var(--on-teal)">teal</div><div class="sw" style="background:var(--teal-tint)">teal-tint</div>
+        <div class="sw" style="background:var(--teal-line); color:var(--on-teal)">teal-line</div><div class="sw" style="background:var(--note)">note</div><div class="sw" style="background:var(--fail); color:var(--paper-2)">fail</div>
+        <div class="sw" style="background:var(--fail-tint)">fail-tint</div><div class="sw" style="background:var(--d1); color:var(--d1-ink)">drift 1</div><div class="sw" style="background:var(--d2); color:var(--d2-ink)">drift 2</div><div class="sw" style="background:var(--d3); color:var(--d3-ink)">drift 3</div>
+        <div class="sw" style="background:var(--d4); color:var(--d4-ink)">drift 4</div><div class="sw" style="background:var(--d5); color:var(--d5-ink)">drift 5</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+// ---- mockup chrome: stage filter and theme switch
+const nav = document.querySelector('.mock-nav');
+function show(id) {
+  if (id) document.body.dataset.only = id; else delete document.body.dataset.only;
+  nav.querySelectorAll('[data-show]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.show === (id || ''))));
+}
+nav.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'theme') { const d = document.documentElement; d.dataset.theme = d.dataset.theme === 'dark' ? 'light' : 'dark'; b.textContent = d.dataset.theme === 'dark' ? 'Light mode' : 'Dark mode'; return; }
+  show(b.dataset.show); history.replaceState(null, '', b.dataset.show ? '#' + b.dataset.show : '#');
+});
+show(location.hash.slice(1));
+
+// ---- D: the LU array (values and drift levels from a real 4-digit factorisation) and the vectors
+const LU = [
+  ['0.04120',0,'3.366',0,'−1.686',0,'−2.316',0,'1.835',0,'0.2617',0],
+  ['−33.16',1,'112.2',0,'−53.87',1,'−76.46',1,'62.33',1,'9.765',1],
+  ['61.50',0,'−1.864',1,'3.000',3,'1.600',4,'4.900',3,'−1.460',3],
+  ['35.70',1,'−1.074',2,'1.903',2,'−1.745',3,'−10.91',3,'4.029',2],
+  ['82.16',0,'−2.452',1,'2.533',3,'0.3742',2,'−5.327',4,'7.900',0],
+  ['−24.81',1,'0.7325',1,'0.1100',4,'1.700',3,'−2.835',3,'14.57',3],
+];
+const lu = document.getElementById('LU');
+LU.forEach((r, i) => {
+  lu.insertAdjacentHTML('beforeend', `<div class="ix">${i + 1}</div>`);
+  for (let j = 0; j < 6; j++) {
+    const d = r[2 * j + 1];
+    const io = (i === 1 && j === 3) ? ' rd' : '';
+    lu.insertAdjacentHTML('beforeend', `<div class="cell${d ? ' d' + d : ''}${io}">${r[2 * j]}</div>`);
+  }
+});
+const vecs = [
+  ['p', 'row order', ['2','5','3','6','4','1'], [0,0,0,0,0,0], 'int'],
+  ['x', 'your answer', ['1.002','−0.4981','2.251','0.7513','−1.248','0.3340'], [1,2,2,1,2,1]],
+  ['r', '×10⁻⁴', ['3.310','−1.204','2.250','−0.8513','1.170','0.4400'], [0,0,0,0,0,0]],
+  ['d', '×10⁻³', ['1.731','0.2950','−0.8513','1.204','–','–'], [1,0,0,0,-1,-1]],
+];
+document.getElementById('vecs').innerHTML = vecs.map(([n, what, vals, ds, kind]) =>
+  `<div class="vec"><b>${n}</b>
+     <div class="grid" style="grid-template-columns: repeat(6, 71px); --cw: 0; --chh: 28px; --cfs: 14px;">${vals.map((v, k) =>
+       `<div class="cell${kind ? ' int' : ''}${ds[k] > 0 ? ' d' + ds[k] : ''}${ds[k] < 0 ? ' unset' : ''}${n === 'd' && k === 3 ? ' rd' : ''}${n === 'r' && k === 1 ? ' rd' : ''}">${v}</div>`).join('')}</div>
+     ${what.startsWith('×') ? `<span class="scale">${what}</span>` : ''}
+   </div>`).join('');
+
+// ---- E2: the wall chart
+const S = { a: ['✓', 'accepted'], s: ['»', 'skipped'], r: ['!', 'verify again'], o: ['', 'open'], l: ['', 'locked'] };
+const chapters = [
+  ['0', 'Orientation', '3 digits', [['TOTAL','a'],['PRODUCT','a','inner'],['TABLE','a','matvec'],['SMALL DIFFERENCE','a'],['LEDGER ★','a']]],
+  ['1', 'Triangles', '3 digits', [['TRIANGLE','a'],['LOWER','a'],['ELIMINATE','a'],['ZERO','a'],['SMALL PIVOT','a'],['STANDING ORDER','a','factor, solve'],['SCALE ★','o']]],
+  ['2', 'Structure', '4 digits', [['BAND','a'],['ARROW','s'],['HALF','a'],['NO ROOTS ★','o'],['INVERSE','r']]],
+  ['3', 'Trust', '4 digits', [['RESIDUE','a'],['REFINE','a'],['SUSPECT','a']]],
+  ['4', 'Right angles', '6 digits', [['SURVEY','a'],['SQUARE UP','a'],['NEARLY PARALLEL','a'],['CURVE','a'],['MIRROR','a'],['TRIANGLE BY MIRRORS','a'],['TURN','a'],['STAIRCASE ★','o']]],
+  ['5', 'Resonance', '7 digits', [['DOMINANT','a','dominant'],['QUOTIENT','a'],['NEAREST','sel'],['FAST ★','l'],['NO SHEAR','l'],['SPECTRUM','l'],['THREE DIAGONALS ★','l'],['SPECTRUM, LARGER ★','l']]],
+  ['6', 'Fields', 'opens after chapter 5', [['RELAX','l'],['IN PLACE','l'],['OVERSHOOT','l'],['DOWNHILL','l'],['TWO DIRECTIONS','l'],['CONJUGATE','l'],['PRECONDITION ★','l']]],
+  ['7', 'Compression', 'opens after chapter 6', [['RANK ONE','l'],['RANK K','l']]],
+];
+const cls = { a: 'accepted', s: 'skipped', r: 'stale', o: 'open', l: 'locked', sel: 'open sel' };
+document.getElementById('cols').innerHTML = chapters.map(([n, name, sub, jobs]) =>
+  `<div class="chcol${+n > 5 ? ' lockedcol' : ''}"><div class="chh"><b>${n} ${name}</b><span>${sub}</span></div>${jobs.map(([t, s, feeds], k) => {
+    const [g, word] = s === 'sel' ? ['', 'open, selected'] : S[s];
+    return `<div class="tile ${cls[s]}${feeds ? ' feeds' : ''}"><span class="t">${t}</span><span class="st"><span class="g">${g}</span>${feeds ? 'called: ' + feeds : word}</span><span class="no">${n}.${k + 1}</span></div>`;
+  }).join('')}</div>`).join('');
+</script>
+</body>
+</html>

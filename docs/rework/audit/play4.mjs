@@ -1,0 +1,20 @@
+import { open, setCode } from './lib.mjs';
+const { browser, page, shot, text } = await open();
+const chart = async () => { await page.evaluate(()=>{location.hash='';}); await page.waitForTimeout(500);
+  const n = page.getByRole('button',{name:/noted/i}); if (await n.count()) { await n.click(); await page.waitForTimeout(300);} };
+const openJob = async (t) => { await chart(); await page.getByText(new RegExp('^'+t+'$','i')).first().click(); await page.waitForTimeout(800); };
+const req = async (t) => { await openJob(t); await page.getByRole('button',{name:/requisition/i}).click(); await page.waitForTimeout(300);
+  await page.getByRole('button',{name:/^requisition$/i}).click(); await page.waitForTimeout(500); };
+const btn = (re) => page.getByRole('button',{name:re}).first().click();
+for (const t of ['total','product','table']) await req(t);
+await openJob('small difference');
+await setCode(page, 'e = sqrt(x * x + 1) - x\n'); await page.waitForTimeout(300);
+await page.locator('.deck-light').nth(2).click(); await page.waitForTimeout(300);
+await btn(/step/i); await page.waitForTimeout(400);
+await btn(/^drift/i); await page.waitForTimeout(300);
+await shot('39-job04-naive-onestep-drift');
+console.log('BOTTOM:', (await text()).split('VERIFYF9')[0].split('↺RESETF8').slice(-1)[0].replace(/\s+/g,' '));
+console.log((await text()).match(/MEMORY\nVALUE[\s\S]*?CALL STACK/)?.[0]);
+// hover register e
+const e = page.locator('.var').filter({hasText:/^e/}).first(); if (await e.count()) console.log('e title:', await e.getAttribute('title'));
+await browser.close();
