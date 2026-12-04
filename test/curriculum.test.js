@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runJob, JobSession, validateJob, fp } from '../src/engine/index.js';
-import { chapters, jobs, jobById } from '../src/jobs/index.js';
+import { chapters, jobs, jobById, families } from '../src/jobs/index.js';
 import { referenceLibrary, libraryWith } from '../src/jobs/library.js';
 import { cardText, isCard } from '../src/jobs/card.js';
 
@@ -92,7 +92,7 @@ const FAMILY = {
 
 test('decks: every deck lies in the input family its card states', () => {
   for (const job of jobs) {
-    const fam = FAMILY[job.id];
+    const fam = FAMILY[job.id] ?? families[job.id];
     assert.ok(fam, `${job.id}: no stated family recorded in this test`);
     const outputs = new Set(job.routines.flatMap((r) => r.params.filter((q) => q.mode === 'out').map((q) => q.name)));
     const session = new JobSession(job, job.solutions.intended.sources, { library: referenceLibrary });

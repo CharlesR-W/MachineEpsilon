@@ -10,8 +10,25 @@ import * as ch5 from './ch05-resonance.js';
 import * as ch6 from './ch06-fields.js';
 import * as ch7 from './ch07-compression.js';
 
-export const chapters = [ch0.chapter, ch1.chapter, ch2.chapter, ch3.chapter, ch4.chapter, ch5.chapter, ch6.chapter, ch7.chapter];
+// One line per chapter, so parallel chapter branches merge without conflicts.
+// Order here does not matter: chapters are sorted by number.
+const modules = [
+  ch0,
+  ch1,
+  ch2,
+  ch3,
+  ch4,
+  ch5,
+  ch6,
+  ch7,
+].sort((a, b) => a.chapter.number - b.chapter.number);
 
-export const jobs = [...ch0.jobs, ...ch1.jobs, ...ch2.jobs, ...ch3.jobs, ...ch4.jobs, ...ch5.jobs, ...ch6.jobs, ...ch7.jobs];
+export const chapters = modules.map((m) => m.chapter);
+
+export const jobs = modules.flatMap((m) => m.jobs);
+
+// Input families for the deck-range test (test/curriculum.test.js): a chapter file may export
+// `family = { jobId: [maxN, minSize, maxSize] }` instead of editing the shared test.
+export const families = Object.assign({}, ...modules.map((m) => m.family ?? {}));
 
 export const jobById = Object.fromEntries(jobs.map((j) => [j.id, j]));

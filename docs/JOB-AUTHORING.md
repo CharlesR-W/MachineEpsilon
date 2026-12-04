@@ -77,9 +77,11 @@ export const jobs = [span /* , … */];
     y[i] = s
   ```
 
-**Register** in `src/jobs/index.js`: an `import * as ch8 from './ch08-krylov.js';` line,
-`ch8.chapter` in `chapters` and `...ch8.jobs` in `jobs`, in numeric chapter order (the suite
-checks campaign order). Add your jobs to `FAMILY` in `test/curriculum.test.js` (§6.2).
+**Register** in `src/jobs/index.js` with two lines: `import * as ch8 from './ch08-krylov.js';`
+and `  ch8,` in the `modules` list (one per line; order there does not matter, chapters are
+sorted by `chapter.number`). Declare your jobs' input families in your own chapter file:
+`export const family = { span: [40, 1e-3, 1e3], ... };` as
+`id: [largest dimension, smallest nonzero size, largest size]` (§6.2).
 
 ## 2. Player-facing text
 
@@ -388,18 +390,16 @@ checked and found correct. Say "no findings" for a category rather than inventin
 | Files | Owner |
 |---|---|
 | `src/jobs/chNN-*.js`, `test/curriculum-chNN.test.js`, any `test/helpers-chNN.js` | the chapter agent |
-| `src/jobs/index.js`: your import line and your entry in each array | the chapter agent (three additions) |
-| `test/curriculum.test.js`: your line in `FAMILY` | the chapter agent (one line) |
+| `src/jobs/index.js`: your import line and your line in `modules` | the chapter agent (two lines) |
 | `src/engine/` with `API.md` and engine tests | owner, or the one memory-hierarchy agent (§4) |
 | `src/ui/`, `scripts/`, `index.html`, `styles/` | owner or a designated UI agent |
 | `src/jobs/card.js`, `util.js`, `library.js`; `docs/`; `DESIGN.md` | owner |
 | earlier chapters' files; `test/curriculum-bureau.test.js`, `test/curriculum-text.test.js`; the existing `test/helpers*.js` | owner |
 
-**Merge conflicts.** `index.js` keeps `chapters` and `jobs` on one line each, so any two chapter
-branches conflict there. Make exactly the three additions, in numeric order, and change nothing
-else (no reformatting). Same for `FAMILY`: one new line after its last entry line, as
-`id: [largest dimension, smallest nonzero size, largest size]`, e.g. `span: [40, 1e-3, 1e3],`.
-Whoever merges keeps every chapter's lines, in numeric order.
+**Merge conflicts.** Each chapter adds one import line and one line in `modules` in
+`src/jobs/index.js`, and exports its own `family`, so chapter branches touch no shared line.
+Add your lines after the last existing ones and change nothing else (no reformatting). If two
+branches still touch adjacent lines, whoever merges keeps both.
 
 Your chapter test file starts from this, then adds one test per job that every deck lies in the
 family its card states (symmetry, definiteness, sparsity pattern, κ bounds), and the `calls()`
