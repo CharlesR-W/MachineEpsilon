@@ -48,11 +48,11 @@ export const UNLOCKS = Object.freeze([
   { id: 'drift', at: 'small-difference', note: 'DRIFT colours each number by how far rounding has moved it from the same program run without rounding: pale means close, red means no digit is right.' },
   { id: 'error', at: 'small-difference', note: 'ERROR is the worst deck\'s error divided by the error the card allows; 1 or less passes.' },
   // ---- 0.5 LEDGER (★; a player who skips it gets these on the next job opened, by the index rule)
-  { id: 'cycles', at: 'ledger', note: 'Each operation costs cycles (+ − × 1, ÷ 4, sqrt 8); this job limits the cycles per deck.' },
+  { id: 'cycles', at: 'ledger', note: 'Each operation costs cycles (+ − × 1, ÷ 4, sqrt 8). The top bar counts them for the deck in memory; the card says when a job limits them.' },
   // ---- 1.1 TRIANGLE
   { id: 'figures', at: 'triangle', note: 'TIME is the number of cycles over all decks. SIZE is the number of statements. Neither has a limit here; the Bureau\'s figures are there to beat if you want to.' },
   { id: 'library', at: 'triangle', note: 'Accepted routines go into your library; later jobs call them and pay their TIME and ERROR.' },
-  { id: 'mask', at: 'triangle', anchor: 'memory', note: 'Only the upper triangle of U is stored; reading a grey cell stops the machine.' },
+  { id: 'mask', at: 'triangle', anchor: 'memory', note: 'Only part of {maskArrays} is stored. The cells left out are not drawn, and reading one stops the machine.' },
   // ---- 1.2 LOWER
   { id: 'fast', at: 'lower', note: 'FAST checks every deck without animation; the slider sets RUN\'s speed.' },
   { id: 'slots', at: 'lower', note: 'Slots A, B and C hold three versions of this program; the library uses the one you pin.' },
@@ -62,7 +62,7 @@ export const UNLOCKS = Object.freeze([
   { id: 'call-line', at: 'eliminate', note: 'While a called routine runs, this line shows where it was called from; click it to see the caller\'s variables.' },
   { id: 'board-lines', at: 'eliminate', note: 'Lines show routines used by later jobs.' }, // shown on the board, not the job screen
   // ---- 1.4 ZERO
-  { id: 'breakpoints', at: 'zero', anchor: 'editor', note: 'Click a line number to set a breakpoint; RUN and FAST stop there.' },
+  { id: 'breakpoints', at: 'zero', anchor: 'editor', note: 'Click a line number to set a breakpoint; RUN stops there. FAST does not.' },
   // ---- 1.5 SMALL PIVOT
   { id: 'immediate', at: 'small-pivot', note: 'Type an expression on the immediate line and press Enter to work it out on the machine; try 1.0 + 10000.0.' },
   { id: 'log', at: 'small-pivot', note: 'LOG colours each number by its order of magnitude, so 0.0001 among numbers near 1 stands out.' },

@@ -1,110 +1,172 @@
-// main.js — boots the console: loads the campaign, top bar, routing between
-// the wall chart and a job, overlays (score card, bulletins, manual), keys.
+// main.js — boots the game: loads the campaign and the save, then routes between the title
+// screen, the job board and a job. Owns the top bar, Menu, Settings, dialogs and the keys.
 import * as store from './store.js';
 import * as P from './progress.js';
 import { h, fmtErr, fmtInt, toast } from './format.js';
-import { WallChart } from './wallchart.js';
+import { TitleScreen } from './title.js';
+import { Board } from './board.js';
 import { JobScreen } from './jobscreen.js';
 import { showManual } from './manual.js';
 import { sound } from './audio.js';
+import { matchKey, keyRows, keyHint, SWALLOW } from './keys.js';
+import { UNLOCK_BY_ID } from './unlocks.js';
 
 class App {
   constructor() {
     this.el = document.getElementById('app');
     this.overlayRoot = document.getElementById('overlay-root');
     this.screen = null;
+    this.titleShown = false;
     this.top = h('header', { class: 'topbar' });
     this.main = h('main');
     this.el.innerHTML = '';
     this.el.append(this.top, this.main);
     document.addEventListener('keydown', (e) => this.onKey(e), true);
     window.addEventListener('hashchange', () => this.route());
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.applyTheme());
     store.onChange(() => {
       if (this.screen instanceof JobScreen) this.renderTop();
-      else if (this.screen instanceof WallChart && !this.ov && !this.rerouting) { this.rerouting = true; queueMicrotask(() => { this.rerouting = false; this.route(); }); }
+      else if (this.screen instanceof Board && !this.ov) this.reroute();
     });
   }
 
   mount(node) { this.main.innerHTML = ''; this.main.append(node); }
+  reroute() {
+    if (this.rerouting) return;
+    this.rerouting = true;
+    const seq = this.routeSeq;
+    queueMicrotask(() => { this.rerouting = false; if (seq === this.routeSeq) this.route(); });
+  }
 
+  // --------------------------------------------------------------- routes
   route() {
+    this.routeSeq = (this.routeSeq || 0) + 1;
     const m = /^#job\/(.+)$/.exec(location.hash);
     const id = m && decodeURIComponent(m[1]);
-    if (id && P.campaign.byId.has(id)) this.showJob(id);
-    else this.showChart();
+    if (id && P.campaign.byId.has(id)) return this.showJob(id);
+    if (location.hash === '#board' || this.titleShown) return this.showBoard();
+    return this.showTitle();
   }
-  openJob(id) { this.closeOverlay(); if (location.hash === `#job/${id}`) this.route(); else location.hash = `#job/${id}`; }
-  openChart() { this.closeOverlay(); if (location.hash === '' || location.hash === '#') this.route(); else location.hash = ''; }
+  go(hash) { this.closeOverlay(); if (location.hash === hash) this.route(); else location.hash = hash; }
+  openJob(id) { this.go(`#job/${id}`); }
+  openBoard() { this.go('#board'); }
 
-  showChart() {
-    if (this.screen) this.screen.destroy();
+  leave() {
+    if (this.screen && this.screen.destroy) this.screen.destroy();
     this.screen = null;
+    document.getElementById('tooltip').hidden = true;
+  }
+
+  showTitle() {
+    this.leave();
+    this.titleShown = true;
+    this.screen = new TitleScreen(this);
     this.renderTop();
-    this.screen = new WallChart(this);
-    // a chapter that opened since the last visit gets its bulletin once
-    const fresh = P.campaign.chapters.find((c) => P.chapterOpen(c.number) && !store.chapterSeen(c.number));
-    if (fresh && !P.campaign.fixture) { store.markChapterSeen(fresh.number); this.showBulletin(fresh); }
+  }
+
+  showBoard() {
+    this.titleShown = true;
+    if (!P.visible('jobs')) {             // the board does not exist yet (ONBOARDING §1.3): go to the job in hand
+      const job = P.continueTarget() || P.currentJob() || P.campaign.jobs[0];
+      history.replaceState(null, '', `#job/${job.id}`);
+      return this.showJob(job.id);
+    }
+    this.leave();
+    this.screen = new Board(this);
+    this.renderTop();
   }
 
   showJob(id) {
     const job = P.campaign.byId.get(id);
-    if (P.jobState(job) === 'locked') { toast('that job is not open yet'); this.openChart(); return; }
-    if (this.screen) this.screen.destroy();
-    this.screen = null;
+    this.titleShown = true;
+    if (P.jobState(job) === 'locked') {
+      toast('That job is not open yet.');
+      history.replaceState(null, '', '#board');
+      return this.showBoard();
+    }
+    this.leave();
     store.setLast(id);
     this.screen = new JobScreen(this, job);
     this.renderTop();
+    this.screen.applyGates();
+    this.screen.afterTutorial();
   }
 
+  // --------------------------------------------------------------- top bar
   renderTop() {
-    const t = this.top;
+    const t = this.top, sc = this.screen;
+    t.hidden = sc instanceof TitleScreen;
     t.innerHTML = '';
-    const sc = this.screen;
-    t.append(h('span', { class: 'brand', title: 'wall chart', onclick: () => this.openChart() }, h('span', { class: 'eps' }, 'ε'), 'MACHINE EPSILON'), h('span', { class: 'sep' }));
+    if (t.hidden) return;
+    const jobs = P.visible('jobs');
+    t.append(h('button', { class: 'brand', title: jobs ? 'Job board' : '', onclick: () => { if (jobs) this.openBoard(); } }, h('i', {}, 'ε'), 'MACHINE EPSILON'));
     if (sc instanceof JobScreen) {
       const job = sc.job, ch = sc.chapter;
-      t.append(h('button', { class: 'btn small', onclick: () => this.openChart(), title: 'back to the wall chart' }, '◂ chart'),
-        h('span', { class: 'crumb' }, `CH ${job.chapter} · ${(ch?.title || '').toUpperCase()} / `, h('b', {}, `${P.jobNo(job)} ${job.title}`)),
-        h('span', { class: 'machine-tag', title: 'significant decimal digits of this machine' }, `${(ch?.machine || 'EPSILON').toUpperCase()} · ${job.precision} DIGITS`),
-        h('span', { class: 'grow' }));
-      const rec = store.jobRec(job.id);
-      const lib = store.libEntry(job.id);
-      t.append(h('span', { class: 'slots-label' }, 'SLOT'));
-      const slots = h('div', { class: 'slots' });
-      for (let k = 0; k < 3; k++) {
-        const r = rec.slots[k].result;
-        const cur = store.slotSources(job, k);
-        const libOk = !r || P.versionsCurrent(r.libVersions);
-        const fresh = r && r.hash === store.hashSources(cur) && libOk;
-        const mark = r ? (r.passed ? 'pass' : 'fail') : '';
-        const pinned = lib && lib.from === 'player' && lib.slot === k;
-        slots.append(h('button', { class: `btn small${k === sc.slot ? ' on' : ''}`, onclick: () => sc.setSlot(k),
-          title: `slot ${store.SLOT_NAMES[k]}${r ? ` — last verify ${r.passed ? 'accepted' : 'failed'}${fresh ? '' : libOk ? ' (edited since)' : ' (a library routine changed since)'}: TIME ${fmtInt(r.time)} SIZE ${r.size} ERROR ${fmtErr(r.error)}` : ' — not verified'}${pinned ? ' — pinned in the library' : ''}` },
-          store.SLOT_NAMES[k], r ? h('span', { class: `mark ${mark}`, style: fresh ? {} : { opacity: 0.4 } }) : null, pinned ? h('span', { class: 'pin' }, '⚲') : null));
-      }
-      t.append(slots, h('button', { class: 'btn small', title: 'copy or clear slots', onclick: (e) => this.slotMenu(e, sc) }, '⋯'));
-    } else t.append(h('span', { class: 'crumb' }, 'COMPUTATION BUREAU · JOB BOARD'), h('span', { class: 'grow' }));
-    t.append(h('span', { class: 'sep' }),
-      h('button', { class: 'btn small', onclick: () => showManual(this), title: 'the order-code manual (F1)' }, 'Manual', h('span', { class: 'k' }, 'F1')),
-      h('button', { class: `btn small${store.settings().sound ? ' on' : ''}`, title: 'relay sounds', onclick: () => { store.setSetting('sound', !store.settings().sound); if (store.settings().sound) sound('accept'); this.renderTop(); } }, store.settings().sound ? '♪ on' : '♪ off'));
-    if (!(sc instanceof JobScreen)) {
-      t.append(h('button', { class: 'btn small', onclick: () => this.exportSave(), title: 'download the whole save as JSON' }, 'Export'),
-        h('button', { class: 'btn small', onclick: () => this.importSave(), title: 'load a save from JSON' }, 'Import'),
-        h('button', { class: 'btn small danger', onclick: () => this.confirm('Clear all records?', '<p>Every slot, result, memo and library entry will be erased. Export first if you may want them back.</p>', 'Erase', () => { store.resetAll(); this.route(); }) }, 'Reset'));
+      t.append(h('button', { class: 'btn sm quiet line', 'data-ui': 'jobs', title: UNLOCK_BY_ID.jobs.note.replace('◂ ', ''), onclick: () => this.openBoard() }, '◂ Jobs'),
+        h('div', { class: 'crumb' }, h('span', { class: 'no' }, `${P.jobNo(job)}${job.optional ? ' ★' : ''}`), h('span', { class: 'job' }, job.title),
+          ch ? h('span', { class: 'ch' }, `Chapter ${ch.number} · ${ch.title}`) : null),
+        h('span', { class: 'sp' }), sc.figsEl, this.slotsEl(sc));
+    } else {
+      t.append(h('div', { class: 'crumb' }, h('span', { class: 'job' }, 'Job board')), h('span', { class: 'sp' }));
     }
+    t.append(h('button', { class: 'btn sm', 'data-ui': 'menu', onclick: (e) => this.menu(e.currentTarget) }, 'Menu'));
+    for (const el of t.querySelectorAll('[data-ui], [data-ui-gate]')) el.hidden = !P.visible(el.dataset.ui || el.dataset.uiGate);
   }
 
-  slotMenu(e, sc) {
+  slotsEl(sc) {
+    const job = sc.job, rec = store.jobRec(job.id), lib = store.libEntry(job.id), N = store.SLOT_NAMES;
+    const seg = h('div', { class: 'seg' });
+    for (let k = 0; k < store.SLOTS; k++) {
+      const r = rec.slots[k].result;
+      const fresh = r && !r.stale && r.hash === store.hashSources(store.slotSources(job, k)) && P.versionsCurrent(r.libVersions);
+      const pinned = lib && lib.from === 'player' && lib.slot === k;
+      const state = !r ? 'not checked yet' : !fresh ? 'changed since its last check' : r.passed ? `accepted: TIME ${fmtInt(r.time)}, SIZE ${r.size}, ERROR ${fmtErr(r.error)}` : 'not accepted at its last check';
+      seg.append(h('button', { class: k === sc.slot ? 'on' : '', title: `Slot ${N[k]}, ${state}.${pinned ? ' This is the version in your library.' : ''}`, onclick: () => sc.setSlot(k) },
+        N[k], r && fresh && r.passed ? h('i', { class: 'dot' }) : null, pinned ? h('small', {}, 'lib') : null));
+    }
+    return h('div', { class: 'slots', 'data-ui': 'slots', title: UNLOCK_BY_ID.slots.note }, h('span', { class: 'lbl' }, 'Slot'), seg,
+      h('button', { class: 'btn sm quiet', title: 'Copy or clear a slot', 'aria-label': 'Copy or clear a slot', onclick: (e) => this.slotMenu(e.currentTarget, sc) }, '⋯'));
+  }
+
+  /** A small menu under `anchor`. items: [label, fn, {kbd, ui}] or null for a rule. */
+  popup(anchor, items) {
+    const menu = h('div', { class: 'menu-pop', role: 'menu' });
+    const close = () => { menu.remove(); document.removeEventListener('mousedown', away, true); document.removeEventListener('keydown', esc, true); };
+    const away = (ev) => { if (!menu.contains(ev.target)) close(); };
+    const esc = (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); ev.preventDefault(); close(); anchor.focus(); } };
+    for (const it of items) {
+      if (!it) { menu.append(h('hr')); continue; }
+      const [label, fn, o = {}] = it;
+      menu.append(h('button', { role: 'menuitem', ...(o.ui ? { 'data-ui': o.ui } : {}), onclick: () => { close(); fn(); } }, label, o.kbd ? h('kbd', {}, o.kbd) : null));
+    }
+    document.body.append(menu);
+    const r = anchor.getBoundingClientRect();
+    menu.style.top = `${r.bottom + 4}px`;
+    menu.style.left = `${Math.max(8, Math.min(r.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8))}px`;
+    setTimeout(() => { document.addEventListener('mousedown', away, true); document.addEventListener('keydown', esc, true); });
+    menu.firstChild.focus();
+  }
+
+  menu(anchor) {
+    const sc = this.screen instanceof JobScreen ? this.screen : null;
+    this.popup(anchor, [
+      P.visible('manual') ? ['Manual', () => showManual(this), { kbd: keyHint('manual'), ui: 'manual' }] : false,
+      ['Keyboard', () => this.showKeys()],
+      ['Settings', () => this.showSettings()],
+      sc && P.visible('skip') && sc.canSkip() ? null : false,
+      sc && P.visible('skip') && sc.canSkip() ? ['Skip this job…', () => sc.skip()] : false,
+      null,
+      ['Save to file…', () => this.exportSave()],
+      ['Load from file…', () => this.importSave()],
+    ].filter((x) => x !== false));
+  }
+
+  slotMenu(anchor, sc) {
     const job = sc.job, cur = sc.slot, N = store.SLOT_NAMES;
     const items = [];
-    for (let k = 0; k < 3; k++) if (k !== cur) items.push([`copy ${N[cur]} → ${N[k]}`, () => { store.copySlot(job.id, cur, k); toast(`slot ${N[cur]} copied to ${N[k]}`); this.renderTop(); }]);
-    items.push([`clear ${N[cur]}`, () => this.confirm(`Clear slot ${N[cur]}?`, '<p>The program in this slot returns to the starter text.</p>', 'Clear', () => { store.clearSlot(job.id, cur); sc.slot = -1; sc.setSlot(cur); })]);
-    const menu = h('div', { class: 'sheet', style: { position: 'fixed', left: `${Math.min(e.clientX - 60, innerWidth - 180)}px`, top: '34px', zIndex: 60, padding: '6px', minWidth: '160px' } },
-      ...items.map(([label, fn]) => h('button', { class: 'btn small', style: { display: 'block', width: '100%', textAlign: 'left', marginBottom: '3px' }, onclick: () => { close(); fn(); } }, label)));
-    const close = () => { menu.remove(); document.removeEventListener('mousedown', away, true); };
-    const away = (ev) => { if (!menu.contains(ev.target)) close(); };
-    setTimeout(() => document.addEventListener('mousedown', away, true));
-    document.body.append(menu);
+    for (let k = 0; k < store.SLOTS; k++) if (k !== cur) items.push([`Copy slot ${N[cur]} to slot ${N[k]}`, () => { store.copySlot(job.id, cur, k); toast(`Slot ${N[cur]} copied to slot ${N[k]}.`); this.renderTop(); }]);
+    items.push(null, ['Restart this deck', () => sc.restartDeck()], [`Clear slot ${N[cur]}…`, () => this.confirm(`Clear slot ${N[cur]}?`, '<p>The program in this slot goes back to the text the job started with.</p>', 'Clear the slot', () => { store.clearSlot(job.id, cur); sc.slot = -1; sc.setSlot(cur); })]);
+    this.popup(anchor, items);
   }
 
   // --------------------------------------------------------------- overlays
@@ -129,89 +191,61 @@ class App {
     if (onClose) onClose();
     return true;
   }
+  closeBtn() { return h('button', { class: 'btn sm', onclick: () => this.closeOverlay() }, 'Close', h('kbd', {}, 'Esc')); }
 
   confirm(title, html, okLabel, fn) {
-    const sheet = h('div', { class: 'sheet dialog' },
+    this.overlay(h('div', { class: 'sheet dialog', role: 'dialog', 'aria-label': title },
       h('div', { class: 'sheet-head' }, h('h2', {}, title)),
       h('div', { class: 'sheet-body', html }),
-      h('div', { class: 'sheet-foot' }, h('span', { class: 'grow' }),
+      h('div', { class: 'sheet-foot' }, h('span', { class: 'sp' }),
         h('button', { class: 'btn', onclick: () => this.closeOverlay() }, 'Cancel'),
-        h('button', { class: 'btn primary', onclick: () => { this.closeOverlay(); fn(); } }, okLabel)));
-    this.overlay(sheet);
+        h('button', { class: 'btn primary', 'data-confirm': '', onclick: () => { this.closeOverlay(); fn(); } }, okLabel))));
   }
 
-  showBulletin(ch) {
-    const sheet = h('div', { class: 'sheet bulletin-sheet' },
-      h('div', { class: 'sheet-head' }, h('h2', {}, `BULLETIN · CHAPTER ${ch.number} · ${ch.title.toUpperCase()}`), h('span', { class: 'grow' }), h('span', { class: 'machine-tag' }, `${(ch.machine || '').toUpperCase()} · ${ch.precision} DIGITS`)),
-      h('div', { class: 'sheet-body brief', html: ch.intro || '' }),
-      h('div', { class: 'sheet-foot' }, h('span', { class: 'note' }, 'Bulletins are kept in the manual.'), h('span', { class: 'grow' }), h('button', { class: 'btn primary', onclick: () => this.closeOverlay() }, 'Noted')));
-    this.overlay(sheet);
+  showKeys() {
+    const t = h('table', { class: 'keys' });
+    for (const [label, keys] of keyRows(P.visible)) t.append(h('tr', {}, h('td', {}, label), h('td', {}, h('kbd', {}, keys))));
+    this.overlay(h('div', { class: 'sheet dialog', role: 'dialog', 'aria-label': 'Keyboard' },
+      h('div', { class: 'sheet-head' }, h('h2', {}, 'Keyboard'), h('span', { class: 'sp' }), this.closeBtn()),
+      h('div', { class: 'sheet-body' }, t, h('p', { style: { marginTop: '10px', color: 'var(--ink-2)' } }, 'Every shortcut works while you are typing in the editor.'))));
   }
 
-  showScoreCard(js, result, outcome) {
-    const job = js.job, rec = store.jobRec(job.id), par = job.par || {}, lim = result.limits || {};
-    const N = store.SLOT_NAMES;
-    const cols = [{ label: 'THIS PROGRAM', r: { time: result.time, size: result.size, error: result.error, passed: result.passed }, cur: true }];
-    for (let k = 0; k < 3; k++) {
-      if (k === js.slot) continue;
-      const r = rec.slots[k].result;
-      const fresh = r && r.hash === store.hashSources(store.slotSources(job, k));
-      cols.push({ label: `SLOT ${N[k]}`, r, edited: r && !fresh, libStale: r && !P.versionsCurrent(r.libVersions) });
-    }
-    const cell = (c, key) => {
-      if (!c.r) return h('td', { class: 'na' }, '—');
-      const v = c.r[key];
-      const over = key === 'time' ? lim.cycles != null && v > lim.cycles : key === 'size' ? lim.size != null && v > lim.size : !(v <= 1);
-      const txt = key === 'error' ? fmtErr(v ?? Infinity) : fmtInt(v);
-      return h('td', { class: `${c.cur ? 'cur' : ''}${over ? ' over' : ''}` }, txt);
+  showSettings() {
+    const s = store.settings();
+    const check = (key, title, text, after) => {
+      const inp = h('input', { type: 'checkbox', 'data-setting': key });
+      inp.checked = key === 'guidedSteps' ? s[key] !== false : !!s[key];
+      inp.addEventListener('change', () => { store.setSetting(key, inp.checked); if (after) after(inp.checked); });
+      return h('label', {}, inp, h('b', {}, title), h('span', {}, text));
     };
-    const figs = h('table', { class: 'figs' },
-      h('tr', {}, h('th', {}, ''), ...cols.map((c) => h('th', { class: c.cur ? 'cur' : '' }, `${c.cur ? `SLOT ${N[js.slot]} · NOW` : c.label}`, c.r ? h('span', { class: 'edited' }, c.edited ? 'edited since' : c.libStale ? 'library changed since' : c.r.passed ? 'accepted' : 'failed') : null)),
-        h('th', {}, 'LIMIT'), h('th', {}, 'BUREAU')),
-      ...[['TIME', 'time', 'cycles, all decks'], ['SIZE', 'size', 'statements'], ['ERROR', 'error', 'worst deck ÷ tolerance']].map(([lab, key, sub]) =>
-        h('tr', {}, h('td', {}, lab, h('span', { class: 'edited' }, sub)), ...cols.map((c) => cell(c, key)),
-          h('td', { class: 'na' }, key === 'time' ? (lim.cycles != null ? fmtInt(lim.cycles) : '—') : key === 'size' ? (lim.size != null ? lim.size : '—') : '1'),
-          h('td', { class: 'bureau' }, key === 'error' ? (par.error != null ? fmtErr(par.error) : '—') : key === 'time' ? (par.cycles != null ? fmtInt(par.cycles) : '—') : (par.size ?? '—')))));
-    const dt = h('table', { class: 'decktable' }, h('tr', {}, h('th', {}, ''), h('th', {}, 'DECK'), h('th', {}, 'CYCLES'), h('th', {}, 'ERROR'), h('th', {}, 'VERDICT')));
-    result.decks.forEach((d, i) => {
-      const msg = d.fault ? `fault at ${d.fault.routine}${d.fault.line ? ' line ' + d.fault.line : ''}: ${d.fault.message}`
-        : d.quantity != null ? `${d.label || 'quantity'} ${Number(d.quantity).toExponential(2)} ${d.ok ? '≤' : '>'} ${Number(d.tolerance).toExponential(1)}` : (d.message || (d.ok ? 'accepted' : 'rejected'));
-      dt.append(h('tr', { class: d.ok ? '' : 'fail', title: 'select this deck', onclick: () => { this.closeOverlay(); js.selectDeck(i); } },
-        h('td', {}, h('span', { style: { color: d.ok ? 'var(--teal)' : 'var(--red)' } }, d.ok ? '●' : '✗')), h('td', {}, d.name),
-        h('td', { class: 'num' }, fmtInt(d.cycles)), h('td', { class: 'num' }, fmtErr(d.error)), h('td', { class: 'msg' }, msg)));
-    });
-    const foot = h('div', { class: 'sheet-foot' });
-    const memos = rec.memos.length, hints = (job.hints || []).length;
-    foot.append(h('span', { class: 'note' }, hints ? `memos opened: ${memos} of ${hints}` : ''), h('span', { class: 'grow' }));
-    if (!result.passed) {
-      const ff = result.decks.findIndex((d) => !d.ok);
-      if (ff >= 0) {
-        const d = result.decks[ff];
-        foot.append(h('button', { class: 'btn teal', onclick: () => { this.closeOverlay(); js.selectDeck(ff); if (d.fault) js.seekBeforeFault(); } }, d.fault ? 'Watch it fault' : 'Step the failing deck'));
+    const rebuild = () => { this.dirtySettings = true; };
+    const themeSeg = h('div', { class: 'seg' });
+    const drawTheme = () => {
+      themeSeg.innerHTML = '';
+      for (const [v, label] of [['auto', 'Same as the system'], ['light', 'Light'], ['dark', 'Dark']]) {
+        themeSeg.append(h('button', { class: (s.theme || 'auto') === v ? 'on' : '', 'data-theme-choice': v, onclick: () => { store.setSetting('theme', v); this.applyTheme(); drawTheme(); } }, label));
       }
-    }
-    if (outcome.canPin) {
-      const deps = P.dependents(job.id);
-      foot.append(h('button', { class: 'btn primary', title: 'make this program the library routine later jobs call', onclick: () => {
-        P.pinSlot(job, js.slot, js.verifySources, result);
-        toast(`pinned slot ${N[js.slot]}${deps.length ? ` — ${deps.length} job${deps.length > 1 ? 's' : ''} marked stale` : ''}`);
-        this.closeOverlay(); js.renderCard(); this.renderTop();
-      } }, `Pin to library${deps.length ? ` (${deps.length} stale)` : ''}`));
-    }
-    const nx = result.passed ? P.nextJob(job) : null;
-    if (nx) foot.append(h('button', { class: 'btn primary', onclick: () => this.openJob(nx.id) }, `Next: ${nx.title} ▸`));
-    foot.append(h('button', { class: 'btn', onclick: () => this.closeOverlay() }, 'Close', h('span', { class: 'k' }, 'Esc')));
-    const sheet = h('div', { class: 'sheet scorecard' },
-      h('div', { class: 'sheet-head' }, h('h2', {}, `SCORE CARD · ${P.jobNo(job)} ${job.title}`), h('span', { class: 'grow' }),
-        h('span', { class: `stamp ${result.passed ? 'pass' : 'fail'}` }, result.passed ? 'ACCEPTED' : 'REJECTED')),
+    };
+    drawTheme();
+    const sheet = h('div', { class: 'sheet dialog settings', role: 'dialog', 'aria-label': 'Settings' },
+      h('div', { class: 'sheet-head' }, h('h2', {}, 'Settings'), h('span', { class: 'sp' }), this.closeBtn()),
       h('div', { class: 'sheet-body' },
-        outcome.firstSolve ? h('p', { style: { color: 'var(--teal)', margin: '0 0 6px' } }, `First acceptance. ${outcome.pinned ? `Your ${P.exportsOf(job).join(', ')} is now in the library.` : ''}`) : null,
-        outcome.pinned && !outcome.firstSolve ? h('p', { class: 'note' }, 'Pinned to the library.') : null,
-        !result.passed && result.failures.some((f) => !f.startsWith("deck '")) ? h('ul', { class: 'failures' }, ...result.failures.filter((f) => !f.startsWith("deck '")).map((f) => h('li', {}, f))) : null,
-        !result.passed && result.errors && result.errors.length ? h('ul', { class: 'failures' }, ...result.errors.slice(0, 4).map((e) => h('li', {}, `${e.routine} line ${e.line}: ${e.message}`))) : null,
-        figs, dt),
-      foot);
-    this.overlay(sheet);
+        check('showAllControls', 'Show all controls', 'Every button and panel is on screen from the first job. Off: each appears at the job that first needs it.', rebuild),
+        check('guidedSteps', 'Guided steps and tips', 'The numbered steps and the notes that react to what you do. Syntax boxes and hints stay either way.', rebuild),
+        check('sound', 'Sound', 'Relay clicks while the machine runs.', (on) => { if (on) sound('accept'); }),
+        h('div', { class: 'row' }, h('b', {}, 'Colours'), themeSeg),
+        h('div', { class: 'row' }, h('b', {}, 'Save file'),
+          h('button', { class: 'btn sm', onclick: () => this.exportSave() }, 'Save to file…'),
+          h('button', { class: 'btn sm', onclick: () => this.importSave() }, 'Load from file…')),
+        h('div', { class: 'row' }, h('b', {}, 'Progress'),
+          h('button', { class: 'btn sm', 'data-reset': '', onclick: () => this.confirm('Reset progress?', '<p>Every program, result and library routine in this browser is erased, and the game starts again from the first job.</p><p>Save to a file first if you may want them back.</p>', 'Erase everything', () => { store.resetAll(); this.titleShown = false; history.replaceState(null, '', location.pathname + location.search); this.route(); }) }, 'Reset progress…'))));
+    this.overlay(sheet, () => { if (this.dirtySettings) { this.dirtySettings = false; this.route(); } });
+  }
+
+  applyTheme() {
+    const t = store.settings().theme || 'auto';
+    document.documentElement.dataset.theme = t === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t;
+    if (this.screen instanceof JobScreen) this.screen.mem.retheme();
   }
 
   // --------------------------------------------------------------- save files
@@ -221,12 +255,22 @@ class App {
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
+  /** Load a save from JSON text (also used by the checks). */
+  loadSave(text) {
+    store.importJSON(text);
+    this.applyTheme();
+    this.titleShown = true;
+    toast('Save loaded.');
+    const job = P.continueTarget();
+    if (job) this.openJob(job.id); else this.openBoard();
+  }
   importSave() {
-    const inp = h('input', { type: 'file', accept: '.json,application/json', style: { display: 'none' } });
+    const inp = h('input', { type: 'file', accept: '.json,application/json', style: { display: 'none' }, 'data-load-file': '' });
     inp.addEventListener('change', async () => {
-      const f = inp.files[0]; if (!f) return;
-      try { store.importJSON(await f.text()); toast('save loaded'); this.route(); } catch (e) { toast(`could not load: ${e.message}`, 3000); }
+      const f = inp.files[0];
       inp.remove();
+      if (!f) return;
+      try { this.loadSave(await f.text()); } catch (e) { toast(`That file could not be loaded: ${e.message}`, 4000); }
     });
     document.body.append(inp); inp.click();
   }
@@ -234,32 +278,29 @@ class App {
   // --------------------------------------------------------------- keys
   onKey(e) {
     const sc = this.screen instanceof JobScreen ? this.screen : null;
-    const k = e.key;
-    const alt = e.altKey && !e.ctrlKey && !e.metaKey;
-    const code = alt ? e.code : '';
-    if (k === 'F1') { e.preventDefault(); showManual(this); return; }
-    if (k === 'Escape') {
+    if (e.key === 'Escape') {
+      if (document.querySelector('.menu-pop')) return;          // the open menu closes itself
       if (this.closeOverlay()) { e.preventDefault(); return; }
-      if (sc && sc.mode !== 'idle') { e.preventDefault(); sc.stop(); return; }
+      if (sc && sc.mode !== 'idle') { e.preventDefault(); sc.stop(); }
       return;
     }
-    if (['F5', 'F6', 'F8', 'F9', 'F10'].includes(k)) e.preventDefault();   // never reload the page from the console
-    if (this.ov) return;
-    if (!sc) return;
-    const act = (fn) => { e.preventDefault(); e.stopPropagation(); fn(); };
-    if (k === 'F10' || code === 'KeyS' || (e.ctrlKey && k === 'Enter' && !e.shiftKey)) return act(() => sc.step());
-    if (k === 'F5' || code === 'KeyR') return act(() => (sc.mode === 'run' ? sc.stop() : sc.startMode('run')));
-    if (k === 'F6' || code === 'KeyF') return act(() => (sc.mode === 'fast' ? sc.stop() : sc.startMode('fast')));
-    if (k === 'F9' || code === 'KeyV') return act(() => sc.startVerify());
-    if (k === 'F8' || code === 'KeyX') return act(() => sc.resetDeck());
-    const inText = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.closest?.('.CodeMirror'));
-    if (!inText && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      if (k === 'v' || k === 'V') return act(() => sc.setView('value'));
-      if (k === 'd' || k === 'D') return act(() => sc.setView('drift'));
-      if (k === 'l' || k === 'L') return act(() => sc.setView('log'));
-      if (k === 'i') return act(() => sc.immInput.focus());
-      if (k === 'e') return act(() => sc.editor.focus());
-      if (/^[1-9]$/.test(k) && sc.session && +k <= sc.session.decks.length) return act(() => sc.selectDeck(+k - 1));
+    const id = matchKey(e);
+    if (sc && SWALLOW.includes(e.key)) e.preventDefault();       // F5 must never reload the page from the console
+    if (!id) return;
+    if (id === 'manual') { e.preventDefault(); if (P.visible('manual')) showManual(this); return; }
+    if (this.ov || !sc) return;
+    // every shortcut is an F-key or a Ctrl/Alt chord: none of them may reach the editor
+    e.preventDefault(); e.stopPropagation();
+    switch (id) {
+      case 'run': sc.runKey(); break;
+      case 'step': sc.step(); break;
+      case 'fast': sc.start('fast'); break;
+      case 'deck-prev': sc.selectDeck(sc.deck - 1); break;
+      case 'deck-next': sc.selectDeck(sc.deck + 1); break;
+      case 'view-value': sc.setView('value'); break;
+      case 'view-drift': sc.setView('drift'); break;
+      case 'view-log': sc.setView('log'); break;
+      default:
     }
   }
 }
@@ -273,11 +314,13 @@ async function boot() {
   }
   if (!mod || !Array.isArray(mod.jobs) || !mod.jobs.length) { mod = await import('./dev-fixture.js'); fixture = true; }
   P.initCampaign(mod.chapters || [], mod.jobs, fixture);
+  store.init(P.saveInfo(), { fixture });
   const app = new App();
-  window.__app = app;          // for tests and the curious
+  window.__app = app;          // for the checks in scripts/ and the curious
+  app.applyTheme();
   app.route();
 }
 boot().catch((e) => {
   console.error(e);
-  document.getElementById('app').innerHTML = `<div class="boot" style="color:#ff5b4a">The machine failed to start: ${String(e.message || e).replace(/</g, '&lt;')}</div>`;
+  document.getElementById('app').innerHTML = `<div class="boot">The game could not start: ${String(e.message || e).replace(/</g, '&lt;')}</div>`;
 });

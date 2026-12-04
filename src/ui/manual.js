@@ -3,6 +3,7 @@
 import * as P from './progress.js';
 import { h } from './format.js';
 import { MANUAL_SECTION_IDS } from './manual-sections.js';
+import { keysTableHtml } from './keys.js';
 
 export { MANUAL_SECTION_IDS };
 
@@ -263,35 +264,38 @@ r[i] = acc                  ${c('rounded to p digits here')}</pre>
 export function showManual(app, at) {
   const toc = h('nav', { class: 'toc' });
   const doc = h('div', { class: 'doc' });
-  doc.append(h('h1', {}, 'EPSILON · ORDER CODE MANUAL'),
-    h('div', { class: 'imprint' }, 'Computation Bureau · Programming Division · Issue 3 · for internal use · not to be removed from the machine room'));
+  doc.append(h('h1', {}, 'EPSILON order code manual'),
+    h('div', { class: 'imprint' }, 'Computation Bureau · Programming Division · Issue 3'));
   const links = [];
+  const jump = (id) => (e) => { e.preventDefault(); doc.querySelector(`#m-${id}`).scrollIntoView({ block: 'start' }); };
   for (const s of SECTIONS) {
-    if (s.group) { toc.append(h('div', { class: 'grp' }, s.group.toUpperCase())); continue; }
-    const a = h('a', { href: `#m-${s.id}`, onclick: (e) => { e.preventDefault(); doc.querySelector(`#m-${s.id}`).scrollIntoView({ block: 'start' }); } }, s.title);
+    if (s.group) { toc.append(h('div', { class: 'grp' }, s.group)); continue; }
+    const a = h('a', { href: `#m-${s.id}`, onclick: jump(s.id) }, s.title);
     toc.append(a); links.push([s.id, a]);
     const [num, ...rest] = s.title.split('. ');
     const title = rest.length ? h('h2', { id: `m-${s.id}` }, h('span', { class: 'sec' }, num), rest.join('. '), s.feature ? h('span', { class: 'feature' }, `feature: ${s.feature}`) : null)
       : h('h2', { id: `m-${s.id}` }, s.title);
     doc.append(title, h('div', { html: s.html }));
+    // the shortcuts come from the one table in keys.js, limited to the controls on screen
+    if (s.id === 'console') doc.append(h('h3', {}, 'Keyboard'), h('div', { html: keysTableHtml(P.visible) }));
   }
-  // bulletins of open chapters
-  const open = P.campaign.chapters.filter((ch) => P.chapterOpen(ch.number));
+  // introductions of open chapters
+  const open = P.campaign.chapters.filter((ch) => P.chapterOpen(ch.number) && ch.intro);
   if (open.length) {
-    toc.append(h('div', { class: 'grp' }, 'BULLETINS'));
-    const a = h('a', { href: '#m-bulletins', onclick: (e) => { e.preventDefault(); doc.querySelector('#m-bulletins').scrollIntoView(); } }, 'Chapter bulletins');
+    toc.append(h('div', { class: 'grp' }, 'Chapters'));
+    const a = h('a', { href: '#m-bulletins', onclick: jump('bulletins') }, 'Chapter introductions');
     toc.append(a); links.push(['bulletins', a]);
-    doc.append(h('h2', { id: 'm-bulletins' }, h('span', { class: 'sec' }, '16.'), 'Bulletins'));
-    for (const ch of open) doc.append(h('div', { class: 'bulletin' }, h('h3', {}, `Chapter ${ch.number} · ${ch.title} · ${ch.machine || ''} · ${ch.precision} digits`), h('div', { html: ch.intro || '' })));
+    doc.append(h('h2', { id: 'm-bulletins' }, 'Chapter introductions'));
+    for (const ch of open) doc.append(h('div', { class: 'bulletin' }, h('h3', {}, [`Chapter ${ch.number} · ${ch.title}`, ch.machine, `${ch.precision} significant digits`].filter(Boolean).join(' · ')), h('div', { html: ch.intro })));
   }
   doc.addEventListener('scroll', () => {
     let cur = null;
     for (const [id, a] of links) { const el = doc.querySelector(`#m-${id}`); if (el && el.offsetTop - doc.scrollTop < 80) cur = a; }
     for (const [, a] of links) a.classList.toggle('on', a === cur);
   });
-  const sheet = h('div', { class: 'sheet manual' },
-    h('div', { class: 'sheet-head' }, h('h2', {}, 'MANUAL'), h('span', { class: 'grow' }), h('button', { class: 'btn small', onclick: () => app.closeOverlay() }, 'Close', h('span', { class: 'k' }, 'Esc'))),
+  const sheet = h('div', { class: 'sheet manual', role: 'dialog', 'aria-label': 'Manual' },
+    h('div', { class: 'sheet-head' }, h('h2', {}, 'Manual'), h('span', { class: 'sp' }), app.closeBtn()),
     h('div', { class: 'sheet-body' }, toc, doc));
   app.overlay(sheet);
-  if (at) setTimeout(() => doc.querySelector(`#m-${at}`)?.scrollIntoView());
+  if (at) { doc.style.scrollBehavior = 'auto'; doc.querySelector(`#m-${at}`)?.scrollIntoView({ block: 'start' }); doc.style.scrollBehavior = ''; }
 }
