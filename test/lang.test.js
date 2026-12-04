@@ -311,7 +311,7 @@ test('returns: results are handed back by return, checked statically', () => {
   assert.match(errs('s = v[0]\nreturn', { params: outS, name: 'total' })[0], /total returns s: write return s/);
   assert.match(errs('return 1', { params: two, name: 'turn' })[0], /turn returns 2 values \(c, s\), not 1: write return c, s/);
   assert.match(errs('return v', { params: outS })[0], /a result is one number/);
-  assert.match(errs('t = s + 1\nreturn t', { params: outS, name: 'total' })[0], /s is the name of this routine's result, but a result is not a variable/);
+  assert.match(errs('t = s + 1\nreturn t', { params: outS, name: 'total' })[0], /'s' has no value: nothing in this routine assigns to it. s is the routine's result, so compute it in a variable, as in s = 0, and hand it back with return s/);
   assert.match(errs('return 1', { params: [P('x', 'vector', 'out')], name: 'backsolve' })[0], /backsolve returns nothing: its results are written into x/);
   const ast = parse('s = 0\nreturn s\n');
   analyze(ast, { name: 'm', params: outS, features: new Set(), disabled: new Set(), callables: new Map() });

@@ -64,79 +64,80 @@ function randCond(rng, n, kmin, kmax, gen = () => randMat(rng, n, n)) {
 // ----------------------------------------------------------------------------- sources
 
 export const SRC = {
-  residual: `for i = 1 to m
-  acc = b[i] - dot(A[i, :], x)
-  r[i] = acc
+  residual: `for i in range(m):
+    acc = b[i] - dot(A[i, :], x)
+    r[i] = acc
 `,
-  refine: `for i = 1 to n
-  F[i, :] = A[i, :]
+  refine: `for i in range(n):
+    F[i, :] = A[i, :]
 factor(F, p)
 solve(F, p, b, x, w)
-for t = 1 to 2
-  residual(A, x, b, r)
-  s = 0
-  for i = 1 to n
-    s = max(s, abs(r[i]))
-  if s == 0
-    break
-  for i = 1 to n
-    r[i] = r[i] / s
-    if abs(r[i]) < 1e-6
-      r[i] = 0
-  solve(F, p, r, d, w)
-  x = x + s * d
+for t in range(2):
+    residual(A, x, b, r)
+    s = 0
+    for i in range(n):
+        s = max(s, abs(r[i]))
+    if s == 0:
+        break
+    for i in range(n):
+        r[i] = r[i] / s
+        if abs(r[i]) < 1e-6:
+            r[i] = 0
+    solve(F, p, r, d, w)
+    x[:] = x + s * d
 `,
   suspect: `anorm = 0
-for j = 1 to n
-  s = 0
-  for i = 1 to n
-    s = s + abs(A[i,j])
-  anorm = max(anorm, s)
-x = 1 / n
+for j in range(n):
+    s = 0
+    for i in range(n):
+        s = s + abs(A[i, j])
+    anorm = max(anorm, s)
+x[:] = 1 / n
 est = 0
 last = 0
-for it = 1 to 6
-  if it == 6
-    last = 1
-  if last == 1
-    s = 1
-    for i = 1 to n
-      x[i] = s * (1 + (i - 1) / max(1, n - 1))
-      s = -s
-  for i = 1 to n
-    w[i] = x[p[i]]
-  for i = 1 to n
-    w[i] = w[i] - dot(F[i, 1:i-1], w[1:i-1])
-  for i = n downto 1
-    y[i] = (w[i] - dot(F[i, i+1:n], y[i+1:n])) / F[i,i]
-  t = 0
-  for i = 1 to n
-    t = t + abs(y[i])
-  if last == 1
-    est = max(est, 2 * t / (3 * n))
-    break
-  if it > 1 and t <= est
-    last = 1
-  else
-    est = t
-    for i = 1 to n
-      w[i] = sign(y[i])
-    for i = 1 to n
-      w[i] = (w[i] - dot(F[1:i-1, i], w[1:i-1])) / F[i,i]
-    for i = n downto 1
-      w[i] = w[i] - dot(F[i+1:n, i], w[i+1:n])
-    for i = 1 to n
-      z[p[i]] = w[i]
-    j = 1
-    for i = 2 to n
-      if abs(z[i]) > abs(z[j])
-        j = i
-    if abs(z[j]) <= dot(z, x)
-      last = 1
-    else
-      x = 0
-      x[j] = 1
+for it in range(1, 7):
+    if it == 6:
+        last = 1
+    if last == 1:
+        s = 1
+        for i in range(n):
+            x[i] = s * (1 + i / max(1, n - 1))
+            s = -s
+    for i in range(n):
+        w[i] = x[p[i]]
+    for i in range(n):
+        w[i] = w[i] - dot(F[i, :i], w[:i])
+    for i in range(n - 1, -1, -1):
+        y[i] = (w[i] - dot(F[i, i + 1:n], y[i + 1:n])) / F[i, i]
+    t = 0
+    for i in range(n):
+        t = t + abs(y[i])
+    if last == 1:
+        est = max(est, 2 * t / (3 * n))
+        break
+    if it > 1 and t <= est:
+        last = 1
+    else:
+        est = t
+        for i in range(n):
+            w[i] = sign(y[i])
+        for i in range(n):
+            w[i] = (w[i] - dot(F[:i, i], w[:i])) / F[i, i]
+        for i in range(n - 1, -1, -1):
+            w[i] = w[i] - dot(F[i + 1:n, i], w[i + 1:n])
+        for i in range(n):
+            z[p[i]] = w[i]
+        j = 0
+        for i in range(1, n):
+            if abs(z[i]) > abs(z[j]):
+                j = i
+        if abs(z[j]) <= dot(z, x):
+            last = 1
+        else:
+            x[:] = 0
+            x[j] = 1
 kappa = anorm * est
+return kappa
 `,
 };
 
@@ -150,14 +151,15 @@ export const residue = {
   id: 'residue', chapter: 3, order: 1, title: 'RESIDUE',
   brief: card({
     ret: `Set <code>r</code> to the residual of each equation (how far it is from balancing):
-r[i] = b[i] &minus; A[i,1]x[1] &minus; &hellip; &minus; A[i,n]x[n], computed from the numbers
-exactly as sent.`,
-    given: `<code>A</code>, <code>m</code> by <code>n</code> (m, n &le; 8); <code>x</code>, a vector
+r[i] = b[i] &minus; A[i, 0]x[0] &minus; &hellip; &minus; A[i, n&minus;1]x[n&minus;1], computed from
+the numbers exactly as sent.`,
+    given: `<code>A</code>, <code>m</code> by <code>n</code> (m, n &le; 8): <code>m</code>
+equations in <code>n</code> unknowns. <code>x</code>, a vector
 of <code>n</code> numbers; <code>b</code>, a vector of <code>m</code> numbers. No number is larger
 than 10<sup>8</sup> in size. <code>A</code>, <code>x</code> and <code>b</code> are read-only.
 <code>r</code> may hold old numbers when your routine starts: write every entry.`,
     accept: `for every i, |r[i] &minus; exact r[i]| &le; ${RES_REL} &times; |exact r[i]| +
-10<sup>&minus;6</sup> &times; (|b[i]| + |A[i,1]x[1]| + &hellip; + |A[i,n]x[n]|) +
+10<sup>&minus;6</sup> &times; (|b[i]| + |A[i, 0]x[0]| + &hellip; + |A[i, n&minus;1]x[n&minus;1]|) +
 (n + 1) &times; 10<sup>&minus;300</sup>. The last term allows for products and results smaller than
 10<sup>&minus;300</sup>, which the machine cannot hold and stores as zero.`,
     acceptPlain: `Each r[i] must be within ${RES_REL * 100} % of the exact residual, plus a
@@ -174,16 +176,16 @@ balance. Most answers we are sent are good, so most residuals are small.</p>`,
     `<p>Run <em>nearly balanced</em> (2 by 2, with an x that almost solves the equations) and
 switch memory to DRIFT. A, x and b are exact as sent, so if your routine computes b &minus; A&middot;x
 directly, the unrounded run of your program is the exact residual, and the drift of r is all of its
-rounding error. In row 1 the exact residual is &minus;0.000278, and a plain 4-digit calculation gives &minus;0.004: none
+rounding error. In row 0 the exact residual is &minus;0.000278, and a plain 4-digit calculation gives &minus;0.004: none
 of its digits is right.</p>`,
-    `<p>Each product A[i,j]&middot;x[j] of two 4-digit numbers has up to 8 digits, and the machine
-keeps 4. In row 1 of <em>nearly balanced</em>, 1.234 &times; (&minus;5.493) = &minus;6.778362 is
+    `<p>Each product A[i, j]&middot;x[j] of two 4-digit numbers has up to 8 digits, and the machine
+keeps 4. In row 0 of <em>nearly balanced</em>, 1.234 &times; (&minus;5.493) = &minus;6.778362 is
 stored as &minus;6.778, and 2.345 &times; 5.312 = 12.45664 is stored as 12.46. Those two roundings
 change the sum by about 0.0037, more than ten times the exact residual. This is the loss of digits
 from SMALL DIFFERENCE (subtracting nearly equal numbers). Here, though, the digits are lost when the
 products are rounded, before any subtraction. No reordering of the sum brings them back.</p>`,
     `<p>Use <code>acc</code> for the whole of each row. Start it at b[i] and subtract every product
-A[i,j]&middot;x[j] from it, either one product per statement or with one <code>dot</code> inside
+A[i, j]&middot;x[j] from it, either one product per statement or with one <code>dot</code> inside
 the <code>acc</code> statement. Store it in r[i] only at the end. In <code>acc</code> each product is exact (unless it is
 smaller than 10<sup>&minus;300</sup>) and the sum keeps 8 digits, so the only rounding to 4 digits
 happens when r[i] is stored. Rounding any product to 4 digits first, or rounding the sum of products
@@ -197,8 +199,8 @@ to 4 digits before it is subtracted from b[i], loses the digits again.</p>`,
 statement that assigns to <code>acc</code> is worked out entirely in 8 digits, so the product of
 two 4-digit numbers is exact there. Reading <code>acc</code> in any other statement rounds it to 4
 digits.`,
-        code: `acc = x[1] * x[2]     # the product is exact
-acc += b[1] * b[2]    # the sum is kept to 8 digits
+        code: `acc = x[0] * x[1]     # the product is exact
+acc += b[0] * b[1]    # the sum is kept to 8 digits
 t = acc               # rounded to 4 digits once, here`,
       },
     ],
@@ -264,40 +266,40 @@ t = acc               # rounded to 4 digits once, here`,
   par: { cycles: 424, size: 3, error: 0.138 },
   reference: {
     residual: `# Bureau standard routine: works every row twice, once from each end, as a check on the machine
-for i = 1 to m
-  acc = b[i] - dot(A[i, :], x)
-  r[i] = acc
-  acc = b[i]
-  for j = n downto 1
-    acc = acc - A[i,j] * x[j]
-  t = acc
-  # if the two workings disagree, the second stands
-  if t != r[i]
-    r[i] = t
+for i in range(m):
+    acc = b[i] - dot(A[i, :], x)
+    r[i] = acc
+    acc = b[i]
+    for j in range(n - 1, -1, -1):
+        acc = acc - A[i, j] * x[j]
+    t = acc
+    # if the two workings disagree, the second stands
+    if t != r[i]:
+        r[i] = t
 `,
   },
   solutions: {
     intended: { sources: { residual: SRC.residual }, expect: 'pass' },
-    naive: { sources: { residual: `for i = 1 to m\n  r[i] = b[i] - dot(A[i, :], x)\n` }, expect: 'fail', failsOn: 'nearly balanced' },
+    naive: { sources: { residual: `for i in range(m):\n    r[i] = b[i] - dot(A[i, :], x)\n` }, expect: 'fail', failsOn: 'nearly balanced' },
     'term by term in the accumulator': {
-      sources: { residual: `for i = 1 to m\n  acc = b[i]\n  for j = 1 to n\n    acc = acc - A[i,j] * x[j]\n  r[i] = acc\n` },
+      sources: { residual: `for i in range(m):\n    acc = b[i]\n    for j in range(n):\n        acc = acc - A[i, j] * x[j]\n    r[i] = acc\n` },
       expect: 'pass',
     },
     'rounded products': {
-      sources: { residual: `for i = 1 to m\n  acc = b[i]\n  for j = 1 to n\n    t = A[i,j] * x[j]\n    acc = acc - t\n  r[i] = acc\n` },
+      sources: { residual: `for i in range(m):\n    acc = b[i]\n    for j in range(n):\n        t = A[i, j] * x[j]\n        acc = acc - t\n    r[i] = acc\n` },
       expect: 'fail', failsOn: 'nearly balanced',
     },
     'b taken off too late': {
-      sources: { residual: `for i = 1 to m\n  acc = dot(A[i, :], x)\n  r[i] = b[i] - acc\n` },
+      sources: { residual: `for i in range(m):\n    acc = dot(A[i, :], x)\n    r[i] = b[i] - acc\n` },
       expect: 'fail', failsOn: 'nearly balanced',
     },
     'compensated sum of rounded products': {
       // LEDGER's carried correction: exact additions, but the products are still rounded
-      sources: { residual: `for i = 1 to m\n  s = b[i]\n  c = 0\n  for j = 1 to n\n    y = -(A[i,j] * x[j]) - c\n    t = s + y\n    c = (t - s) - y\n    s = t\n  r[i] = s\n` },
+      sources: { residual: `for i in range(m):\n    s = b[i]\n    c = 0\n    for j in range(n):\n        y = -(A[i, j] * x[j]) - c\n        t = s + y\n        c = (t - s) - y\n        s = t\n    r[i] = s\n` },
       expect: 'fail', failsOn: 'nearly balanced',
     },
     'one accumulator for every row': {
-      sources: { residual: `for i = 1 to m\n  acc = acc + b[i] - dot(A[i, :], x)\n  r[i] = acc\n` },
+      sources: { residual: `for i in range(m):\n    acc = acc + b[i] - dot(A[i, :], x)\n    r[i] = acc\n` },
       expect: 'fail', failsOn: 'a rough answer',
     },
   },
@@ -314,8 +316,8 @@ export const refine = {
   brief: card({
     ret: `Solve A&middot;x = b for <code>x</code>, with every entry within ${REF_TOL} times the largest
 entry of the exact solution.`,
-    given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 7), with
-&Vert;A&Vert;&middot;&Vert;A<sup>&minus;1</sup>&Vert; at most ${REF_KMAX}, where &Vert;M&Vert; is the
+    given: `<code>A</code>, <code>n</code> by <code>n</code>, where <code>n</code> (at most 7) is the
+number of equations, with &Vert;A&Vert;&middot;&Vert;A<sup>&minus;1</sup>&Vert; at most ${REF_KMAX}, where &Vert;M&Vert; is the
 largest column sum of the sizes of M's entries. <code>b</code>, a vector of <code>n</code> numbers.
 Every number is zero or between 10<sup>&minus;4</sup> and 10<sup>4</sup> in size, and no entry of
 the exact solution is larger than 10<sup>6</sup> in size. <code>A</code> and <code>b</code> are
@@ -359,17 +361,17 @@ converge on the exact solution.</p>`,
       {
         id: 'break-logic', manual: 'control',
         html: `<code>break</code> leaves the innermost loop. Conditions can be joined with
-<code>and</code> and <code>or</code>, and reversed with <code>not</code>; write <code>else if</code>
+<code>and</code> and <code>or</code>, and reversed with <code>not</code>; write <code>elif</code>
 for a second test after an <code>if</code>.`,
-        code: `for k = 1 to n
-  if abs(r[k]) < 0.001 and k > 2
-    break
-  d[k] = r[k]`,
+        code: `for k in range(n):
+    if abs(r[k]) < 0.001 and k > 1:
+        break
+    d[k] = r[k]`,
       },
     ],
     tips: [
       {
-        id: 'copy-a', on: 'compile-error', source: 'factor\\(\\s*A\\s*,',
+        id: 'copy-a', on: 'compile-error', source: '(^|\\n)[ \\t]*factor\\s*\\(\\s*A\\s*[,)]',
         html: `<code>A</code> and <code>b</code> are read-only in this job, and
 <code>factor</code> writes over the matrix it is given. Copy A into F and factor F.`,
       },
@@ -407,43 +409,43 @@ for a second test after an <code>if</code>.`,
   par: { cycles: 2284, size: 17, error: 0.336 },
   reference: {
     refine: `# Bureau standard routine: makes four corrections, needed or not, stopping early only when the residual is exactly zero
-for i = 1 to n
-  F[i, :] = A[i, :]
+for i in range(n):
+    F[i, :] = A[i, :]
 factor(F, p)
 solve(F, p, b, x, w)
-for t = 1 to 4
-  residual(A, x, b, r)
-  s = 0
-  for i = 1 to n
-    s = max(s, abs(r[i]))
-  if s == 0
-    break
-  for i = 1 to n
-    r[i] = r[i] / s
-    if abs(r[i]) < 1e-6
-      r[i] = 0
-  solve(F, p, r, d, w)
-  x = x + s * d
+for t in range(4):
+    residual(A, x, b, r)
+    s = 0
+    for i in range(n):
+        s = max(s, abs(r[i]))
+    if s == 0:
+        break
+    for i in range(n):
+        r[i] = r[i] / s
+        if abs(r[i]) < 1e-6:
+            r[i] = 0
+    solve(F, p, r, d, w)
+    x[:] = x + s * d
 `,
   },
   solutions: {
     intended: { sources: { refine: SRC.refine }, expect: 'pass' },
-    naive: { sources: { refine: `for i = 1 to n\n  F[i, :] = A[i, :]\nfactor(F, p)\nsolve(F, p, b, x, w)\n` }, expect: 'fail', failsOn: 'sensitive, 2 by 2' },
+    naive: { sources: { refine: `for i in range(n):\n    F[i, :] = A[i, :]\nfactor(F, p)\nsolve(F, p, b, x, w)\n` }, expect: 'fail', failsOn: 'sensitive, 2 by 2' },
     'four-figure residual': {
-      sources: { refine: SRC.refine.replace('  residual(A, x, b, r)\n', '  for i = 1 to n\n    r[i] = b[i] - dot(A[i, :], x)\n') },
+      sources: { refine: SRC.refine.replace('    residual(A, x, b, r)\n', '    for i in range(n):\n        r[i] = b[i] - dot(A[i, :], x)\n') },
       expect: 'fail', failsOn: 'sensitive, 2 by 2',
     },
     'substitutions in the accumulator': {
       // factor as usual, then both substitutions with eight-figure sums: the factors' rounding remains
-      sources: { refine: `for i = 1 to n\n  F[i, :] = A[i, :]\nfactor(F, p)\nfor i = 1 to n\n  acc = b[p[i]] - dot(F[i, 1:i-1], w[1:i-1])\n  w[i] = acc\nfor i = n downto 1\n  acc = w[i] - dot(F[i, i+1:n], x[i+1:n])\n  x[i] = acc / F[i,i]\n` },
+      sources: { refine: `for i in range(n):\n    F[i, :] = A[i, :]\nfactor(F, p)\nfor i in range(n):\n    acc = b[p[i]] - dot(F[i, :i], w[:i])\n    w[i] = acc\nfor i in range(n - 1, -1, -1):\n    acc = w[i] - dot(F[i, i + 1:n], x[i + 1:n])\n    x[i] = acc / F[i, i]\n` },
       expect: 'fail', failsOn: 'sensitive, 2 by 2',
     },
     'one correction': {
-      sources: { refine: SRC.refine.replace('for t = 1 to 2', 'for t = 1 to 1') },
+      sources: { refine: SRC.refine.replace('for t in range(2):', 'for t in range(1):') },
       expect: 'pass',
     },
     'until the correction vanishes': {
-      sources: { refine: SRC.refine.replace('for t = 1 to 2\n', 'for t = 1 to 10\n').replace('  x = x + s * d\n', '  x = x + s * d\n  big = 0\n  for i = 1 to n\n    big = max(big, abs(s * d[i]))\n  if big == 0\n    break\n') },
+      sources: { refine: SRC.refine.replace('for t in range(2):\n', 'for t in range(10):\n').replace('    x[:] = x + s * d\n', '    x[:] = x + s * d\n    big = 0\n    for i in range(n):\n        big = max(big, abs(s * d[i]))\n    if big == 0:\n        break\n') },
       expect: 'pass',
     },
   },
@@ -458,22 +460,22 @@ const SUS_BASE = 100;
 /** The Bureau's filing of A's factors: float64 elimination with row exchanges, to four figures. */
 function bureauFactors(A) {
   const { LU, perm } = ref.lu(A);
-  return { F: LU.map((row) => row.map(r4)), p: perm.map((i) => i + 1) };
+  return { F: LU.map((row) => row.map(r4)), p: perm.slice() };
 }
 
 /** Order code for y = A⁻¹x with the filed factors (w is scratch); for the controls. */
-const SOLVE_Y = `for i = 1 to n
-  w[i] = x[p[i]]
-for i = 1 to n
-  w[i] = w[i] - dot(F[i, 1:i-1], w[1:i-1])
-for i = n downto 1
-  y[i] = (w[i] - dot(F[i, i+1:n], y[i+1:n])) / F[i,i]
+const SOLVE_Y = `for i in range(n):
+    w[i] = x[p[i]]
+for i in range(n):
+    w[i] = w[i] - dot(F[i, :i], w[:i])
+for i in range(n - 1, -1, -1):
+    y[i] = (w[i] - dot(F[i, i + 1:n], y[i + 1:n])) / F[i, i]
 t = 0
-for i = 1 to n
-  t = t + abs(y[i])
+for i in range(n):
+    t = t + abs(y[i])
 `;
 const indent = (src, k) => src.split('\n').map((l) => (l ? ' '.repeat(k) + l : l)).join('\n');
-const NORM_A = (src) => src.split('x = 1 / n')[0];
+const NORM_A = (src) => src.split('x[:] = 1 / n')[0];
 
 function susDeck(name, A) {
   const n = A.length;
@@ -483,16 +485,17 @@ function susDeck(name, A) {
 export const suspect = {
   id: 'suspect', chapter: 3, order: 3, title: 'SUSPECT',
   brief: card({
-    ret: `Set <code>kappa</code> to an estimate of &kappa; = &Vert;A&Vert;&middot;&Vert;A<sup>&minus;1</sup>&Vert;,
+    ret: `Return <code>kappa</code>, an estimate of &kappa; = &Vert;A&Vert;&middot;&Vert;A<sup>&minus;1</sup>&Vert;
 within a factor of ${SUS_FACTOR} either way, where &Vert;M&Vert; is the largest column sum of the
 sizes of M's entries.`,
     budget: `At most ${SUS_PER}&middot;n&sup2; + ${SUS_BASE} cycles per deck (48,100 for
 n = 40).`,
-    given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 40), not singular, with &kappa;
+    given: `<code>A</code>, <code>n</code> by <code>n</code>, where <code>n</code> (at most 40) is the
+number of equations, not singular, with &kappa;
 at most 2000. Every number is zero or between 10<sup>&minus;4</sup> and 10<sup>4</sup> in size.
 <code>F</code> (<code>n</code> by <code>n</code>) and <code>p</code> (<code>n</code> integers), the
-factors of A as filed by the Bureau: L&middot;U = A with its rows taken in the order p[1], &hellip;,
-p[n], with each entry of L and U rounded to 4 digits. F holds the multipliers of L below its
+factors of A as filed by the Bureau: L&middot;U = A with its rows taken in the order p[0], &hellip;,
+p[n&minus;1], with each entry of L and U rounded to 4 digits. F holds the multipliers of L below its
 diagonal and U on and above the diagonal. L's diagonal entries are all 1 and are not stored.
 <code>A</code>, <code>F</code> and <code>p</code> are read-only. <code>x</code>, <code>y</code>,
 <code>z</code> and <code>w</code> (<code>n</code> numbers each) are scratch for your own use.`,
@@ -502,7 +505,7 @@ has on file, and your estimate is judged on those.`,
     acceptPlain: `<code>kappa</code> must lie between &kappa;/${SUS_FACTOR} and
 ${SUS_FACTOR}&kappa; on every deck.`,
     note: `Once accepted, this routine is filed in the library as
-<code>suspect(A, F, p, kappa, x, y, z, w)</code>.`,
+<code>kappa = suspect(A, F, p, x, y, z, w)</code>.`,
     from: 'Bureau, the Director',
     body: `<p>Before a client's equations go on the machine, I want a number that says how far to
 trust the answer. For A&middot;x = b, a small relative change in b or in A can be magnified in x by
@@ -510,7 +513,7 @@ up to about &kappa;. With 4 digits, expect to lose about log<sub>10</sub>&nbsp;&
 is the worst case; most answers do better.</p>
 <p>The equations will already have been factored, and the estimate must cost little more than a
 few solves.</p>`,
-    acceptedNote: `Filed in the library as <code>suspect(A, F, p, kappa, x, y, z, w)</code>.`,
+    acceptedNote: `Filed in the library as <code>kappa = suspect(A, F, p, x, y, z, w)</code>.`,
   }),
   hints: [
     `<p>&Vert;A&Vert; costs about n&sup2; cycles: add the sizes in each column and take the
@@ -529,13 +532,13 @@ Aᵀ&middot;z = s. The largest |z[j]| gives the next column to try.</p>`,
     `<p>To solve A&middot;y = c with the factors: set w[i] = c[p[i]], solve with L from the top
 down, then with U from the bottom up. To solve Aᵀ&middot;z = s: solve with Uᵀ from the top down
 (column i of U is row i of Uᵀ), then with Lᵀ from the bottom up, then put the result back in the
-original order, z[p[i]] = its i-th entry. The search: start with c = (1/n, &hellip;, 1/n). Solve
+original order, z[p[i]] = its entry i. The search: start with c = (1/n, &hellip;, 1/n). Solve
 A&middot;y = c and note &Vert;y&Vert;. Take s = the signs of y, solve Aᵀ&middot;z = s, and find the
 j where |z[j]| is largest. Stop if |z[j]| &le; z&middot;c, or if &Vert;y&Vert; did not grow;
 otherwise set c = e<sub>j</sub> and repeat. Two or three rounds are usually enough; stop after
 5 in any case. The search can stop at the wrong column when no early guess points to it (deck
 <em>symmetric, 1 and 0.98</em>). So finish with one more solve, for c[i] =
-&plusmn;(1 + (i&minus;1)/(n&minus;1)) with alternating signs (c = (1) when n = 1), and use
+&plusmn;(1 + i/(n&minus;1)) with alternating signs (c = (1) when n = 1), and use
 2&Vert;y&Vert;/(3n) if that is larger. kappa is &Vert;A&Vert; times the largest
 value found.</p>`,
   ],
@@ -545,8 +548,10 @@ value found.</p>`,
         id: 'sign', manual: 'builtins',
         html: `<code>sign(x)</code> is the integer 1 when x &ge; 0 (so <code>sign(0)</code> is 1)
 and &minus;1 when x &lt; 0. It costs no cycles.`,
-        code: `t = sign(z[1])          # 1 or -1
-w[1] = t * abs(w[1])    # w[1] with the sign of z[1]`,
+        code: `t = sign(z[0])          # 1 or -1
+w[0] = t * abs(w[0])    # w[0] with the sign of z[0]
+kappa = abs(w[0])
+return kappa            # suspect ends by handing back kappa`,
       },
     ],
     tips: [
@@ -590,7 +595,7 @@ each column of A<sup>&minus;1</sup>.`,
     return decks;
   },
   check(test, mem, info) {
-    if (mem.kappa === undefined) return { ok: false, message: 'kappa has no value: assign it before the routine ends' };
+    if (mem.kappa === undefined) return { ok: false, message: 'suspect did not return kappa: end it with return kappa' };
     if (!(mem.kappa > 0)) return { ok: false, message: 'kappa must be a positive number' };
     const k = ref.cond1(info.loaded.A);
     return verdict(Math.abs(Math.log10(mem.kappa / k)), Math.log10(SUS_FACTOR), `log10 of the factor between kappa and the exact κ (a factor of ${SUS_FACTOR} is ${Math.log10(SUS_FACTOR).toFixed(2)})`);
@@ -599,82 +604,83 @@ each column of A<sup>&minus;1</sup>.`,
   reference: {
     suspect: `# Bureau standard routine: divides through by the pivot term by term in the solve with U
 anorm = 0
-for j = 1 to n
-  s = 0
-  for i = 1 to n
-    s = s + abs(A[i,j])
-  anorm = max(anorm, s)
-x = 1 / n
+for j in range(n):
+    s = 0
+    for i in range(n):
+        s = s + abs(A[i, j])
+    anorm = max(anorm, s)
+x[:] = 1 / n
 est = 0
 last = 0
-for it = 1 to 6
-  if it == 6
-    last = 1
-  if last == 1
-    s = 1
-    for i = 1 to n
-      x[i] = s * (1 + (i - 1) / max(1, n - 1))
-      s = -s
-  for i = 1 to n
-    w[i] = x[p[i]]
-  for i = 1 to n
-    w[i] = w[i] - dot(F[i, 1:i-1], w[1:i-1])
-  for i = n downto 1
-    y[i] = w[i] / F[i,i] - dot(F[i, i+1:n] / F[i,i], y[i+1:n])
-  t = 0
-  for i = 1 to n
-    t = t + abs(y[i])
-  if last == 1
-    est = max(est, 2 * t / (3 * n))
-    break
-  if it > 1 and t <= est
-    last = 1
-  else
-    est = t
-    for i = 1 to n
-      w[i] = sign(y[i])
-    for i = 1 to n
-      w[i] = (w[i] - dot(F[1:i-1, i], w[1:i-1])) / F[i,i]
-    for i = n downto 1
-      w[i] = w[i] - dot(F[i+1:n, i], w[i+1:n])
-    for i = 1 to n
-      z[p[i]] = w[i]
-    j = 1
-    for i = 2 to n
-      if abs(z[i]) > abs(z[j])
-        j = i
-    if abs(z[j]) <= dot(z, x)
-      last = 1
-    else
-      x = 0
-      x[j] = 1
+for it in range(1, 7):
+    if it == 6:
+        last = 1
+    if last == 1:
+        s = 1
+        for i in range(n):
+            x[i] = s * (1 + i / max(1, n - 1))
+            s = -s
+    for i in range(n):
+        w[i] = x[p[i]]
+    for i in range(n):
+        w[i] = w[i] - dot(F[i, :i], w[:i])
+    for i in range(n - 1, -1, -1):
+        y[i] = w[i] / F[i, i] - dot(F[i, i + 1:n] / F[i, i], y[i + 1:n])
+    t = 0
+    for i in range(n):
+        t = t + abs(y[i])
+    if last == 1:
+        est = max(est, 2 * t / (3 * n))
+        break
+    if it > 1 and t <= est:
+        last = 1
+    else:
+        est = t
+        for i in range(n):
+            w[i] = sign(y[i])
+        for i in range(n):
+            w[i] = (w[i] - dot(F[:i, i], w[:i])) / F[i, i]
+        for i in range(n - 1, -1, -1):
+            w[i] = w[i] - dot(F[i + 1:n, i], w[i + 1:n])
+        for i in range(n):
+            z[p[i]] = w[i]
+        j = 0
+        for i in range(1, n):
+            if abs(z[i]) > abs(z[j]):
+                j = i
+        if abs(z[j]) <= dot(z, x):
+            last = 1
+        else:
+            x[:] = 0
+            x[j] = 1
 kappa = anorm * est
+return kappa
 `,
   },
   solutions: {
     intended: { sources: { suspect: SRC.suspect }, expect: 'pass' },
     'every column': {
-      sources: { suspect: NORM_A(SRC.suspect) + `est = 0\nfor j = 1 to n\n  x = 0\n  x[j] = 1\n` + indent(SOLVE_Y, 2) + `  est = max(est, t)\nkappa = anorm * est\n` },
+      sources: { suspect: NORM_A(SRC.suspect) + `est = 0\nfor j in range(n):\n    x[:] = 0\n    x[j] = 1\n` + indent(SOLVE_Y, 4) + `    est = max(est, t)\nkappa = anorm * est\nreturn kappa\n` },
       expect: 'fail', failsOn: 'random, n = 40',
     },
     'all ones': {
-      sources: { suspect: NORM_A(SRC.suspect) + `x = 1 / n\n` + SOLVE_Y + `kappa = anorm * t\n` },
+      sources: { suspect: NORM_A(SRC.suspect) + `x[:] = 1 / n\n` + SOLVE_Y + `kappa = anorm * t\nreturn kappa\n` },
       expect: 'fail', failsOn: 'nearly equal rows',
     },
     'ones and alternate signs': {
-      sources: { suspect: NORM_A(SRC.suspect) + `est = 0\nfor it = 1 to 2\n  s = 1\n  for i = 1 to n\n    x[i] = s\n    if it == 2\n      s = -s\n` + indent(SOLVE_Y, 2) + `  est = max(est, t / n)\nkappa = anorm * est\n` },
+      sources: { suspect: NORM_A(SRC.suspect) + `est = 0\nfor it in range(1, 3):\n    s = 1\n    for i in range(n):\n        x[i] = s\n        if it == 2:\n            s = -s\n` + indent(SOLVE_Y, 4) + `    est = max(est, t / n)\nkappa = anorm * est\nreturn kappa\n` },
       expect: 'fail', failsOn: 'first entry 0.01',
     },
     'smallest pivot': {
-      sources: { suspect: NORM_A(SRC.suspect) + `u = abs(F[1,1])\nfor i = 2 to n\n  u = min(u, abs(F[i,i]))\nkappa = anorm / u\n` },
+      sources: { suspect: NORM_A(SRC.suspect) + `u = abs(F[0, 0])\nfor i in range(1, n):\n    u = min(u, abs(F[i, i]))\nkappa = anorm / u\nreturn kappa\n` },
       expect: 'fail', failsOn: 'every pivot 1, n = 8',
     },
     'the last column, doubled': {
-      sources: { suspect: NORM_A(SRC.suspect) + `x = 0\nx[n] = 1\n` + SOLVE_Y + `kappa = 2 * anorm * t\n` },
+      sources: { suspect: NORM_A(SRC.suspect) + `x[:] = 0\nx[n - 1] = 1\n` + SOLVE_Y + `kappa = 2 * anorm * t\nreturn kappa\n` },
       expect: 'fail', failsOn: 'diagonal 1, 0.001, 1',
     },
     'search without the final check': {
-      sources: { suspect: SRC.suspect.replace('  if it == 6\n    last = 1\n', '  if it == 6\n    break\n').replace('  if last == 1\n    s = 1\n', '  if last == 1\n    break\n  if last == 2\n    s = 1\n') },
+      sources: { suspect: SRC.suspect.replace('    if it == 6:\n        last = 1\n', '    if it == 6:\n        break\n').replace('    if last == 1:\n        s = 1\n', '    if last == 1:\n        break\n    if last == 2:\n        s = 1\n') },
       expect: 'fail', failsOn: 'symmetric, 1 and 0.98',
     },
   },

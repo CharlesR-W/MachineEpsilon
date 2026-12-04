@@ -1,7 +1,7 @@
 // Chapter 6 · Fields (Mark IV, 7 digits): iterative methods on operators too large to store.
 //
 // Every job here works on a 12 × 12 plate: one unknown per cell, numbered row by row, so cell
-// (i, j) is entry (i − 1)·12 + j of a column of n = 144 figures. The table A (144 × 144, five
+// (i, j), counting from 0, is entry 12·i + j of a column of n = 144 figures. The table A (144 × 144, five
 // figures a row) is never stored: it is consulted through costed natives, `apply` (the whole
 // product A·x) and, where the card grants it, `stencil` (one row's figures).
 import { ref } from '../engine/index.js';
@@ -88,11 +88,11 @@ const applyNative = {
     const T = tableOf(io.test);
     if (x.length !== CELLS || y.length !== CELLS) io.fault(`apply needs fields of ${CELLS} numbers`);
     const xv = [], xs = [];
-    for (let i = 1; i <= CELLS; i++) { xv.push(x.get(i)); xs.push(x.shadow(i)); }
+    for (let i = 0; i < CELLS; i++) { xv.push(x.get(i)); xs.push(x.shadow(i)); }
     const yv = tableTimes(T, xv), ys = tableTimes(T, xs);
-    for (let i = 1; i <= CELLS; i++) {
-      if (!Number.isFinite(yv[i - 1]) || Math.abs(yv[i - 1]) >= 1e300) io.fault('apply: the result is too large to store');
-      y.set(i, yv[i - 1], ys[i - 1]);
+    for (let i = 0; i < CELLS; i++) {
+      if (!Number.isFinite(yv[i]) || Math.abs(yv[i]) >= 1e300) io.fault('apply: the result is too large to store');
+      y.set(i, yv[i], ys[i]);
     }
   },
 };
@@ -105,10 +105,11 @@ const stencilNative = {
     const { k, a, j } = io.args;
     const T = tableOf(io.test);
     const kk = k.value;
-    if (!Number.isInteger(kk) || kk < 1 || kk > CELLS) io.fault(`stencil: there is no row ${kk}; the rows are numbered 1 to ${CELLS}`);
-    a.set(1, T.diag[kk - 1]);
-    j.set(1, kk);
-    for (let m = 0; m < 4; m++) { a.set(m + 2, T.nb[kk - 1][m]); j.set(m + 2, T.col[kk - 1][m] + 1); }
+    if (!Number.isInteger(kk) || kk < 0 || kk >= CELLS) io.fault(`stencil: there is no row ${kk}; the rows are numbered 0 to ${CELLS - 1}`);
+    a.set(0, T.diag[kk]);
+    j.set(0, kk);
+    // a neighbour beyond the edge: coefficient 0, and the cell's own index in j
+    for (let m = 0; m < 4; m++) { a.set(m + 1, T.nb[kk][m]); j.set(m + 1, T.col[kk][m]); }
   },
 };
 
@@ -184,15 +185,16 @@ function randomPlate(rng, ks = [1, 2, 4]) {
 const oldSheet = (rng) => grid(() => round(rng.choice([-1, 1]) * rng.uniform(1, 10), 3));
 const FAINT_CORNERS = () => LOADS.corners().map((x) => round(x / 1500, 3));
 
+const DIM_TEXT = { m: 'cells along a side of the plate' };
 const field = (name, mode) => ({ name, kind: 'vector', type: 'real', shape: ['n'], mode, display: { field: [SIDE, SIDE] } });
 const deck = (name, f, extra = {}) => ({ name, dims: { n: CELLS, m: SIDE }, ...extra, inputs: { f, ...(extra.inputs || {}) } });
 
 const n0 = (x) => x.toLocaleString('en-GB');
 const PCT = { 1e-2: '1 %', 1e-3: '0.1 %', 1e-4: '0.01 %' };
 
-const CELLS_TEXT = `<code>f</code> and <code>u</code>: fields of n = 144 numbers, one for each cell of a
-12 &times; 12 plate (<code>m</code> = 12 is its side). Cell (i, j) is entry (i &minus; 1)&middot;12 + j,
-so the cells are numbered row by row. Every entry of <code>f</code>, and of any old numbers in
+const CELLS_TEXT = `<code>f</code> and <code>u</code>: fields of <code>n</code> = 144 numbers, one for each
+cell of a 12 &times; 12 plate; <code>m</code> = 12 is the number of cells along a side. Counting rows
+and columns from 0, cell (i, j) is entry 12&middot;i + j, so the cells are numbered row by row. Every entry of <code>f</code>, and of any old numbers in
 <code>u</code>, is zero or between 0.001 and 10 in size. <code>f</code> is not all zero.
 <code>u</code> may hold old numbers when your routine starts.`;
 const RESIDUAL_ACCEPT = (tol) => `|f &minus; A&middot;u| &le; ${tol} &times; |f|, where |x| is the
@@ -226,14 +228,14 @@ const RELAX_TOL = 1e-2;
 const RELAX_CAP = 500000;
 
 export const SRC = {
-  relax: `u = 0
+  relax: `u[:] = 0
 ff = dot(f, f)
-for it = 1 to 2000
-  apply(u, r)
-  r = f - r
-  if dot(r, r) <= 1.6e-5 * ff
-    return
-  u = u + 0.25 * r
+for it in range(2000):
+    apply(u, r)
+    r[:] = f - r
+    if dot(r, r) <= 1.6e-5 * ff:
+        return
+    u += 0.25 * r
 `,
 };
 
@@ -286,11 +288,11 @@ your own routines.`,
         code: `apply(f, r)       # now r holds A times f\ns = dot(r, r)` },
       { id: 'return', manual: 'control',
         html: `<code>return</code> leaves the routine at once, even from inside a loop.`,
-        code: `for it = 1 to 100\n  if it > 50\n    return` },
+        code: `for it in range(100):\n    if it > 50:\n        return` },
       { id: 'div-mod', manual: 'builtins',
-        html: `<code>div(a, b)</code> and <code>mod(a, b)</code> are the integer quotient and
-remainder. They turn a cell number into a row and a column.`,
-        code: `c = 30\ni = div(c - 1, m) + 1     # row 3\nk = mod(c - 1, m) + 1     # column 6` },
+        html: `<code>a // b</code> and <code>a % b</code> are the whole-number quotient and
+remainder of two integers. They turn a cell number into a row and a column.`,
+        code: `c = 29\ni = c // m     # row 2\nk = c % m      # column 5` },
     ],
     tips: [
       faintTip('r&middot;r &le; (a small number) &times; f&middot;f'),
@@ -298,7 +300,7 @@ remainder. They turn a cell number into a row and a column.`,
 budget allows about 250 rounds.`),
     ],
   },
-  precision: P, features: ['vector', 'acc'], library: [], dims: ['n', 'm'],
+  precision: P, features: ['vector', 'acc'], library: [], dims: ['n', 'm'], dimText: DIM_TEXT,
   memory: [field('f', 'in'), field('u', 'inout'), field('r', 'scratch')],
   natives: { apply: applyNative },
   routines: [{ name: 'relax', params: [vector('f', 'in'), vector('u', 'inout'), vector('r', 'scratch')], starter: '' }],
@@ -319,14 +321,14 @@ budget allows about 250 rounds.`),
   // the Bureau's sealed stand-in, filed in the library when the job is skipped
   reference: {
     relax: `# Bureau standard routine: a quarter-step each round, dividing by four afresh; stops on the length of r
-u = 0
+u[:] = 0
 nf = sqrt(dot(f, f))
-for it = 1 to 2000
-  apply(u, r)
-  r = f - r
-  if sqrt(dot(r, r)) <= 0.004 * nf
-    return
-  u = u + r / 4
+for it in range(2000):
+    apply(u, r)
+    r[:] = f - r
+    if sqrt(dot(r, r)) <= 0.004 * nf:
+        return
+    u += r / 4
 `,
   },
   solutions: {
@@ -344,23 +346,23 @@ for it = 1 to 2000
 const INPLACE_TOL = 1e-2;
 const INPLACE_CAP = 800000;
 
-SRC.inplace = `u = 0
+SRC.inplace = `u[:] = 0
 ff = dot(f, f)
-for sweep = 1 to 1000
-  e = 0
-  for k = 1 to n
-    stencil(k, a, j)
-    s = f[k] - a[2] * u[j[2]] - a[3] * u[j[3]] - a[4] * u[j[4]] - a[5] * u[j[5]]
-    t = s - a[1] * u[k]
-    e = e + t * t
-    u[k] = s / a[1]
-  if e <= 4e-5 * ff
-    return
+for sweep in range(1000):
+    e = 0
+    for k in range(n):
+        stencil(k, a, j)
+        s = f[k] - a[1] * u[j[1]] - a[2] * u[j[2]] - a[3] * u[j[3]] - a[4] * u[j[4]]
+        t = s - a[0] * u[k]
+        e += t * t
+        u[k] = s / a[0]
+    if e <= 4e-5 * ff:
+        return
 `;
 
 const STENCIL_TEXT = `<code>stencil(k, a, j)</code> (${STENCIL_COST} cycles), a Bureau routine that
-fetches row k of A: a[1] = A[k,k] and j[1] = k; a[2] to a[5] are the entries for the cell's four
-neighbours (north, south, west, east), and j[2] to j[5] are those neighbours' cell numbers. For a
+fetches row k of A: a[0] = A[k, k] and j[0] = k; a[1] to a[4] are the entries for the cell's four
+neighbours (north, south, west, east), and j[1] to j[4] are those neighbours' cell numbers. For a
 neighbour beyond the edge, the entry is 0 and its j is k.`;
 
 const INPLACE_GIVEN = `${CELLS_TEXT} <code>a</code> (5 numbers) and <code>j</code> (5 integers) are
@@ -407,14 +409,14 @@ entries of A differ from cell to cell, and you can get them only from <code>sten
 time and write each new value straight into <code>u</code>. If you correct each cell by a quarter
 of its residual, as in RELAX, the deck <em>hot cell, copper centre</em> (a 4 &times; 4 copper insert
 of conductance 4 in the middle of the plate) stops with an overflow fault. Call
-<code>stencil</code> for a cell inside the copper and look at a[1]: it is 16, not 4.</p>`,
-    `<p>Cell k's equation is a[1]&middot;u[k] + a[2]&middot;u[j[2]] + &hellip; + a[5]&middot;u[j[5]] =
-f[k]. Call its residual t: f[k] minus the left side. Changing u[k] by t/a[1] makes the equation hold
-exactly. Changing it by t/4 is four times too much where a[1] = 16, so in the copper every
+<code>stencil</code> for a cell inside the copper and look at a[0]: it is 16, not 4.</p>`,
+    `<p>Cell k's equation is a[0]&middot;u[k] + a[1]&middot;u[j[1]] + &hellip; + a[4]&middot;u[j[4]] =
+f[k]. Call its residual t: f[k] minus the left side. Changing u[k] by t/a[0] makes the equation hold
+exactly. Changing it by t/4 is four times too much where a[0] = 16, so in the copper every
 correction overshoots.</p>`,
-    `<p>Sweep through the cells k = 1 to 144 in order. For each, call stencil(k, a, j) and solve cell
+    `<p>Sweep through the cells k = 0 to 143 in order. For each, call stencil(k, a, j) and solve cell
 k's equation for u[k], using the neighbours' current values: u[k] &larr; (f[k] &minus;
-a[2]&middot;u[j[2]] &minus; &hellip; &minus; a[5]&middot;u[j[5]]) / a[1]. Neighbours earlier in the
+a[1]&middot;u[j[1]] &minus; &hellip; &minus; a[4]&middot;u[j[4]]) / a[0]. Neighbours earlier in the
 sweep already have their new values, and you use them (the Gauss&ndash;Seidel method). A neighbour
 beyond the edge needs no test, because its entry is 0. To decide when to stop, add up t&sup2; over
 the sweep, where t is each cell's residual just before you correct it, and stop when the sum is below
@@ -425,8 +427,8 @@ about 4 &times; 10<sup>&minus;5</sup> &times; f&middot;f.</p>`,
       { id: 'in-place:stencil', manual: 'calls',
         html: `<code>stencil(k, a, j)</code> is a Bureau routine that you cannot read. It fills
 <code>a</code> and <code>j</code> with row k of A (the card's library line says what each entry
-means) and costs ${STENCIL_COST} cycles. An integer entry such as j[2] can be used as an index.`,
-        code: `stencil(13, a, j)\ns = a[1] * u[13] + a[2] * u[j[2]]` },
+means) and costs ${STENCIL_COST} cycles. An integer entry such as j[1] can be used as an index.`,
+        code: `stencil(12, a, j)\ns = a[0] * u[12] + a[1] * u[j[1]]` },
     ],
     tips: [
       faintTip('the sum of t&sup2; &le; (a small number) &times; f&middot;f'),
@@ -434,7 +436,7 @@ means) and costs ${STENCIL_COST} cycles. An integer entry such as j[2] can be us
 allows about 260 sweeps.`),
     ],
   },
-  precision: P, features: ['vector', 'acc'], library: [], dims: ['n', 'm'],
+  precision: P, features: ['vector', 'acc'], library: [], dims: ['n', 'm'], dimText: DIM_TEXT,
   memory: [field('f', 'in'), field('u', 'inout'), vector('a', 'scratch', [5]), vector('j', 'scratch', [5], 'int')],
   natives: { stencil: stencilNative },
   routines: [{ name: 'inplace', params: [vector('f', 'in'), vector('u', 'inout'), vector('a', 'scratch', [5]), vector('j', 'scratch', [5], 'int')], starter: '' }],
@@ -445,30 +447,30 @@ allows about 260 sweeps.`),
   // the Bureau's sealed stand-in, filed in the library when the job is skipped
   reference: {
     inplace: `# Bureau standard routine: Gauss-Seidel, working each cell's full residual and dividing it by the diagonal afresh
-u = 0
+u[:] = 0
 ff = dot(f, f)
-for sweep = 1 to 1000
-  e = 0
-  for k = 1 to n
-    stencil(k, a, j)
-    t = f[k] - a[1] * u[k] - a[2] * u[j[2]] - a[3] * u[j[3]] - a[4] * u[j[4]] - a[5] * u[j[5]]
-    e = e + t * t
-    u[k] = u[k] + t / a[1]
-  if e <= 4e-5 * ff
-    return
+for sweep in range(1000):
+    e = 0
+    for k in range(n):
+        stencil(k, a, j)
+        t = f[k] - a[0] * u[k] - a[1] * u[j[1]] - a[2] * u[j[2]] - a[3] * u[j[3]] - a[4] * u[j[4]]
+        e += t * t
+        u[k] += t / a[0]
+    if e <= 4e-5 * ff:
+        return
 `,
   },
   solutions: {
     intended: { sources: { inplace: SRC.inplace }, expect: 'pass' },
     naive: {
       // RELAX's step of 1/4 in place, ignoring the plate's own coefficients
-      sources: { inplace: SRC.inplace.replace('    u[k] = s / a[1]\n', '    u[k] = u[k] + t / 4\n') },
+      sources: { inplace: SRC.inplace.replace('        u[k] = s / a[0]\n', '        u[k] += t / 4\n') },
       expect: 'fail', failsOn: 'hot cell, copper centre',
     },
     'skips the edges': {
       // guards the edge with a test on j instead of trusting the 0 coefficient: same result
-      sources: { inplace: SRC.inplace.replace('    s = f[k] - a[2] * u[j[2]] - a[3] * u[j[3]] - a[4] * u[j[4]] - a[5] * u[j[5]]\n',
-        '    s = f[k]\n    for q = 2 to 5\n      if j[q] != k\n        s = s - a[q] * u[j[q]]\n') },
+      sources: { inplace: SRC.inplace.replace('        s = f[k] - a[1] * u[j[1]] - a[2] * u[j[2]] - a[3] * u[j[3]] - a[4] * u[j[4]]\n',
+        '        s = f[k]\n        for q in range(1, 5):\n            if j[q] != k:\n                s -= a[q] * u[j[q]]\n') },
       expect: 'pass',
     },
   },
@@ -479,7 +481,7 @@ for sweep = 1 to 1000
 const OVER_TOL = 1e-3;
 const OVER_CAP = 210000;
 
-SRC.overshoot = SRC.inplace.replace('    u[k] = s / a[1]\n', '    u[k] = u[k] + 1.7 * t / a[1]\n').replace('4e-5 * ff', '3e-7 * ff');
+SRC.overshoot = SRC.inplace.replace('        u[k] = s / a[0]\n', '        u[k] += 1.7 * t / a[0]\n').replace('4e-5 * ff', '3e-7 * ff');
 
 export const overshoot = {
   id: 'overshoot', chapter: 6, order: 3, title: 'OVERSHOOT',
@@ -505,8 +507,8 @@ sweep to sweep. Its value moves the same way every sweep and never turns back.</
 of their final values, so it falls short too. Sweep after sweep, each cell's correction points the same way as the
 last one. Because every correction falls short in the same direction, a longer correction reaches
 the answer in fewer sweeps.</p>`,
-    `<p>Work out the same correction as in IN PLACE (t/a[1], the change that would make cell k's
-equation hold), but add &omega; times it: u[k] &larr; u[k] + &omega;&middot;t/a[1], with &omega;
+    `<p>Work out the same correction as in IN PLACE (t/a[0], the change that would make cell k's
+equation hold), but add &omega; times it: u[k] &larr; u[k] + &omega;&middot;t/a[0], with &omega;
 between 1 and 2. This is successive over-relaxation (SOR). &omega; = 1 is IN PLACE again, and with
 &omega; = 2 or more the field never settles. On these plates the best &omega; is between about 1.6
 and 1.8, where the number of sweeps drops several times over; &omega; = 1.3 is still too slow for
@@ -519,7 +521,7 @@ the budget. Try a few values and watch the sum of t&sup2;.</p>`,
 about 60 sweeps.`),
     ],
   },
-  precision: P, features: ['vector', 'acc'], library: ['inplace'], dims: ['n', 'm'],
+  precision: P, features: ['vector', 'acc'], library: ['inplace'], dims: ['n', 'm'], dimText: DIM_TEXT,
   memory: [field('f', 'in'), field('u', 'inout'), vector('a', 'scratch', [5]), vector('j', 'scratch', [5], 'int')],
   natives: { stencil: stencilNative },
   routines: [{ name: 'overshoot', params: [vector('f', 'in'), vector('u', 'inout'), vector('a', 'scratch', [5]), vector('j', 'scratch', [5], 'int')], starter: '' }],
@@ -530,18 +532,18 @@ about 60 sweeps.`),
   // the Bureau's sealed stand-in, filed in the library when the job is skipped
   reference: {
     overshoot: `# Bureau standard routine: over-relaxed sweeps at a bold omega of 1.8, chosen for the hardest plates
-u = 0
+u[:] = 0
 ff = dot(f, f)
-for sweep = 1 to 1000
-  e = 0
-  for k = 1 to n
-    stencil(k, a, j)
-    s = f[k] - a[2] * u[j[2]] - a[3] * u[j[3]] - a[4] * u[j[4]] - a[5] * u[j[5]]
-    t = s - a[1] * u[k]
-    e = e + t * t
-    u[k] = u[k] + 1.8 * t / a[1]
-  if e <= 3e-7 * ff
-    return
+for sweep in range(1000):
+    e = 0
+    for k in range(n):
+        stencil(k, a, j)
+        s = f[k] - a[1] * u[j[1]] - a[2] * u[j[2]] - a[3] * u[j[3]] - a[4] * u[j[4]]
+        t = s - a[0] * u[k]
+        e += t * t
+        u[k] += 1.8 * t / a[0]
+    if e <= 3e-7 * ff:
+        return
 `,
   },
   solutions: {
@@ -566,18 +568,18 @@ kind, with conductances between 1 and ${kmax}, and then the whole of A is multip
 between 0.01 and 100. The make-up and the scale differ from deck to deck, and your routine is not
 told them. A is not stored; you reach it only through <code>apply</code>.`;
 
-SRC.downhill = `u = 0
+SRC.downhill = `u[:] = 0
 ff = dot(f, f)
 apply(u, r)
-r = f - r
-for it = 1 to 2000
-  rr = dot(r, r)
-  if rr <= 1.6e-5 * ff
-    return
-  apply(r, w)
-  alpha = rr / dot(r, w)
-  u = u + alpha * r
-  r = r - alpha * w
+r[:] = f - r
+for it in range(2000):
+    rr = dot(r, r)
+    if rr <= 1.6e-5 * ff:
+        return
+    apply(r, w)
+    alpha = rr / dot(r, w)
+    u += alpha * r
+    r -= alpha * w
 `;
 
 /** DOWNHILL's plates: tables of moderate spread, at scales a hundredfold apart. */
@@ -646,7 +648,7 @@ A&middot;u once, at the start.</p>`,
 budget allows about 380 steps.`),
     ],
   },
-  precision: P, features: ['vector', 'acc'], library: ['relax'], dims: ['n', 'm'],
+  precision: P, features: ['vector', 'acc'], library: ['relax'], dims: ['n', 'm'], dimText: DIM_TEXT,
   memory: [field('f', 'in'), field('u', 'inout'), field('r', 'scratch'), field('w', 'scratch')],
   natives: { apply: applyNative },
   routines: [{ name: 'downhill', params: [vector('f', 'in'), vector('u', 'inout'), vector('r', 'scratch'), vector('w', 'scratch')], starter: '' }],
@@ -657,22 +659,22 @@ budget allows about 380 steps.`),
   // the Bureau's sealed stand-in, filed in the library when the job is skipped
   reference: {
     downhill: `# Bureau standard routine: steepest descent, recomputing the residual from scratch every 4 steps
-u = 0
+u[:] = 0
 ff = dot(f, f)
 apply(u, r)
-r = f - r
-for it = 1 to 2000
-  rr = dot(r, r)
-  if rr <= 1.6e-5 * ff
-    return
-  apply(r, w)
-  alpha = rr / dot(r, w)
-  u = u + alpha * r
-  if mod(it, 4) == 0
-    apply(u, r)
-    r = f - r
-  else
-    r = r - alpha * w
+r[:] = f - r
+for it in range(1, 2001):
+    rr = dot(r, r)
+    if rr <= 1.6e-5 * ff:
+        return
+    apply(r, w)
+    alpha = rr / dot(r, w)
+    u += alpha * r
+    if it % 4 == 0:
+        apply(u, r)
+        r[:] = f - r
+    else:
+        r -= alpha * w
 `,
   },
   solutions: {
@@ -680,7 +682,7 @@ for it = 1 to 2000
     naive: { sources: { downhill: 'relax(f, u, r)\n' }, expect: 'fail', failsOn: 'hot cell, scale 50' },
     'smallest residual each step': {
       // the step that minimises |r − t·A·r| instead: also sound
-      sources: { downhill: SRC.downhill.replace('  alpha = rr / dot(r, w)\n', '  alpha = dot(r, w) / dot(w, w)\n') },
+      sources: { downhill: SRC.downhill.replace('    alpha = rr / dot(r, w)\n', '    alpha = dot(r, w) / dot(w, w)\n') },
       expect: 'pass',
     },
   },
@@ -691,31 +693,31 @@ for it = 1 to 2000
 const TWO_TOL = 1e-4;
 const TWO_CAP = 340000;
 
-SRC.twodirections = `u = 0
+SRC.twodirections = `u[:] = 0
 ff = dot(f, f)
 apply(u, r)
-r = f - r
-p[1:n] = 0
-for it = 1 to 2000
-  rr = dot(r, r)
-  if rr <= 9e-10 * ff
-    return
-  apply(r, w)
-  apply(p, q)
-  arr = dot(r, w)
-  arp = dot(p, w)
-  app = dot(p, q)
-  rp = dot(r, p)
-  det = arr * app - arp * arp
-  if det <= 1e-6 * arr * app
-    a = rr / arr
-    b = 0
-  else
-    a = (rr * app - rp * arp) / det
-    b = (rp * arr - rr * arp) / det
-  p = a * r + b * p
-  u = u + p
-  r = r - a * w - b * q
+r[:] = f - r
+p[:] = 0
+for it in range(2000):
+    rr = dot(r, r)
+    if rr <= 9e-10 * ff:
+        return
+    apply(r, w)
+    apply(p, q)
+    arr = dot(r, w)
+    arp = dot(p, w)
+    app = dot(p, q)
+    rp = dot(r, p)
+    det = arr * app - arp * arp
+    if det <= 1e-6 * arr * app:
+        a = rr / arr
+        b = 0
+    else:
+        a = (rr * app - rp * arp) / det
+        b = (rp * arr - rr * arp) / det
+    p[:] = a * r + b * p
+    u += p
+    r[:] = r - a * w - b * q
 `;
 
 export const twoDirections = {
@@ -761,7 +763,7 @@ equations may not determine a and b reliably at 7 digits.</p>`,
 budget allows about 65 steps.`),
     ],
   },
-  precision: P, features: ['vector', 'acc'], library: ['downhill'], dims: ['n', 'm'],
+  precision: P, features: ['vector', 'acc'], library: ['downhill'], dims: ['n', 'm'], dimText: DIM_TEXT,
   memory: [field('f', 'in'), field('u', 'inout'), field('r', 'scratch'), field('p', 'scratch'), field('w', 'scratch'), field('q', 'scratch')],
   natives: { apply: applyNative },
   routines: [{ name: 'twodirections', params: [vector('f', 'in'), vector('u', 'inout'), vector('r', 'scratch'), vector('p', 'scratch'), vector('w', 'scratch'), vector('q', 'scratch')], starter: '' }],
@@ -772,29 +774,29 @@ budget allows about 65 steps.`),
   // the Bureau's sealed stand-in, filed in the library when the job is skipped
   reference: {
     twodirections: `# Bureau standard routine: two-direction search, residual recomputed from scratch each step, r.Ap and p.Ar taken separately
-u = 0
-p[1:n] = 0
-for it = 1 to 2000
-  apply(u, r)
-  r = f - r
-  rr = dot(r, r)
-  if sqrt(rr) <= 2e-5 * sqrt(dot(f, f))
-    return
-  apply(r, w)
-  apply(p, q)
-  arr = dot(r, w)
-  arp = (dot(p, w) + dot(r, q)) / 2
-  app = dot(p, q)
-  rp = dot(r, p)
-  det = arr * app - arp * arp
-  if det <= 1e-6 * arr * app
-    a = rr / arr
-    b = 0
-  else
-    a = (rr * app - rp * arp) / det
-    b = (rp * arr - rr * arp) / det
-  p = a * r + b * p
-  u = u + p
+u[:] = 0
+p[:] = 0
+for it in range(2000):
+    apply(u, r)
+    r[:] = f - r
+    rr = dot(r, r)
+    if sqrt(rr) <= 2e-5 * sqrt(dot(f, f)):
+        return
+    apply(r, w)
+    apply(p, q)
+    arr = dot(r, w)
+    arp = (dot(p, w) + dot(r, q)) / 2
+    app = dot(p, q)
+    rp = dot(r, p)
+    det = arr * app - arp * arp
+    if det <= 1e-6 * arr * app:
+        a = rr / arr
+        b = 0
+    else:
+        a = (rr * app - rp * arp) / det
+        b = (rp * arr - rr * arp) / det
+    p[:] = a * r + b * p
+    u += p
 `,
   },
   solutions: {
@@ -808,22 +810,22 @@ for it = 1 to 2000
 const CG_TOL = 1e-4;
 const CG_CAP = 195000;
 
-SRC.conjugate = `u = 0
+SRC.conjugate = `u[:] = 0
 ff = dot(f, f)
 apply(u, r)
-r = f - r
-p = r
+r[:] = f - r
+p[:] = r
 rr = dot(r, r)
-for it = 1 to 2000
-  if rr <= 9e-10 * ff
-    return
-  apply(p, w)
-  alpha = rr / dot(p, w)
-  u = u + alpha * p
-  r = r - alpha * w
-  rn = dot(r, r)
-  p = r + (rn / rr) * p
-  rr = rn
+for it in range(2000):
+    if rr <= 9e-10 * ff:
+        return
+    apply(p, w)
+    alpha = rr / dot(p, w)
+    u += alpha * p
+    r -= alpha * w
+    rn = dot(r, r)
+    p[:] = r + (rn / rr) * p
+    rr = rn
 `;
 
 export const conjugate = {
@@ -868,7 +870,7 @@ can lean towards an old one. The method still converges, a little more slowly.</
 budget allows about 70 steps.`),
     ],
   },
-  precision: P, features: ['vector', 'acc'], library: ['downhill', 'twodirections'], dims: ['n', 'm'],
+  precision: P, features: ['vector', 'acc'], library: ['downhill', 'twodirections'], dims: ['n', 'm'], dimText: DIM_TEXT,
   memory: [field('f', 'in'), field('u', 'inout'), field('r', 'scratch'), field('p', 'scratch'), field('w', 'scratch')],
   natives: { apply: applyNative },
   routines: [{ name: 'conjugate', params: [vector('f', 'in'), vector('u', 'inout'), vector('r', 'scratch'), vector('p', 'scratch'), vector('w', 'scratch')], starter: '' }],
@@ -879,25 +881,25 @@ budget allows about 70 steps.`),
   // the Bureau's sealed stand-in, filed in the library when the job is skipped
   reference: {
     conjugate: `# Bureau standard routine: conjugate directions; residual recomputed from scratch every second step, |f| remeasured at each test
-u = 0
+u[:] = 0
 apply(u, r)
-r = f - r
-p = r
+r[:] = f - r
+p[:] = r
 rr = dot(r, r)
-for it = 1 to 2000
-  if sqrt(rr) <= 3e-5 * sqrt(dot(f, f))
-    return
-  apply(p, w)
-  alpha = rr / dot(p, w)
-  u = u + alpha * p
-  if mod(it, 2) == 0
-    apply(u, r)
-    r = f - r
-  else
-    r = r - alpha * w
-  rn = dot(r, r)
-  p = r + (rn / rr) * p
-  rr = rn
+for it in range(1, 2001):
+    if sqrt(rr) <= 3e-5 * sqrt(dot(f, f)):
+        return
+    apply(p, w)
+    alpha = rr / dot(p, w)
+    u += alpha * p
+    if it % 2 == 0:
+        apply(u, r)
+        r[:] = f - r
+    else:
+        r -= alpha * w
+    rn = dot(r, r)
+    p[:] = r + (rn / rr) * p
+    rr = rn
 `,
   },
   solutions: {
@@ -911,28 +913,28 @@ for it = 1 to 2000
 const PRE_TOL = 1e-4;
 const PRE_CAP = 170000;
 
-SRC.precondition = `u = 0
-for k = 1 to n
-  z[k] = f[k] / d[k]
+SRC.precondition = `u[:] = 0
+for k in range(n):
+    z[k] = f[k] / d[k]
 ff = dot(f, z)
 apply(u, r)
-r = f - r
-for k = 1 to n
-  z[k] = r[k] / d[k]
-p = z
-rz = dot(r, z)
-for it = 1 to 2000
-  if rz <= 9e-10 * ff
-    return
-  apply(p, w)
-  alpha = rz / dot(p, w)
-  u = u + alpha * p
-  r = r - alpha * w
-  for k = 1 to n
+r[:] = f - r
+for k in range(n):
     z[k] = r[k] / d[k]
-  rn = dot(r, z)
-  p = z + (rn / rz) * p
-  rz = rn
+p[:] = z
+rz = dot(r, z)
+for it in range(2000):
+    if rz <= 9e-10 * ff:
+        return
+    apply(p, w)
+    alpha = rz / dot(p, w)
+    u += alpha * p
+    r -= alpha * w
+    for k in range(n):
+        z[k] = r[k] / d[k]
+    rn = dot(r, z)
+    p[:] = z + (rn / rz) * p
+    rz = rn
 `;
 
 /** Cell units: each cell's equation and unknown recorded in its own units. */
@@ -957,7 +959,7 @@ export const precondition = {
   brief: card({
     ret: `Solve A&middot;u = f for <code>u</code>, the temperature of every cell.`,
     budget: applyBudget(PRE_CAP),
-    given: `${CELLS_TEXT} <code>d</code> is the diagonal of A: d[k] = A[k,k], all positive.
+    given: `${CELLS_TEXT} <code>d</code> is the diagonal of A: d[k] = A[k, k], all positive.
 <code>r</code>, <code>p</code>, <code>w</code> and <code>z</code> are spare fields. A is symmetric
 and positive definite. It is the matrix of an IN PLACE plate (conductances between 1 and 4),
 written in each cell's own units: row k and column k of the plate's matrix are both multiplied by a factor
@@ -980,9 +982,9 @@ of A, <code>d</code>.</p>`,
   hints: [
     `<p>Your <code>conjugate</code> routine solves <em>copper, common units</em> quickly, but runs out
 of cycles on <em>units grow by column</em>, although both are the same kind of plate. Look at
-<code>d</code> on that deck: its entries run from about 0.00002 in column 1 to about 700,000 in
-column 12, because each column of cells is recorded in units 3 times larger than the column
-before.</p>`,
+<code>d</code> on that deck: its entries run from about 0.00002 in the first column of cells to about
+700,000 in the last, because each column of cells is recorded in units 3 times larger than the
+column before.</p>`,
     `<p>Put every cell back into common units: divide each cell's equation by &radic;d[k], and use
 &radic;d[k]&middot;u[k] as the new unknown. Then every diagonal entry becomes 1, the matrix stays
 symmetric, and the bowl E becomes much rounder, so each step makes real progress. (If you did
@@ -1001,14 +1003,14 @@ f&middot;(f/d).</p>`,
       capTip(PRE_CAP, `Each call of <code>apply</code> costs ${n0(APPLY_COST)} cycles, so the budget
 allows at most 131 calls, fewer once your own arithmetic is counted.`),
       { id: 'large-units', on: 'run', deck: 'one cell in large units', passed: false,
-        html: `On this deck the only heated cell, (6, 6), is recorded in units a million times larger
+        html: `On this deck the only heated cell, (5, 5), is recorded in units a million times larger
 than the others: d there is 4,000,000, and about 0.000004 elsewhere. Comparing r&middot;z with f&middot;f measures
 the residual in common units but the load in the deck's own units. Comparing r&middot;r with
-f&middot;f uses the deck's own units for both, where cell (6, 6) dominates. Both tests stop too
+f&middot;f uses the deck's own units for both, where cell (5, 5) dominates. Both tests stop too
 early on this deck. Compare r&middot;z with f&middot;(f/d), the card's own measure.` },
     ],
   },
-  precision: P, features: ['vector', 'acc'], library: ['conjugate'], dims: ['n', 'm'],
+  precision: P, features: ['vector', 'acc'], library: ['conjugate'], dims: ['n', 'm'], dimText: DIM_TEXT,
   memory: [field('f', 'in'), field('d', 'in'), field('u', 'inout'), field('r', 'scratch'), field('p', 'scratch'), field('w', 'scratch'), field('z', 'scratch')],
   natives: { apply: applyNative },
   routines: [{ name: 'precondition', params: [vector('f', 'in'), vector('d', 'in'), vector('u', 'inout'), vector('r', 'scratch'), vector('p', 'scratch'), vector('w', 'scratch'), vector('z', 'scratch')], starter: '' }],
@@ -1021,32 +1023,32 @@ early on this deck. Compare r&middot;z with f&middot;(f/d), the card's own measu
   // the Bureau's sealed stand-in, filed in the library when the job is skipped
   reference: {
     precondition: `# Bureau standard routine: diagonally scaled conjugate directions; residual recomputed from scratch on three steps in every four
-u = 0
-for k = 1 to n
-  z[k] = f[k] / d[k]
+u[:] = 0
+for k in range(n):
+    z[k] = f[k] / d[k]
 ff = dot(f, z)
 apply(u, r)
-r = f - r
-for k = 1 to n
-  z[k] = r[k] / d[k]
-p = z
-rz = dot(r, z)
-for it = 1 to 2000
-  if rz <= 9e-10 * ff
-    return
-  apply(p, w)
-  alpha = rz / dot(p, w)
-  u = u + alpha * p
-  if mod(it, 4) != 0
-    apply(u, r)
-    r = f - r
-  else
-    r = r - alpha * w
-  for k = 1 to n
+r[:] = f - r
+for k in range(n):
     z[k] = r[k] / d[k]
-  rn = dot(r, z)
-  p = z + (rn / rz) * p
-  rz = rn
+p[:] = z
+rz = dot(r, z)
+for it in range(1, 2001):
+    if rz <= 9e-10 * ff:
+        return
+    apply(p, w)
+    alpha = rz / dot(p, w)
+    u += alpha * p
+    if it % 4 != 0:
+        apply(u, r)
+        r[:] = f - r
+    else:
+        r -= alpha * w
+    for k in range(n):
+        z[k] = r[k] / d[k]
+    rn = dot(r, z)
+    p[:] = z + (rn / rz) * p
+    rz = rn
 `,
   },
   solutions: {
@@ -1071,8 +1073,8 @@ for (const job of [relax, inPlace, overshoot, downhill, twoDirections, conjugate
   // IN PLACE and OVERSHOOT have the budget to work off the old sheet: slower, but sound there
   const roomy = job === inPlace || job === overshoot;
   job.solutions['trusts last week’s figures'] = roomy
-    ? { sources: { [name]: src.replace('u = 0\n', '') }, expect: 'pass' }
-    : { sources: { [name]: src.replace('u = 0\n', '') }, expect: 'fail', failsOn: FAINT };
+    ? { sources: { [name]: src.replace('u[:] = 0\n', '') }, expect: 'pass' }
+    : { sources: { [name]: src.replace('u[:] = 0\n', '') }, expect: 'fail', failsOn: FAINT };
   job.solutions['a fixed threshold'] = { sources: { [name]: src.replaceAll(' * ff', '') }, expect: 'fail', failsOn: FAINT };
 }
 

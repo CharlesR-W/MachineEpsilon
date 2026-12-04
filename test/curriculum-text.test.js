@@ -67,7 +67,7 @@ test('campaign: deck names do not start with a digit (they follow "Deck N, " on 
 test('campaign: every task line (ret) is an instruction', () => {
   for (const job of jobs) {
     const ret = job.brief.ret.replace(/<[^>]+>/g, '');
-    assert.match(ret, /^(Set|Solve|Find|Write|Overwrite) /, `${job.id}: ret should start with a verb: ${ret.slice(0, 60)}`);
+    assert.match(ret, /^(Set|Solve|Find|Write|Overwrite|Return) /, `${job.id}: ret should start with a verb: ${ret.slice(0, 60)}`);
   }
 });
 

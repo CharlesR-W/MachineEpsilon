@@ -5,11 +5,11 @@ import { card, round, verdict, vector, matrix } from './util.js';
 const P = 4;
 const TOL = 0.02;
 /** The acceptance formula shared by the Chapter 2 cards. */
-const BALANCE = `|b[i] &minus; (A[i,1]x[1] + &hellip; + A[i,n]x[n])| &le; ${TOL} &times;
-((|A[i,1]| + &hellip; + |A[i,n]|) &times; (largest |x[j]|) + |b[i]|) for every i`;
+const BALANCE = `|b[i] &minus; (A[i, 0]x[0] + &hellip; + A[i, n&minus;1]x[n&minus;1])| &le; ${TOL} &times;
+((|A[i, 0]| + &hellip; + |A[i, n&minus;1]|) &times; (largest |x[j]|) + |b[i]|) for every i`;
 /** The same rule in words (acceptPlain). */
 const BALANCE_PLAIN = `Put <code>x</code> into each equation: the two sides must agree to within
-${TOL * 100} % of that equation's size, which is the sum of its |A[i,j]| times the largest |x[j]|, plus |b[i]|.`;
+${TOL * 100} % of that equation's size, which is the sum of its |A[i, j]| times the largest |x[j]|, plus |b[i]|.`;
 const LABEL = 'in the worst equation, the difference between the two sides, in % of that equation\'s size,';
 /** Name a random deck by its size; a repeated size gets a suffix so that names stay unique. */
 function randomName(decks, n) {
@@ -165,67 +165,67 @@ const systemParams = () => [matrix('A', 'inout'), vector('b', 'inout'), vector('
 // ----------------------------------------------------------------------------- sources
 
 export const SRC = {
-  bandsolve: `for i = 2 to n
-  m = A[i,i-1] / A[i-1,i-1]
-  A[i,i] = A[i,i] - m * A[i-1,i]
-  b[i] = b[i] - m * b[i-1]
-x[n] = b[n] / A[n,n]
-for i = n-1 downto 1
-  x[i] = (b[i] - A[i,i+1] * x[i+1]) / A[i,i]
+  bandsolve: `for i in range(1, n):
+    m = A[i, i - 1] / A[i - 1, i - 1]
+    A[i, i] = A[i, i] - m * A[i - 1, i]
+    b[i] = b[i] - m * b[i - 1]
+x[n - 1] = b[n - 1] / A[n - 1, n - 1]
+for i in range(n - 2, -1, -1):
+    x[i] = (b[i] - A[i, i + 1] * x[i + 1]) / A[i, i]
 `,
-  arrowsolve: `for j = 2 to n
-  m = A[1,j] / A[j,j]
-  A[1,1] = A[1,1] - m * A[j,1]
-  b[1] = b[1] - m * b[j]
-x[1] = b[1] / A[1,1]
-for i = 2 to n
-  x[i] = (b[i] - A[i,1] * x[1]) / A[i,i]
+  arrowsolve: `for j in range(1, n):
+    m = A[0, j] / A[j, j]
+    A[0, 0] = A[0, 0] - m * A[j, 0]
+    b[0] = b[0] - m * b[j]
+x[0] = b[0] / A[0, 0]
+for i in range(1, n):
+    x[i] = (b[i] - A[i, 0] * x[0]) / A[i, i]
 `,
-  symfactor: `for k = 1 to n
-  A[k,k] = sqrt(A[k,k])
-  A[k+1:n, k] = A[k+1:n, k] / A[k,k]
-  for j = k+1 to n
-    A[j:n, j] = A[j:n, j] - A[j,k] * A[j:n, k]
+  symfactor: `for k in range(n):
+    A[k, k] = sqrt(A[k, k])
+    A[k + 1:n, k] = A[k + 1:n, k] / A[k, k]
+    for j in range(k + 1, n):
+        A[j:n, j] = A[j:n, j] - A[j, k] * A[j:n, k]
 `,
-  symsolve: `for i = 1 to n
-  x[i] = (b[i] - dot(A[i, 1:i-1], x[1:i-1])) / A[i,i]
-for i = n downto 1
-  x[i] = (x[i] - dot(A[i+1:n, i], x[i+1:n])) / A[i,i]
+  symsolve: `for i in range(n):
+    x[i] = (b[i] - dot(A[i, :i], x[:i])) / A[i, i]
+for i in range(n - 1, -1, -1):
+    x[i] = (x[i] - dot(A[i + 1:n, i], x[i + 1:n])) / A[i, i]
 `,
   // symmetric elimination keeping each pivot apart (no square roots)
-  signfactor: `for k = 1 to n
-  for j = k+1 to n
-    m = A[j,k] / A[k,k]
-    A[j:n, j] = A[j:n, j] - m * A[j:n, k]
-    A[j,k] = m
+  signfactor: `for k in range(n):
+    for j in range(k + 1, n):
+        m = A[j, k] / A[k, k]
+        A[j:n, j] = A[j:n, j] - m * A[j:n, k]
+        A[j, k] = m
 `,
-  signsolve: `for i = 1 to n
-  x[i] = b[i] - dot(A[i, 1:i-1], x[1:i-1])
-for i = n downto 1
-  x[i] = x[i] / A[i,i] - dot(A[i+1:n, i], x[i+1:n])
+  signsolve: `for i in range(n):
+    x[i] = b[i] - dot(A[i, :i], x[:i])
+for i in range(n - 1, -1, -1):
+    x[i] = x[i] / A[i, i] - dot(A[i + 1:n, i], x[i + 1:n])
 `,
-  invert: `for i = 2 to n
-  A[i,i-1] = A[i,i-1] / A[i-1,i-1]
-  A[i,i] = A[i,i] - A[i,i-1] * A[i-1,i]
-for j = 1 to n
-  e = 0
-  e[j] = 1
-  for i = j+1 to n
-    e[i] = -A[i,i-1] * e[i-1]
-  X[n,j] = e[n] / A[n,n]
-  for i = n-1 downto 1
-    X[i,j] = (e[i] - A[i,i+1] * X[i+1,j]) / A[i,i]
+  invert: `for i in range(1, n):
+    A[i, i - 1] = A[i, i - 1] / A[i - 1, i - 1]
+    A[i, i] = A[i, i] - A[i, i - 1] * A[i - 1, i]
+for j in range(n):
+    e[:] = 0
+    e[j] = 1
+    for i in range(j + 1, n):
+        e[i] = -A[i, i - 1] * e[i - 1]
+    X[n - 1, j] = e[n - 1] / A[n - 1, n - 1]
+    for i in range(n - 2, -1, -1):
+        X[i, j] = (e[i] - A[i, i + 1] * X[i + 1, j]) / A[i, i]
 `,
 };
 
 /** Dense elimination that skips rows whose multiplier would be zero (a control for BAND and ARROW). */
-const SKIP_ZEROS = `for k = 1 to n-1
-  for i = k+1 to n
-    if A[i,k] != 0
-      m = A[i,k] / A[k,k]
-      for j = k+1 to n
-        A[i,j] = A[i,j] - m * A[k,j]
-      b[i] = b[i] - m * b[k]
+const SKIP_ZEROS = `for k in range(n - 1):
+    for i in range(k + 1, n):
+        if A[i, k] != 0:
+            m = A[i, k] / A[k, k]
+            for j in range(k + 1, n):
+                A[i, j] = A[i, j] - m * A[k, j]
+            b[i] = b[i] - m * b[k]
 backsolve(A, b, x)
 `;
 
@@ -240,9 +240,10 @@ export const band = {
 on the diagonal and next to it.`,
     budget: `At most ${PER_UNKNOWN} cycles per unknown: ${PER_UNKNOWN}&middot;n cycles per deck
 (1,000 for n = 40).`,
-    given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 40), with A[i,j] = 0 whenever
-i and j differ by more than 1. Each A[i,i] is nonzero, and |A[i,i]| is at least ${DOM} times the sum
-of the other |A[i,j]| in row i. <code>b</code>, a vector of <code>n</code> numbers. Every number is
+    given: `<code>A</code>, <code>n</code> by <code>n</code>, where <code>n</code> (at most 40) is
+the number of equations, with A[i, j] = 0 whenever i and j differ by more than 1. Each A[i, i] is
+nonzero, and |A[i, i]| is at least ${DOM} times the sum of the other |A[i, j]| in row i.
+<code>b</code>, a vector of <code>n</code> numbers. Every number is
 zero or between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size. You may write over <code>A</code>
 and <code>b</code>. <code>x</code> may hold old numbers when your routine starts: write every entry.`,
     accept: BALANCE,
@@ -263,30 +264,31 @@ most rows) with a routine that works on the whole matrix, such as a call to <cod
 stops over its limit of 1,000 cycles. Look at A in memory: of its 1,600 entries,
 only 118 are nonzero. Most of the cycles went on multiplying or subtracting zeros.</p>`,
     `<p>Step through <em>four supports</em> (4 by 4) and watch which entries elimination changes.
-Each column has only one entry below the diagonal, A[i,i&minus;1]. Subtracting a multiple of row
-i&minus;1 to remove it sets A[i,i&minus;1] to zero (which you never need to store) and changes only
-one other entry of A, A[i,i], plus b[i]. That is because row i&minus;1 is zero to the right of
-A[i&minus;1,i]. No zero ever becomes nonzero, so the rest of the matrix never needs to be touched, either
+Each column has only one entry below the diagonal, A[i, i&minus;1]. Subtracting a multiple of row
+i&minus;1 to remove it sets A[i, i&minus;1] to zero (which you never need to store) and changes only
+one other entry of A, A[i, i], plus b[i]. That is because row i&minus;1 is zero to the right of
+A[i&minus;1, i]. No zero ever becomes nonzero, so the rest of the matrix never needs to be touched, either
 during elimination or when you work back up. The library <code>backsolve</code> reads every entry
 above the diagonal, zeros included. The vector unit does not help either: a slice costs the same
 cycles per entry as a loop.</p>`,
-    `<p>Go down the rows once. For i = 2 to n, compute the multiplier
-m = A[i,i&minus;1] / A[i&minus;1,i&minus;1], subtract m&middot;A[i&minus;1,i] from A[i,i], and
-subtract m&middot;b[i&minus;1] from b[i]. Then work back up: x[n] = b[n] / A[n,n], and for i = n&minus;1
-down to 1, x[i] = (b[i] &minus; A[i,i+1]&middot;x[i+1]) / A[i,i]. That costs about 14 cycles per
-row, inside the ${PER_UNKNOWN} allowed.</p>`,
+    `<p>Go down the rows once. For i = 1 to n&minus;1, compute the multiplier
+m = A[i, i&minus;1] / A[i&minus;1, i&minus;1], subtract m&middot;A[i&minus;1, i] from A[i, i], and
+subtract m&middot;b[i&minus;1] from b[i]. Then work back up: x[n&minus;1] = b[n&minus;1] /
+A[n&minus;1, n&minus;1], and for i = n&minus;2 down to 0, x[i] = (b[i] &minus; A[i, i+1]&middot;x[i+1]) /
+A[i, i]. That costs about 14 cycles per row, inside the ${PER_UNKNOWN} allowed.</p>`,
   ],
   notes: {
     syntax: [
       {
         id: 'vector-unit', manual: 'vector',
         html: `The vector unit works on a slice as one quantity: <code>v[a:b]</code> is entries a
-to b of v, <code>A[i, a:b]</code> is part of row i, <code>A[a:b, j]</code> is part of column j, and
-<code>:</code> alone means the whole row or column. It shortens programs (SIZE), but each entry
-costs the same cycles as in a loop.`,
-        code: `x[1:n] = 0                    # set every entry of x to zero
-A[2, 1:n] -= 0.5 * A[1, 1:n]  # row 2 minus 0.5 times row 1
-s = dot(A[1, :], b)           # row 1 times b, added left to right`,
+to b&minus;1 of v (b&minus;a entries), <code>A[i, a:b]</code> is part of row i, <code>A[a:b, j]</code>
+is part of column j. A bound left out means the start or the end, so <code>:</code> alone is the
+whole row or column. It shortens programs (SIZE), but each entry costs the same cycles as in a
+loop.`,
+        code: `x[0:n] = 0                  # x[0] to x[n - 1]: every entry of x
+A[1, :] -= 0.5 * A[0, :]    # row 1 minus 0.5 times row 0
+s = dot(A[0, :], b)         # row 0 times b, added left to right`,
       },
     ],
     tips: [
@@ -322,12 +324,12 @@ arithmetic on a zero costs the same cycles as on any other number.`,
   par: { cycles: 2526, size: 7, error: 0.008 },
   reference: {
     bandsolve: `# Bureau standard routine: divides by the pivot afresh in every term
-for i = 2 to n
-  A[i,i] = A[i,i] - A[i,i-1] / A[i-1,i-1] * A[i-1,i]
-  b[i] = b[i] - A[i,i-1] / A[i-1,i-1] * b[i-1]
-x[n] = b[n] / A[n,n]
-for i = n-1 downto 1
-  x[i] = b[i] / A[i,i] - A[i,i+1] / A[i,i] * x[i+1]
+for i in range(1, n):
+    A[i, i] = A[i, i] - A[i, i - 1] / A[i - 1, i - 1] * A[i - 1, i]
+    b[i] = b[i] - A[i, i - 1] / A[i - 1, i - 1] * b[i - 1]
+x[n - 1] = b[n - 1] / A[n - 1, n - 1]
+for i in range(n - 2, -1, -1):
+    x[i] = b[i] / A[i, i] - A[i, i + 1] / A[i, i] * x[i + 1]
 `,
   },
   solutions: {
@@ -335,15 +337,15 @@ for i = n-1 downto 1
     naive: { sources: { bandsolve: 'gsolve(A, b, x)\n' }, expect: 'fail', failsOn: 'random, n = 40' },
     'skips the zeros below': { sources: { bandsolve: SKIP_ZEROS }, expect: 'fail', failsOn: 'random, n = 40' },
     'narrow elimination, library back substitution': {
-      sources: { bandsolve: `for i = 2 to n\n  m = A[i,i-1] / A[i-1,i-1]\n  A[i,i] = A[i,i] - m * A[i-1,i]\n  b[i] = b[i] - m * b[i-1]\nbacksolve(A, b, x)\n` },
+      sources: { bandsolve: `for i in range(1, n):\n    m = A[i, i - 1] / A[i - 1, i - 1]\n    A[i, i] = A[i, i] - m * A[i - 1, i]\n    b[i] = b[i] - m * b[i - 1]\nbacksolve(A, b, x)\n` },
       expect: 'fail', failsOn: 'random, n = 40',
     },
     'whole rows with the vector unit': {
-      sources: { bandsolve: `for i = 2 to n\n  m = A[i,i-1] / A[i-1,i-1]\n  A[i,i-1:n] = A[i,i-1:n] - m * A[i-1,i-1:n]\n  b[i] = b[i] - m * b[i-1]\n` + SRC.bandsolve.split('\n').slice(4).join('\n') },
+      sources: { bandsolve: `for i in range(1, n):\n    m = A[i, i - 1] / A[i - 1, i - 1]\n    A[i, i - 1:n] = A[i, i - 1:n] - m * A[i - 1, i - 1:n]\n    b[i] = b[i] - m * b[i - 1]\n` + SRC.bandsolve.split('\n').slice(4).join('\n') },
       expect: 'fail', failsOn: 'random, n = 40',
     },
     'one loop back up': {
-      sources: { bandsolve: `for i = 2 to n\n  m = A[i,i-1] / A[i-1,i-1]\n  A[i,i] = A[i,i] - m * A[i-1,i]\n  b[i] = b[i] - m * b[i-1]\nfor i = n downto 1\n  s = b[i]\n  if i < n\n    s = s - A[i,i+1] * x[i+1]\n  x[i] = s / A[i,i]\n` },
+      sources: { bandsolve: `for i in range(1, n):\n    m = A[i, i - 1] / A[i - 1, i - 1]\n    A[i, i] = A[i, i] - m * A[i - 1, i]\n    b[i] = b[i] - m * b[i - 1]\nfor i in range(n - 1, -1, -1):\n    s = b[i]\n    if i < n - 1:\n        s = s - A[i, i + 1] * x[i + 1]\n    x[i] = s / A[i, i]\n` },
       expect: 'pass',
     },
   },
@@ -354,13 +356,14 @@ for i = n-1 downto 1
 export const arrow = {
   id: 'arrow', chapter: 2, order: 2, title: 'ARROW',
   brief: card({
-    ret: `Solve A&middot;x = b for <code>x</code>, where A is nonzero only in row 1, column 1 and on the
+    ret: `Solve A&middot;x = b for <code>x</code>, where A is nonzero only in row 0, column 0 and on the
 diagonal.`,
     budget: `At most ${PER_UNKNOWN} cycles per unknown: ${PER_UNKNOWN}&middot;n cycles per deck
 (1,000 for n = 40).`,
-    given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 40), with A[i,j] = 0 unless
-i = 1, j = 1 or i = j. Each A[i,i] is nonzero, and |A[i,i]| is at least ${DOM} times the sum of the
-other |A[i,j]| in row i. <code>b</code>, a vector of <code>n</code> numbers. Every number is zero
+    given: `<code>A</code>, <code>n</code> by <code>n</code>, where <code>n</code> (at most 40) is
+the number of equations, with A[i, j] = 0 unless i = 0, j = 0 or i = j. Each A[i, i] is nonzero, and
+|A[i, i]| is at least ${DOM} times the sum of the other |A[i, j]| in row i. <code>b</code>, a vector
+of <code>n</code> numbers. Every number is zero
 or between 10<sup>&minus;4</sup> and 10<sup>4</sup> in size. You may write over <code>A</code> and
 <code>b</code>. <code>x</code> may hold old numbers when your routine starts: write every entry.`,
     accept: BALANCE,
@@ -369,7 +372,7 @@ or between 10<sup>&minus;4</sup> and 10<sup>4</sup> in size. You may write over 
 Once accepted, this routine is filed in the library as <code>arrowsolve(A, b, x)</code>.`,
     from: 'Post Office Engineering Department, trunk exchanges',
     body: `<p>A trunk exchange is wired to each of its outlying stations, and no station is wired to
-another. Unknown 1 and equation 1 belong to the exchange, so they involve every station. Each
+another. The first unknown and the first equation belong to the exchange, so they involve every station. Each
 station's equation involves only that station and the exchange.</p>
 <p>The large exchanges have 40 lines. Machine time is charged at ${PER_UNKNOWN} cycles per line,
 the same rate as the Bridge Office pays in BAND.</p>`,
@@ -378,18 +381,18 @@ the same rate as the Bridge Office pays in BAND.</p>`,
   hints: [
     `<p>With a routine that works on the whole matrix, such as a call to <code>gsolve</code>, the
 deck <em>random, n = 40</em> (40 by 40) goes over its limit of 1,000 cycles. Step
-through <em>four lines</em> (4 by 4) and watch A in memory while elimination works on column 1:
-the zeros in rows 2 to 4 become nonzero.</p>`,
-    `<p>Elimination from the top uses row 1 to remove x[1] from every other row. Row 1 is nonzero in
+through <em>four lines</em> (4 by 4) and watch A in memory while elimination works on column 0:
+the zeros in rows 1 to 3 become nonzero.</p>`,
+    `<p>Elimination from the top uses row 0 to remove x[0] from every other row. Row 0 is nonzero in
 almost every column, so the rows below it fill up too, and the rest of the work is that of a full
 40 by 40 matrix.
-You may remove the unknowns in any order. Row j (for j &ge; 2) has at most two nonzero entries,
-A[j,1] and A[j,j]. So using row j to remove x[j] from row 1 changes only row 1, and leaves every
+You may remove the unknowns in any order. Row j (for j &ge; 1) has at most two nonzero entries,
+A[j, 0] and A[j, j]. So using row j to remove x[j] from row 0 changes only row 0, and leaves every
 other zero in place.</p>`,
-    `<p>For j = 2 to n, subtract (A[1,j] / A[j,j]) times row j from row 1. Each step changes only
-A[1,1] and b[1]. Afterwards row 1 has x[1] as its only unknown, so x[1] = b[1] / A[1,1]. Then
-each row i &ge; 2 has two unknowns, x[1] and x[i], so x[i] = (b[i] &minus; A[i,1]&middot;x[1]) /
-A[i,i]. Put another way: if the exchange were numbered last instead of first, ordinary
+    `<p>For j = 1 to n&minus;1, subtract (A[0, j] / A[j, j]) times row j from row 0. Each step changes
+only A[0, 0] and b[0]. Afterwards row 0 has x[0] as its only unknown, so x[0] = b[0] / A[0, 0]. Then
+each row i &ge; 1 has two unknowns, x[0] and x[i], so x[i] = (b[i] &minus; A[i, 0]&middot;x[0]) /
+A[i, i]. Put another way: if the exchange were numbered last instead of first, ordinary
 elimination from the top would create no new nonzeros.</p>`,
   ],
   notes: {
@@ -400,9 +403,9 @@ elimination from the top would create no new nonzeros.</p>`,
 arithmetic on a zero costs the same cycles as on any other number.`,
       },
       {
-        id: 'band-routine', on: 'checked', accepted: false, source: 'bandsolve',
+        id: 'band-routine', on: 'checked', accepted: false, source: '(^|\\n)[ \\t]*bandsolve\\s*\\(',
         html: `<code>bandsolve</code> was written for BAND's matrices, which are nonzero only on and
-next to the diagonal. This matrix also has nonzero entries along row 1 and column 1.`,
+next to the diagonal. This matrix also has nonzero entries along row 0 and column 0.`,
       },
     ],
   },
@@ -430,12 +433,12 @@ next to the diagonal. This matrix also has nonzero entries along row 1 and colum
   par: { cycles: 1724, size: 7, error: 0.013 },
   reference: {
     arrowsolve: `# Bureau standard routine: divides by each diagonal afresh in every term
-for j = 2 to n
-  A[1,1] = A[1,1] - A[1,j] / A[j,j] * A[j,1]
-  b[1] = b[1] - A[1,j] / A[j,j] * b[j]
-x[1] = b[1] / A[1,1]
-for i = 2 to n
-  x[i] = b[i] / A[i,i] - A[i,1] / A[i,i] * x[1]
+for j in range(1, n):
+    A[0, 0] = A[0, 0] - A[0, j] / A[j, j] * A[j, 0]
+    b[0] = b[0] - A[0, j] / A[j, j] * b[j]
+x[0] = b[0] / A[0, 0]
+for i in range(1, n):
+    x[i] = b[i] / A[i, i] - A[i, 0] / A[i, i] * x[0]
 `,
   },
   solutions: {
@@ -445,17 +448,17 @@ for i = 2 to n
     'skips the zeros below': { sources: { arrowsolve: SKIP_ZEROS }, expect: 'fail', failsOn: 'random, n = 40' },
     'exchange first and last': {
       // renumber so the exchange is last: then elimination from the top fills nothing
-      sources: { arrowsolve: `swap A[1,:], A[n,:]
-swap A[:,1], A[:,n]
-swap b[1], b[n]
-for k = 1 to n-1
-  m = A[n,k] / A[k,k]
-  A[n,n] = A[n,n] - m * A[k,n]
-  b[n] = b[n] - m * b[k]
-x[n] = b[n] / A[n,n]
-for i = 1 to n-1
-  x[i] = (b[i] - A[i,n] * x[n]) / A[i,i]
-swap x[1], x[n]
+      sources: { arrowsolve: `A[0, :], A[n - 1, :] = A[n - 1, :], A[0, :]
+A[:, 0], A[:, n - 1] = A[:, n - 1], A[:, 0]
+b[0], b[n - 1] = b[n - 1], b[0]
+for k in range(n - 1):
+    m = A[n - 1, k] / A[k, k]
+    A[n - 1, n - 1] = A[n - 1, n - 1] - m * A[k, n - 1]
+    b[n - 1] = b[n - 1] - m * b[k]
+x[n - 1] = b[n - 1] / A[n - 1, n - 1]
+for i in range(n - 1):
+    x[i] = (b[i] - A[i, n - 1] * x[n - 1]) / A[i, i]
+x[0], x[n - 1] = x[n - 1], x[0]
 ` },
       expect: 'pass',
     },
@@ -525,17 +528,18 @@ symmetric matrix A (as sent, both halves), with two routines: <code>symfactor(A)
 <code>symsolve(A, b, x)</code> runs once for each b.`,
     budget: `At most ${HALF_CAP.toLocaleString('en-GB')} cycles per deck, for
 <code>symfactor</code> once and <code>symsolve</code> ${HALF_RHS} times.`,
-    given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 12), symmetric (A[i,j] = A[j,i])
+    given: `<code>A</code>, <code>n</code> by <code>n</code>, where <code>n</code> (at most 12) is
+the number of equations, symmetric (A[i, j] = A[j, i])
 and positive definite (x&middot;Ax &gt; 0 for every x that is not all zeros). Only the lower half is
-stored: an entry A[i,j] with j &gt; i does not exist, and reading it stops the machine. A is not
-nearly singular: after row i and column i are divided by &radic;A[i,i] for every i,
+stored: an entry A[i, j] with j &gt; i does not exist, and reading it stops the machine. A is not
+nearly singular: after row i and column i are divided by &radic;A[i, i] for every i,
 &Vert;A&Vert;&middot;&Vert;A<sup>&minus;1</sup>&Vert; is at most ${SPD_KMAX}, where &Vert;M&Vert; is
 the largest column sum of the sizes of M's entries. Every number is zero or between
 10<sup>&minus;4</sup> and 10<sup>4</sup> in size. <code>symfactor</code> may leave anything it likes
 in the lower half of A. <code>symsolve</code> may read A and <code>b</code> (<code>n</code>
 numbers) but not change them, and there is no scratch array. <code>x</code> (<code>n</code> numbers) may hold old numbers when <code>symsolve</code> starts: write every entry.`,
     accept: `for every <code>b</code>, after row i and column i of A, and b[i], are divided by
-&radic;A[i,i] (so x[i] is multiplied by &radic;A[i,i]): ${BALANCE}.`,
+&radic;A[i, i] (so x[i] is multiplied by &radic;A[i, i]): ${BALANCE}.`,
     acceptPlain: `For every <code>b</code>, put <code>x</code> into each equation: the two sides
 must agree to within ${TOL * 100} % of that equation's size. The equations are first rescaled so
 that every diagonal entry is 1; this stops a row of tiny entries being judged against a row of huge
@@ -554,30 +558,30 @@ direction.</p>
   }),
   hints: [
     `<p>If the machine stops with an index fault on an entry above the diagonal, your routine
-read an entry that is not stored. A[j,i] holds the same number as A[i,j], so read that instead.
+read an entry that is not stored. A[j, i] holds the same number as A[i, j], so read that instead.
 Then step through <em>three by three</em> (A = [[4, 2, 2], [2, 5, 3], [2, 3, 6]]) and eliminate
-x[1] by hand: what remains of rows 2 and 3 is [[4, 2], [2, 5]], which is symmetric again. In memory
-you see its lower half: A[2,2] = 4, A[3,2] = 2, A[3,3] = 5.</p>`,
-    `<p>Removing x[1] from a symmetric matrix always leaves a symmetric matrix, so elimination
+x[0] by hand: what remains of rows 1 and 2 is [[4, 2], [2, 5]], which is symmetric again. In memory
+you see its lower half: A[1, 1] = 4, A[2, 1] = 2, A[2, 2] = 5.</p>`,
+    `<p>Removing x[0] from a symmetric matrix always leaves a symmetric matrix, so elimination
 needs only the lower half. The difficulty is working back up, which needs the upper triangle U.
 Row k of U holds the same numbers that column k held below the diagonal just before you divided
-them by the pivot A[k,k] to make the multipliers (the pivot is the number you divide by). So each multiplier
+them by the pivot A[k, k] to make the multipliers (the pivot is the number you divide by). So each multiplier
 is an entry of U divided by a pivot: if you store one triangle in the right form, you can get
 both from it.</p>`,
     `<p>Look for a lower triangular L with L&middot;Lᵀ = A, and store it over the lower half of A.
-Write it out for two rows and match entries: L[1,1]&sup2; = A[1,1], L[2,1]&middot;L[1,1] = A[2,1],
-L[2,1]&sup2; + L[2,2]&sup2; = A[2,2]. Work column by column. Each entry of A gives one new entry of
+Write it out for two rows and match entries: L[0, 0]&sup2; = A[0, 0], L[1, 0]&middot;L[0, 0] = A[1, 0],
+L[1, 0]&sup2; + L[1, 1]&sup2; = A[1, 1]. Work column by column. Each entry of A gives one new entry of
 L: a diagonal entry through a square root, and an entry below the diagonal through a division. For a
 positive definite matrix every number under a square root is positive. Then
 <code>symsolve</code> solves L&middot;y = b from the top down, and Lᵀ&middot;x = y from the bottom
-up, reading Lᵀ[i,j] as L[j,i]. y can be kept in x.</p>`,
+up, reading Lᵀ[i, j] as L[j, i]. y can be kept in x.</p>`,
   ],
   notes: {
     tips: [
       {
         id: 'upper-half', on: 'fault', kind: 'index',
-        html: `Only the lower half of A is stored, so A[i,j] with j &gt; i does not exist. If that is
-what stopped the machine, read A[j,i] instead: it holds the same number.`,
+        html: `Only the lower half of A is stored, so A[i, j] with j &gt; i does not exist. If that is
+what stopped the machine, read A[j, i] instead: it holds the same number.`,
       },
     ],
   },
@@ -603,31 +607,31 @@ what stopped the machine, read A[j,i] instead: it holds the same number.`,
   par: { cycles: 5846, size: 9, error: 0.016 },
   reference: {
     symfactor: `# Bureau standard routine: divides by the root afresh for every entry it touches
-for k = 1 to n
-  A[k,k] = sqrt(A[k,k])
-  for j = k+1 to n
-    A[j:n, j] = A[j:n, j] - (A[j,k] / A[k,k]) * (A[j:n, k] / A[k,k])
-  A[k+1:n, k] = A[k+1:n, k] / A[k,k]
+for k in range(n):
+    A[k, k] = sqrt(A[k, k])
+    for j in range(k + 1, n):
+        A[j:n, j] = A[j:n, j] - (A[j, k] / A[k, k]) * (A[j:n, k] / A[k, k])
+    A[k + 1:n, k] = A[k + 1:n, k] / A[k, k]
 `,
     symsolve: `# Bureau standard routine: plain substitution down, then up
-for i = 1 to n
-  x[i] = (b[i] - dot(A[i, 1:i-1], x[1:i-1])) / A[i,i]
-for i = n downto 1
-  x[i] = (x[i] - dot(A[i+1:n, i], x[i+1:n])) / A[i,i]
+for i in range(n):
+    x[i] = (b[i] - dot(A[i, :i], x[:i])) / A[i, i]
+for i in range(n - 1, -1, -1):
+    x[i] = (x[i] - dot(A[i + 1:n, i], x[i + 1:n])) / A[i, i]
 `,
   },
   solutions: {
     intended: { sources: { symfactor: SRC.symfactor, symsolve: SRC.symsolve }, expect: 'pass' },
     'eliminates as before': {
       sources: {
-        symfactor: `for k = 1 to n-1\n  for i = k+1 to n\n    A[i,k] = A[i,k] / A[k,k]\n    for j = k+1 to n\n      A[i,j] = A[i,j] - A[i,k] * A[k,j]\n`,
+        symfactor: `for k in range(n - 1):\n    for i in range(k + 1, n):\n        A[i, k] = A[i, k] / A[k, k]\n        for j in range(k + 1, n):\n            A[i, j] = A[i, j] - A[i, k] * A[k, j]\n`,
         symsolve: `lowersolve(A, b, x)\n`,
       },
       expect: 'fail', failsOn: 'two by two',
     },
     'multipliers too soon': {
       sources: {
-        symfactor: `for k = 1 to n\n  A[k+1:n, k] = A[k+1:n, k] / A[k,k]\n  for j = k+1 to n\n    A[j:n, j] = A[j:n, j] - A[j,k] * A[j:n, k]\n`,
+        symfactor: `for k in range(n):\n    A[k + 1:n, k] = A[k + 1:n, k] / A[k, k]\n    for j in range(k + 1, n):\n        A[j:n, j] = A[j:n, j] - A[j, k] * A[j:n, k]\n`,
         symsolve: SRC.signsolve,
       },
       expect: 'fail', failsOn: 'two by two',
@@ -637,7 +641,7 @@ for i = n downto 1
       // no factor at all: sweep the equations in turn until they settle (converges for these tables)
       sources: {
         symfactor: '',
-        symsolve: `x = 0\nfor t = 1 to 40\n  for i = 1 to n\n    s = b[i] - dot(A[i, 1:i-1], x[1:i-1]) - dot(A[i+1:n, i], x[i+1:n])\n    x[i] = s / A[i,i]\n`,
+        symsolve: `x[:] = 0\nfor t in range(40):\n    for i in range(n):\n        s = b[i] - dot(A[i, :i], x[:i]) - dot(A[i + 1:n, i], x[i + 1:n])\n        x[i] = s / A[i, i]\n`,
       },
       expect: 'fail', failsOn: 'random, n = 12',
     },
@@ -654,15 +658,16 @@ symmetric matrix A (as sent, both halves; diagonal entries may be negative), wit
 <code>signfactor(A)</code> runs once, then <code>signsolve(A, b, x)</code> runs once for each b.`,
     budget: `At most ${HALF_CAP.toLocaleString('en-GB')} cycles per deck, for
 <code>signfactor</code> once and <code>signsolve</code> ${HALF_RHS} times.`,
-    given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 8), symmetric (A[i,j] = A[j,i]).
-Only the lower half is stored, as in HALF: an entry A[i,j] with j &gt; i does not exist. Each A[i,i]
-is nonzero and may be positive or negative, and |A[i,i]| is at least ${DOM} times the sum of the
-other |A[i,j]| in row i. Every number is zero or between 10<sup>&minus;4</sup> and 10<sup>4</sup> in
+    given: `<code>A</code>, <code>n</code> by <code>n</code>, where <code>n</code> (at most 8) is the
+number of equations, symmetric (A[i, j] = A[j, i]).
+Only the lower half is stored, as in HALF: an entry A[i, j] with j &gt; i does not exist. Each A[i, i]
+is nonzero and may be positive or negative, and |A[i, i]| is at least ${DOM} times the sum of the
+other |A[i, j]| in row i. Every number is zero or between 10<sup>&minus;4</sup> and 10<sup>4</sup> in
 size. <code>signfactor</code> may leave anything it likes in the lower half of A.
 <code>signsolve</code> may read A and <code>b</code> but not change them. <code>x</code> may hold old numbers when <code>signsolve</code> starts: write every entry.`,
     accept: `for every <code>b</code>: ${BALANCE}.`,
     acceptPlain: `For every <code>b</code>, put <code>x</code> into each equation: the two sides must
-agree to within ${TOL * 100} % of that equation's size, which is the sum of its |A[i,j]| times the
+agree to within ${TOL * 100} % of that equation's size, which is the sum of its |A[i, j]| times the
 largest |x[j]|, plus |b[i]|.`,
     note: `You may call <code>symfactor</code>, <code>symsolve</code>, <code>lowersolve</code> and
 <code>backsolve</code>. Once accepted, these routines are filed in the library as
@@ -684,11 +689,11 @@ square root split each pivot into two equal factors, one for L and one for Lᵀ,
 has no square root. So keep each pivot whole on the diagonal, and store the multipliers
 below it.</p>`,
     `<p>Eliminate as in HALF, using only the lower half. For each k, and each row j below it, the
-multiplier is A[j,k] / A[k,k]. Subtract the multiplier times A[j:n, k] from A[j:n, j] first, and
-only then replace A[j,k] by the multiplier, because the update needs the entry before it is
+multiplier is A[j, k] / A[k, k]. Subtract the multiplier times A[j:n, k] from A[j:n, j] first, and
+only then replace A[j, k] by the multiplier, because the update needs the entry before it is
 divided. Leave each pivot on the diagonal. This gives A = L&middot;D&middot;Lᵀ, where L has 1s on its
 diagonal and the multipliers below it, and D is the diagonal of pivots. To solve, go down through L,
-divide by the pivots, then come back up through Lᵀ. Because each |A[i,i]| is at least ${DOM} times
+divide by the pivots, then come back up through Lᵀ. Because each |A[i, i]| is at least ${DOM} times
 the rest of its row, no pivot comes close to zero, whatever its sign, even with rounding.</p>`,
   ],
   notes: {
@@ -724,25 +729,25 @@ square root of a negative number stops the machine.`,
   par: { cycles: 2684, size: 9, error: 0.014 },
   reference: {
     signfactor: `# Bureau standard routine: keeps no multipliers; divides by the pivot afresh for every entry
-for k = 1 to n
-  for j = k+1 to n
-    A[j:n, j] = A[j:n, j] - A[j,k] * (A[j:n, k] / A[k,k])
+for k in range(n):
+    for j in range(k + 1, n):
+        A[j:n, j] = A[j:n, j] - A[j, k] * (A[j:n, k] / A[k, k])
 `,
     signsolve: `# Bureau standard routine: no multipliers on file, so each is divided out afresh for every b
-for i = 1 to n
-  s = b[i]
-  for j = 1 to i-1
-    s = s - A[i,j] / A[j,j] * x[j]
-  x[i] = s
-for i = n downto 1
-  x[i] = (x[i] - dot(A[i+1:n, i], x[i+1:n])) / A[i,i]
+for i in range(n):
+    s = b[i]
+    for j in range(i):
+        s = s - A[i, j] / A[j, j] * x[j]
+    x[i] = s
+for i in range(n - 1, -1, -1):
+    x[i] = (x[i] - dot(A[i + 1:n, i], x[i + 1:n])) / A[i, i]
 `,
   },
   solutions: {
     intended: { sources: { signfactor: SRC.signfactor, signsolve: SRC.signsolve }, expect: 'pass' },
     naive: { sources: { signfactor: 'symfactor(A)\n', signsolve: 'symsolve(A, b, x)\n' }, expect: 'fail', failsOn: 'first diagonal negative' },
     'roots of the sizes': {
-      sources: { signfactor: SRC.symfactor.replace('sqrt(A[k,k])', 'sqrt(abs(A[k,k]))'), signsolve: SRC.symsolve },
+      sources: { signfactor: SRC.symfactor.replace('sqrt(A[k, k])', 'sqrt(abs(A[k, k]))'), signsolve: SRC.symsolve },
       expect: 'fail', failsOn: 'first diagonal negative',
     },
   },
@@ -759,9 +764,10 @@ export const inverse = {
 A&middot;x = e<sub>j</sub>, where e<sub>j</sub> has 1 in entry j and 0 elsewhere.`,
     budget: `At most ${PER_FIGURE} cycles per entry of X: ${PER_FIGURE}&middot;n&sup2; cycles per deck
 (19,200 for n = 40).`,
-    given: `<code>A</code>, the same kind of matrix as in BAND: <code>n</code> by <code>n</code>
-(n &le; 40), with A[i,j] = 0 whenever i and j differ by more than 1. Each A[i,i] is nonzero, and
-|A[i,i]| is at least ${DOM} times the sum of the other |A[i,j]| in row i. Every number is zero or
+    given: `<code>A</code>, the same kind of matrix as in BAND: <code>n</code> by <code>n</code>,
+where <code>n</code> (at most 40) is the number of equations, with A[i, j] = 0 whenever i and j
+differ by more than 1. Each A[i, i] is nonzero, and
+|A[i, i]| is at least ${DOM} times the sum of the other |A[i, j]| in row i. Every number is zero or
 between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size. You may write over <code>A</code>.
 <code>X</code>, <code>n</code> by <code>n</code>, may hold old numbers when your routine starts: write every entry. <code>p</code> (<code>n</code> integers), <code>e</code> and <code>w</code>
 (<code>n</code> numbers each) are scratch vectors for your own use.`,
@@ -781,27 +787,28 @@ alone. Column j of <code>X</code> is that answer, so <code>X</code> is the inver
     acceptedNote: `Filed in the library as <code>invert(A, X, p, e, w)</code>.`,
   }),
   hints: [
-    `<p>Run <em>two supports</em> (A = [[2, 1], [1, 2]]). If column 1 of X is right and column 2
-is wrong, look at A in memory after the first column is done: the first solve has written over
-it.</p>`,
+    `<p>Run <em>two supports</em> (A = [[2, 1], [1, 2]]). If the first column of X is right and the
+second is wrong, look at A in memory after the first column is done: the first solve has written
+over it.</p>`,
     `<p>Every column of X solves equations with the same A and a different right-hand side. So
 eliminate once, keep the multipliers in the entries that elimination sets to zero
-(A[i,i&minus;1]), and for each column repeat only the work on the right-hand side. This is what
+(A[i, i&minus;1]), and for each column repeat only the work on the right-hand side. This is what
 <code>factor</code> and <code>solve</code> did in STANDING ORDER. Calling them here goes over the
 limit on <em>random, n = 40</em>, because they work on A as a full matrix. Use BAND's short
 elimination instead.</p>`,
-    `<p>Go down the rows once: for i = 2 to n, store m = A[i,i&minus;1] / A[i&minus;1,i&minus;1] in
-A[i,i&minus;1] and subtract m&middot;A[i&minus;1,i] from A[i,i]. Then, for each column j: set e to
-e<sub>j</sub>; for i = j+1 to n, set e[i] = &minus;A[i,i&minus;1]&middot;e[i&minus;1] (above place j,
-e stays zero, so start at j+1). Then work back up into column j of X: X[n,j] = e[n] / A[n,n], and
-for i = n&minus;1 down to 1, X[i,j] = (e[i] &minus; A[i,i+1]&middot;X[i+1,j]) / A[i,i]. When it
+    `<p>Go down the rows once: for i = 1 to n&minus;1, store m = A[i, i&minus;1] / A[i&minus;1, i&minus;1] in
+A[i, i&minus;1] and subtract m&middot;A[i&minus;1, i] from A[i, i]. Then, for each column j: set e to
+e<sub>j</sub>; for i = j+1 to n&minus;1, set e[i] = &minus;A[i, i&minus;1]&middot;e[i&minus;1] (before
+entry j, e stays zero, so start at j+1). Then work back up into column j of X: X[n&minus;1, j] =
+e[n&minus;1] / A[n&minus;1, n&minus;1], and for i = n&minus;2 down to 0, X[i, j] = (e[i] &minus;
+A[i, i+1]&middot;X[i+1, j]) / A[i, i]. When it
 passes, look at X on <em>random, n = 40</em>: A had 118 nonzero entries, and its exact inverse has
 1,600, none of them zero.</p>`,
   ],
   notes: {
     tips: [
       {
-        id: 'bandsolve-overwrites', on: 'checked', failedDeck: 'two supports', source: 'bandsolve',
+        id: 'bandsolve-overwrites', on: 'checked', failedDeck: 'two supports', source: '(^|\\n)[ \\t]*bandsolve\\s*\\(',
         html: `<code>bandsolve</code> may write over A as it works. If you call it for each column,
 then after the first column A no longer holds the matrix you were given.`,
       },
@@ -842,35 +849,36 @@ then after the first column A no longer holds the matrix you were given.`,
   par: { cycles: 35020, size: 11, error: 0.015 },
   reference: {
     invert: `# Bureau standard routine: divides by the diagonal afresh in every term of the back substitution
-for i = 2 to n
-  A[i,i-1] = A[i,i-1] / A[i-1,i-1]
-  A[i,i] = A[i,i] - A[i,i-1] * A[i-1,i]
-for j = 1 to n
-  e = 0
-  e[j] = 1
-  for i = j+1 to n
-    e[i] = -A[i,i-1] * e[i-1]
-  X[n,j] = e[n] / A[n,n]
-  for i = n-1 downto 1
-    X[i,j] = e[i] / A[i,i] - A[i,i+1] / A[i,i] * X[i+1,j]
+for i in range(1, n):
+    A[i, i - 1] = A[i, i - 1] / A[i - 1, i - 1]
+    A[i, i] = A[i, i] - A[i, i - 1] * A[i - 1, i]
+for j in range(n):
+    e[:] = 0
+    e[j] = 1
+    for i in range(j + 1, n):
+        e[i] = -A[i, i - 1] * e[i - 1]
+    X[n - 1, j] = e[n - 1] / A[n - 1, n - 1]
+    for i in range(n - 2, -1, -1):
+        X[i, j] = e[i] / A[i, i] - A[i, i + 1] / A[i, i] * X[i + 1, j]
 `,
   },
   solutions: {
     intended: { sources: { invert: SRC.invert }, expect: 'pass' },
     naive: {
-      sources: { invert: `for j = 1 to n\n  e = 0\n  e[j] = 1\n  bandsolve(A, e, X[:, j])\n` },
+      sources: { invert: `for j in range(n):\n    e[:] = 0\n    e[j] = 1\n    bandsolve(A, e, X[:, j])\n` },
       expect: 'fail', failsOn: 'two supports',
     },
     'full table, factored once': {
-      sources: { invert: `factor(A, p)\nfor j = 1 to n\n  e = 0\n  e[j] = 1\n  solve(A, p, e, X[:, j], w)\n` },
+      sources: { invert: `factor(A, p)\nfor j in range(n):\n    e[:] = 0\n    e[j] = 1\n    solve(A, p, e, X[:, j], w)\n` },
       expect: 'fail', failsOn: 'random, n = 40',
     },
     'every column from the top': {
-      sources: { invert: SRC.invert.replace('for i = j+1 to n\n    e[i] = -A[i,i-1] * e[i-1]', 'for i = 2 to n\n    e[i] = e[i] - A[i,i-1] * e[i-1]') },
+      sources: { invert: SRC.invert.replace('for i in range(j + 1, n):\n        e[i] = -A[i, i - 1] * e[i - 1]', 'for i in range(1, n):\n        e[i] = e[i] - A[i, i - 1] * e[i - 1]') },
       expect: 'pass',
     },
     'only the band': {
-      sources: { invert: SRC.invert.replace('  for i = n-1 downto 1\n    X[i,j]', '  for i = n-1 downto max(1, j-1)\n    X[i,j]') },
+      // works back up only as far as row j - 1: the rows above it keep whatever X held
+      sources: { invert: SRC.invert.replace('    for i in range(n - 2, -1, -1):\n        X[i, j]', '    for i in range(n - 2, max(-1, j - 2), -1):\n        X[i, j]') },
       expect: 'fail', failsOn: 'old numbers in X',
     },
   },

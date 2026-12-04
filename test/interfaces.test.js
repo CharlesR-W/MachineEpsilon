@@ -2,9 +2,29 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { signature } from '../src/engine/index.js';
 import { card, cardToHtml, cardText, isCard } from '../src/jobs/card.js';
 import { jobs } from '../src/jobs/index.js';
 import { MANUAL_SECTION_IDS } from '../src/ui/manual-sections.js';
+import { IN, OUT, VEC, MAT, makeJob } from './helpers.js';
+
+test('signature lists arguments, dimensions, array effects and ordered scalar results', () => {
+  const job = makeJob({ dims: { n: 3 }, params: [
+    MAT('A', 'inout'), OUT('c'), VEC('b', 'in'), VEC('x', 'out'), IN('k', 'int'), OUT('s', 'int'),
+  ] });
+  assert.deepEqual(signature(job, 'main'), {
+    def: 'def main(A, b, x, k: int):',
+    note: 'n = len(b); changes A; writes x; returns c, s',
+    params: [
+      { name: 'A', kind: 'matrix', type: 'real', mode: 'inout' },
+      { name: 'b', kind: 'vector', type: 'real', mode: 'in' },
+      { name: 'x', kind: 'vector', type: 'real', mode: 'out' },
+      { name: 'k', kind: 'scalar', type: 'int', mode: 'in' },
+    ],
+    results: [{ name: 'c', type: 'real' }, { name: 's', type: 'int' }],
+    dims: [{ name: 'n', text: 'n = len(b)' }],
+  });
+});
 
 // The flattened markup the pre-rework card() produced; cardToHtml must match it exactly.
 function legacyCard({ from, body, given, ret, accept, note }) {

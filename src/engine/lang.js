@@ -706,7 +706,7 @@ export function analyze(body, env) {
     if (n === 'range') { E(`range(…) is used only in a for line: for i in range(n):`, node); return 's'; }
     if (env.callables.has(n)) { E(`'${n}' is a routine; call it on a line of its own`, node); return 's'; }
     if (res.some((r) => r.name === n)) {
-      E(`unknown name '${n}': ${n} is the name of this routine's result, but a result is not a variable. Compute it in a variable and hand it back with return, as in ${n} = 0 … return ${n}`, node);
+      E(`'${n}' has no value: nothing in this routine assigns to it. ${n} is the routine's result, so compute it in a variable, as in ${n} = 0, and hand it back with return ${n}`, node);
       return 's';
     }
     const hint = didYouMean(n);

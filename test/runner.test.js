@@ -39,16 +39,16 @@ const TRIANGLE = {
   limits: { cyclesPerTest: 1e4 },
 };
 
-const BACKSOLVE_GOOD = `for i = n downto 1
+const BACKSOLVE_GOOD = `for i in range(n - 1, -1, -1):
   s = b[i]
-  for j = i+1 to n
+  for j in range(i + 1, n):
     s = s - U[i,j] * x[j]
   x[i] = s / U[i,i]
 `;
 const BACKSOLVE_BAD = `# forgets the diagonal
-for i = n downto 1
+for i in range(n - 1, -1, -1):
   s = b[i]
-  for j = i+1 to n
+  for j in range(i + 1, n):
     s = s - U[i,j] * x[j]
   x[i] = s
 `;
@@ -82,28 +82,28 @@ const ELIMINATE = {
   limits: { cyclesPerTest: 2e4 },
 };
 
-const GAUSS_PIVOT = `for k = 1 to n-1
+const GAUSS_PIVOT = `for k in range(n - 1):
   # largest pivot in column k
   p = k
-  for i = k+1 to n
-    if abs(A[i,k]) > abs(A[p,k])
+  for i in range(k + 1, n):
+    if abs(A[i,k]) > abs(A[p,k]):
       p = i
-  if p != k
-    for j = k to n
-      swap A[k,j], A[p,j]
-    swap b[k], b[p]
-  for i = k+1 to n
+  if p != k:
+    for j in range(k, n):
+      A[k,j], A[p,j] = A[p,j], A[k,j]
+    b[k], b[p] = b[p], b[k]
+  for i in range(k + 1, n):
     m = A[i,k] / A[k,k]
-    for j = k+1 to n
+    for j in range(k + 1, n):
       A[i,j] = A[i,j] - m * A[k,j]
     A[i,k] = 0
     b[i] = b[i] - m * b[k]
 backsolve(A, b, x)
 `;
-const GAUSS_NAIVE = `for k = 1 to n-1
-  for i = k+1 to n
+const GAUSS_NAIVE = `for k in range(n - 1):
+  for i in range(k + 1, n):
     m = A[i,k] / A[k,k]
-    for j = k to n
+    for j in range(k, n):
       A[i,j] = A[i,j] - m * A[k,j]
     b[i] = b[i] - m * b[k]
 backsolve(A, b, x)
@@ -161,7 +161,7 @@ test('example job ELIMINATE calls the player\'s backsolve from the library', () 
   assert.equal(s2.errors[0].message, "library routine 'backsolve' is not available: solve 1.1 TRIANGLE first");
   assert.equal(s2.errors[0].routine, 'gauss');
   assert.ok(s2.errors[0].line > 1, 'reported at the call');
-  const s3 = new JobSession(ELIMINATE, { gauss: 'x[1] = 0' }, { library: {} });
+  const s3 = new JobSession(ELIMINATE, { gauss: 'x[0] = 0' }, { library: {} });
   assert.deepEqual(s3.errors, []);
   assert.deepEqual(s3.missing, ['backsolve']);
   const r3 = s3.startDeck(0); r3.run();
@@ -226,30 +226,30 @@ test('custom driver, int arrays, scalars and the driver result reach check', () 
       return { quantity: worst, tolerance: 1e-3 };
     },
   };
-  const factor = `for k = 1 to n
+  const factor = `for k in range(n):
   p[k] = k
-for k = 1 to n-1
-  for i = k+1 to n
+for k in range(n - 1):
+  for i in range(k + 1, n):
     A[i,k] = A[i,k] / A[k,k]
-    for j = k+1 to n
+    for j in range(k + 1, n):
       A[i,j] = A[i,j] - A[i,k] * A[k,j]`;
-  const solve = `for i = 2 to n
-  for j = 1 to i-1
+  const solve = `for i in range(1, n):
+  for j in range(i):
     b[i] = b[i] - A[i,j] * b[j]
-for i = n downto 1
+for i in range(n - 1, -1, -1):
   s = b[i]
-  for j = i+1 to n
+  for j in range(i + 1, n):
     s = s - A[i,j] * x[j]
   x[i] = s / A[i,i]`;
   const res = runJob(STANDING, { factor, solve });
   assert.equal(res.passed, true, res.failures.join('\n'));
   assert.equal(res.size, 3 + 4 + 8 - 0);
   // a solve that eliminates again in place destroys the factorisation: wrong on later right-hand sides
-  const factorNothing = `for k = 1 to n\n  p[k] = k`;
-  const res2 = runJob(STANDING, { factor: factorNothing, solve: `for k = 1 to n-1\n  for i = k+1 to n\n    m = A[i,k] / A[k,k]\n    b[i] -= m * b[k]\nx[n] = b[n] / A[n,n]` });
+  const factorNothing = `for k in range(n):\n  p[k] = k`;
+  const res2 = runJob(STANDING, { factor: factorNothing, solve: `for k in range(n - 1):\n  for i in range(k + 1, n):\n    m = A[i,k] / A[k,k]\n    b[i] -= m * b[k]\nx[n - 1] = b[n - 1] / A[n - 1,n - 1]` });
   assert.equal(res2.passed, false);
   // a driver-level binding error is a fault, not a crash
-  const res3 = runJob({ ...STANDING, *driver(ctx) { yield* ctx.call('solve', { x: ctx.view('A', 1, [1, 3]), b: ctx.view('A', null, 2) }); } }, { factor, solve: 'x[1] = 1.0' });
+  const res3 = runJob({ ...STANDING, *driver(ctx) { yield* ctx.call('solve', { x: ctx.view('A', 0, [0, 3]), b: ctx.view('A', null, 1) }); } }, { factor, solve: 'x[0] = 1.0' });
   assert.equal(res3.decks[0].fault.kind, 'shape');
   assert.match(res3.decks[0].fault.message, /n is 4 from 'A' but 3 from 'x'/);
 });
@@ -265,7 +265,7 @@ test('check exceptions, non-numeric verdicts and budget limits', () => {
   assert.equal(r3.passed, false);
   assert.ok(r3.failures.some((f) => /TIME/.test(f)));
   assert.ok(r3.failures.some((f) => /SIZE 5 is over the limit of 3/.test(f)));
-  const r4 = runJob(base, { backsolve: 'x[1] = U[1, 1] +' });
+  const r4 = runJob(base, { backsolve: 'x[0] = U[0, 0] +' });
   assert.equal(r4.passed, false);
   assert.equal(r4.errors[0].routine, 'backsolve');
   assert.equal(r4.errors[0].line, 1);
@@ -287,9 +287,51 @@ test('time-sliced verify gives the same result as runJob, and checkNow works whi
   const mem = run.memory();
   const A = mem.arrays.find((a) => a.name === 'A');
   assert.equal(A.shape.length, 2);
-  assert.equal(typeof A.text(1, 1), 'string');
+  assert.equal(typeof A.text(0, 0), 'string');
   assert.equal(A.values().length, A.rows * A.cols);
-  assert.ok(Number.isFinite(A.drift(1, 1, 3)));
+  assert.ok(Number.isFinite(A.drift(0, 0, 3)));
+});
+
+test('previews and checkLive follow the final return variable into its bound memory scalar', () => {
+  const job = {
+    id: 'preview', precision: 3, features: ['acc'],
+    memory: [{ name: 'answer', kind: 'scalar' }],
+    routines: [{ name: 'compute', params: [{ name: 's', kind: 'scalar', mode: 'out' }] }],
+    tests: () => [{ inputs: { answer: 40 } }],
+    *driver(ctx) {
+      yield* ctx.call('compute', { s: 'answer' });
+      yield* ctx.call('compute', { s: 'answer' });
+    },
+    check(t, mem) { return { quantity: Math.abs(5 - mem.answer), tolerance: 0 }; },
+  };
+  const start = (source) => new JobSession(job, { compute: source }).startDeck(0);
+  const run = start('s = 99\nt = 2\nt += 3\nreturn t');
+  run.step(); // s is assigned, but the routine returns t
+  assert.deepEqual(run.previews(), { answer: undefined });
+  assert.deepEqual(run.checkLive(), { waiting: ['answer'] });
+  run.step();
+  assert.equal(run.status, 'paused');
+  assert.deepEqual(run.previews(), { answer: 2 });
+  assert.equal(run.checkLive().quantity, 3);
+  assert.equal(run.checkNow().quantity, 35);
+  run.step(); // the first call returned 5 and the second call has just started
+  assert.equal(run.status, 'paused');
+  assert.equal(run.checkNow().ok, true);
+  assert.deepEqual(run.previews(), { answer: undefined });
+  assert.deepEqual(run.checkLive(), { waiting: ['answer'] });
+  run.run();
+  assert.deepEqual(run.previews(), {});
+  assert.equal(run.checkLive().ok, true);
+
+  for (const source of ['s = 2\nreturn s + 3', 'acc = 2\nacc += 3\nreturn acc']) {
+    const waiting = start(source);
+    waiting.step();
+    assert.equal(waiting.status, 'paused');
+    assert.deepEqual(waiting.previews(), { answer: undefined }, source);
+    assert.deepEqual(waiting.checkLive(), { waiting: ['answer'] }, source);
+    waiting.run();
+    assert.equal(waiting.checkLive().ok, true);
+  }
 });
 
 test('ref helpers: solve, inverse, cond, symmetric eigen-solver, rng determinism', () => {
@@ -352,11 +394,11 @@ test('regression: ctx.view rejects out-of-range selections instead of aliasing n
     routines: [{ name: 'main', params: [{ name: 'x', kind: 'vector', shape: ['m'], mode: 'inout' }] }],
     tests: () => [{ dims: { n: 2 } }], check: () => true,
   };
-  const bad = [['A', 3, null], ['A', null, [2, 3]], ['A', 0, null], ['v', [1, 3]], ['v', 1, 1]];
+  const bad = [['A', 2, null], ['A', null, [1, 3]], ['A', -1, null], ['v', [0, 3]], ['v', 0, 0]];
   for (const [name, rows, cols] of bad) {
-    assert.throws(() => runJob({ ...job, *driver(ctx) { yield* ctx.call('main', { x: ctx.view(name, rows, cols ?? null) }); } }, { main: 'x[1] = 5.0' }), /view:/);
+    assert.throws(() => runJob({ ...job, *driver(ctx) { yield* ctx.call('main', { x: ctx.view(name, rows, cols ?? null) }); } }, { main: 'x[0] = 5.0' }), /view:/);
   }
-  const good = runJob({ ...job, *driver(ctx) { yield* ctx.call('main', { x: ctx.view('A', null, 2) }); return ctx.read('A'); }, check: (t, mem) => mem.A[0][1] === 5 }, { main: 'x[1] = 5.0' });
+  const good = runJob({ ...job, *driver(ctx) { yield* ctx.call('main', { x: ctx.view('A', null, 1) }); return ctx.read('A'); }, check: (t, mem) => mem.A[0][1] === 5 }, { main: 'x[0] = 5.0' });
   assert.equal(good.passed, true);
 });
 
@@ -384,7 +426,7 @@ test('UI: job.exports and job.reference are accepted and resolved', async () => 
   assert.deepEqual(validateJob(withRef), []);
   assert.deepEqual(jobReference(withRef), { backsolve: BACKSOLVE_BAD });
   assert.equal(libraryEntries(withRef).backsolve.source, BACKSOLVE_BAD);
-  assert.equal(libraryEntries(withRef, { backsolve: 'x[1] = 0' }).backsolve.source, 'x[1] = 0');
+  assert.equal(libraryEntries(withRef, { backsolve: 'x[0] = 0' }).backsolve.source, 'x[0] = 0');
   assert.match(validateJob({ ...job, exports: ['nope'] })[0], /not one of the job's routines/);
   assert.match(validateJob({ ...job, reference: { backsolve: 3 } })[0], /job.reference/);
   // a requisitioned TRIANGLE: the reference stands in for the library routine
@@ -395,25 +437,25 @@ test('UI: job.exports and job.reference are accepted and resolved', async () => 
 test('drivers read ctx.cycles / ctx.steps and can fail a deck with ctx.fail', () => {
   const job = {
     id: 'drv', precision: 3, memory: [{ name: 'y', kind: 'scalar', type: 'real' }],
-    routines: [{ name: 'factor', params: [{ name: 'y', kind: 'scalar', mode: 'out' }] }, { name: 'solve', params: [{ name: 'y', kind: 'scalar', mode: 'inout' }] }],
+    routines: [{ name: 'factor', params: [{ name: 'y', kind: 'scalar', mode: 'out' }] }, { name: 'solve', params: [{ name: 'y', kind: 'scalar', mode: 'in' }, { name: 'result', kind: 'scalar', mode: 'out' }] }],
     tests: () => [{ budget: 3 }],
     *driver(ctx, test) {
       const seen = [[ctx.cycles, ctx.steps]];
       yield* ctx.call('factor');
       const c0 = ctx.cycles;
       seen.push([c0, ctx.steps]);
-      yield* ctx.call('solve');
+      yield* ctx.call('solve', { result: 'y' });
       seen.push([ctx.cycles, ctx.steps]);
       if (ctx.cycles - c0 > test.budget) ctx.fail(`solve took ${ctx.cycles - c0} cycles after the factorisation (limit ${test.budget})`);
       return seen;
     },
     check: (t, mem, info) => ({ ok: true, message: JSON.stringify(info.result) }),
   };
-  const factor = 'y = 1.0 * 2.0';
-  const ok = runJob(job, { factor, solve: 'y = y * 2.0\ny = y + 1.0' });
+  const factor = 'y = 1.0 * 2.0\nreturn y';
+  const ok = runJob(job, { factor, solve: 'y = y * 2.0\ny = y + 1.0\nreturn y' });
   assert.equal(ok.decks[0].ok, true);
   assert.deepEqual(JSON.parse(ok.decks[0].message), [[0, 0], [1, 2], [3, 5]]);
-  const slow = runJob(job, { factor, solve: 'y = y * 2.0\ny = y + 1.0\ny = y - 1.0\ny = y * 1.0' });
+  const slow = runJob(job, { factor, solve: 'y = y * 2.0\ny = y + 1.0\ny = y - 1.0\ny = y * 1.0\nreturn y' });
   const d = slow.decks[0];
   assert.equal(d.ok, false);
   assert.equal(d.fault, null);
@@ -423,7 +465,7 @@ test('drivers read ctx.cycles / ctx.steps and can fail a deck with ctx.fail', ()
   assert.equal(slow.passed, false);
   assert.match(slow.failures[0], /solve took 4 cycles/);
   // stepping: the run finishes as 'done' with the failure in its result and checkNow
-  const s = new JobSession(job, { factor, solve: 'y = y * 2.0\ny = y + 1.0\ny = y - 1.0\ny = y * 1.0' });
+  const s = new JobSession(job, { factor, solve: 'y = y * 2.0\ny = y + 1.0\ny = y - 1.0\ny = y * 1.0\nreturn y' });
   const run = s.startDeck(0);
   run.run();
   assert.equal(run.status, 'done');

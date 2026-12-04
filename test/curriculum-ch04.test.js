@@ -52,11 +52,11 @@ test('chapter 4: every deck lies in the family its card states', () => {
     assert.ok(miss <= 0.01 * big, `curve '${d.name}': the best curve misses a reading by ${miss / big} of the largest`);
   }
   for (const d of decksOf('mirror')) assert.ok(d.dims.n >= 2 && d.dims.n <= 10 && d.inputs.x.some((v) => v !== 0), `mirror '${d.name}'`);
-  for (const d of decksOf('turn')) assert.ok(d.inputs.k >= 1 && d.inputs.k <= d.dims.n && d.dims.n <= 12, `turn '${d.name}'`);
+  for (const d of decksOf('turn')) assert.ok(d.inputs.k >= 0 && d.inputs.k < d.dims.n && d.dims.n <= 12, `turn '${d.name}'`);
   for (const d of decksOf('staircase')) {
     const H = d.inputs.H, n = d.dims.n;
     assert.ok(n >= 2 && n <= 12, `staircase '${d.name}' size`);
-    H.forEach((row, i) => row.forEach((v, j) => assert.ok(i <= j + 1 || v === 0, `staircase '${d.name}': H[${i + 1},${j + 1}] below the staircase`)));
+    H.forEach((row, i) => row.forEach((v, j) => assert.ok(i <= j + 1 || v === 0, `staircase '${d.name}': H[${i}, ${j}] below the staircase`)));
   }
 });
 
@@ -81,7 +81,7 @@ test('chapter 4: library routines are handed only what their cards promise', () 
   }
   // STAIRCASE -> turn: TURN's card
   for (const { args } of calls('staircase', 'turn')) {
-    assert.ok(args.x.length <= 12 && args.k >= 1 && args.k <= args.x.length, 'turn shape');
+    assert.ok(args.x.length <= 12 && args.k >= 0 && args.k < args.x.length, 'turn shape');
     assert.ok([...args.x, ...args.y].every(inRange(1e-200, 1e200)), 'turn figures');
   }
 });
@@ -95,9 +95,9 @@ test('chapter 4: the reference library composes down the chapter', () => {
   assert.ok(used('survey').includes('gsolve'));
 });
 
-test('chapter 4: a mirror whose v[1] is zero or vanishingly small is refused, because MIRRORS cannot file it', () => {
+test('chapter 4: a mirror whose v[0] is zero or vanishingly small is refused, because MIRRORS cannot file it', () => {
   // True mirrors across (or nearly across) the second axis pass everything else MIRROR checks, but
-  // MIRRORS divides by v[1] and keeps β·v[1]²; MIRROR's card therefore requires |v[1]| ≥ 1e-100·|v|.
+  // MIRRORS divides by v[0] and keeps β·v[0]²; MIRROR's card therefore requires |v[0]| ≥ 1e-100·|v|.
   // Keep both halves of each case together.
   for (const label of ['turned across the second axis', 'turned nearly across the second axis']) {
     const sol = jobById.mirror.solutions[label];

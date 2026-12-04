@@ -20,8 +20,8 @@ const JOB = {
     return { quantity: Math.abs(mem.s - want), tolerance: 0.05, label: 'error' };
   },
 };
-const GOOD = { total: 's = 0\nfor i = 1 to n\n  s = s + v[i]\n' };
-const FOUR_ONLY = { total: 's = v[1] + v[2] + v[3] + v[4]\n' };
+const GOOD = { total: 's = 0\nfor i in range(n):\n  s = s + v[i]\nreturn s\n' };
+const FOUR_ONLY = { total: 's = v[0] + v[1] + v[2] + v[3]\nreturn s\n' };
 
 test('verify with an order runs every deck and reports them by index', () => {
   const s = new JobSession(JOB, GOOD);
@@ -71,7 +71,7 @@ test('endFrame keeps the routine\'s variables after it returns, traced or not', 
   }
 });
 
-test('checkLive sees an out scalar the routine has assigned but not yet returned', () => {
+test('checkLive sees the running sum before the routine returns it', () => {
   const s = new JobSession(JOB, GOOD);
   const run = s.startDeck(0);
   assert.deepEqual(run.checkLive(), { waiting: ['s'] });

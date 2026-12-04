@@ -11,7 +11,7 @@ export const chapter = {
   intro: `<p>This chapter's client sends photographs by wire as matrices of shades, one number
 for each spot, and pays for every number sent. An m &times; n picture costs m&middot;n numbers.</p>
 <p>A <b>layer</b> is a matrix of the form &sigma;&middot;u&middot;v<sup>T</sup>, whose entries are
-A[i,j] = &sigma;&middot;u[i]&middot;v[j] for a number &sigma;, a vector u of m entries and a vector v
+A[i, j] = &sigma;&middot;u[i]&middot;v[j] for a number &sigma;, a vector u of m entries and a vector v
 of n entries. It costs only m + n + 1 numbers to send. A nonzero matrix that is a single layer has
 <b>rank</b> one; a sum of k layers has rank at most k. The jobs in this chapter find the layer
 closest to a picture, and then the closest sum of k layers.</p>
@@ -131,39 +131,40 @@ function uniqueName(decks, name) {
 
 export const SRC = {
   rankone: `big = 0
-q = 1
-for j = 1 to n
-  t = dot(A[:, j], A[:, j])
-  if t > big
-    big = t
-    q = j
-u = A[:, q] / sqrt(big)
+q = 0
+for j in range(n):
+    t = dot(A[:, j], A[:, j])
+    if t > big:
+        big = t
+        q = j
+u[:] = A[:, q] / sqrt(big)
 sigma = 0
-for round = 1 to 1000
-  d = 0
-  for j = 1 to n
-    t = dot(A[:, j], u)
-    d = d + (t - sigma * v[j]) * (t - sigma * v[j])
-    v[j] = t
-  sigma = sqrt(dot(v, v))
-  v = v / sigma
-  for i = 1 to m
-    u[i] = dot(A[i, :], v)
-  sigma = sqrt(dot(u, u))
-  u = u / sigma
-  if d <= 1e-10 * sigma * sigma
-    return
+for it in range(1000):
+    d = 0
+    for j in range(n):
+        t = dot(A[:, j], u)
+        d += (t - sigma * v[j]) * (t - sigma * v[j])
+        v[j] = t
+    sigma = sqrt(dot(v, v))
+    v /= sigma
+    for i in range(m):
+        u[i] = dot(A[i, :], v)
+    sigma = sqrt(dot(u, u))
+    u /= sigma
+    if d <= 1e-10 * sigma * sigma:
+        return sigma
+return sigma
 `,
-  rankk: `for j = 1 to k
-  rankone(A, U[:, j], V[:, j], s)
-  for i = 1 to j-1
-    U[:, j] = U[:, j] - dot(U[:, i], U[:, j]) * U[:, i]
-    V[:, j] = V[:, j] - dot(V[:, i], V[:, j]) * V[:, i]
-  U[:, j] = U[:, j] / sqrt(dot(U[:, j], U[:, j]))
-  V[:, j] = V[:, j] / sqrt(dot(V[:, j], V[:, j]))
-  S[j] = s
-  for i = 1 to m
-    A[i, :] = A[i, :] - (s * U[i, j]) * V[:, j]
+  rankk: `for j in range(k):
+    s = rankone(A, U[:, j], V[:, j])
+    for i in range(j):
+        U[:, j] -= dot(U[:, i], U[:, j]) * U[:, i]
+        V[:, j] -= dot(V[:, i], V[:, j]) * V[:, i]
+    U[:, j] /= sqrt(dot(U[:, j], U[:, j]))
+    V[:, j] /= sqrt(dot(V[:, j], V[:, j]))
+    S[j] = s
+    for i in range(m):
+        A[i, :] -= (s * U[i, j]) * V[:, j]
 `,
 };
 
@@ -174,7 +175,7 @@ const ONE_GAP = 0.95;
 
 function rankOneCheck(test, mem, info) {
   const A = info.loaded.A, { u, v, sigma } = mem;
-  if (sigma === undefined) return { ok: false, message: 'sigma has no value: set it before the routine ends' };
+  if (sigma === undefined) return { ok: false, message: 'rankone did not return sigma: end it with return sigma' };
   const [ex] = layerExcess(A, [{ s: sigma, u, v }]);
   return worstOf([
     [Math.abs(ref.norm2(u) - 1), ONE_TOL, 'the miss of the length of u from 1'],
@@ -184,15 +185,15 @@ function rankOneCheck(test, mem, info) {
 }
 
 /** The control for a fixed number of rounds. */
-const FIXED_ROUNDS = (n) => SRC.rankone.replace('for round = 1 to 1000', `for round = 1 to ${n}`).replace('  if d <= 1e-10 * sigma * sigma\n    return\n', '');
+const FIXED_ROUNDS = (n) => SRC.rankone.replace('for it in range(1000):', `for it in range(${n}):`).replace('    if d <= 1e-10 * sigma * sigma:\n        return sigma\n', '');
 
 export const rankOne = {
   id: 'rank-one', chapter: 7, order: 1, title: 'RANK ONE',
   brief: card({
-    ret: `Find <code>u</code> (m entries), <code>v</code> (n entries) and <code>sigma</code> such that the
-layer &sigma;&middot;u&middot;v<sup>T</sup> is as close to A as any layer can be, with u and v of
-length 1.`,
-    given: `<code>A</code>, an m &times; n matrix (2 &le; m, n &le; 16), with no entry larger than
+    ret: `Find <code>u</code> (m entries) and <code>v</code> (n entries), and return <code>sigma</code>,
+such that the layer &sigma;&middot;u&middot;v<sup>T</sup> is as close to A as any layer can be, with u
+and v of length 1.`,
+    given: `<code>A</code>, an m &times; n matrix (m rows, n columns, 2 &le; m, n &le; 16), with no entry larger than
 10<sup>5</sup> in size, and the largest at least 10<sup>&minus;20</sup>. A has one clearly
 strongest layer: the best layer whose u and v are at right angles to those of the strongest layer has a
 &sigma; at most ${ONE_GAP} times as large. The strongest layer runs through the whole matrix: in
@@ -206,11 +207,11 @@ the Bureau to 16 digits for the A loaded, and |M| is the square root of the sum 
     acceptPlain: `<code>u</code> and <code>v</code> must have length 1 to within ${ONE_TOL}, and the square of your layer's
 distance from A, |A &minus; &sigma;&middot;u&middot;v<sup>T</sup>|<sup>2</sup>, may exceed the square of
 the best layer's distance by at most (${ONE_TOL} &times; |A|)<sup>2</sup>.`,
-    note: `Filed in the library as <code>rankone(A, u, v, sigma)</code>.`,
+    note: `Filed in the library as <code>rankone(A, u, v)</code>, called as <code>sigma = rankone(A, u, v)</code>.`,
     from: 'Press Telegraph Company, wirephoto room',
     body: `<p>We send pictures by wire as matrices of shades. An m &times; n picture costs m&middot;n
 numbers of line time, but a picture of the special form</p>
-<p class="formula">A[i,j] &asymp; &sigma;&middot;u[i]&middot;v[j]</p>
+<p class="formula">A[i, j] &asymp; &sigma;&middot;u[i]&middot;v[j]</p>
 <p>costs only m + n + 1. For each picture we want the layer that comes closest to it. u and v have
 length 1, so that &sigma; carries the strength.</p>`,
   }),
@@ -218,7 +219,7 @@ length 1, so that &sigma; carries the strength.</p>`,
     `<p>On the deck <em>exactly one layer</em> (a 3 &times; 4 matrix whose rows are 1, 2 and 3 times
 the row 2, 1, 0, &minus;1) you can read the answer off: v is that row scaled to length 1, u is (1, 2,
 3) scaled to length 1, and &sigma; = |A|. For a general A, suppose you already had a good v. Each row
-i of A is to be matched by &sigma;&middot;u[i] times v, and the best multiple of v is (A[i,:]&middot;v)
+i of A is to be matched by &sigma;&middot;u[i] times v, and the best multiple of v is (A[i, :]&middot;v)
 times v. So &sigma;&middot;u = A&middot;v. In the same way, given u, the best v points along
 A<sup>T</sup>&middot;u.</p>`,
     `<p>So improve them in turn: v from u, then u from v, and again, each time setting &sigma; to the new
@@ -270,64 +271,65 @@ round.` },
   reference: {
     rankone: `# Bureau standard routine: never trusts the stop before round 25, and checks |u| every round
 big = 0
-q = 1
-for j = 1 to n
-  t = dot(A[:, j], A[:, j])
-  if t > big
-    big = t
-    q = j
-u = A[:, q] / sqrt(big)
+q = 0
+for j in range(n):
+    t = dot(A[:, j], A[:, j])
+    if t > big:
+        big = t
+        q = j
+u[:] = A[:, q] / sqrt(big)
 sigma = 0
-for round = 1 to 1000
-  d = 0
-  for j = 1 to n
-    t = dot(A[:, j], u)
-    d = d + (t - sigma * v[j]) * (t - sigma * v[j])
-    v[j] = t
-  sigma = sqrt(dot(v, v))
-  v = v / sigma
-  for i = 1 to m
-    u[i] = dot(A[i, :], v)
-  sigma = sqrt(dot(u, u))
-  u = u / sigma
-  t = sqrt(dot(u, u))
-  if abs(t - 1) > 0.0000005
-    u = u / t
-  if round >= 25 and d <= 1e-10 * sigma * sigma
-    return
+for it in range(1, 1001):
+    d = 0
+    for j in range(n):
+        t = dot(A[:, j], u)
+        d += (t - sigma * v[j]) * (t - sigma * v[j])
+        v[j] = t
+    sigma = sqrt(dot(v, v))
+    v /= sigma
+    for i in range(m):
+        u[i] = dot(A[i, :], v)
+    sigma = sqrt(dot(u, u))
+    u /= sigma
+    t = sqrt(dot(u, u))
+    if abs(t - 1) > 0.0000005:
+        u /= t
+    if it >= 25 and d <= 1e-10 * sigma * sigma:
+        return sigma
+return sigma
 `,
   },
   solutions: {
     intended: { sources: { rankone: SRC.rankone }, expect: 'pass' },
     naive: {
-      // an even start: every v[j] the same
-      sources: { rankone: SRC.rankone.replace(/^big = 0\nq = 1\nfor j = 1 to n\n  t = dot\(A\[:, j\], A\[:, j\]\)\n  if t > big\n    big = t\n    q = j\nu = A\[:, q\] \/ sqrt\(big\)\n/, 'u = 1\n') },
+      // an even start: every u[i] the same
+      sources: { rankone: SRC.rankone.replace(/^big = 0\nq = 0\nfor j in range\(n\):\n {4}t = dot\(A\[:, j\], A\[:, j\]\)\n {4}if t > big:\n {8}big = t\n {8}q = j\nu\[:\] = A\[:, q\] \/ sqrt\(big\)\n/, 'u[:] = 1\n') },
       expect: 'fail', failsOn: 'checkerboard',
     },
     'from the largest row': {
       sources: { rankone: `big = 0
-q = 1
-for i = 1 to m
-  t = dot(A[i, :], A[i, :])
-  if t > big
-    big = t
-    q = i
-v = A[q, :] / sqrt(big)
-for i = 1 to m
-  u[i] = dot(A[i, :], v)
-u = u / sqrt(dot(u, u))
+q = 0
+for i in range(m):
+    t = dot(A[i, :], A[i, :])
+    if t > big:
+        big = t
+        q = i
+v[:] = A[q, :] / sqrt(big)
+for i in range(m):
+    u[i] = dot(A[i, :], v)
+u /= sqrt(dot(u, u))
 ` + SRC.rankone.slice(SRC.rankone.indexOf('sigma = 0')) },
       expect: 'pass',
     },
     'a looser stop': { sources: { rankone: SRC.rankone.replace('1e-10 * sigma', '1e-9 * sigma') }, expect: 'pass' },
     'twenty rounds': { sources: { rankone: FIXED_ROUNDS(20) }, expect: 'fail', failsOn: 'two nearly equal layers' },
     'until sigma settles': {
-      sources: { rankone: SRC.rankone.replace('sigma = 0\nfor round', 'sigma = 0\nlast = -1\nfor round')
-        .replace('  if d <= 1e-10 * sigma * sigma\n    return\n', '  if sigma == last\n    return\n  last = sigma\n') },
+      sources: { rankone: SRC.rankone.replace('sigma = 0\nfor it', 'sigma = 0\nlast = -1\nfor it')
+        .replace('    if d <= 1e-10 * sigma * sigma:\n        return sigma\n', '    if sigma == last:\n        return sigma\n    last = sigma\n') },
       expect: 'fail', failsOn: 'two nearly equal layers',
     },
     'never rescaled': {
-      sources: { rankone: `u = A[:, 1]\nfor round = 1 to 60\n  for j = 1 to n\n    v[j] = dot(A[:, j], u)\n  for i = 1 to m\n    u[i] = dot(A[i, :], v)\nsigma = sqrt(dot(u, u)) / sqrt(dot(v, v))\nu = u / sqrt(dot(u, u))\nv = v / sqrt(dot(v, v))\n` },
+      sources: { rankone: `u[:] = A[:, 0]\nfor it in range(60):\n    for j in range(n):\n        v[j] = dot(A[:, j], u)\n    for i in range(m):\n        u[i] = dot(A[i, :], v)\nsigma = sqrt(dot(u, u)) / sqrt(dot(v, v))\nu /= sqrt(dot(u, u))\nv /= sqrt(dot(v, v))\nreturn sigma\n` },
       expect: 'fail', failsOn: 'large entries, 16 × 16',
     },
   },
@@ -355,11 +357,12 @@ export const rankK = {
   id: 'rank-k', chapter: 7, order: 2, title: 'RANK K',
   brief: card({
     ret: `Find <code>U</code> (m &times; k), <code>S</code> (k entries) and <code>V</code> (n &times; k)
-such that, for every j &le; k, the first j layers S[1]&middot;U[:,1]&middot;V[:,1]<sup>T</sup> +
-&hellip; + S[j]&middot;U[:,j]&middot;V[:,j]<sup>T</sup> are as close to A as any j layers can be.`,
-    given: `<code>A</code>, an m &times; n matrix (2 &le; m, n &le; 16), with entries zero or between
-10<sup>&minus;3</sup> and 10<sup>3</sup> in size, not all zero; you may overwrite it. <code>k</code>
-&le; 5, k &lt; m and k &lt; n. The layers are well separated: for j &le; k, the best (j + 1)-th
+such that, for every j &le; k, the first j layers S[0]&middot;U[:, 0]&middot;V[:, 0]<sup>T</sup> +
+&hellip; + S[j &minus; 1]&middot;U[:, j &minus; 1]&middot;V[:, j &minus; 1]<sup>T</sup> are as close to
+A as any j layers can be.`,
+    given: `<code>A</code>, an m &times; n matrix (m rows, n columns, 2 &le; m, n &le; 16), with entries
+zero or between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size, not all zero; you may overwrite it.
+<code>k</code> is the number of layers wanted: k &le; 5, k &lt; m and k &lt; n. The layers are well separated: for j &le; k, the best (j + 1)-th
 layer has a &sigma; at most ${K_GAP} times that of the j-th, and the k-th has a &sigma; at least
 ${K_RANGE} times that of the first. Each layer runs through what is left of the matrix: for j &le; k, once the best j &minus; 1
 layers are subtracted, in every row and column of the remainder that is at least ${K_LONG} times as long
@@ -376,11 +379,11 @@ product of two different columns, and the square root of the sum of their square
 ${K_ORTH}. The same holds for V. After every layer j, the square of the distance from A to the first
 j layers may exceed the square of the best j-layer distance by at most (${K_TOL} &times;
 |A|)<sup>2</sup>.`,
-    note: `Library: <code>rankone</code>. Filed as <code>rankk(A, U, S, V)</code>.`,
+    note: `Library: <code>rankone</code>, called as <code>sigma = rankone(A, u, v)</code>. Filed as <code>rankk(A, U, S, V)</code>.`,
     from: 'Press Telegraph Company, wirephoto room',
     body: `<p>One layer is too coarse for most pictures. We now send a picture as k layers, one after
 another down the line:</p>
-<p class="formula">A &asymp; S[1]&middot;U[:,1]V[:,1]<sup>T</sup> + &hellip; + S[k]&middot;U[:,k]V[:,k]<sup>T</sup>.</p>
+<p class="formula">A &asymp; S[0]&middot;U[:, 0]V[:, 0]<sup>T</sup> + &hellip; + S[k &minus; 1]&middot;U[:, k &minus; 1]V[:, k &minus; 1]<sup>T</sup>.</p>
 <p>The receiving office may stop the machine after any layer, and must then hold the best picture
 possible with that many layers. Its equipment needs the columns of U to have length 1 and be at right
 angles to one another, and the same for V.</p>`,
@@ -393,19 +396,19 @@ layer is sent, what is left to send is A minus that layer, and the strongest lay
 is the second-best layer of A. You may overwrite A.</p>`,
     `<p>If you subtract each layer and call <code>rankone</code> again, the right-angle test still
 fails on several decks, most clearly on <em>strong and faint layers</em> (a 12 &times; 10 matrix
-whose first layer is about 80 times stronger than its fourth). Type <code>dot(U[:,1], U[:,4])</code>
+whose first layer is about 80 times stronger than its fourth). Type <code>dot(U[:, 0], U[:, 3])</code>
 on the immediate line. With a routine like this its size is near 0.00001 (the exact value
 depends on your routine), several times larger than for any other pair, and above the card's limit
 of ${K_ORTH} for the whole of |U<sup>T</sup>U &minus; I|. Subtracting a layer in 7 digits leaves
 rounding errors of up to about a ten-millionth of that layer's strength, and some of them lie along
 the layers already removed. A faint later layer picks these errors up in its u and v, so they are no longer at right angles
 to the earlier ones.</p>`,
-    `<p>After <code>rankone</code> returns a new u and v (column j of U and V), remove from each
-its part along every earlier column, one at a time: U[:,j] &larr; U[:,j] &minus;
-(U[:,i]&middot;U[:,j])&middot;U[:,i] for i = 1 to j &minus; 1, each dot product taken with the
-column as already corrected, as in NEARLY PARALLEL. Do the same for V[:,j], then scale both to length
+    `<p>After <code>rankone</code> has written a new u and v (column j of U and V), remove from each
+its part along every earlier column, one at a time: U[:, j] &larr; U[:, j] &minus;
+(U[:, i]&middot;U[:, j])&middot;U[:, i] for i = 0 to j &minus; 1, each dot product taken with the
+column as already corrected, as in NEARLY PARALLEL. Do the same for V[:, j], then scale both to length
 1 again. The layer's strength hardly changes, and the right angles hold to 7 digits. Then subtract
-S[j]&middot;U[:,j]&middot;V[:,j]<sup>T</sup> from A before finding the next layer. (Removing layers
+S[j]&middot;U[:, j]&middot;V[:, j]<sup>T</sup> from A before finding the next layer. (Removing layers
 one at a time like this is called deflation.)</p>`,
   ],
   precision: P, features: ['vector', 'acc'], library: ['rankone'], dims: ['m', 'n', 'k'],
@@ -431,28 +434,28 @@ one at a time like this is called deflation.)</p>`,
   par: { cycles: 179409, size: 10, error: 0.252 },
   reference: {
     rankk: `# Bureau standard routine: sets each new layer at right angles to the earlier ones twice over
-for j = 1 to k
-  rankone(A, U[:, j], V[:, j], s)
-  for pass = 1 to 2
-    for i = 1 to j-1
-      U[:, j] = U[:, j] - dot(U[:, i], U[:, j]) * U[:, i]
-      V[:, j] = V[:, j] - dot(V[:, i], V[:, j]) * V[:, i]
-    U[:, j] = U[:, j] / sqrt(dot(U[:, j], U[:, j]))
-    V[:, j] = V[:, j] / sqrt(dot(V[:, j], V[:, j]))
-  S[j] = s
-  for i = 1 to m
-    A[i, :] = A[i, :] - (s * U[i, j]) * V[:, j]
+for j in range(k):
+    s = rankone(A, U[:, j], V[:, j])
+    for rep in range(2):
+        for i in range(j):
+            U[:, j] -= dot(U[:, i], U[:, j]) * U[:, i]
+            V[:, j] -= dot(V[:, i], V[:, j]) * V[:, i]
+        U[:, j] /= sqrt(dot(U[:, j], U[:, j]))
+        V[:, j] /= sqrt(dot(V[:, j], V[:, j]))
+    S[j] = s
+    for i in range(m):
+        A[i, :] -= (s * U[i, j]) * V[:, j]
 `,
   },
   solutions: {
     intended: { sources: { rankk: SRC.rankk }, expect: 'pass' },
     naive: {
       // the strongest layer, k times over
-      sources: { rankk: `for j = 1 to k\n  rankone(A, U[:, j], V[:, j], s)\n  S[j] = s\n` },
+      sources: { rankk: `for j in range(k):\n    s = rankone(A, U[:, j], V[:, j])\n    S[j] = s\n` },
       expect: 'fail', failsOn: 'exactly two layers',
     },
     'subtract and repeat': {
-      sources: { rankk: `for j = 1 to k\n  rankone(A, U[:, j], V[:, j], s)\n  S[j] = s\n  for i = 1 to m\n    A[i, :] = A[i, :] - (s * U[i, j]) * V[:, j]\n` },
+      sources: { rankk: `for j in range(k):\n    s = rankone(A, U[:, j], V[:, j])\n    S[j] = s\n    for i in range(m):\n        A[i, :] -= (s * U[i, j]) * V[:, j]\n` },
       expect: 'fail', failsOn: 'strong and faint layers',
     },
   },

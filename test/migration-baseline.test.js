@@ -19,8 +19,10 @@ import { fingerprint } from '../scripts/baseline-state.mjs';
 const BASE = JSON.parse(readFileSync(new URL('./fixtures/order-code-baseline.json', import.meta.url)));
 const STATE = JSON.parse(readFileSync(new URL('./fixtures/order-code-state.json', import.meta.url)));
 
-// Names that changed in the migration, by job: old memory name -> new.
-const RENAME = { lambda: 'lam' };
+// Memory names that changed in the migration, by job: old name -> new (the scalar result lambda
+// became lam; SPECTRUM's vector lam kept its name).
+const LAM = { lambda: 'lam' };
+const RENAME = { dominant: LAM, quotient: LAM, nearest: LAM, fast: LAM };
 
 // Deliberate differences, by `jobId/solution` (or `jobId/bureau`), each with its reason. Keep empty
 // unless a difference is a stated change of the language (API.md §6.15).
@@ -33,7 +35,7 @@ function states(job, sources, library) {
     const run = new DeckRun(session, i, { tracing: false });
     run.run({ ms: Infinity });
     // fingerprints were taken under the old names; map the new names back
-    const back = Object.fromEntries(Object.entries(RENAME).map(([o, n]) => [n, o]));
+    const back = Object.fromEntries(Object.entries(RENAME[job.id] || {}).map(([o, n]) => [n, o]));
     return fingerprint(run, memoryDecls(job), back);
   });
 }

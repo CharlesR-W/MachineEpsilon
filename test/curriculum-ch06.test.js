@@ -59,17 +59,17 @@ test('Chapter 6: every plate is symmetric, positive definite and inside its card
       assert.ok(f.some((x) => x !== 0) && f.every(inRange), `${job.id} '${d.name}': f outside the card`);
       if (u) assert.ok(u.every(inRange), `${job.id} '${d.name}': old u outside the card`);
       const A = dense(d);
-      A.forEach((row, i) => row.forEach((v, j) => assert.equal(v, A[j][i], `${job.id} '${d.name}': A[${i + 1},${j + 1}] ≠ A[${j + 1},${i + 1}]`)));
+      A.forEach((row, i) => row.forEach((v, j) => assert.equal(v, A[j][i], `${job.id} '${d.name}': A[${i}, ${j}] ≠ A[${j}, ${i}]`)));
       assert.ok(positiveDefinite(A), `${job.id} '${d.name}': not positive definite`);
       if (['in-place', 'overshoot'].includes(job.id)) {
         // IN PLACE's card: positive diagonal, at least the sum of the sizes of the other four
         A.forEach((row, i) => {
           const off = row.reduce((s, v, j) => s + (j === i ? 0 : Math.abs(v)), 0);
-          assert.ok(row[i] > 0 && row[i] >= off, `${job.id} '${d.name}': row ${i + 1} not dominant`);
+          assert.ok(row[i] > 0 && row[i] >= off, `${job.id} '${d.name}': row ${i} not dominant`);
         });
       }
       if (job.id === 'precondition') {
-        d.inputs.d.forEach((x, i) => assert.equal(x, A[i][i], `precondition '${d.name}': d[${i + 1}] is not A[${i + 1},${i + 1}]`));
+        d.inputs.d.forEach((x, i) => assert.equal(x, A[i][i], `precondition '${d.name}': d[${i}] is not A[${i}, ${i}]`));
         // the card's own bounds for d: a plate diagonal (4 to 16) times a unit factor squared (1e-6 to 1e6)
         d.inputs.d.forEach((x) => assert.ok(x >= 4e-6 && x <= 1.6e7, `precondition '${d.name}': d = ${x}`));
       }
@@ -81,16 +81,35 @@ test('IN PLACE: the stencil desk reports the same table as the full desk', () =>
   const job = jobById['in-place'];
   const deck = decksOf(job)[0];
   const A = dense(deck);
-  // fetch rows 1, 13 and 144 through the desk and compare with the dense table
-  for (const k of [1, 13, 78, 144]) {
+  // fetch rows 0, 12, 77 and 143 through the desk and compare with the dense table
+  for (const k of [0, 12, 77, 143]) {
     const src = `stencil(${k}, a, j)\n`;
     const session = new JobSession(job, { inplace: src }, { library: referenceLibrary });
     const dr = session.startDeck(0);
     dr.run();
     const a = dr.arrays.get('a'), jj = dr.arrays.get('j');
+    assert.equal(jj.value(0), k, `row ${k}: j[0]`);
     const row = new Array(144).fill(0);
-    for (let m = 1; m <= 5; m++) if (a.value(m) !== 0) row[jj.value(m) - 1] += a.value(m);
-    row.forEach((v, i) => assert.equal(v, A[k - 1][i], `row ${k}, column ${i + 1}`));
+    for (let m = 0; m < 5; m++) {
+      const c = jj.value(m);
+      assert.ok(Number.isInteger(c) && c >= 0 && c < 144, `row ${k}: j[${m}] = ${c} is not a cell`);
+      if (a.value(m) !== 0) row[c] += a.value(m);
+      else assert.equal(c, k, `row ${k}: j[${m}] of a missing neighbour is not k`);
+    }
+    row.forEach((v, i) => assert.equal(v, A[k][i], `row ${k}, column ${i}`));
+  }
+});
+
+test('RELAX: the apply desk gives A·x entry for entry', () => {
+  const job = jobById.relax;
+  for (const k of [0, 3]) {
+    const deck = decksOf(job)[k];
+    const session = new JobSession(job, { relax: 'apply(f, u)\n' }, { library: referenceLibrary });
+    const dr = session.startDeck(k);
+    dr.run();
+    const u = dr.arrays.get('u');
+    const want = plate.tableTimes(plate.tableOf(deck), deck.inputs.f);
+    want.forEach((v, i) => assert.ok(Math.abs(u.value(i) - v) <= 1e-6 * (1 + Math.abs(v)), `'${deck.name}': u[${i}] = ${u.value(i)}, A·f gives ${v}`));
   }
 });
 

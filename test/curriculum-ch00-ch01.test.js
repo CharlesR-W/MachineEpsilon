@@ -177,7 +177,7 @@ test('0.0 ADD: first in Chapter 0, gates 0.1, and plays as ONBOARDING §7.2 desc
   assert.equal(outS(job.solutions.intended.sources.add), 108);
   assert.equal(job.notes.steps[2].variants[0].when.out.s, 108);
   // The other variant quotes the reversed order's result.
-  assert.equal(outS('s = v[4] + v[3] + v[2] + v[1]\n'), 107);
+  assert.equal(outS('s = v[3] + v[2] + v[1] + v[0]\nreturn s\n'), 107);
   assert.match(job.notes.steps[2].variants[1].html, /gives 107\./);
 });
 
