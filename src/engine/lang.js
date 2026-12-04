@@ -61,10 +61,10 @@ export function tokenize(src) {
         pos += v.length;
         continue;
       }
-      if (text.startsWith('**', pos)) throw new LangError(`there is no power operator '**'; multiply instead, for example x * x for x squared`, line, tcol);
+      if (text.startsWith('**', pos)) throw new LangError(`there is no power operator '**'; multiply instead, like x * x for x squared`, line, tcol);
       const op = OPS.find((o) => text.startsWith(o, pos));
       if (op) { tokens.push({ t: 'op', v: op, col: tcol }); pos += op.length; continue; }
-      if (c === '^') throw new LangError(`there is no power operator '^'; multiply instead, for example x * x for x squared`, line, tcol);
+      if (c === '^') throw new LangError(`there is no power operator '^'; multiply instead, like x * x for x squared`, line, tcol);
       let hint = '';
       if (c === ';') hint = ': put one statement on each line';
       else if (c === '{' || c === '}') hint = ': blocks are marked by indentation alone';
@@ -99,7 +99,7 @@ class LineParser {
   expectEnd(what = 'statement') {
     if (this.done()) return;
     const x = this.peek();
-    if (x.t === 'op' && x.v === ':') this.err(`remove the ':'; the block is the indented lines below, with no ':' before them`);
+    if (x.t === 'op' && x.v === ':') this.err(`remove the ':'; the block is the indented lines below`);
     if (x.t === 'op' && x.v === '[') this.err(`write a matrix entry as A[i, j] (one pair of brackets, with a comma), not A[i][j]`);
     if (x.t === 'op' && x.v === '=' && what === 'condition') this.err(`'=' assigns; to compare two numbers write '=='`);
     if (x.t === 'op' && x.v === '=' && what === 'call') this.err(`a routine call cannot be assigned to; results come back through its out parameters`);
@@ -339,7 +339,7 @@ export function parse(src, opts = {}) {
           return { type: 'if', branches, elseBody, elseLine, line, col };
         }
         case 'else':
-          p.err(`'else' without a matching 'if': an else must line up with an if above it, at the same indentation`, col);
+          p.err(`'else' without a matching 'if': indent it to match an if above it`, col);
           break;
         case 'swap': {
           p.next();
@@ -356,7 +356,7 @@ export function parse(src, opts = {}) {
             const nx = p.peek();
             const what = nx.t === 'name' && !p.peek(1) ? nx.v : null;
             p.err(what
-              ? `return takes no value: a routine hands back results through its parameters. Assign ${what}, and the routine ends after its last line (write 'return' alone to leave early)`
+              ? `return takes no value: a routine hands back results through its parameters. Assign ${what} instead; the routine ends after its last line (write 'return' alone to leave early)`
               : `return takes no value: a routine hands back results through its parameters. Assign the result to an out parameter instead`);
           }
           return { type: 'return', line, col };
@@ -393,7 +393,7 @@ export function parse(src, opts = {}) {
       const target = p.target();
       const op = p.peek();
       if (!op || op.t !== 'op' || !['=', '+=', '-=', '*=', '/='].includes(op.v)) {
-        if (op && op.t === 'op' && op.v === '==') p.err(`use '=' to assign; '==' only compares, inside an if or while`);
+        if (op && op.t === 'op' && op.v === '==') p.err(`use '=' to assign; '==' is only for comparisons in an if or while`);
         const op2 = p.peek(1);
         if (op && op.t === 'op' && (op.v === '+' || op.v === '-') && op2 && op2.t === 'op' && op2.v === op.v) p.err(`there is no '${op.v}${op.v}'; write ${target.name || 'i'} ${op.v}= 1`);
         p.err(`expected '=' after ${target.type === 'index' ? 'the array entry' : `'${target.name || 'acc'}'`}, found ${p.describe(op)}`);
@@ -602,7 +602,7 @@ export function analyze(body, env) {
         sh = nameKind(node.name, node);
         if ((sh === 'v' || sh === 'm') && !asArg) {
           if (sh === 'm') E(`'${node.name}' is a matrix; use one entry, like ${node.name}[i, j]`, node);
-          else if (!features.has('vector')) E(`'${node.name}' is an array; use an element like ${node.name}[i], one entry at a time`, node);
+          else if (!features.has('vector')) E(`'${node.name}' is an array; use one entry at a time, like ${node.name}[i]`, node);
         }
         break;
       }
@@ -642,13 +642,13 @@ export function analyze(body, env) {
       case 'func': {
         const b = BUILTINS[node.name];
         if (!b) {
-          if (env.callables.has(node.name)) E(`'${node.name}' is a routine; call it on its own line, and its results come back through its out parameters`, node);
+          if (env.callables.has(node.name)) E(`'${node.name}' is a routine; call it on its own line. Its results come back through its out parameters`, node);
           else if (arrays.has(node.name)) E(`use square brackets to index an array: ${node.name}[${arrays.get(node.name).kind === 'matrix' ? 'i, j' : 'i'}]`, node);
           else E(unknownFunction(node), node);
           node.args.forEach((a) => expr(a));
           sh = 's'; break;
         }
-        if (disabled.has(node.name)) E(`'${node.name}' is disabled in this job (the card says so); compute it another way`, node);
+        if (disabled.has(node.name)) E(`'${node.name}' is disabled in this job; compute it another way`, node);
         if (b.feature && !features.has(b.feature)) E(`'${node.name}' needs the vector unit, which this job does not have; use a for loop instead`, node);
         if (node.args.length !== b.args) E(`${node.name} takes ${b.args} argument${b.args > 1 ? 's' : ''}, not ${node.args.length}`, node);
         if (node.name === 'dot') {
@@ -678,7 +678,7 @@ export function analyze(body, env) {
         const a = arrays.get(n);
         if (a.kind === 'matrix') { E(`cannot assign to the whole matrix '${n}'; assign its entries one at a time, like ${n}[i, j]`, t); t.shape = 'm'; return 'm'; }
         if (needVector(t, `assigning a whole vector`)) { /* ok */ }
-        if (a.mode === 'in') E(`'${n}' is read-only: it is an 'in' parameter, which this routine may read but not change`, t);
+        if (a.mode === 'in') E(`'${n}' is read-only: it is an 'in' parameter, so this routine cannot change it`, t);
         t.shape = 'v'; return 'v';
       }
       if (dims.has(n)) E(`'${n}' is an array size set by the deck and cannot be changed; use another name for your variable`, t);
@@ -690,7 +690,7 @@ export function analyze(body, env) {
     // index
     const sh = indexShape(t, false);
     const a = arrays.get(t.name);
-    if (a && a.mode === 'in') E(`'${t.name}' is read-only: it is an 'in' parameter, which this routine may read but not change`, t);
+    if (a && a.mode === 'in') E(`'${t.name}' is read-only: it is an 'in' parameter, so this routine cannot change it`, t);
     t.shape = sh;
     return sh;
   }

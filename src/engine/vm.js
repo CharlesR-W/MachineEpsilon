@@ -70,7 +70,7 @@ export class View {
 }
 
 function idxText(i) { return typeof i === 'number' ? String(i) : fp.toText(i); }
-const INDEX_REAL = (i) => `an index must be an integer, but this one is the real ${idxText(i)}. Work out indices with integers only: '/' always gives a real, so use div(a, b) for a whole-number quotient`;
+const INDEX_REAL = (i) => `an index must be an integer, but this one is the real ${idxText(i)}. '/' always gives a real, so use div(a, b) for a whole-number quotient`;
 const entries = (n) => `${n} entr${n === 1 ? 'y' : 'ies'}`;
 
 function addr1(V, i) {
@@ -308,7 +308,7 @@ export class VM {
     return b.isReal ? new Real(b.m[k], b.e[k], b.s[k]) : b.iv[k];
   }
   store(V, k, val) {
-    if (V.readonly) fault('read-only', `${V.label} is read-only here: it is an 'in' array, which this routine may read but not change`);
+    if (V.readonly) fault('read-only', `${V.label} is read-only here: it is an 'in' array, so this routine cannot change it`);
     const b = V.buf;
     if (b.isReal) {
       const r = typeof val === 'number' ? this.conv(val, this.p) : val;
@@ -330,7 +330,7 @@ export class VM {
     return out;
   }
   writeVec(V, vals) {
-    if (V.readonly) fault('read-only', `${V.label} is read-only here: it is an 'in' array, which this routine may read but not change`);
+    if (V.readonly) fault('read-only', `${V.label} is read-only here: it is an 'in' array, so this routine cannot change it`);
     for (let t = 0; t < V.n0; t++) {
       const k = V.off + t * V.s0;
       if (V.buf.exists !== null && V.buf.exists[k] === 0) fault('index', `${V.label}[${t + 1}] does not exist (only the ${V.buf.mask} triangle of ${V.buf.name} is stored)`);
@@ -351,7 +351,7 @@ export class VM {
     if (!routine && !native) fault('type', `unknown routine '${name}'`);
     const params = routine ? routine.params : native.params;
     if (this.stack.length >= MAX_DEPTH) fault('call-depth', `calls are nested too deep: more than ${MAX_DEPTH} routines are running at once`);
-    for (const fr of this.stack) if (fr.routine === routine && routine) fault('call-depth', `recursion is not allowed: ${name} is already running, and a routine may not call itself`);
+    for (const fr of this.stack) if (fr.routine === routine && routine) fault('call-depth', `recursion is not allowed: ${name} is already running`);
     // bind dimensions and check shapes
     const dims = new Map(), dimFrom = new Map();
     const bound = new Array(params.length);
@@ -759,7 +759,7 @@ function intMod(name, a, b) {
   return r === 0 ? 0 : r;
 }
 function intOverflow(a, op, b) {
-  fault('integer-overflow', `integer overflow: ${a} ${op} ${b} is beyond ±10⁹, the largest integer the machine holds. Use reals (write 1000.0, not 1000) for larger numbers`);
+  fault('integer-overflow', `integer overflow: ${a} ${op} ${b} is beyond ±10⁹, the machine's integer limit. Use reals (write 1000.0, not 1000) for larger numbers`);
 }
 
 const SYM = { '+': '+', '-': '−', '*': '×', '/': '÷' };
@@ -1002,7 +1002,7 @@ class Compiler {
       const P = this.p;
       op.exec = (f) => {
         const V = TV(f);
-        if (V.readonly) fault('read-only', `${V.label} is read-only here: it is an 'in' array, which this routine may read but not change`);
+        if (V.readonly) fault('read-only', `${V.label} is read-only here: it is an 'in' array, so this routine cannot change it`);
         const n = V.n0;
         let vals;
         if (vecRhs) {
@@ -1299,4 +1299,4 @@ function dotProduct(vm, u, w, P) {
   return s;
 }
 
-function unassigned(name) { fault('unassigned', `'${name}' has no value yet: this line reads it before anything is stored in it. Assign it first; for a total, put ${name} = 0 before the loop`); }
+function unassigned(name) { fault('unassigned', `'${name}' has no value yet: assign it before reading it; for a total, put ${name} = 0 before the loop`); }
