@@ -320,6 +320,16 @@ arithmetic on a zero costs the same cycles as on any other number.`,
   },
   check: solveCheck,
   par: { cycles: 2526, size: 7, error: 0.008 },
+  reference: {
+    bandsolve: `# Bureau standard routine: divides by the pivot afresh in every term
+for i = 2 to n
+  A[i,i] = A[i,i] - A[i,i-1] / A[i-1,i-1] * A[i-1,i]
+  b[i] = b[i] - A[i,i-1] / A[i-1,i-1] * b[i-1]
+x[n] = b[n] / A[n,n]
+for i = n-1 downto 1
+  x[i] = b[i] / A[i,i] - A[i,i+1] / A[i,i] * x[i+1]
+`,
+  },
   solutions: {
     intended: { sources: { bandsolve: SRC.bandsolve }, expect: 'pass' },
     naive: { sources: { bandsolve: 'gsolve(A, b, x)\n' }, expect: 'fail', failsOn: 'random, n = 40' },
@@ -418,6 +428,16 @@ next to the diagonal. This matrix also has nonzero entries along row 1 and colum
   },
   check: solveCheck,
   par: { cycles: 1724, size: 7, error: 0.013 },
+  reference: {
+    arrowsolve: `# Bureau standard routine: divides by each diagonal afresh in every term
+for j = 2 to n
+  A[1,1] = A[1,1] - A[1,j] / A[j,j] * A[j,1]
+  b[1] = b[1] - A[1,j] / A[j,j] * b[j]
+x[1] = b[1] / A[1,1]
+for i = 2 to n
+  x[i] = b[i] / A[i,i] - A[i,1] / A[i,i] * x[1]
+`,
+  },
   solutions: {
     intended: { sources: { arrowsolve: SRC.arrowsolve }, expect: 'pass' },
     naive: { sources: { arrowsolve: 'gsolve(A, b, x)\n' }, expect: 'fail', failsOn: 'random, n = 40' },
@@ -581,6 +601,21 @@ what stopped the machine, read A[j,i] instead: it holds the same number.`,
   *driver(ctx, test) { return yield* factorThenSolve(ctx, test, 'symfactor', 'symsolve'); },
   check: halfCheck,
   par: { cycles: 5846, size: 9, error: 0.016 },
+  reference: {
+    symfactor: `# Bureau standard routine: divides by the root afresh for every entry it touches
+for k = 1 to n
+  A[k,k] = sqrt(A[k,k])
+  for j = k+1 to n
+    A[j:n, j] = A[j:n, j] - (A[j,k] / A[k,k]) * (A[j:n, k] / A[k,k])
+  A[k+1:n, k] = A[k+1:n, k] / A[k,k]
+`,
+    symsolve: `# Bureau standard routine: plain substitution down, then up
+for i = 1 to n
+  x[i] = (b[i] - dot(A[i, 1:i-1], x[1:i-1])) / A[i,i]
+for i = n downto 1
+  x[i] = (x[i] - dot(A[i+1:n, i], x[i+1:n])) / A[i,i]
+`,
+  },
   solutions: {
     intended: { sources: { symfactor: SRC.symfactor, symsolve: SRC.symsolve }, expect: 'pass' },
     'eliminates as before': {
@@ -687,6 +722,22 @@ square root of a negative number stops the machine.`,
   *driver(ctx, test) { return yield* factorThenSolve(ctx, test, 'signfactor', 'signsolve'); },
   check: symCheck,
   par: { cycles: 2684, size: 9, error: 0.014 },
+  reference: {
+    signfactor: `# Bureau standard routine: keeps no multipliers; divides by the pivot afresh for every entry
+for k = 1 to n
+  for j = k+1 to n
+    A[j:n, j] = A[j:n, j] - A[j,k] * (A[j:n, k] / A[k,k])
+`,
+    signsolve: `# Bureau standard routine: no multipliers on file, so each is divided out afresh for every b
+for i = 1 to n
+  s = b[i]
+  for j = 1 to i-1
+    s = s - A[i,j] / A[j,j] * x[j]
+  x[i] = s
+for i = n downto 1
+  x[i] = (x[i] - dot(A[i+1:n, i], x[i+1:n])) / A[i,i]
+`,
+  },
   solutions: {
     intended: { sources: { signfactor: SRC.signfactor, signsolve: SRC.signsolve }, expect: 'pass' },
     naive: { sources: { signfactor: 'symfactor(A)\n', signsolve: 'symsolve(A, b, x)\n' }, expect: 'fail', failsOn: 'first diagonal negative' },
@@ -789,6 +840,21 @@ then after the first column A no longer holds the matrix you were given.`,
     return verdict(worst, TOL, 'over every column of X, in the worst equation, the difference between the two sides, in % of that equation\'s size,', '', { percent: true });
   },
   par: { cycles: 35020, size: 11, error: 0.015 },
+  reference: {
+    invert: `# Bureau standard routine: divides by the diagonal afresh in every term of the back substitution
+for i = 2 to n
+  A[i,i-1] = A[i,i-1] / A[i-1,i-1]
+  A[i,i] = A[i,i] - A[i,i-1] * A[i-1,i]
+for j = 1 to n
+  e = 0
+  e[j] = 1
+  for i = j+1 to n
+    e[i] = -A[i,i-1] * e[i-1]
+  X[n,j] = e[n] / A[n,n]
+  for i = n-1 downto 1
+    X[i,j] = e[i] / A[i,i] - A[i,i+1] / A[i,i] * X[i+1,j]
+`,
+  },
   solutions: {
     intended: { sources: { invert: SRC.invert }, expect: 'pass' },
     naive: {
