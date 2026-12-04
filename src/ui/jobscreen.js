@@ -9,9 +9,9 @@ import { CodeEditor } from './editor.js';
 import { MemoryPanel, driftLevel, scalarDrift, cellRows, placeTooltip } from './memory.js';
 import { sound } from './audio.js';
 import { isCard } from '../jobs/card.js';
-import { Tutorial } from './tutorial.js';
+import { Tutorial, fillPlaceholders, stepHtml, placeholdersFilled } from './tutorial.js';
 import { NotesColumn, unlockNoteHtml } from './notes.js';
-import { UNLOCK_BY_ID, anchorOf } from './unlocks.js';
+import { UNLOCK_BY_ID, anchorOf, hasNote } from './unlocks.js';
 import { keyHint, keyList } from './keys.js';
 
 export const SPEEDS = [1, 2, 5, 10, 20, 50, 100, 250, 1000, 3000];     // statements a second
@@ -39,18 +39,27 @@ export class JobScreen {
     this.stepping = false;         // show the next-line band (only while stepping or paused)
     this.stepCount = 0;
     this.frameDepth = null;        // selected call-stack frame (null = innermost)
-    this.cardOpen = null;          // null: folded once the program has run
+    this.cardOpen = !this.rec.ran; // decided when the job opens; only the fold link changes it after that
     this.history = []; this.histPos = 0;
     this.speed = Math.min(SPEEDS.length - 1, store.settings().speed ?? 2);
     this.raf = 0; this.compileTimer = 0; this.errTimer = 0; this.editTimer = 0;
     this.saveGen = store.saveGeneration();
-    this.freshUnlocks = P.visit(job).filter((id) => this.applies(id));      // unlock notes to show on this visit
-    this.usedUnlocks = new Set();
+    // Unlock notes on this visit: the ones due now, and the ones first shown on this job that are
+    // still unread. They count as introduced at once, so no other job repeats them; they go when
+    // the control is used, the note is dismissed, or the job is accepted.
+    const due = P.visit(job);
+    const kept = this.rec.solved || store.settings().showAllControls ? [] : (this.rec.notes.fresh || []).filter((id) => UNLOCK_BY_ID[id] && P.visible(id));
+    this.freshUnlocks = [...new Set([...kept, ...due])].filter((id) => this.applies(id));
+    store.introduce(this.freshUnlocks);
+    this.saveFresh();
     this.tutorial = new Tutorial(job.notes, this.rec.notes, { accepted: this.rec.solved, guided: store.settings().guidedSteps !== false });
     this.build();
-    this.notesEl.classList.toggle('has-steps', !this.tutorial.done && this.tutorial.steps.length > 0);
     this.compile();
+    this.restoreView();
+    const before = this.tutorial.step;
     this.tutorial.settle(this.tutorCtx());
+    this.freezeSteps(before, 'open');
+    this.saveTutorial();
     this.afterTutorial();
   }
 
@@ -70,7 +79,24 @@ export class JobScreen {
     this.deckHead = h('span', { class: 'meta' });
     this.deckList = h('ol', { class: 'decklist' });
     const decks = h('section', { class: 'panel decks', 'data-ui': 'decks' }, h('header', {}, h('h3', {}, 'Test decks'), this.deckHead), this.deckList);
-    root.append(h('aside', { class: 'col-left' }, this.cardEl, this.notesEl, decks));
+    // one scroll region for the card and the notes; the decks stay in view under it
+    this.leftScroll = h('div', { class: 'left-scroll' }, this.cardEl, this.notesEl);
+    // fade the bottom edge while there is more below
+    const hint = () => { const el = this.leftScroll; el.classList.toggle('more', el.scrollHeight - el.scrollTop - el.clientHeight > 12); };
+    this.leftScroll.addEventListener('scroll', hint, { passive: true });
+    this.leftObserver = new ResizeObserver(hint);
+    for (const el of [this.leftScroll, this.cardEl, this.notesEl]) this.leftObserver.observe(el);
+    this.leftEl = h('aside', { class: 'col-left' },
+      h('button', { class: 'btn sm drawer-close', onclick: () => this.setDrawer(false) }, 'Close'), this.leftScroll, decks);
+    root.append(this.leftEl);
+    // Low or narrow windows (styles/main.css decides which): the left column becomes a drawer
+    // opened from a strip that always shows the task; in the lowest ones memory and the tape share a place.
+    this.stripTask = h('div', { class: 'task' });
+    this.drawerBtn = h('button', { class: 'btn sm', 'data-drawer': '', onclick: () => this.setDrawer(!root.classList.contains('drawer-open')) });
+    this.paneBtns = { mem: h('button', { onclick: () => this.setPane('mem') }, 'Memory'), tape: h('button', { onclick: () => this.setPane('tape') }, 'Tape') };
+    this.paneSeg = h('div', { class: 'seg paneseg' }, this.paneBtns.mem, this.paneBtns.tape);
+    root.append(h('div', { class: 'strip' }, this.drawerBtn, this.stripTask, this.paneSeg), h('div', { class: 'scrim', onclick: () => this.setDrawer(false) }));
+    root.classList.toggle('drawer-open', !this.rec.ran);       // a job not yet run opens with its card showing
 
     // ---- centre: program and tape
     this.tabsEl = h('div', { class: 'tabs', 'data-ui': 'tabs', 'data-ui-custom': '' });
@@ -158,11 +184,11 @@ export class JobScreen {
 
   destroy() {
     this.abort();
-    if (this.saveGen === store.saveGeneration()) store.introduce(this.freshUnlocks);       // not into a save loaded or reset since
     document.getElementById('tooltip').hidden = true;
     cancelAnimationFrame(this.raf); cancelAnimationFrame(this.coachRaf);
     clearTimeout(this.compileTimer); clearTimeout(this.errTimer); clearTimeout(this.editTimer);
     this.coachEl.remove();
+    this.leftObserver.disconnect();
     this.mem.destroy(); this.mem = null;
     store.flush();
   }
@@ -180,8 +206,32 @@ export class JobScreen {
     this.root.classList.toggle('bp-on', P.visible('breakpoints'));
     const tapeOn = P.visible('tape');
     this.root.querySelector('.tape-panel').hidden = !tapeOn && !P.visible('immediate');
+    this.paneSeg.hidden = this.root.querySelector('.tape-panel').hidden;
+    if (this.paneSeg.hidden) this.root.classList.remove('pane-tape');
+    this.setPane(this.root.classList.contains('pane-tape') ? 'tape' : 'mem');
     this.tapeScroll.hidden = !tapeOn;
     if (this.mem) { this.mem.layoutDirty = true; this.mem.request(); }
+  }
+
+  // ================================================================= low and narrow windows
+  setDrawer(open) {
+    this.root.classList.toggle('drawer-open', open);
+    if (open) this.drawerBtn.classList.remove('attn');
+    this.renderStrip();
+  }
+  setPane(which) {
+    this.root.classList.toggle('pane-tape', which === 'tape');
+    for (const [k, b] of Object.entries(this.paneBtns)) b.classList.toggle('on', k === which);
+    if (this.mem) { this.mem.layoutDirty = true; this.mem.request(); }
+  }
+  /** The strip above the editor in a low or narrow window: the task, and the button for the drawer. */
+  renderStrip() {
+    const brief = this.job.brief, t = this.tutorial;
+    this.stripTask.innerHTML = isCard(brief) ? `<b>Task</b> ${brief.ret}` : `<b>${esc(this.job.title)}</b>`;
+    const open = this.root.classList.contains('drawer-open');
+    const step = t && t.guided && !t.done ? ` · step ${t.step + 1} of ${t.steps.length}` : '';
+    this.drawerBtn.textContent = open ? 'Close the card' : `Card and notes${step} ▸`;
+    this.drawerBtn.title = 'The job card, the notes and hints, and the test decks';
   }
 
   // ================================================================= unlock notes and coach marks
@@ -223,23 +273,21 @@ export class JobScreen {
     }, ownerSkipped);
   }
 
-  /** The player used a newly unlocked control: its outline goes. */
-  use(id) {
-    if (!this.freshUnlocks.includes(id) || this.usedUnlocks.has(id)) return;
-    this.usedUnlocks.add(id);
-    store.introduce([id]);
-    this.afterTutorial();
-  }
-  /** The player dismissed an unlock note. */
+  saveFresh() { if (this.saveGen === store.saveGeneration()) store.setNotes(this.job.id, { fresh: [...this.freshUnlocks] }); }
+  /** The player used a newly unlocked control: its note and its outline go. */
+  use(id) { if (this.freshUnlocks.includes(id)) this.introduced(id); }
+  /** An unlock note is finished with: dismissed, or its control was used. */
   introduced(id) {
     this.freshUnlocks = this.freshUnlocks.filter((x) => x !== id);
-    store.introduce([id]);
+    this.saveFresh();
     this.afterTutorial();
   }
   /** An event-driven unlock (UNLOCK_TRIGGERS) just happened. */
   trigger(name) {
     const ids = P.trigger(name).filter((id) => this.applies(id));
     this.freshUnlocks.push(...ids.filter((id) => !this.freshUnlocks.includes(id)));
+    store.introduce(ids);
+    this.saveFresh();
     this.applyGates();
     this.afterTutorial();
   }
@@ -247,9 +295,12 @@ export class JobScreen {
   /** Redraw the notes and move the coach mark after anything the tutorial may react to. */
   afterTutorial() {
     const point = this.tutorial.done ? null : this.tutorial.point;
-    this.coachUnlock = point ? null : this.freshUnlocks.find((id) => UNLOCK_BY_ID[id].note && !this.usedUnlocks.has(id) && this.unlockPoint(id)) || null;
+    // a "New" outline is for a control not yet seen at work: none once a check has run
+    this.coachUnlock = point || this.coachQuiet ? null : this.freshUnlocks.find((id) => hasNote(id) && this.unlockPoint(id)) || null;
     this.coach = point ? { point, tag: `Step ${this.tutorial.step + 1}` } : this.coachUnlock ? { point: this.unlockPoint(this.coachUnlock), tag: 'New' } : null;
+    if (this.status && this.status.auto) this.setReady();
     this.notes.render();
+    this.renderStrip();
     // one filled button: RUN, unless a step points at another button or the result panel has the next action
     const el = point ? this.target(point) : null;
     const other = el && el.classList.contains('btn') && el !== this.btnRun ? el : null;
@@ -301,48 +352,113 @@ export class JobScreen {
   saveTutorial() { store.setNotes(this.job.id, this.tutorial.saved()); }
   /** Send an event to the tutorial controller (INTERFACES §2.2). */
   emit(name, fields = {}) {
+    const before = this.tutorial.step;
     const r = this.tutorial.handle({ name, ...fields }, this.tutorCtx());
+    if (name === 'checked') this.coachQuiet = true;
+    this.freezeSteps(before, name);
     this.saveTutorial();
     this.afterTutorial();
+    if (r.moved || r.tips.length) {
+      this.notes.reveal();
+      if (!this.root.classList.contains('drawer-open')) this.drawerBtn.classList.add('attn');     // something new to read in the drawer
+    }
     if (r.goto === 'next-job') this.goNext();
+  }
+
+  /** A step's text with its placeholders filled from what is in memory now. */
+  stepText(k) {
+    const vars = this.tutorVars(), raw = stepHtml(this.tutorial.steps[k], vars.outValues);
+    return { html: fillPlaceholders(raw, vars), whole: placeholdersFilled(raw, vars) };
+  }
+  /**
+   * Fix the wording of guided steps (save.jobs[id].notes.texts). A step's text is taken when the
+   * step becomes current and again when a check ends while it is current; it is not redrawn from
+   * memory after that, so a finished step never describes a later run, and a reload shows no
+   * blanks. '' = no fixed text (drawn live); '~' = the step was passed without being shown.
+   */
+  freezeSteps(before, name) {
+    const t = this.tutorial, n = t.steps.length, cur = Math.min(t.step, n);
+    const texts = [...(this.rec.notes.texts || [])];
+    const live = (this.notes && this.notes.liveText) || [];
+    for (let k = before; k < cur; k++) if (!texts[k]) texts[k] = k === before ? live[k] || '' : '~';
+    if (cur < n && (cur !== before || name === 'checked')) {
+      const m = this.stepText(cur);
+      if (m.whole) texts[cur] = m.html; else if (cur !== before) texts[cur] = '';
+    }
+    texts.length = Math.min(texts.length, cur + 1);
+    for (let k = 0; k < texts.length; k++) texts[k] = texts[k] || '';
+    if (this.saveGen === store.saveGeneration()) store.setNotes(this.job.id, { texts });
+  }
+
+  // ================================================================= what was on screen
+  /** Remember the deck in memory and whether a finished check of this program is showing. */
+  saveView(checked) {
+    if (this.saveGen !== store.saveGeneration()) return;
+    store.setView(this.job.id, { deck: this.deck, checked: checked ? store.hashSources(this.sources) : '' });
+  }
+  /**
+   * Opening the job: put back the deck that was loaded and, when a finished check of the same
+   * program was showing, run that check again without sound or events, so the deck marks, the
+   * failed deck as it ended and the Accepted panel are there after a reload.
+   */
+  restoreView() {
+    const v = this.rec.view || {}, sess = this.session;
+    if (!sess) return;
+    if (v.deck > 0 && v.deck < sess.decks.length) { this.deck = v.deck; this.freshRun(); this.setReady(); }
+    if (!v.checked || !sess.ok || sess.size === 0 || v.checked !== store.hashSources(this.sources)) return;
+    const n = sess.decks.length;
+    const order = [this.deck, ...Array.from({ length: n }, (_, i) => i).filter((i) => i !== this.deck)];
+    const ver = sess.verify({ order, stopAtFail: true, keep: this.deck });
+    const t0 = performance.now();
+    let done = false;
+    while (!(done = ver.advance(20)) && performance.now() - t0 < 600);
+    if (!done) { ver.stop(); return; }                       // too long to do unasked
+    // a pass is shown again only if it is the one on record
+    if (!ver.failed && !(ver.result.passed && this.lastFigures() && this.lastFigures().passed)) return;
+    this.checkSources = { ...sess.sources };
+    for (const r of ver.decks) this.marks[r.index] = { state: r.ok ? 'pass' : 'fail', r };
+    this.checked(ver, true);
   }
 
   // ================================================================= card
   renderCard() {
     const job = this.job, rec = this.rec, el = this.cardEl, brief = job.brief;
     const state = P.jobState(job);
-    const open = this.cardOpen ?? !rec.ran;
+    const open = this.cardOpen;
+    const hints = (job.hints || []).length && P.visible('hints');
     el.className = `card jobcard${open ? '' : ' folded'}`;
     el.innerHTML = '';
     el.append(
       h('div', { class: 'num' }, `${P.jobNo(job)}${job.optional ? ' ★' : ''}`,
-        h('span', { class: `state${state === 'solved' ? ' ok' : ''}` }, state === 'solved' ? '✓ accepted' : state === 'skipped' ? 'skipped' : job.optional ? 'optional' : '')),
+        h('span', { class: `state${state === 'solved' ? ' ok' : ''}` }, state === 'solved' ? '✓ accepted' : state === 'skipped' ? 'skipped' : job.optional ? 'optional' : ''),
+        hints ? h('button', { class: 'textlink jump', title: 'Show the hints, further down this column', onclick: () => this.notes.showHints() }, 'Hints ▾') : null),
       h('h1', {}, job.title));
     const toggle = (label) => h('button', { class: 'textlink more', onclick: () => { this.cardOpen = !open; this.renderCard(); this.mem.layoutDirty = true; } }, label);
     if (!isCard(brief)) {                 // a plain HTML brief (the dev fixture)
       if (open) el.append(h('div', { class: 'letter', style: { border: 0, marginTop: 0, paddingTop: 0 }, html: brief || '' }));
-      if (rec.ran) el.append(toggle(open ? 'fold' : 'more ▸'));
+      el.append(toggle(open ? 'fold' : 'more ▸'));
       return;
     }
     const dl = h('dl', {});
     const row = (label, html, attrs = {}) => { const dd = h('dd', { html }); dl.append(h('dt', attrs, label), dd); if (attrs['data-ui'] || attrs['data-ui-gate']) dd.setAttribute('data-ui-gate', attrs['data-ui'] || attrs['data-ui-gate']); return dd; };
     row('Task', brief.ret);
     if (brief.budget) row('Limit', brief.budget);
+    if (open) row('Given', brief.given);
+    // the rule a failure message refers to stays on the card, folded or not.
+    // The formula is the lesson from 0.4 on; before that it sits behind "exact rule"
+    const from04 = P.campaign.order.includes('small-difference') ? P.indexOf(job) >= P.campaign.order.indexOf('small-difference') : job.chapter > 0;
+    if (brief.acceptPlain && (!from04 || !open) && !this.ruleOpen) {
+      const dd = row('Accepted when', brief.acceptPlain);
+      dd.append(' ', h('button', { class: 'textlink', onclick: () => { this.ruleOpen = true; this.renderCard(); } }, 'exact rule ▸'));
+    } else row('Accepted when', (brief.acceptPlain ? brief.acceptPlain : '') + `<span class="rule-formula">${brief.accept}</span>`);
     if (open) {
-      row('Given', brief.given);
-      // the formula is the lesson from 0.4 on; before that it sits behind "exact rule"
-      const from04 = P.campaign.order.includes('small-difference') ? P.indexOf(job) >= P.campaign.order.indexOf('small-difference') : job.chapter > 0;
-      if (brief.acceptPlain && !from04 && !this.ruleOpen) {
-        const dd = row('Accepted when', brief.acceptPlain);
-        dd.append(' ', h('button', { class: 'textlink', onclick: () => { this.ruleOpen = true; this.renderCard(); } }, 'exact rule ▸'));
-      } else row('Accepted when', (brief.acceptPlain ? brief.acceptPlain : '') + `<span class="rule-formula">${brief.accept}</span>`);
       if (brief.note) row('Library', brief.note, { 'data-ui': 'library' });
       const lib = P.libraryFor(job);
       if (lib.info.length) {
         const dd = row('You may call', '', { 'data-ui': 'callable' });
         const list = h('div', { class: 'lib' });
         for (const l of lib.info) {
-          const src = !l.available ? 'not in your library yet' : l.from === 'bureau' ? 'Bureau routine (sealed, because you skipped this job)' : `yours, from ${l.owner ? P.jobNo(l.owner) : 'an earlier job'}`;
+          const src = !l.available ? 'not in your library yet' : l.from === 'bureau' ? `Bureau routine (sealed: you skipped ${l.owner ? `${P.jobNo(l.owner)} ${l.owner.title}` : 'its job'})` : `yours, from ${l.owner ? P.jobNo(l.owner) : 'an earlier job'}`;
           list.append(h('div', {}, l.available && l.from === 'player'
             ? h('button', { class: 'textlink mono', title: 'Read this routine', onclick: () => this.openLib(l.name) }, l.name)
             : h('code', {}, l.name), h('span', { class: `tag${l.from === 'player' ? ' yours' : ''}` }, src)));
@@ -357,7 +473,7 @@ export class JobScreen {
     if (state === 'skipped') el.append(h('div', { class: 'stale' }, 'You skipped this job. The Bureau\'s sealed routine stands in for it until yours is accepted.'));
     else if (P.isStale(job)) el.append(h('div', { class: 'stale' }, 'This job needs checking again: a routine it calls, or its decks, changed. Press RUN.'));
     if (open) el.append(h('div', { class: 'letter' }, h('div', { class: 'from' }, `From: ${plainText(brief.from)}`), h('div', { html: brief.body })));
-    if (rec.ran || !open) el.append(toggle(open ? 'fold' : 'more ▸'));
+    el.append(toggle(open ? 'fold' : 'more ▸'));
   }
 
   canSkip() { const st = P.jobState(this.job); return st === 'open' && !!P.referenceSources(this.job); }
@@ -410,6 +526,7 @@ export class JobScreen {
     this.marks = []; this.last = null; this.hidePanel();
     this.editor.clearErrors(); this.errorsShown = false; this.status = null;
     this.compile();
+    this.saveView(false);
     this.emit('restart', { deck: this.deckName });
     this.use('slots');
     this.app.renderTop();
@@ -430,6 +547,7 @@ export class JobScreen {
     clearTimeout(this.errTimer); this.errTimer = setTimeout(() => this.showErrors(), 600);
     clearTimeout(this.editTimer); this.editTimer = setTimeout(() => this.emit('edit'), 400);
     if (this.status && this.status.kind !== 'ready') this.setReady();
+    this.saveView(false);
     this.renderDecks(); this.renderFigures();
     if (hadRun) { this.emit('restart', { deck: this.deckName }); }
   }
@@ -496,8 +614,11 @@ export class JobScreen {
 
   setReady() {
     const empty = this.session && this.session.ok && this.session.size === 0;
-    this.setStatus('ready', empty ? 'Ready. Write the routine in the editor, then press RUN.'
-      : P.visible('step') ? 'Ready. Press RUN, or STEP to go one statement at a time.' : 'Ready. Press RUN.');
+    // while a guided step is current the step says what to do; the status line must not say otherwise
+    const t = this.tutorial, step = t && t.guided && !t.done && t.current.point !== 'run' ? t.step + 1 : 0;
+    this.setStatus('ready', step ? `Ready. Follow step ${step} on the left.`
+      : empty ? 'Ready. Write the routine in the editor, then press RUN.'
+        : P.visible('step') ? 'Ready. Press RUN, or STEP to go one statement at a time.' : 'Ready. Press RUN.', [], { auto: true });
   }
 
   /** Reset memory to the loaded deck's inputs without running (fires `restart`). */
@@ -506,6 +627,7 @@ export class JobScreen {
     this.hidePanel();
     this.freshRun();
     this.setReady();
+    this.saveView(false);
     this.emit('restart', { deck: this.deckName });
     if (andStep && this.runnable()) { this.stepping = true; this.pausedStatus(); this.render(); }
   }
@@ -519,6 +641,7 @@ export class JobScreen {
     const m = this.marks[i];
     if (m && m.state === 'fail') this.setStatus('bad', `${this.deckLabel(i)} failed at the last check: ${this.reason(m.r)}. Its inputs are loaded.`);
     else this.setReady();
+    this.saveView(!!(this.last && this.last.result.passed));
     this.use('deck-load');
     this.emit('deck', { deck: this.deckName, index: i });
   }
@@ -579,6 +702,7 @@ export class JobScreen {
     if (m === 'fast') this.use('fast');
     if (!this.rec.ran) { store.markRan(this.job.id); this.renderCard(); }
     this.hidePanel();
+    this.saveView(false);
     const resume = !this.run.finished && !this.display && (this.run.statements > 0 || this.paused);     // a pause: go on from where it is
     if (!resume) { this.freshRun(); this.marks = []; }
     this.mode = m;
@@ -596,7 +720,7 @@ export class JobScreen {
     const was = this.mode;
     if (was === 'idle') return;
     this.abort();
-    if (was === 'check') { this.marks = []; this.setStatus('ready', 'Stopped before every deck was checked. Nothing was judged.'); this.render(); return; }
+    if (was === 'check') { this.marks = []; this.saveView(false); this.setStatus('ready', 'Stopped before every deck was checked. Nothing was judged.'); this.render(); return; }
     if (was === 'seek') { this.freshRun(); this.setReady(); return; }
     this.stepping = true; this.paused = true;
     const pos = this.run.vm.position();
@@ -713,6 +837,7 @@ export class JobScreen {
       this.marks = this.session.decks.map((_, i) => (i === this.deck ? { state: 'fail', r } : { state: 'unchecked' }));
       sound('reject');
       this.setStatus('bad', `${this.deckLabel(this.deck)} failed: ${this.reason(r)}.${others ? ' The other decks were not checked.' : ''}`, this.failActions(r));
+      this.saveView(true);
       this.emit('checked', { accepted: false, failedDeck: r.name });
       return;
     }
@@ -757,8 +882,8 @@ export class JobScreen {
     this.checked(v);
   }
 
-  /** A check ended with a verdict. */
-  checked(v) {
+  /** A check ended with a verdict. `restored`: it was run again on opening the job, to show what was on screen. */
+  checked(v, restored = false) {
     const result = v.result;
     this.stepping = false; this.frameDepth = null;
     if (v.failed) {
@@ -771,30 +896,41 @@ export class JobScreen {
       this.mem.clearAccess();
       this.clearTape();
       this.tapeMark('This deck ran without the tape. Restart it and STEP to see each operation.');
-      sound(r.fault ? 'fault' : 'reject');
+      if (!restored) sound(r.fault ? 'fault' : 'reject');
       this.setStatus('bad', `${this.deckLabel(i)} failed: ${this.reason(r)}.${moved ? ' It is loaded now, as it ended.' : ''}`, this.failActions(r));
       this.render();
-      this.emit('checked', { accepted: false, failedDeck: r.name });
+      this.saveView(true);
+      if (restored) this.tutorial.restore({ failedDeck: r.name });
+      else this.emit('checked', { accepted: false, failedDeck: r.name });
       return;
     }
     const before = P.campaign.chapters.filter((c) => P.chapterOpen(c.number)).length;
-    const outcome = P.recordCheck(this.job, this.slot, this.checkSources, { ...result, error: finiteOrNull(result.error) });
+    const outcome = restored ? { firstSolve: false, pinned: false, canPin: this.differsFromLibrary() }
+      : P.recordCheck(this.job, this.slot, this.checkSources, { ...result, error: finiteOrNull(result.error) });
     const opened = P.campaign.chapters.filter((c) => P.chapterOpen(c.number));
     this.last = { result, outcome, opened: opened.length > before ? opened[opened.length - 1] : null };
     if ((this.run.tampered || !this.run.finished || this.display) && v.kept) { this.run = v.kept; this.run.setTracing(true); this.display = false; this.mem.clearAccess(); }
+    this.saveView(true);
+    if (restored) this.tutorial.restore({ failedDeck: null });
     if (result.passed) {
-      sound('accept');
+      if (!restored) sound('accept');
       this.setStatus('ok', this.acceptedText());
-      if (outcome.canPin) this.trigger('pin-offered');
+      if (!restored && this.freshUnlocks.length) { this.freshUnlocks = []; this.saveFresh(); }     // the job is done: its notes go
+      if (outcome.canPin && !restored) this.trigger('pin-offered');
       this.showPanel();
     } else {
-      sound('reject');
+      if (!restored) sound('reject');
       this.setStatus('bad', `Every deck passed, but the run is not accepted: ${esc(result.failures.join('; '))}.`);
     }
     this.renderCard();
     this.app.renderTop();
     this.render();
-    this.emit('checked', { accepted: result.passed, failedDeck: null });
+    if (!restored) this.emit('checked', { accepted: result.passed, failedDeck: null });
+  }
+  /** Is this program another version than the player's routine in the library? */
+  differsFromLibrary() {
+    const e = store.libEntry(this.job.id);
+    return !!e && e.from === 'player' && store.hashSources(e.sources) !== store.hashSources(this.sources);
   }
 
   // ================================================================= seek
@@ -831,12 +967,13 @@ export class JobScreen {
     if (!s) return;
     el.className = `status ${s.kind}`;
     el.innerHTML = '';
-    const msg = h('div', { class: 'msg', html: s.html });
+    // three lines at most; a longer message opens in full when clicked
+    const msg = h('div', { class: 'msg', html: s.html, onclick: () => el.classList.toggle('open') });
     msg.title = msg.textContent;
     const live = this.liveCheck();
     if (live) msg.append(h('span', { class: 'live', 'data-ui': 'live-check' }, live));
     el.append(h('i', { class: 'dot' }), msg);
-    if (s.actions.length) el.append(h('div', { class: 'acts' }, ...s.actions.map(([label, fn]) => h('button', { class: 'btn sm', onclick: fn }, label))));
+    if (s.actions.length) el.append(h('div', { class: `acts${s.actions.length > 1 ? ' two' : ''}` }, ...s.actions.map(([label, fn]) => h('button', { class: 'btn sm', onclick: fn }, label))));
   }
   /** While paused (from 5.1): what the check would say if the routine stopped here. Grey, never a verdict. */
   liveCheck() {
@@ -858,7 +995,8 @@ export class JobScreen {
     if (r.fault) {
       if (r.fault.kind === 'cycle-cap') return 'it went over the cycle limit';
       const multi = this.job.routines.length > 1 || r.fault.routine !== this.job.routines[0].name;
-      return `${esc(r.fault.message)}${r.fault.line ? ` (line ${r.fault.line}${multi ? ` of ${esc(r.fault.routine)}` : ''})` : ''}`;
+      // the line first: after the message, "(line 2)" read as part of its advice
+      return `${r.fault.line ? `at line ${r.fault.line}${multi ? ` of ${esc(r.fault.routine)}` : ''}, ` : ''}${esc(r.fault.message)}`;
     }
     if (r.quantity !== null && r.quantity !== undefined && r.tolerance != null) {
       return `${esc(r.label || 'the error')} is ${fmtNum(r.quantity)}; allowed ${fmtNum(r.tolerance)}${r.message ? `. ${esc(r.message)}` : ''}`;

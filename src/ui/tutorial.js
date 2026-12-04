@@ -55,6 +55,14 @@ export function fillPlaceholders(html, vars) {
   });
 }
 
+/** Does every placeholder in this HTML have a value? (False: filling it would print a dash.) */
+export function placeholdersFilled(html, vars) {
+  for (const [, k] of html.matchAll(/\{(\w+)\}/g)) {
+    if (k === 'failedDeck') { if (vars.failedDeck == null) return false; } else if (vars.outs && Object.hasOwn(vars.outs, k) && vars.outs[k] == null) return false;
+  }
+  return true;
+}
+
 /** The HTML of a step: its own, or the first variant whose `when.out` matches the machine values. */
 export function stepHtml(step, outValues = {}) {
   if (!step.variants) return step.html || '';
@@ -81,7 +89,21 @@ export class Tutorial {
     this.visible = [];                                     // tips on screen now, newest first
     this.has = { run: false, failed: false };              // what run is on screen
     this.failedDeck = null;
+    this.faults = new Set();                               // fault kinds seen since the last check ended
+    this.openStep = this.step;
     this.rewind();                                         // opening the job: no run is on screen
+  }
+
+  /**
+   * The job screen put a finished check back on screen when the job opened (after a reload):
+   * the saved step stands if that run is what it needs. No event fires and no tip shows.
+   * @param {{failedDeck: ?string}} state  the deck that failed, or null when every deck passed
+   */
+  restore({ failedDeck = null }) {
+    this.has = { run: true, failed: failedDeck != null };
+    this.failedDeck = failedDeck;
+    this.step = this.openStep;
+    this.rewind();
   }
 
   get done() { return this.step >= this.steps.length; }
@@ -141,7 +163,15 @@ export class Tutorial {
       while (k < this.steps.length && this.steps[k].done.on !== 'next') { k++; afterAccept = true; }
       this.step = k;
     }
-    // (4) tips
+    // (4) tips that no longer apply go: one about a compile error once the program runs, one about
+    // a fault after a check without that fault, and every tip once the job is accepted
+    if (ev.name === 'fault') this.faults.add(ev.kind);
+    if (ev.name === 'run' || ev.name === 'step') this.visible = this.visible.filter((t) => t.on !== 'compile-error');
+    if (ev.name === 'checked') {
+      this.visible = ev.accepted === true ? [] : this.visible.filter((t) => t.on !== 'fault' || (t.kind ? this.faults.has(t.kind) : this.faults.size > 0));
+      this.faults = new Set();
+    }
+    // (5) tips this event brings
     const fresh = [];
     const test = (e) => {
       for (const t of this.tips) {

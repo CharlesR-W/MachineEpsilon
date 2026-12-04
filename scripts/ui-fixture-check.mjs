@@ -69,7 +69,7 @@ eq(await S(() => window.__app.screen.job.id), 'total', 'the last step\'s button 
 
 // ------------------------------------------------------------------ 0.1 TOTAL: unlock notes, tips, hints, a later deck failing
 ok(await t.shown('decks') && await t.shown('hints') && await t.shown('jobs'), '0.1: decks, hints and ◂ Jobs appear');
-ok(await count('.notes [data-unlock]') >= 3, '0.1: each has a note under "New in this job"');
+ok(await count('.notes [data-unlock]') === 2 && await count('.notes [data-ui-fold="unlocks"]') === 1, '0.1: two notes show under "New in this job" and the third is folded into one line');
 ok(/^New → /.test(await coach() || ''), '0.1: one of them carries the coach mark');
 await page.click('.notes [data-unlock="decks"] .x');
 ok(await count('.notes [data-unlock="decks"]') === 0 && await S(async () => (await import('./src/ui/store.js')).ui().introduced.includes('decks')), 'a dismissed unlock note is gone for good');

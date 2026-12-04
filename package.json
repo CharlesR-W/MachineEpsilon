@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test test/",
-    "ui-check": "node scripts/ui-check.mjs && node scripts/ui-fixture-check.mjs"
+    "ui-check": "node scripts/ui-check.mjs && node scripts/ui-fixture-check.mjs && node scripts/ui-campaign-check.mjs"
   },
   "devDependencies": {
     "decimal.js": "^10.6.0",

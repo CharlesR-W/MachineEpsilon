@@ -99,7 +99,7 @@ class App {
     t.innerHTML = '';
     if (t.hidden) return;
     const jobs = P.visible('jobs');
-    t.append(h('button', { class: 'brand', title: jobs ? 'Job board' : '', onclick: () => { if (jobs) this.openBoard(); } }, h('i', {}, 'ε'), 'MACHINE EPSILON'));
+    t.append(h('button', { class: 'brand', title: jobs ? 'Job board' : '', onclick: () => { if (jobs) this.openBoard(); } }, h('i', {}, 'ε'), h('span', { class: 'bn' }, 'MACHINE EPSILON')));
     if (sc instanceof JobScreen) {
       const job = sc.job, ch = sc.chapter;
       t.append(h('button', { class: 'btn sm quiet line', 'data-ui': 'jobs', title: UNLOCK_BY_ID.jobs.note.replace('◂ ', ''), onclick: () => this.openBoard() }, '◂ Jobs'),

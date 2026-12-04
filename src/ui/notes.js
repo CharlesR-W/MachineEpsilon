@@ -5,9 +5,10 @@ import * as store from './store.js';
 import * as P from './progress.js';
 import { h } from './format.js';
 import { fillPlaceholders, stepHtml } from './tutorial.js';
-import { UNLOCK_BY_ID, fillNote } from './unlocks.js';
+import { UNLOCK_BY_ID, fillNote, hasNote } from './unlocks.js';
 import { showManual } from './manual.js';
 
+const MAX_TIPS = 2, MAX_UNLOCKS = 2;
 const plain = (html) => { const d = document.createElement('div'); d.innerHTML = html; return d.textContent; };
 
 export class NotesColumn {
@@ -28,22 +29,42 @@ export class NotesColumn {
     this.chapterOpen = this.chapterNote ? !store.chapterSeen(ch.number) && !(screen.tutorial.steps.length && !screen.tutorial.done) : false;
     if (this.chapterNote) store.markChapterSeen(ch.number);
     this.stepsOpen = false;        // "Steps (done)" unfolded to read again
+    this.tipsOpen = false;         // the older tips unfolded
+    this.unlocksOpen = false;      // every unlock note unfolded
+    this.liveText = [];            // per step: its text as last drawn from memory (jobscreen fixes it)
     this.hintSel = store.jobRec(job.id).notes.hints - 1;     // the open hint on show (-1: none)
   }
 
   render() {
     const s = this.s, el = this.host;
-    const top = el.scrollTop;
-    el.innerHTML = '';
+    el.innerHTML = '';                 // the column scrolls as a whole (jobscreen's .left-scroll); nothing here does
     const guided = store.settings().guidedSteps !== false;
-    if (guided) for (const t of s.tutorial.visible) el.append(this.tip(t));
-    if (this.chapterNote) el.append(this.chapter());
     if (guided && s.tutorial.steps.length) el.append(this.steps());
+    if (guided) {
+      // the two newest tips; older ones fold into one line
+      const tips = s.tutorial.visible, shown = this.tipsOpen ? tips : tips.slice(0, MAX_TIPS);
+      for (const t of shown) el.append(this.tip(t));
+      if (tips.length > MAX_TIPS) {
+        const n = tips.length - MAX_TIPS;
+        el.append(h('button', { class: 'foldline', 'data-ui-fold': 'tips', onclick: () => { this.tipsOpen = !this.tipsOpen; this.render(); } },
+          this.tipsOpen ? 'Fold the earlier notes' : `${n} earlier note${n > 1 ? 's' : ''} ▸`));
+      }
+    }
+    if (this.chapterNote) el.append(this.chapter());
     const nb = this.newBox();
     if (nb) el.append(nb);
     const hb = this.hints();
     if (hb) el.append(hb);
-    el.scrollTop = top;
+  }
+
+  /** Bring what just changed into view: the newest tip, else the current step. */
+  reveal() {
+    const el = this.host.querySelector('.nbox.tip') || this.host.querySelector('.steps li.cur');
+    if (el) el.scrollIntoView({ block: 'nearest' });
+  }
+  showHints() {
+    const el = this.host.querySelector('[data-ui="hints"]');
+    if (el) el.scrollIntoView({ block: 'end' });
   }
 
   fill(html) { return fillPlaceholders(html, this.s.tutorVars()); }
@@ -74,10 +95,13 @@ export class NotesColumn {
         h('button', { class: 'textlink', title: 'Stop showing the steps on this job', onclick: () => { t.hide(); s.saveTutorial(); s.afterTutorial(); } }, 'hide')));
     }
     const vars = s.tutorVars();
+    const fixed = store.jobRec(s.job.id).notes.texts || [];
     const ol = h('ol');
     t.steps.forEach((st, k) => {
-      if (k > t.step) return;                              // later steps are not shown
-      const html = fillPlaceholders(stepHtml(st, vars.outValues), vars);
+      if (k > t.step || fixed[k] === '~') return;          // later steps, and steps passed unseen, are not shown
+      // a step's wording is fixed once taken (JobScreen.freezeSteps); until then it is drawn from memory
+      let html = fixed[k];
+      if (!html) { html = fillPlaceholders(stepHtml(st, vars.outValues), vars); if (k === t.step) this.liveText[k] = html; }
       if (k < t.step && !this.stepsOpen) { ol.append(h('li', { class: 'done' }, h('i', {}, '✓'), h('span', { title: plain(html) }, plain(html)))); return; }
       const li = h('li', { class: k < t.step ? 'done open' : 'cur' }, h('i', {}, k < t.step ? '✓' : String(k + 1)), h('div', { html }));
       if (k === t.step && st.done.on === 'next') {
@@ -103,16 +127,22 @@ export class NotesColumn {
 
   newBox() {
     const s = this.s;
-    const unlocks = s.freshUnlocks.filter((id) => UNLOCK_BY_ID[id].note);
+    const unlocks = s.freshUnlocks.filter(hasNote);
     const { own, earlier } = this.syntax;
     if (!own.length && !earlier.length && !unlocks.length) return null;
     const box = h('div', { class: 'nbox newbox' }, h('h3', {}, 'New in this job'));
     for (const it of own) box.append(this.syntaxItem(it));
     if (earlier.length) { box.append(h('div', { class: 'sub' }, 'From earlier jobs')); for (const it of earlier) box.append(this.syntaxItem(it)); }
-    for (const id of unlocks) {
+    // two notes at a time: the next comes up when one is dismissed or its control is used
+    for (const id of this.unlocksOpen ? unlocks : unlocks.slice(0, MAX_UNLOCKS)) {
       box.append(h('div', { class: `item unlock${s.coachUnlock === id ? ' pointed' : ''}`, 'data-unlock': id },
         h('div', { html: s.unlockNote(id) }),
         h('button', { class: 'x', title: 'Remove this note. The same sentence stays in the control\'s tooltip.', onclick: () => s.introduced(id) }, 'got it')));
+    }
+    if (unlocks.length > MAX_UNLOCKS) {
+      const n = unlocks.length - MAX_UNLOCKS;
+      box.append(h('button', { class: 'foldline', 'data-ui-fold': 'unlocks', onclick: () => { this.unlocksOpen = !this.unlocksOpen; this.render(); } },
+        this.unlocksOpen ? 'Show two at a time' : `${n} more new control${n > 1 ? 's' : ''} ▸`));
     }
     return box;
   }

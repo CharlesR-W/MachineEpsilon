@@ -24,10 +24,10 @@ export function blankJob() {
     slot: 0, slots: Array.from({ length: SLOTS }, () => ({ sources: null, result: null })),
     solved: false, skipped: false, ran: false,
     // step: guided steps completed; texts: their wording as it stood when each was completed;
-    // tips: tips retired; hints: hints opened
-    notes: { step: 0, tips: [], hints: 0, texts: [] },
-    // what was on screen: the deck loaded, and whether a finished check of the current program was showing
-    view: { deck: 0, checked: false },
+    // tips: tips shown; hints: hints opened; fresh: unlock notes first shown on this job and still unread
+    notes: { step: 0, tips: [], hints: 0, texts: [], fresh: [] },
+    // what was on screen: the deck loaded, and the hash of the program whose finished check was showing ('' = none)
+    view: { deck: 0, checked: '' },
   };
 }
 
@@ -75,8 +75,9 @@ export function normalize(s, info = null) {
         tips: strings(n.tips),
         hints: Number.isInteger(n.hints) && n.hints >= 0 ? n.hints : memos,
         texts: Array.isArray(n.texts) ? n.texts.map((t) => (typeof t === 'string' ? t : '')) : [],
+        fresh: strings(n.fresh),
       },
-      view: { deck: isObj(r.view) && Number.isInteger(r.view.deck) && r.view.deck >= 0 ? r.view.deck : 0, checked: isObj(r.view) && !!r.view.checked },
+      view: { deck: isObj(r.view) && Number.isInteger(r.view.deck) && r.view.deck >= 0 ? r.view.deck : 0, checked: isObj(r.view) && typeof r.view.checked === 'string' ? r.view.checked : '' },
       ...(isObj(r.accepted) ? { accepted: { ...r.accepted } } : {}),
     };
   }

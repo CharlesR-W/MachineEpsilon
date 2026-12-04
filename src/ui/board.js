@@ -57,7 +57,8 @@ export class Board {
           teaser = true;
           const prev = P.jobsIn(chapters[chapters.indexOf(ch) - 1].number).filter((j) => !j.optional);
           const range = prev.length > 1 ? `${P.jobNo(prev[0])}–${P.jobNo(prev[prev.length - 1])} are` : `${P.jobNo(prev[0])} is`;
-          body.append(h('div', { class: 'teaser' }, h('b', {}, `Chapter ${ch.number} · ${ch.title}`), `Opens when ${range} done (accepted or skipped).`));
+          body.append(h('div', { class: 'teaser' }, h('b', {}, `Chapter ${ch.number} · ${ch.title}`), `Opens when ${range} done (accepted or skipped).`,
+            this.skipTo(list[0], `Skip to Chapter ${ch.number}…`)));
         } else locked++;
         continue;
       }
@@ -78,7 +79,7 @@ export class Board {
     }
     if (locked) body.append(h('div', { class: 'more' }, `${locked} more chapter${locked > 1 ? 's' : ''} after that.`));
     if (this.lines && !store.ui().introduced.includes('board-lines')) {
-      body.append(h('div', { class: 'more', 'data-unlock': 'board-lines' }, 'Point at a job: the jobs whose routines it calls are tinted.'));
+      body.append(h('div', { class: 'more', 'data-unlock': 'board-lines' }, 'Point at a job: the jobs whose routines it calls get a teal bar on their left edge.'));
     }
     root.append(body);
     this.drawer = h('div', { class: 'card drawer', hidden: true });
@@ -92,7 +93,8 @@ export class Board {
     el.dataset.state = st;
     el.addEventListener('mouseenter', () => this.select(job));
     el.addEventListener('focus', () => this.select(job));
-    el.addEventListener('click', () => { if (st !== 'locked') this.app.openJob(job.id); });
+    // a locked job cannot be opened; clicking it offers to skip the jobs in its way
+    el.addEventListener('click', () => { if (st !== 'locked') this.app.openJob(job.id); else { const b = this.skipTo(job, ''); if (b) b.click(); } });
     if (st === 'locked') el.setAttribute('aria-disabled', 'true');
     return el;
   }
@@ -126,6 +128,22 @@ export class Board {
       h('span', { class: 'no' }, P.jobNo(job))), job, st);
   }
 
+  /**
+   * A link that skips every unfinished job before `job` in one go, with one confirmation; null
+   * when skipping is not unlocked yet or one of those jobs cannot be skipped.
+   */
+  skipTo(job, label) {
+    const list = P.blockers(job);
+    if (!P.visible('skip') || !list.length || !list.every((j) => P.referenceSources(j))) return null;
+    const names = list.map((j) => `${P.jobNo(j)} ${j.title}`).join(', ');
+    return h('button', { class: 'textlink skipto', 'data-skip-to': job.id, onclick: (e) => {
+      e.stopPropagation();
+      this.app.confirm(`Skip ${list.length} job${list.length > 1 ? 's' : ''}?`,
+        `<p>${list.length > 1 ? 'These jobs are' : 'This job is'} marked as skipped: ${names}.</p><p>Where a later job calls a routine from one of them, a sealed Bureau routine stands in. You can open any of them later and write your own.</p>`,
+        list.length > 1 ? 'Skip these jobs' : 'Skip this job', () => { if (!P.skipAll(list)) return; this.sel = null; this.render(); this.select(job); });
+    } }, label);
+  }
+
   /** Point at a job: describe it below, and tint the jobs whose routines it calls. */
   select(job) {
     this.sel = job;
@@ -148,13 +166,17 @@ export class Board {
     const uses = [];
     if (P.visible('library')) {
       if ((job.library || []).length) uses.push(`Calls ${job.library.join(', ')}.`);
-      if (users.length && exported.length) uses.push(`Adds ${exported.join(', ')} to your library; ${[...new Set(users)].map((j) => P.jobNo(j)).join(', ')} ${users.length > 1 ? 'call' : 'calls'} it.`);
+      if (users.length && exported.length) {       // each routine with the jobs that call it
+        const callers = (name) => P.campaign.jobs.filter((j) => j !== job && (j.library || []).includes(name)).map((j) => P.jobNo(j));
+        uses.push(`Adds to your library: ${exported.map((name) => { const c = callers(name); return `${name} (${c.length ? `called by ${c.join(', ')}` : 'no later job calls it'})`; }).join('; ')}.`);
+      }
     }
     if (st === 'skipped') uses.push('Skipped: a sealed Bureau routine stands in. Open the job to try it again.');
     if (st === 'stale') uses.push('A routine this job calls has changed. Open it and press RUN to check it again.');
     if (st === 'locked') uses.push('Opens when the job before it is done (accepted or skipped).');
     if (uses.length) d.append(h('div', { class: 'uses' }, uses.join(' ')));
     d.append(h('div', { class: 'side' }, st === 'solved' || st === 'stale' ? this.figs(job) : null,
-      st !== 'locked' ? h('button', { class: 'btn primary', tabindex: '-1', onclick: () => this.app.openJob(job.id) }, 'Open this job') : null));
+      st !== 'locked' ? h('button', { class: 'btn primary', tabindex: '-1', onclick: () => this.app.openJob(job.id) }, 'Open this job')
+        : this.skipTo(job, 'Skip the jobs before it…')));
   }
 }

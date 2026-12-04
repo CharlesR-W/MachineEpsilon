@@ -288,7 +288,7 @@ test('migration: Chapter 7, earned before Chapters 5 and 6 existed, stays open; 
 
 test('a version-2 save round-trips; a broken file is refused', () => {
   const s = normalize(v1save(), INFO);
-  s.ui.unlocked.push('breakpoints'); s.jobs.lower.notes = { step: 2, tips: ['k0'], hints: 1, texts: ['one', 'one'] }; s.jobs.lower.view = { deck: 3, checked: true }; s.settings.showAllControls = true;
+  s.ui.unlocked.push('breakpoints'); s.jobs.lower.notes = { step: 2, tips: ['k0'], hints: 1, texts: ['one', 'one'], fresh: ['fast'] }; s.jobs.lower.view = { deck: 3, checked: 'abc' }; s.settings.showAllControls = true;
   const again = normalize(JSON.parse(JSON.stringify(s)), INFO);
   assert.deepEqual(again, s);
   assert.throws(() => normalize({ version: 3, jobs: {} }, INFO), /version/);

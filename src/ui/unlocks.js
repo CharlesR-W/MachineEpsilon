@@ -28,6 +28,7 @@ export const ALWAYS_VISIBLE = Object.freeze([
  * @property {?string} note      one-sentence HTML note for "New in this job" and the tooltip; null = none
  * @property {string} [noteIfSkipped]  replaces `note` when the job that issues the routine in {routine} was skipped
  * @property {string} [anchor]   data-ui id that receives the coach mark, when it is not `id` itself
+ * @property {boolean} [quiet]    the note is a tooltip and a dialog text only: no "New in this job" entry, no coach mark
  * @property {boolean} [reserved] placeholder for a feature not built yet: never visible, never unlocked
  */
 
@@ -38,7 +39,7 @@ export const UNLOCKS = Object.freeze([
   { id: 'hints', at: 'total', note: 'Hints get more specific one at a time; opening one costs nothing.' },
   { id: 'jobs', at: 'total', note: '◂ Jobs lists every job you can open.' },
   { id: 'manual', at: 'total', note: null }, // introduced by the 0.1 syntax box ("The manual (F1) lists the whole order code.")
-  { id: 'skip', at: 'total', note: 'Skipping opens the next job. If this job adds a routine to your library, a sealed Bureau routine stands in for it. You can come back at any time.' },
+  { id: 'skip', at: 'total', quiet: true, note: 'Skipping opens the next job. If this job adds a routine to your library, a sealed Bureau routine stands in for it. You can come back at any time.' },
   // ---- 0.2 PRODUCT
   { id: 'step', at: 'product', note: 'STEP runs one statement and stops; the highlighted line is the next to run.' },
   { id: 'tape', at: 'product', note: 'The tape lists each arithmetic operation: the exact result, the 3-digit number stored, and the cost, as in 2.50 × 1.11 = 2.775 → 2.78.' },
@@ -50,18 +51,18 @@ export const UNLOCKS = Object.freeze([
   // ---- 0.5 LEDGER (★; a player who skips it gets these on the next job opened, by the index rule)
   { id: 'cycles', at: 'ledger', note: 'Each operation costs cycles (+ − × 1, ÷ 4, sqrt 8). The top bar counts them for the deck in memory; the card says when a job limits them.' },
   // ---- 1.1 TRIANGLE
-  { id: 'figures', at: 'triangle', note: 'TIME is the number of cycles over all decks. SIZE is the number of statements. Neither has a limit here; the Bureau\'s figures are there to beat if you want to.' },
   { id: 'library', at: 'triangle', note: 'Accepted routines go into your library; later jobs call them and pay their TIME and ERROR.' },
   { id: 'mask', at: 'triangle', anchor: 'memory', note: 'Only part of {maskArrays} is stored. The cells left out are not drawn, and reading one stops the machine.' },
   // ---- 1.2 LOWER
+  { id: 'figures', at: 'lower', note: 'TIME is the number of cycles over all decks. SIZE is the number of statements. Neither has a limit here; the Bureau\'s figures are there to beat if you want to.' },
   { id: 'fast', at: 'lower', note: 'FAST checks every deck without animation; the slider sets RUN\'s speed.' },
-  { id: 'slots', at: 'lower', note: 'Slots A, B and C hold three versions of this program; the library uses the one you pin.' },
   // ---- 1.3 ELIMINATE
   { id: 'callable', at: 'eliminate', note: 'You may call {routine}, your routine from {owner}. Click its name to read it.',
     noteIfSkipped: 'You may call {routine}. You skipped {owner}, so the Bureau\'s sealed routine stands in; open {owner} to write your own.' },
   { id: 'call-line', at: 'eliminate', note: 'While a called routine runs, this line shows where it was called from; click it to see the caller\'s variables.' },
   { id: 'board-lines', at: 'eliminate', note: 'Lines show routines used by later jobs.' }, // shown on the board, not the job screen
   // ---- 1.4 ZERO
+  { id: 'slots', at: 'zero', note: 'Slots A, B and C in the top bar hold three versions of this program. When an accepted version differs from the one in your library, the result panel offers to pin it.' },
   { id: 'breakpoints', at: 'zero', anchor: 'editor', note: 'Click a line number to set a breakpoint; RUN stops there. FAST does not.' },
   // ---- 1.5 SMALL PIVOT
   { id: 'immediate', at: 'small-pivot', note: 'Type an expression on the immediate line and press Enter to work it out on the machine; try 1.0 + 10000.0.' },
@@ -92,6 +93,9 @@ export const UNLOCK_TRIGGERS = Object.freeze({
 });
 
 export const UNLOCK_BY_ID = Object.freeze(Object.fromEntries(UNLOCKS.map((u) => [u.id, u])));
+
+/** Does this unlock get a "New in this job" entry and a coach mark? */
+export const hasNote = (id) => !!(UNLOCK_BY_ID[id] && UNLOCK_BY_ID[id].note && !UNLOCK_BY_ID[id].quiet);
 
 /** Every valid data-ui id: always-visible ones plus gated ones (reserved excluded). */
 export const UI_IDS = Object.freeze([...ALWAYS_VISIBLE, ...UNLOCKS.filter((u) => !u.reserved).map((u) => u.id)]);

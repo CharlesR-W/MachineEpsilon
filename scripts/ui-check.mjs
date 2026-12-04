@@ -140,7 +140,7 @@ st = await t.status();
 ok(st.kind === 'paused' && /Paused before line/.test(st.text), `STEP: "${st.text}"`);
 ok(await count('.line-exec') === 1, 'STEP: the next line is highlighted');
 ok(await count('.tape tbody tr') > 0, 'STEP: the tape lists the operations');
-ok(await count('.notes [data-unlock="step"]') === 1 && !(await S(() => window.__app.screen.coachUnlock === 'step')), 'using STEP removes its outline');
+ok(await count('.notes [data-unlock="step"]') === 0 && !(await S(() => window.__app.screen.coachUnlock === 'step')), 'using STEP retires its note and its outline');
 await t.shot('07-product-stepping-1366');
 await t.shot('07-product-stepping-1920', BIG);
 await page.setViewportSize(SMALL);

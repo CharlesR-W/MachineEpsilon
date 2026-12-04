@@ -18,9 +18,9 @@ const MILESTONES = [
   ['add', '0.0', []],
   ['total', '0.1', ['decks', 'hints', 'jobs', 'manual', 'skip']],
   ['small-difference', '0.4', ['step', 'tape', 'deck-load', 'drift', 'error']],
-  ['triangle', '1.1', ['cycles', 'figures', 'library', 'mask']],
-  ['eliminate', '1.3', ['fast', 'slots', 'callable', 'call-line', 'board-lines']],
-  ['standing-order', '1.6', ['breakpoints', 'immediate', 'log', 'tabs', 'int-arrays']],
+  ['triangle', '1.1', ['cycles', 'library', 'mask']],
+  ['eliminate', '1.3', ['figures', 'fast', 'callable', 'call-line', 'board-lines']],
+  ['standing-order', '1.6', ['breakpoints', 'slots', 'immediate', 'log', 'tabs', 'int-arrays']],
   ['band', 'Chapter 2', []],
   ['residue', 'Chapter 3', []],
 ];
@@ -76,7 +76,7 @@ for (const id of ids) {
     stage = m;
     await checkVisibility(`${MILESTONES[m][1]} ${id}`, expected);
     if (id === 'total') {
-      ok(await count('.notes [data-unlock="decks"]') === 1 && await count('.notes [data-unlock="jobs"]') === 1, '0.1: the new controls have their notes under "New in this job"');
+      ok(await count('.notes [data-unlock="decks"]') === 1 && await count('.notes [data-unlock]') <= 2, '0.1: the new controls have their notes under "New in this job"');
       ok(await count('.coach:not([hidden])') === 1, '0.1: one coach mark');
     }
     await t.shot(`campaign-${MILESTONES[m][1].replace(/\W+/g, '-')}-${id}`);

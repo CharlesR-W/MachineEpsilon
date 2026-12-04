@@ -101,6 +101,7 @@ export function markSkipped(jobId) { const r = jobRec(jobId); r.skipped = true; 
 export function markRan(jobId) { const r = jobRec(jobId); if (!r.ran) { r.ran = true; persist(); } }
 /** Merge into save.jobs[id].notes = { step, tips, hints } (INTERFACES §2.5). */
 export function setNotes(jobId, patch) { Object.assign(jobRec(jobId).notes, patch); persist(); }
+export function setView(jobId, patch) { const r = jobRec(jobId); r.view = { deck: 0, checked: '', ...r.view, ...patch }; persist(); }
 
 // --------------------------------------------------------------- library
 // library[jobId] = { sources: {routine: text}, slot, version, from: 'player'|'bureau', at, figures }

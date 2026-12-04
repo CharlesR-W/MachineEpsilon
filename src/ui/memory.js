@@ -162,10 +162,12 @@ export class MemoryPanel {
     if (!this.arrays.length) { this.blocks = []; this.large = false; return; }
     const ctx = this.ctx, T = this.T;
     const lab = this.opts.labels ? this.opts.labels() : { types: true, fields: true };
-    const makePlan = () => this.arrays.map((A) => {
+    // flat: short vectors lie down as a row (used when the panel is too low for columns)
+    const makePlan = (flat = false) => this.arrays.map((A) => {
       const field = lab.fields && A.decl && A.decl.display && A.decl.display.field;
       const isVec = A.kind === 'vector';
       if (field && isVec && field[0] * field[1] === A.rows) return { A, mode: 'heat', rows: field[0], cols: field[1], field: true };
+      if (isVec && flat && A.rows <= VEC_NUMERIC_MAX && A.rows > 1) return { A, mode: 'num', rows: 1, cols: A.rows, vec: true, flat: true };
       if (isVec) return A.rows <= VEC_NUMERIC_MAX ? { A, mode: 'num', rows: A.rows, cols: 1, vec: true } : { A, mode: 'heat', rows: 1, cols: A.rows, strip: true, big: true };
       return A.rows <= NUMERIC_MAX && A.cols <= NUMERIC_MAX ? { A, mode: 'num', rows: A.rows, cols: A.cols } : { A, mode: 'heat', rows: A.rows, cols: A.cols, big: true };
     });
@@ -199,15 +201,19 @@ export class MemoryPanel {
       return { blocks, height: y + rowH + PAD };
     };
     let res = null;
-    for (let fs = 16; fs >= 10; fs--) {
-      const plan = makePlan();
-      if (!fit(plan, fs) && fs > 10) continue;
-      for (const pl of plan) if (pl.mode === 'num' && pl.cw * pl.cols + 2 * PAD > W) { pl.mode = 'heat'; pl.big = true; if (pl.vec) { pl.rows = 1; pl.cols = pl.A.rows; pl.strip = true; } }
-      let cell = Math.round(14 * this.zoom);
-      res = place(plan, cell);
-      // shrink to fit only at the default size: once the player zooms, the panel scrolls instead
-      while (this.zoom === 1 && res.height > H && cell > 1) { cell = cell > 6 ? cell - 2 : cell - 1; res = place(plan, cell); }
-      if (res.height <= H || this.zoom !== 1) break;
+    sizes: for (let fs = 16; fs >= 10; fs--) {
+      for (const flat of [false, true]) {
+        const plan = makePlan(flat);
+        if (flat && !plan.some((pl) => pl.flat)) continue;
+        if (!fit(plan, fs) && (fs > 10 || flat)) continue;
+        for (const pl of plan) if (pl.mode === 'num' && pl.cw * pl.cols + 2 * PAD > W) { pl.mode = 'heat'; pl.big = true; if (pl.vec) { pl.rows = 1; pl.cols = pl.A.rows; pl.strip = true; } }
+        let cell = Math.round(14 * this.zoom);
+        let r = place(plan, cell);
+        // shrink to fit only at the default size: once the player zooms, the panel scrolls instead
+        while (this.zoom === 1 && r.height > H && cell > 1) { cell = cell > 6 ? cell - 2 : cell - 1; r = place(plan, cell); }
+        if (!flat || r.height <= H) res = r;
+        if (r.height <= H || (this.zoom !== 1 && !flat)) break sizes;
+      }
     }
     this.blocks = res.blocks;
     this.large = res.blocks.some((b) => b.mode === 'heat' && b.big);
@@ -294,7 +300,7 @@ export class MemoryPanel {
     const A = B.A;
     let r, c;
     if (A.kind === 'matrix') { r = Math.floor(k / A.cols); c = k % A.cols; }
-    else if (B.mode === 'num') { r = k; c = 0; }
+    else if (B.mode === 'num') { r = B.flat ? 0 : k; c = B.flat ? k : 0; }
     else { r = Math.floor(k / B.cols); c = k % B.cols; }
     if (B.mode === 'num') return { x: B.x + c * B.cw, y: B.y + r * B.ch, w: B.cw - CELL_GAP, h: B.ch - CELL_GAP };
     return { x: B.x + c * B.cs, y: B.y + r * B.cs, w: B.cs, h: B.cs };
@@ -325,7 +331,7 @@ export class MemoryPanel {
     ctx.textAlign = 'right';
     const isInt = A.type === 'int';
     for (let r = 0; r < B.rows; r++) for (let c = 0; c < B.cols; c++) {
-      const k = A.kind === 'matrix' ? r * A.cols + c : r;
+      const k = A.kind === 'matrix' ? r * A.cols + c : B.flat ? c : r;
       if (D.ex && !D.ex[k]) continue;                    // outside the mask: no cell
       const { x, y, w, h } = this.cellRect(B, k);
       const key = `${A.name}:${k}`;
@@ -405,7 +411,7 @@ export class MemoryPanel {
       let k;
       if (B.mode === 'num') {
         const c = Math.floor((mx - B.x) / B.cw), r = Math.floor((my - B.y) / B.ch);
-        k = A.kind === 'matrix' ? r * A.cols + c : r;
+        k = A.kind === 'matrix' ? r * A.cols + c : B.flat ? c : r;
       } else {
         const c = Math.floor((mx - B.x) / B.cs), r = Math.floor((my - B.y) / B.cs);
         k = r * B.cols + c;

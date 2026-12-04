@@ -27,9 +27,17 @@ test('unlocks: table is well formed', () => {
 
 test('unlocks: no non-optional job introduces more than three controls', () => {
   for (const j of jobs) {
-    const n = UNLOCKS.filter((u) => u.at === j.id && u.note !== null && u.id !== 'board-lines').length;
-    assert.ok(n <= 3 || j.id === 'total', `${j.id} introduces ${n} controls`);
+    const n = UNLOCKS.filter((u) => u.at === j.id && u.note !== null && !u.quiet && u.id !== 'board-lines').length;
+    assert.ok(n <= 3, `${j.id} introduces ${n} controls`);
   }
+  // a player who skips the optional 0.5 gets its control at 1.1, and that is still at most three
+  const at = (id) => UNLOCKS.filter((u) => u.at === id && u.note !== null && !u.quiet).length;
+  assert.ok(at('ledger') + at('triangle') <= 3);
+  // TIME and SIZE do not arrive with the cycle readout, nor slots with FAST
+  const when = (id) => UNLOCKS.find((u) => u.id === id).at;
+  assert.notEqual(when('figures'), when('cycles'));
+  assert.notEqual(when('figures'), 'triangle');
+  assert.notEqual(when('slots'), when('fast'));
 });
 
 test('uiVisible: always-visible, schedule, show-all, reserved, unknown', () => {

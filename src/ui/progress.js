@@ -197,6 +197,20 @@ export function skipIntroduction() {
   return campaign.byId.get('total') || currentJob() || campaign.jobs[0];
 }
 
+/** The required jobs that stand between the player and `job`: unfinished ones before it. */
+export function blockers(job) {
+  const own = jobsIn(job.chapter);
+  const earlier = chapterOpen(job.chapter) ? [] : campaign.jobs.filter((j) => j.chapter < job.chapter);
+  return [...earlier, ...own.slice(0, own.indexOf(job))].filter((j) => !j.optional && !isDone(j));
+}
+
+/** Skip every job in the list (all or none). False when one of them has no Bureau routine to stand in. */
+export function skipAll(list) {
+  if (!list.length || !list.every((j) => referenceSources(j))) return false;
+  for (const j of list) skip(j);
+  return true;
+}
+
 /** Record a full check of the current slot; returns what changed. */
 export function recordCheck(job, slot, sources, result) {
   const rec = store.jobRec(job.id);
