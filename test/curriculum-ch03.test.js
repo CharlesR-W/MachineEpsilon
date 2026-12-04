@@ -46,10 +46,10 @@ for (const [label, lib] of [
   });
 }
 
-test('REFINE: the plain answer to touchy balances well enough for SMALL PIVOT, as memo 1 says', () => {
+test('REFINE: the plain answer to sensitive, 2 by 2 balances well enough for SMALL PIVOT, as memo 1 says', () => {
   const job = jobById.refine;
   const s = new JobSession(job, job.solutions.naive.sources, { library: referenceLibrary });
-  for (const name of ['touchy', 'touchier']) {
+  for (const name of ['sensitive, 2 by 2', 'sensitive, 3 by 3']) {
     const run = s.startDeck(s.decks.findIndex((d) => d.name === name), { tracing: false });
     run.run();
     assert.equal(run.result.ok, false);
