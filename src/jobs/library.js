@@ -1,16 +1,10 @@
-// Bureau reference routines: the intended solution of every job, by routine name.
+// Bureau reference routines: every job's exported routines with their reference sources.
 // Used when a job is requisitioned (DESIGN §7.10) and by the curriculum suite.
+import { libraryEntries } from '../engine/index.js';
 import { jobs } from './index.js';
 
-/** { routineName: { source, job } } for every routine of every job. */
-export const referenceLibrary = {};
-for (const job of jobs) {
-  const intended = job.solutions?.intended;
-  if (!intended) continue;
-  for (const r of job.routines) {
-    referenceLibrary[r.name] = { source: intended.sources[r.name] ?? r.starter ?? '', job };
-  }
-}
+/** { routineName: { source, job } } for every exported routine of every job. */
+export const referenceLibrary = Object.assign({}, ...jobs.map((job) => libraryEntries(job)));
 
 /** The reference library with some entries replaced: overrides = { name: source }. */
 export function libraryWith(overrides = {}) {
@@ -19,5 +13,5 @@ export function libraryWith(overrides = {}) {
   return lib;
 }
 
-/** The library map to run `job` with reference routines (the whole map; the engine picks). */
+/** The library map to run any job with reference routines (the engine picks what it needs). */
 export function libraryFor() { return referenceLibrary; }
