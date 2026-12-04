@@ -92,6 +92,7 @@ The same sheet, with **[ Continue ]** as the main button. It opens `save.last` i
 ### 1.4 The job board (replaces the wall chart early and late)
 
 - **Chapters are rows**, top to bottom, and jobs are tiles in a row. The board scrolls vertically, which fixes the overflow at 1366 px (audit §4).
+- **Changed December 2026: nothing is locked.** Every job is open from the start. The board draws every chapter: the chapter in hand as cards, the others as rows of small tiles, with the first unsolved required job outlined. Where a job calls a routine from a job not yet solved, the Bureau's sealed routine stands in, so there is no skipping and no "opens when" line. The next bullet describes the earlier design.
 - **Only open chapters are drawn in full.** The next locked chapter appears as one header line: "Chapter 1 · Triangles · opens when 0.1–0.4 are done (accepted or skipped)". Chapters after that are not shown at all. A counter at the bottom says "6 more chapters" so the player knows the game continues.
 - **The current chapter is expanded**: each tile has the number, the title, one line of task ("Sum a column."), and a state stamp (OPEN, ACCEPTED, SKIPPED, LOCKED, as in `concept/wall-chart.png`). Finished chapters collapse to a compact row of titles with their figures.
 - **Library lines are drawn only while a tile is hovered or selected**, and only between visible tiles. The bottom line of the board explains them once lines can exist (from 1.3): "Lines show routines used by later jobs."

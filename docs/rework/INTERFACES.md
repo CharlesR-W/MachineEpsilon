@@ -324,24 +324,35 @@ still unlocks its controls at the next job opened. Event unlocks are added when 
 Always visible (valid `point` targets from 0.0): `card`, `editor`, `memory`, `digits`, `run`,
 `result`, `menu`, `notes`.
 
+> **Changed December 2026: no job is locked.** Every job of every chapter is open from the
+> start, and the board shows all chapters with the first unsolved required job outlined.
+> `chapterOpen()` and `jobOpen()` always return true and `jobState()` is `'open'` or `'solved'`.
+> Visibility is unchanged in form: opening a job adds `unlocksThrough(job.id, order)` to
+> `save.ui.unlocked`, so a job opened out of order shows every control scheduled up to it
+> (notes two at a time, the rest folded) and a player who goes in order sees the same gentle
+> start. A library routine whose job the player has not solved is the Bureau's sealed reference
+> routine (`progress.libraryEntry()`, library version 0), so nothing has to be skipped; the
+> skip dialog, the *Skip this job…* links and the `skipped` state are gone (old saves keep the
+> flag; it is read as unsolved). A missing library routine is a compile error only where it is called.
+
 | id | at / on | Gates (anchor) |
 |---|---|---|
 | `decks` | `total` (0.1) | deck list with pass/fail marks and per-deck reasons |
 | `hints` | `total` | hint buttons |
 | `jobs` | `total` | `◂ Jobs` button and the job board |
 | `manual` | `total` | F1 and Menu → Manual; manual links in syntax boxes. Note: null |
-| `skip` | `total` | *Skip this job…* (under last hint, and in Menu) |
+| `skip` | `total` | nothing since December 2026 (every job is open; see the note below). Note: null |
 | `step` | `product` (0.2) | STEP button and its keys |
 | `tape` | `product` | tape panel and current-line highlight |
 | `deck-load` | `table` (0.3) | clicking a deck loads it (anchor `decks`) |
 | `drift` | `small-difference` (0.4) | DRIFT button is the anchor; VALUE button and colour scale use `data-ui-gate="drift"` |
 | `error` | `small-difference` | ERROR figure (result panel, top bar) |
 | `cycles` | `ledger` (0.5 ★) | cycle readout and per-deck cycle limit |
-| `figures` | `triangle` (1.1) | TIME, SIZE, Bureau figures |
-| `library` | `triangle` | library line on the card |
+| `library` | `triangle` (1.1) | library line on the card |
 | `mask` | `triangle` | note only, masked arrays (anchor `memory`) |
-| `fast` | `lower` (1.2) | FAST and the speed slider |
-| `slots` | `lower` | slots A/B/C, ⋯ slot menu, result columns B/C |
+| `figures` | `lower` (1.2) | TIME, SIZE, Bureau figures (moved from 1.1 so Cycles, Time and Size do not land together) |
+| `fast` | `lower` | FAST and the speed slider |
+| `slots` | `zero` (1.4) | slots A/B/C, ⋯ slot menu, result columns B/C (moved from 1.2) |
 | `callable` | `eliminate` (1.3) | *You may call* list, read-only library tab. Placeholders `{routine}`, `{owner}` |
 | `call-line` | `eliminate` | call line above memory |
 | `board-lines` | `eliminate` | library lines on the job board (hover) |

@@ -443,7 +443,6 @@ export class JobScreen {
     const row = (label, html, attrs = {}) => { const dd = h('dd', { html }); dl.append(h('dt', attrs, label), dd); if (attrs['data-ui'] || attrs['data-ui-gate']) dd.setAttribute('data-ui-gate', attrs['data-ui'] || attrs['data-ui-gate']); return dd; };
     row('Task', brief.ret);
     if (brief.budget) row('Limit', brief.budget);
-    if (open) row('Given', brief.given);
     // the rule a failure message refers to stays on the card, folded or not.
     // The formula is the lesson from 0.4 on; before that it sits behind "exact rule"
     const from04 = P.campaign.order.includes('small-difference') ? P.indexOf(job) >= P.campaign.order.indexOf('small-difference') : job.chapter > 0;
@@ -452,6 +451,7 @@ export class JobScreen {
       dd.append(' ', h('button', { class: 'textlink', onclick: () => { this.ruleOpen = true; this.renderCard(); } }, 'exact rule ▸'));
     } else row('Accepted when', (brief.acceptPlain ? brief.acceptPlain : '') + `<span class="rule-formula">${brief.accept}</span>`);
     if (open) {
+      row('Given', brief.given);         // after the rule: it is the longest part, and the rule must not sink below it
       if (brief.note) row('Library', brief.note, { 'data-ui': 'library' });
       const lib = P.libraryFor(job);
       if (lib.info.length) {
