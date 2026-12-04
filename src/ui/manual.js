@@ -52,99 +52,159 @@ t = 7.        ${c('a real')}</pre>
 
   { group: 'The order code' },
   { id: 'sheet', title: '3. Routines and lines', html: `
-<pre>${c('# s = x[1] + x[2] + … + x[n]')}
-s = 0
-for i = 1 to n
-  s = s + x[i]       ${c('indented: inside the for')}
-y = s / n            ${c('not indented: runs once, after the loop')}</pre>
-<p>Each job names the routines you write and their parameters. The heading, such as <code>total(in x, out s)</code>, is fixed by the job and shown above the editor. You write the body only. When a job has more than one routine, each has its own tab.</p>
-<p>Write one statement per line. A <code>#</code> starts a comment, which runs to the end of the line.</p>
-<p>Indentation marks blocks. The lines that belong to a <code>for</code>, <code>while</code>, <code>if</code> or <code>else</code> are indented further than it, all by the same amount. The block ends at the first line indented less. There is no <code>:</code>, <code>{ }</code>, <code>end</code> or <code>then</code>.</p>
-<p><b>SIZE</b> is the number of statements in your routines. Each assignment, <code>for</code>, <code>while</code>, <code>if</code>, <code>else if</code>, <code>swap</code>, <code>break</code>, <code>return</code> and routine call counts as 1. An <code>else</code> line, a blank line and a comment count as 0.</p>` },
+<p>The order code reads like Python, with arrays indexed like NumPy's (<code>A[i, j]</code>), cut down to what the machine does. It has integers, reals, the job's arrays, and the statements in sections 4 to 11. It has no strings, lists or modules, and the job declares every routine. Indices count from 0. The table at the end of this section lists the Python habits that run differently here or are rejected.</p>
+<pre>def total(v):        # n = len(v); returns s
+s = 0                ${c('line 1')}
+for i in range(n):
+    s = s + v[i]     ${c('indented: inside the for')}
+return s             ${c('not indented: runs once, after the loop')}</pre>
+<h3>The def line</h3>
+<p>Each job names the routines you write. Above the editor is a read-only <b>def line</b>, such as <code>def total(v):</code> in the example above, generated from the job. You write only the body below it. Line 1 is the first line of the body. The def line is not part of your program: it is not saved and not counted in SIZE. When a job has more than one routine, each has its own tab.</p>
+<p>The def line lists the routine's parameters: every array it can use, and any number passed in, such as <code>k</code> in <code>def turn(x, y, k: int):</code>. <code>: int</code> marks an integer parameter or an integer array. The note after the def line says the rest:</p>
+<table><tr><th>note</th><th>meaning</th></tr>
+<tr><td><code>n = len(b)</code></td><td>a dimension: n is the number of entries of b. <code>m = len(A)</code> is the number of rows of A, and <code>n = columns of A</code> the number of columns. Dimensions are integers you can read but not assign to.</td></tr>
+<tr><td><code>changes A, b</code></td><td>A and b are loaded by the deck, and your routine may overwrite them</td></tr>
+<tr><td><code>writes x</code></td><td>x is a result, read by the acceptance check. It is not cleared before your routine runs and may hold old numbers, so write every entry.</td></tr>
+<tr><td><code>scratch w</code></td><td>working space for your routine. It is not cleared either: store into an entry before you read it.</td></tr>
+<tr><td><code>returns s</code></td><td>the routine hands back a number with <code>return s</code> (below)</td></tr></table>
+<p>An array that the note does not name is loaded by the deck, and your routine may only read it.</p>
+<h3>Results</h3>
+<p>A routine whose note says <code>returns s</code> hands back its result with <code>return</code> and the value, usually as its last line: <code>return s</code>. <code>returns c, s</code> means two results: <code>return c, s</code>. If the routine reaches its last line without returning, the machine stops with an <i>unassigned</i> fault. Another routine gets the results by calling it on a line of its own: <code>s = total(v)</code> (section 9). While the routine runs, its result does not exist yet. If its last line is <code>return s</code>, memory shows the current value of s as a provisional result, tagged <i>result so far</i> (section 14). The value that counts is the one returned.</p>
+<h3>Lines and blocks</h3>
+<p>Write one statement per line, and fit each statement on one line. A <code>#</code> starts a comment, which runs to the end of the line.</p>
+<p>A <code>for</code>, <code>while</code>, <code>if</code>, <code>elif</code> or <code>else</code> line ends with a colon. The lines below it that are indented further belong to it, all by the same amount. The block ends at the first line indented less. A block needs at least one statement; <code>pass</code> is a statement that does nothing. The body's first line may start in any column, and every line outside a block must start in that same column.</p>
+<p><b>SIZE</b> is the number of statements in your routines. Each assignment, swap, call, <code>for</code>, <code>while</code>, <code>if</code>, <code>elif</code>, <code>break</code>, <code>continue</code> and <code>return</code> counts as 1. These count as 0: an <code>else:</code> line, <code>pass</code>, a blank line, a comment, and a <code>return</code> that is the routine's last line, outside any block, and returns only variable names (such as <code>return s</code> above).</p>
+<h3>Differences from Python</h3>
+<table><tr><th>Python or NumPy</th><th>the order code</th></tr>
+<tr><th colspan="2">Runs, with a different result</th></tr>
+<tr><td>integers have no size limit</td><td>integers stay within ±10<sup>9</sup> (<i>integer overflow</i> fault)</td></tr>
+<tr><td>floats are binary, about 16 digits</td><td>reals are decimals with p digits, every result rounded (section 1)</td></tr>
+<tr><td><code>np.sign(0)</code> is 0</td><td><code>sign(0)</code> is 1</td></tr>
+<tr><td><code>//</code> and <code>%</code> work on floats</td><td>integers only (<i>type</i> fault on a real)</td></tr>
+<tr><td>slice bounds past the end are clamped</td><td><i>index</i> fault</td></tr>
+<tr><td><code>A[0, :], A[1, :] = A[1, :], A[0, :]</code> leaves both rows equal</td><td>exchanges the rows</td></tr>
+<tr><td><code>i, x[i] = x[i], i</code> stores i first, then writes x at the new i</td><td>both addresses are taken before anything is stored</td></tr>
+<tr><td>any value can be a condition</td><td>a condition is a comparison</td></tr>
+<tr><th colspan="2">Rejected, with what to write instead</th></tr>
+<tr><td><code>x[-1]</code></td><td><code>x[len(x) - 1]</code>; a negative index is an <i>index</i> fault when it runs</td></tr>
+<tr><td><code>x[:-1]</code></td><td><code>x[:len(x) - 1]</code>; also an <i>index</i> fault when it runs</td></tr>
+<tr><td><code>x = y</code>, <code>x = 0</code> (x an array)</td><td><code>x[:] = y</code>, <code>x[:] = 0</code> (vector unit), or one entry at a time</td></tr>
+<tr><td><code>y = x</code> (x an array, y a variable)</td><td>a variable holds one number; <code>z[:] = x</code> copies x into the array z</td></tr>
+<tr><td><code>x, y = y, x</code> (arrays)</td><td><code>x[:], y[:] = y[:], x[:]</code></td></tr>
+<tr><td><code>[0] * n</code>, <code>[1, 2]</code>, <code>np.zeros(n)</code>, <code>np.array(…)</code></td><td>arrays cannot be created; use the def line's arrays, scratch included</td></tr>
+<tr><td><code>A[i][j]</code></td><td><code>A[i, j]</code></td></tr>
+<tr><td><code>A[i]</code> (A a matrix)</td><td><code>A[i, j]</code>, or <code>A[i, :]</code> for row i (vector unit)</td></tr>
+<tr><td><code>x[a:b:c]</code>, <code>x[::-1]</code></td><td>slices have no step: write a loop</td></tr>
+<tr><td><code>x ** 2</code>, <code>x ^ 2</code>, <code>pow(x, 2)</code></td><td><code>x * x</code></td></tr>
+<tr><td><code>A @ x</code></td><td>write the loop</td></tr>
+<tr><td><code>w[:] = v + 1</code> (vector plus number)</td><td>a loop: <code>w[i] = v[i] + 1</code>; or <code>v[:] += 1</code> to change v itself</td></tr>
+<tr><td><code>a &lt; b &lt; c</code></td><td><code>a &lt; b and b &lt; c</code></td></tr>
+<tr><td><code>if x:</code>, <code>while k:</code></td><td><code>if x != 0:</code></td></tr>
+<tr><td><code>True</code>, <code>False</code>, <code>None</code></td><td>a comparison; truth values cannot be stored</td></tr>
+<tr><td><code>else if</code></td><td><code>elif</code></td></tr>
+<tr><td><code>for x in v:</code>, <code>enumerate</code>, <code>zip</code></td><td><code>for i in range(len(v)):</code>, then <code>v[i]</code></td></tr>
+<tr><td><code>for … else</code>, <code>while … else</code></td><td>not available</td></tr>
+<tr><td><code>a, b = 1, 2</code>; <code>a = b = 0</code></td><td>one assignment per line (two targets only in a swap or for a call's results)</td></tr>
+<tr><td><code>k //= 2</code>, <code>k %= 2</code>, <code>x **= 2</code></td><td><code>k = k // 2</code>, <code>k = k % 2</code>, <code>x = x * x</code></td></tr>
+<tr><td><code>int(x)</code>, <code>float(k)</code>, <code>round(x)</code></td><td>an integer becomes a real when combined with a real; a real never becomes an integer</td></tr>
+<tr><td><code>sum(v)</code>, <code>max(v)</code>, <code>min(a, b, c)</code></td><td>a loop; <code>max</code> and <code>min</code> take exactly two numbers</td></tr>
+<tr><td><code>x.shape</code>, <code>np.dot(u, v)</code>, <code>math.sqrt(x)</code></td><td><code>len(x)</code> or n, <code>dot(u, v)</code>, <code>sqrt(x)</code></td></tr>
+<tr><td><code>print(s)</code></td><td>memory shows every variable and array as the program runs</td></tr>
+<tr><td>strings</td><td>not available</td></tr>
+<tr><td><code>def</code>, <code>class</code>, <code>import</code>, <code>from</code>, <code>lambda</code>, <code>global</code>, <code>try</code>, <code>with</code>, <code>assert</code>, <code>del</code>, <code>yield</code>, <code>raise</code>, <code>is</code></td><td>not available</td></tr>
+<tr><td><code>;</code>, <code>\\</code> at the end of a line, a bracket left open at the end of a line</td><td>one statement per line, on one line</td></tr>
+<tr><td><code>if x &gt; 0: y = 1</code></td><td>put the block on the next line, indented</td></tr>
+<tr><td><code>return</code> with no value where the note says <code>returns s</code></td><td><code>return s</code></td></tr>
+<tr><td><code>return x</code> in a routine that returns nothing</td><td><code>return</code>; its results are in the arrays it writes</td></tr>
+<tr><td><code>y = 2 * f(x)</code>, <code>f(x)</code> with its results unused</td><td><code>t = f(x)</code> on its own line, then <code>y = 2 * t</code></td></tr>
+<tr><td><code>f(x=1)</code></td><td>arguments in the order of the def line</td></tr>
+<tr><td><code>div(a, b)</code>, <code>mod(a, b)</code> (the earlier order code)</td><td><code>a // b</code>, <code>a % b</code></td></tr></table>
+<p>Every rejected form is a compile error whose message says what to write, except negative indices and <code>//</code> or <code>%</code> on a real, which are faults when they run.</p>` },
 
   { id: 'names', title: '4. Variables and assignment', html: `
-<pre>s = 0            ${c('s is now an integer')}
-s = s + x[1]     ${c('s is now a real')}
-s += x[2]        ${c('the same as s = s + x[2]')}
-swap x[1], x[2]</pre>
-<p>A name is made of letters, digits and <code>_</code>, and starts with a letter or <code>_</code>. Capitals and small letters are different: <code>A</code> and <code>a</code> are two names.</p>
-<p>The parameters in the heading already exist. The sizes of the job's arrays (<code>n</code>, <code>m</code>, …) are integers that you can read but not assign to. Any other name becomes a variable of the routine the first time you assign to it. You do not declare variables. A variable is local to one call of the routine. It holds an integer or a real, whichever was stored in it last. Reading a variable before any value has been stored in it stops the machine with an <i>unassigned</i> fault, so set totals and counters (for example <code>s = 0</code>) before a loop adds to them.</p>
-<p>Assignment is <code>=</code>. Equality comparison is <code>==</code>, and is allowed only in conditions (section 7). The compound forms <code>+=</code>, <code>-=</code>, <code>*=</code> and <code>/=</code> are shorthand: <code>b[i] -= m * b[k]</code> means <code>b[i] = b[i] - m * b[k]</code>.</p>
-<p><code>swap a, b</code> exchanges two variables or two array entries in one statement. It costs no cycles.</p>` },
+<pre>s = 0                      ${c('s is now an integer')}
+s = s + b[0]               ${c('s is now a real')}
+s += b[1]                  ${c('the same as s = s + b[1]')}
+x[0], x[1] = x[1], x[0]    ${c('exchanges x[0] and x[1]')}</pre>
+<p>A name is made of letters, digits and <code>_</code>, and starts with a letter or <code>_</code>. Capitals and small letters are different: <code>A</code> and <code>a</code> are two names. These cannot be names of variables: the words of the order code (<code>if elif else while for in break continue pass return and or not</code>), Python words it does not use (such as <code>def</code>, <code>lambda</code>, <code>True</code>, <code>None</code>), the functions of section 8, <code>range</code>, <code>acc</code>, and the names of routines the job lets you call.</p>
+<p>The parameters in the def line already exist. The dimensions (<code>n</code>, <code>m</code>, …) are integers that you can read but not assign to. Any other name becomes a variable of the routine the first time you assign to it. You do not declare variables. A variable is local to one call of the routine. It holds one number, never an array: an integer or a real, whichever was stored in it last. Reading a variable before any value has been stored in it stops the machine with an <i>unassigned</i> fault, so set totals and counters (for example <code>s = 0</code>) before a loop adds to them.</p>
+<p>Assignment is <code>=</code>. Equality comparison is <code>==</code>, and is allowed only in conditions (section 7). The compound forms <code>+=</code>, <code>-=</code>, <code>*=</code> and <code>/=</code> are shorthand: <code>b[i] -= m * b[k]</code> means <code>b[i] = b[i] - m * b[k]</code>, with the index worked out once. There is no <code>//=</code> or <code>%=</code>: write <code>k = k // 2</code>. Write one assignment per line: <code>a = b = 0</code> and <code>a, b = 1, 2</code> are errors.</p>
+<p><code>a, b = b, a</code> exchanges two variables or two array entries in one statement. The right side must name the same two things as the left, in the other order. It costs no cycles. Both places are found before anything is stored: with <code>i = 0</code>, <code>i, x[i] = x[i], i</code> writes x[0] (Python would store i first and write x at the new i).</p>` },
 
   { id: 'arith', title: '5. Arithmetic', html: `
 <pre>h = 1 / n          ${c('a real: / always gives a real')}
 k = (n + 1) * n    ${c('an integer')}
-y = 2 * x[i]       ${c('a real: the integer 2 is converted first')}
-q = x[i] * x[i]    ${c('x[i] squared: there is no power operator')}</pre>
-<p>The operators are <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code> and unary <code>-</code>, with the usual precedence: <code>*</code> and <code>/</code> before <code>+</code> and <code>-</code>. Parentheses group expressions. There is no power operator, so write <code>x * x</code> for x². For whole-number division and remainder, use <code>div</code> and <code>mod</code> (section 8).</p>
+t = 2 * x[0]       ${c('a real: the integer 2 is converted first')}
+q = x[0] * x[0]    ${c('x[0] squared: there is no power operator')}</pre>
+<p>The operators are <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>//</code>, <code>%</code>, and unary <code>-</code> and <code>+</code>, with Python's precedence: <code>*</code>, <code>/</code>, <code>//</code> and <code>%</code> before <code>+</code> and <code>-</code>. Parentheses group expressions. There is no power operator, so write <code>x * x</code> for x². <code>//</code> and <code>%</code> are the whole-number quotient and remainder of two integers (section 8).</p>
 <p>Using <code>+</code>, <code>-</code> or <code>*</code> on two integers gives an integer. <code>/</code> always gives a real, even between two integers: <code>7 / 2</code> is 3.50. When an operation combines an integer and a real, the integer is first converted to a real with p digits. The conversion costs no cycles, but an integer with more than p digits is rounded.</p>
 <p>Every real operation is rounded as it happens, so the order of operations can change the result: <code>(a + b) + c</code> can differ from <code>a + (b + c)</code>.</p>` },
 
   { id: 'arrays', title: '6. Arrays', html: `
-<pre>for i = 1 to m
-  y[i] = 0
-  for j = 1 to n
-    y[i] = y[i] + A[i, j] * x[j]</pre>
-<p>Vectors and matrices are indexed from 1. The first entry of a vector <code>v</code> is <code>v[1]</code> and the last is <code>v[n]</code>. A matrix entry is <code>A[i, j]</code>: row i, column j. Indices must be integers. An index outside the array stops the machine with an <i>index</i> fault.</p>
-<p>Your program cannot create arrays. Every array it can use is a parameter in the routine's heading, and memory shows each one. Each parameter has a mode:</p>
-<table><tr><th>mode</th><th>meaning</th></tr>
-<tr><td><code>in</code></td><td>Loaded by the deck. Your routine may read it but not change it.</td></tr>
-<tr><td><code>out</code></td><td>Your result, read by the acceptance check. It is not cleared before your routine runs: a deck may load old numbers into it, so write every entry.</td></tr>
-<tr><td><code>inout</code></td><td>Loaded by the deck. You may read it and overwrite it.</td></tr>
-<tr><td><code>scratch</code></td><td>Working space for your routine. It is set to zero at the start of each deck.</td></tr></table>
+<pre>for i in range(m):
+    y[i] = 0
+    for j in range(n):
+        y[i] = y[i] + A[i, j] * x[j]</pre>
+<p>Vectors and matrices are indexed from 0, as in Python. The first entry of a vector <code>v</code> is <code>v[0]</code> and the last is <code>v[n - 1]</code>, where n = <code>len(v)</code>. A matrix entry is <code>A[i, j]</code>: row i, column j, with rows and columns also counted from 0. Write <code>A[i, j]</code>, not <code>A[i][j]</code>. Indices must be integers; a real index is a <i>type</i> fault, so use <code>//</code> rather than <code>/</code> to work one out. An index outside the array stops the machine with an <i>index</i> fault. A negative index is outside the array too: <code>v[-1]</code> is a fault, and the last entry is <code>v[len(v) - 1]</code>.</p>
+<p>Your program cannot create arrays. Every array it can use is in the routine's def line, and memory shows each one. The note after the def line says which arrays the routine may change (section 3). Writing to any other array is a compile error.</p>
 <p>Some matrices store only one triangle: <i>lower</i> (entries with i ≥ j) or <i>upper</i> (i ≤ j). Memory draws the other triangle as missing cells. Reading or writing one of them is an <i>index</i> fault.</p>
-<p>Integer arrays hold whole numbers only, for example a record of which rows were exchanged. Storing a real in one is a <i>type</i> fault. An entry of an integer array can be used as an index: <code>x[p[k]]</code>.</p>` },
+<p>Integer arrays hold whole numbers only, for example a record of which rows were exchanged. The def line marks them <code>: int</code>, as in <code>def factor(A, p: int):</code>. Storing a real in one is a <i>type</i> fault. An entry of an integer array can be used as an index: <code>x[p[k]]</code>. A record of rows holds row numbers counted from 0, so its entries run from 0 to n − 1.</p>` },
 
   { id: 'control', title: '7. Loops and conditions', html: `
 <h3>for</h3>
-<pre>for i = 1 to n         ${c('i = 1, 2, …, n')}
-  s = s + x[i]
-for i = n downto 1     ${c('i = n, n − 1, …, 1')}
-  x[i] = b[i] / U[i, i]</pre>
-<p>The bounds are integers, worked out once when the loop starts. If the range is empty (for example <code>for i = 1 to 0</code>), the body does not run at all. Each pass sets the loop variable to the next value, so assigning to it inside the body does not change which passes run. After the loop, the variable keeps the last value it was given.</p>
+<pre>s = 0
+for i in range(n):                 ${c('i = 0, 1, …, n − 1')}
+    s = s + b[i]
+for i in range(n - 1, -1, -1):     ${c('i = n − 1, n − 2, …, 0')}
+    x[i] = b[i] / U[i, i]</pre>
+<p>A <code>for</code> loop counts with <code>range</code>, as in Python. <code>range(stop)</code> gives 0, 1, …, stop − 1. <code>range(start, stop)</code> starts at start instead. <code>range(start, stop, step)</code> goes up or down in steps of step and stops before reaching stop, so <code>range(n - 1, -1, -1)</code> counts down from n − 1 to 0. The arguments are integers, worked out once when the loop starts; a step of 0 is a <i>type</i> fault. If the range is empty (for example <code>range(0)</code> or <code>range(4, 3)</code>), the body does not run at all. Each pass sets the loop variable to the next value, so assigning to it inside the body does not change which passes run. After the loop, the variable keeps the last value it was given. A <code>for</code> loop can only count: to go through a vector, write <code>for i in range(len(v)):</code> and use <code>v[i]</code>.</p>
 <h3>while</h3>
 <pre>k = 0
-while abs(r) > 0.001 and k < 100
-  …
-  k = k + 1</pre>
+while abs(b[0]) > 1.0 and k < 100:
+    b[0] = b[0] / 2
+    k = k + 1</pre>
 <p>The body repeats while the condition is true. The condition is tested before each pass. A counter like <code>k</code> above stops the loop if the condition never becomes false.</p>
-<h3>if, else if, else</h3>
-<pre>if A[i, k] == 0
-  …
-else if abs(A[i, k]) > big
-  …
-else
-  …</pre>
+<h3>if, elif, else</h3>
+<pre>if b[0] == 0:
+    c = 0
+elif b[0] > 0:
+    c = 1
+else:
+    c = -1</pre>
+<p>Each <code>elif</code> condition is tested only if the conditions above it were false. The <code>else:</code> block runs when none was true. Write <code>elif</code>, not <code>else if</code>. To exchange two values, as when two rows change places, write <code>a, b = b, a</code> (section 4).</p>
 <h3>Conditions</h3>
-<p>The comparisons are <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>, <code>==</code> and <code>!=</code>. Join conditions with <code>and</code>, <code>or</code> and <code>not</code>. The right side of <code>and</code> or <code>or</code> is not evaluated when the left side already decides the result. Comparisons cannot be chained: write <code>a &lt; b and b &lt; c</code>. A comparison can appear only in an <code>if</code>, <code>else if</code> or <code>while</code> (or on the immediate line, which prints true or false). It cannot be stored or used as a number. Comparisons use machine values. A comparison involving a real costs 1 cycle.</p>
-<h3>break and return</h3>
-<p><code>break</code> leaves the innermost loop. <code>return</code> leaves the routine at once. It takes no value: a routine passes back its results through its parameters (section 9). A routine also ends after its last line, so most routines need no <code>return</code>.</p>` },
+<p>The comparisons are <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>, <code>==</code> and <code>!=</code>. Join conditions with <code>and</code>, <code>or</code> and <code>not</code>. The right side of <code>and</code> or <code>or</code> is not evaluated when the left side already decides the result. Comparisons cannot be chained: write <code>a &lt; b and b &lt; c</code>. A condition must be a comparison: write <code>if x != 0:</code>, not <code>if x:</code>. A comparison can appear only in an <code>if</code>, <code>elif</code> or <code>while</code> (or on the immediate line, which prints true or false). It cannot be stored or used as a number, and there is no <code>True</code> or <code>False</code>. Comparisons use machine values. A comparison involving a real costs 1 cycle.</p>
+<h3>break, continue, pass and return</h3>
+<p><code>break</code> leaves the innermost loop. <code>continue</code> goes straight to the next pass of the innermost loop. <code>pass</code> does nothing; use it for a block that has nothing to do. <code>return</code> leaves the routine at once, even from inside a loop. In a routine that returns results it gives them, as in <code>return s</code> (section 3). In a routine that returns nothing it is written alone, and a routine without results also ends after its last line.</p>` },
 
   { id: 'builtins', title: '8. Functions', html: `
-<pre>r = sqrt(a * a + b * b)
-s = sign(x[1]) * r
-big = max(big, abs(A[i, k]))
-q = div(k, 2)     ${c('7 div 2 is 3')}</pre>
-<table><tr><th>function</th><th>value</th><th>cycles</th></tr>
+<pre>r = sqrt(x[0] * x[0] + x[1] * x[1])
+s = sign(x[0]) * r
+big = max(abs(A[0, 0]), abs(A[1, 0]))
+k = len(x)            ${c('the same as n here')}
+h = k // 2            ${c('with k = 7: 3')}
+odd = k % 2           ${c('with k = 7: 1')}</pre>
+<table><tr><th>function or operator</th><th>value</th><th>cycles</th></tr>
 <tr><td><code>sqrt(x)</code></td><td>square root, rounded to p digits. A negative x is a fault.</td><td>8</td></tr>
 <tr><td><code>abs(x)</code></td><td>size of x, without its sign</td><td>0</td></tr>
 <tr><td><code>sign(x)</code></td><td>the integer 1 if x ≥ 0, −1 if x &lt; 0. <code>sign(0)</code> is 1.</td><td>0</td></tr>
 <tr><td><code>max(a, b)</code>, <code>min(a, b)</code></td><td>the larger or smaller of a and b, by machine value</td><td>1 if either is real, else 0</td></tr>
-<tr><td><code>div(a, b)</code></td><td>integer quotient, rounded down: <code>div(7, 2)</code> is 3, <code>div(-7, 2)</code> is −4. Integers only; b = 0 is a fault.</td><td>0</td></tr>
-<tr><td><code>mod(a, b)</code></td><td>remainder, with the sign of b: <code>mod(7, 2)</code> is 1, <code>mod(-7, 2)</code> is 1. Always a = b × div(a, b) + mod(a, b).</td><td>0</td></tr>
-<tr><td><code>dot(u, v)</code></td><td>u[1] × v[1] + … + u[n] × v[n], added left to right with p digits. Needs the vector unit (section 10).</td><td>2n − 1 (0 for empty vectors)</td></tr></table>
-<p>Functions give a value inside an expression. They cannot be used as statements on their own. If a job disables a function, its card says so.</p>` },
+<tr><td><code>len(v)</code></td><td>the number of entries of a vector, or the number of rows of a matrix. With the vector unit, also of a slice such as <code>A[i, :]</code>.</td><td>0</td></tr>
+<tr><td><code>a // b</code></td><td>integer quotient, rounded down, as in Python: <code>7 // 2</code> is 3, <code>-7 // 2</code> is −4. Integers only; a real is a <i>type</i> fault and b = 0 is a <i>division by zero</i> fault.</td><td>0</td></tr>
+<tr><td><code>a % b</code></td><td>remainder, with the sign of b: <code>7 % 2</code> is 1, <code>-7 % 2</code> is 1. Always a = b × (a // b) + a % b.</td><td>0</td></tr>
+<tr><td><code>dot(u, v)</code></td><td>u[0] × v[0] + … + u[n − 1] × v[n − 1], added left to right with p digits. Needs the vector unit (section 10).</td><td>2n − 1 (0 for empty vectors)</td></tr></table>
+<p>Functions give a value inside an expression. They cannot be used as statements on their own. <code>max</code> and <code>min</code> take exactly two numbers. Python's other functions are not available (section 3 lists what to write instead). If a job disables a function, its card says so.</p>` },
 
   { id: 'calls', title: '9. Calling routines', html: `
-<pre>backsolve(U, b, x)          ${c('x now holds the solution')}
-norm2(r, s)                 ${c('s is an out scalar: pass a variable name')}</pre>
-<p>A call is a statement on its own line: the routine's name, then its arguments in the order of its heading. A routine passes back its results by writing to its parameters. It does not return a value, so <code>y = backsolve(U, b, x)</code> is an error.</p>
+<pre>matvec(A, v, w)      ${c('returns nothing: w now holds A times v')}
+lam = inner(v, w)    ${c('returns one result, stored in lam')}
+return lam</pre>
+<p>A call is a statement on its own line: the routine's name, then its arguments in the order of its def line. A routine that returns nothing passes back its work in the arrays it writes, as <code>matvec</code> writes <code>w</code> above. A routine that returns results must be called with one variable for each result on the left: <code>s = inner(x, y)</code>, or <code>c, s = turn(x, y, k)</code> for two, in the order of its <code>returns</code> note. The variables are assigned when the routine returns. A call cannot be part of a larger expression: write <code>t = inner(x, y)</code>, then <code>y = 2 * t</code>.</p>
 <ul>
 <li>Arrays are passed by reference: the routine works on your array itself, and passing it costs no cycles. With the vector unit you may also pass part of an array, such as a row, a column or a block (section 10).</li>
-<li>An <code>in</code> scalar is passed by value. Any expression is allowed.</li>
-<li>An <code>out</code> scalar needs a plain variable name. The called routine must assign to it; its value is copied into your variable when the routine ends.</li>
-<li>The called routine's sizes (its <code>n</code> and so on) come from the shapes of the arrays you pass. Shapes that do not agree are a <i>shape</i> fault.</li>
+<li>A number parameter, such as <code>k</code> in <code>turn(x, y, k: int)</code>, is passed by value. Any expression is allowed. Passing a real to an <code>int</code> parameter is a <i>type</i> fault.</li>
+<li>The variables that receive results must be plain variable names, not array entries: write <code>t = inner(x, y)</code>, then <code>v[i] = t</code>.</li>
+<li>The called routine's dimensions (its <code>n</code> and so on) come from the shapes of the arrays you pass. Shapes that do not agree are a <i>shape</i> fault.</li>
 <li>A routine may not call itself, directly or through another routine. Calls may be nested at most 32 deep.</li></ul>
 <h3>The library</h3>
 <p>When a job is accepted, its routines go into your library under their own names. A later job's card lists the library routines it may call, under <i>You may call</i>. Click a name to read that routine. A library call runs the source you wrote, with the current job's number of digits. Its cycles count towards this job's TIME and its rounding towards this job's ERROR, so a slow or inaccurate routine makes every job that calls it slow or inaccurate too.</p>
@@ -152,57 +212,62 @@ norm2(r, s)                 ${c('s is an out scalar: pass a variable name')}</pr
 <p>Until a job is accepted, the Bureau's own routine stands in for yours wherever a later job calls it. The card says so: <i>Bureau routine: you have not solved 1.1 TRIANGLE yet</i>. The Bureau's routine is correct but plain, usually slower than a good one of your own, and you cannot read it. Once your routine is accepted it takes the Bureau's place, and jobs accepted with the Bureau's routine are marked <i>stale</i> until you run them again.</p>` },
 
   { id: 'vector', title: '10. The vector unit', feature: 'vector', html: `
-<pre>A[i, k:n] -= m * A[k, k:n]    ${c('replaces a loop over j = k to n')}
-s = dot(A[i, 1:i-1], x[1:i-1])</pre>
-<p>Machines have the vector unit from Chapter 2. It lets one statement work on part of an array. It makes programs shorter (SIZE), but not faster (TIME): each entry costs the same cycles as in the loop it replaces.</p>
+<pre>for i in range(1, n):
+    m = A[i, 0] / A[0, 0]
+    A[i, :] -= m * A[0, :]               ${c('replaces a loop over j in range(n)')}
+s = dot(A[n - 1, :n - 1], x[:n - 1])</pre>
+<p>Machines have the vector unit from Chapter 2. It lets one statement work on part of an array. It makes programs shorter (SIZE). It does not make them faster (TIME): each entry costs the same cycles as in the loop it replaces.</p>
 <h3>Slices</h3>
-<pre>v[a:b]         ${c('entries a to b of v')}
+<pre>v[a:b]         ${c('entries a, a + 1, …, b − 1 of v')}
+v[:b], v[a:]   ${c('a is 0 when left out, b is len(v)')}
 A[i, a:b]      ${c('part of row i')}
 A[a:b, j]      ${c('part of column j')}
 A[i, :]        ${c('all of row i')}
 A[a:b, c:d]    ${c('a block; allowed only as an argument to a routine')}</pre>
-<p>A slice with b &lt; a is empty, and an empty range is never out of range (the other index of a matrix slice must still be in range). Where a vector is expected, the bare name <code>v</code> means the whole vector.</p>
+<p>Slices are half-open, as in Python: <code>v[a:b]</code> stops before entry b. Each bound must be an integer from 0 to the length. A bound outside that range is an <i>index</i> fault, even if the slice would be empty; the machine never shortens a slice to fit, as Python does. A negative bound is outside the range too: all but the last entry is <code>v[:len(v) - 1]</code>, not <code>v[:-1]</code>. A slice with b ≤ a is empty. Slices have no step, so <code>v[::-1]</code> is an error. Where a vector is expected, the bare name <code>v</code> means the whole vector. A bare matrix name <code>A</code> is allowed only as an argument to a routine and in <code>len(A)</code>.</p>
 <h3>Vector statements</h3>
-<pre>x = x + r                     ${c('lengths must match, or it is a shape fault')}
-y[1:n] = 0                    ${c('sets every entry to 0')}
-swap A[k, :], A[p, :]         ${c('exchanges two rows')}</pre>
-<p>The allowed forms are <code>u + v</code>, <code>u - v</code>, <code>s * v</code>, <code>v * s</code>, <code>v / s</code> and <code>-v</code>, where u and v are vectors and s is a number, plus the compound assignments. Two vectors cannot be multiplied entry by entry; use <code>dot</code> for the dot product. The right side is computed in full before anything is stored, so overlapping slices behave as copies.</p>` },
+<pre>x[:] = 0                                 ${c('sets every entry to 0')}
+x[:] = b / A[0, 0]                       ${c('lengths must match, or it is a shape fault')}
+x -= 0.5 * b                             ${c('changes x in place')}
+A[0, :], A[1, :] = A[1, :], A[0, :]      ${c('exchanges rows 0 and 1')}</pre>
+<p>The allowed forms are <code>u + v</code>, <code>u - v</code>, <code>s * v</code>, <code>v * s</code>, <code>v / s</code> and <code>-v</code>, where u and v are vectors and s is a number. To store into a whole vector write <code>x[:] = …</code>; <code>x = …</code> with x an array is an error. A compound assignment works on a slice or a bare vector name: <code>x += y</code>, <code>v /= s</code>, <code>x[a:b] += 1.0</code>. Two vectors cannot be multiplied entry by entry; use <code>dot</code> for the dot product. A number cannot be added to a vector (<code>v + 1</code>); use a loop, or <code>v[:] += 1</code> to change v itself. The right side is computed in full before anything is stored, so overlapping slices behave as copies. A swap of two slices exchanges their entries: <code>x[:], y[:] = y[:], x[:]</code> exchanges two vectors. (In NumPy the row swap above would leave both rows equal.)</p>` },
 
   { id: 'acc', title: '11. The double-length accumulator', feature: 'acc', html: `
-<pre>acc = b[i]
-for j = 1 to n
-  acc -= A[i, j] * x[j]     ${c('each product exact; the sum kept to 2p digits')}
-r[i] = acc                  ${c('rounded to p digits here')}</pre>
-<p>Machines have the accumulator from Chapter 3. <code>acc</code> is a register that holds <b>2p digits</b>. A statement that assigns to <code>acc</code> is computed entirely with 2p digits, so the product of two p-digit numbers is exact.</p>
-<p>In any other statement, reading <code>acc</code> gives its value rounded to p digits. That rounding costs no cycles and appears on the tape. Each call of a routine has its own <code>acc</code>, which starts at zero. <code>acc</code> cannot be swapped, used as a loop variable, or passed as an <code>out</code> argument. Statements that use <code>acc</code> cost the same cycles as ordinary ones.</p>` },
+<pre>for i in range(m):
+    acc = b[i]
+    for j in range(n):
+        acc -= A[i, j] * x[j]     ${c('each product exact; the sum kept to 2p digits')}
+    r[i] = acc                    ${c('rounded to p digits here')}</pre>
+<p>Machines have the accumulator from Chapter 3. <code>acc</code> is a register that holds 2p digits. A statement that assigns to <code>acc</code> is computed with 2p digits, so the product of two p-digit numbers is exact. Indices inside such a statement are worked out as usual.</p>
+<p>In any other statement, reading <code>acc</code> gives its value rounded to p digits. That rounding costs no cycles and appears on the tape. Each call of a routine has its own <code>acc</code>, which starts at zero. <code>acc</code> cannot be swapped, used as a loop variable, or receive a call's result. It can be passed to a number parameter and returned (<code>return acc</code>); both use it rounded to p digits. Statements that use <code>acc</code> cost the same cycles as ordinary ones.</p>` },
 
   { id: 'timing', title: '12. Cycles and TIME', html: `
 <table><tr><th>operation</th><th>cycles</th></tr>
 <tr><td>real + − ×, real comparison, real max or min</td><td>1</td></tr>
 <tr><td>real ÷</td><td>4</td></tr>
 <tr><td>sqrt</td><td>8</td></tr>
-<tr><td>integer + − × and comparisons, div, mod, conversion, abs, sign, unary −, assignment, swap, indexing, slicing, loops, conditions, calls</td><td>0</td></tr>
+<tr><td>integer + − × // % and comparisons, conversion, abs, sign, len, unary −, assignment, swap, indexing, slicing, loops, conditions, calls, return</td><td>0</td></tr>
 <tr><td>a Bureau routine supplied with a job</td><td>as stated on the card</td></tr></table>
 <p><b>TIME</b> is the number of cycles summed over every deck, including the cycles of the library routines your program calls.</p>
 <p>Division and square roots are expensive. To divide many numbers by the same d, compute <code>r = 1 / d</code> once and multiply by <code>r</code>: this is faster, but each result is rounded one more time.</p>
-<p>Some jobs limit the cycles per deck; the card states the limit, and a deck that goes over it fails. Separately, every deck has a step limit (5 000 000 steps unless the job sets another). A step is one statement, one loop test, one call or one vector entry. A deck that goes over the step limit is stopped. The usual cause is an endless loop.</p>` },
+<p>Some jobs limit the cycles per deck; the card states the limit, and a deck that goes over it fails. Separately, every deck has a step limit (5 000 000 steps unless the job sets another). A step is one statement, one loop test, one call, or one entry stored into a slice, exchanged by a slice swap or used by <code>dot</code>; <code>pass</code> and a routine's final <code>return s</code> take none. A deck that goes over the step limit is stopped. The usual cause is an endless loop.</p>` },
 
   { id: 'faults', title: '13. Faults and compile errors', html: `
 <p>A <b>fault</b> stops the deck at once, and the deck fails. The result line shows the fault, the routine and the line. The deck stays loaded as it was when it stopped, so you can look at memory and the tape.</p>
 <table><tr><th>fault</th><th>cause</th></tr>
-<tr><td>division by zero</td><td>a real divided by zero, or <code>div</code>/<code>mod</code> by zero</td></tr>
+<tr><td>division by zero</td><td>a real divided by zero, or <code>//</code> or <code>%</code> by zero</td></tr>
 <tr><td>square root of a negative</td><td><code>sqrt</code> of a negative machine value</td></tr>
 <tr><td>overflow</td><td>a real result whose size rounds to 10<sup>301</sup> or more</td></tr>
 <tr><td>integer overflow</td><td>an integer result beyond ±10<sup>9</sup></td></tr>
-<tr><td>index</td><td>an index or slice outside its array, such as <code>v[0]</code>; or an entry outside a stored triangle</td></tr>
-<tr><td>type</td><td>a real used as an index or loop bound; a real stored in an integer array</td></tr>
+<tr><td>index</td><td>an index or slice bound outside its array, such as <code>v[n]</code>, <code>v[-1]</code> or <code>v[:-1]</code>; or an entry outside a stored triangle</td></tr>
+<tr><td>type</td><td>a real used as an index, slice bound or <code>range</code> argument; a <code>range</code> step of 0; <code>//</code> or <code>%</code> on a real; a real stored in an integer array, passed to an <code>int</code> parameter or returned as an integer result</td></tr>
 <tr><td>shape</td><td>vectors of different lengths in one statement; call arguments whose shapes do not agree</td></tr>
-<tr><td>read-only</td><td>writing to an <code>in</code> array</td></tr>
-<tr><td>unassigned</td><td>a variable read before it has a value; an <code>out</code> scalar that the routine never assigned to</td></tr>
+<tr><td>read-only</td><td>writing to an array the routine may only read</td></tr>
+<tr><td>unassigned</td><td>a variable read before it has a value; a routine with results that reached its last line without returning them</td></tr>
 <tr><td>cycle limit</td><td>the deck used more cycles than the card allows</td></tr>
 <tr><td>step limit</td><td>the deck ran more steps than its step limit, usually because of an endless loop</td></tr>
 <tr><td>call depth</td><td>calls nested more than 32 deep</td></tr></table>
-<p>A <b>compile error</b> is a mistake in how the program is written, such as a missing <code>=</code> or an unknown name. Compile errors are found before anything runs. Each is shown under its line, with a caret at the column, and most say how to fix the error. RUN does nothing until every compile error is fixed.</p>` },
+<p>A <b>compile error</b> is a mistake in how the program is written, such as a missing colon or an unknown name. Compile errors are found before anything runs. Each is shown under its line, with a caret at the column, and most say how to fix the error. RUN does nothing until every compile error is fixed.</p>` },
 
   { group: 'The console' },
   { id: 'console', title: '14. The console', html: `
@@ -227,19 +292,20 @@ r[i] = acc                  ${c('rounded to p digits here')}</pre>
 <tr><td>VALUE</td><td>sign and size of each number</td></tr>
 <tr><td>DRIFT</td><td>drift (section 2): pale where the machine value is close to the unrounded value, red where no digit can be trusted, hatched where diverged</td></tr>
 <tr><td>LOG</td><td>order of magnitude, so a tiny number among large ones stands out</td></tr></table>
-<p>An <code>out</code> scalar shows its current value with a small <i>out</i> tag. While a called routine runs, the line above memory shows where it was called from (“in backsolve, called from eliminate line 7”). Click that line to see the caller's variables. When the job has <code>acc</code>, memory shows it too, and the digits label gives its length.</p>
+<p>A routine's result (such as s in <code>returns s</code>) appears in memory once the routine returns it. Until then, memory shows the current value of the variable that the routine's last line returns, tagged <i>result so far</i>. If there is no such variable, or it has no value yet, the result is tagged <i>not returned yet</i>. While a called routine runs, the line above memory shows where it was called from (“in backsolve, called from eliminate line 7”). Click that line to see the caller's variables. When the job has <code>acc</code>, memory shows it too, and the digits label gives its length.</p>
 <h3>The tape</h3>
 <p>While the machine runs with animation or when you use STEP, the tape prints each real +, −, ×, ÷ and sqrt: the operands, the exact result, the number stored, and the cycles it cost.</p>
 <pre>L4  1.23 × 4.56 = 5.6088 → 5.61   1c</pre>
 <h3>The immediate line</h3>
-<p>The immediate line is under the tape. Type one statement or expression and press Enter. It runs at once, in the paused routine, and costs no cycles.</p>
-<pre>› A[2, 2] * 3
-› t = sqrt(2.)
-› x[1:3]</pre>
+<p>The immediate line is under the tape. Type one statement or expression and press Enter. It runs at once, in the paused routine, and costs no cycles. It takes an assignment, a swap, a call with its results assigned (<code>t = inner(x, y)</code>), or an expression, whose value it prints. It does not take loops, <code>if</code> or <code>return</code>. A line that faults changes nothing.</p>
+<pre>› A[1, 1] * 3
+› t = sqrt(2.0)
+› x[0:3]
+› len(x)</pre>
 <p>Only clean runs are scored. If you change memory or a variable from the immediate line while the machine is paused, RUN still finishes the deck, but then checks it again from its inputs, without animation. Editing the program is different: any edit stops the run, the deck in memory goes back to its inputs, and the result line says <i>Ready</i>.</p>
 <h3>The result line and panel</h3>
 <p>The result line under the editor is the one place that shows the machine's state: <i>Ready</i>, running, paused, a fault, or why a deck failed. A fresh job is Ready and nothing has run. When every deck passes, the result panel covers memory. It shows the acceptance figures, your routine's outputs for the deck in memory, and <i>Next job ▸</i>.</p>
-<p>From Chapter 5, while the machine is paused, the result line also shows what ERROR would be if the routine stopped at that point. It is shown in grey and is not a verdict. If an <code>out</code> scalar has no value yet, it says it is waiting for that scalar instead.</p>` },
+<p>From Chapter 5, while the machine is paused, the result line also shows what ERROR would be if the routine stopped at that point. It is shown in grey and is not a verdict. For a routine with results, the figure uses their provisional values. If a result has no provisional value yet, the line says it is waiting for that result instead.</p>` },
 
   { id: 'scoring', title: '15. Scores, slots, hints and the Menu', html: `
 <h3>Scores</h3>
