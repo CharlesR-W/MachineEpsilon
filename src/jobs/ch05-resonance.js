@@ -1,6 +1,6 @@
 // Chapter 5 · Resonance (Mark IV, 7 digits): eigenvalues.
 import { ref } from '../engine/index.js';
-import { card, round, verdict, scalar, vector, matrix } from './util.js';
+import { card, round, verdict, fmtMeasure, scalar, vector, matrix } from './util.js';
 
 const P = 7;
 const r7 = (x) => round(x, P);
@@ -23,7 +23,7 @@ the answer stops changing.</p>`,
 
 // ----------------------------------------------------------------------------- shared measures
 
-const fmt = (x) => (x === 0 ? '0' : x.toExponential(1));
+const fmt = (x) => fmtMeasure(x);
 
 /** Square root of the sum of squares of all entries (the card's ‖A‖). */
 const sizeOf = (A) => ref.normFro(A);
@@ -41,11 +41,11 @@ function eigenFigures(A, v, lam, target) {
 
 /** One verdict from the three figures, each against its own limit. */
 function eigenVerdict(f, tol, tolValue = tol, tolResid = tol) {
-  const msg = `|v| is off 1 by ${fmt(f.norm)}; |A·v − lambda·v| / ‖A‖ = ${fmt(f.resid)}; lambda is off by ${fmt(f.value)} × ‖A‖`;
+  const msg = `The length of v is off 1 by ${fmt(f.norm)}; A·v is off lambda·v by ${fmt(f.resid)} × ‖A‖; lambda is off the eigenvalue by ${fmt(f.value)} × ‖A‖`;
   if (tol === tolValue && tol === tolResid) {
-    return verdict(Math.max(f.norm, f.resid, f.value), tol, 'worst of the three measures', msg);
+    return verdict(Math.max(f.norm, f.resid, f.value), tol, 'the largest of the three misses below', msg);
   }
-  return verdict(Math.max(f.norm / tol, f.resid / tolResid, f.value / tolValue), 1, 'worst measure / its limit', msg);
+  return verdict(Math.max(f.norm / tol, f.resid / tolResid, f.value / tolValue), 1, 'the largest of the three misses below, each divided by its own limit,', msg);
 }
 
 /** Eigenvalue of largest size of a symmetric matrix. */
@@ -163,12 +163,12 @@ const randName = (k, n) => `random ${k}, n = ${n}`;
 export const dominant = {
   id: 'dominant', chapter: 5, order: 1, title: 'DOMINANT',
   brief: card({
-    ret: `<code>lambda</code>, the eigenvalue of A largest in size (it may be negative), and
+    ret: `Find <code>lambda</code>, the eigenvalue of A largest in size (it may be negative), and
 <code>v</code>, an eigenvector for it of length 1.`,
     budget: `At most ${DOM_CAP.toLocaleString('en-GB')} cycles per deck.`,
     given: `${SYM('n &le; 8')} The eigenvalue largest in size is at least 1.25 times the size of
 every other eigenvalue. Its eigenvector makes an angle of less than 80&deg; with the vector
-(1, 2, &hellip;, n). <code>v</code> is not cleared and may hold numbers from an earlier deck.
+(1, 2, &hellip;, n). <code>v</code> may hold old numbers when your routine starts: write every entry.
 <code>w</code> is a scratch vector for your own use.`,
     accept: EIGEN_ACCEPT(DOM_TOL, 'the eigenvalue of A largest in size'),
     acceptPlain: EIGEN_PLAIN('2&times;10<sup>&minus;5</sup>'),
@@ -237,7 +237,7 @@ changing. Stop on the size of A&middot;v &minus; lambda&middot;v instead.` },
       { name: 'eigenvector (1, 0, -1)', dims: { n: 3 }, inputs: { A: [[7, 1, -2], [1, 4, 1], [-2, 1, 7]] } },
       { name: 'close second eigenvalue', dims: { n: 3 }, inputs: { A: [[4.5, 0.5, 0], [0.5, 4.5, 0], [0, 0, 1]] } },
       { name: 'old numbers in v', dims: { n: 3 }, inputs: { A: [[7, 1, -2], [1, 4, 1], [-2, 1, 7]], v: third, w: third } },
-      { name: '1 by 1', dims: { n: 1 }, inputs: { A: [[-7]] } },
+      { name: 'one by one', dims: { n: 1 }, inputs: { A: [[-7]] } },
       { name: 'random ×10, n = 5', dims: { n: 5 }, inputs: { A: scaleMat(randDominantSym(rng, 5, 0.8, 0.6), 10) } },
       { name: 'random ×0.001, n = 5', dims: { n: 5 }, inputs: { A: scaleMat(randDominantSym(rng, 5, 0.8, 0.6), 0.001) } },
     ];
@@ -342,13 +342,12 @@ for it = 1 to 400
 export const quotient = {
   id: 'quotient', chapter: 5, order: 2, title: 'QUOTIENT',
   brief: card({
-    ret: `<code>lambda</code>, the eigenvalue of A largest in size, to about 5 significant digits,
+    ret: `Find <code>lambda</code>, the eigenvalue of A largest in size, to about 5 significant digits,
 and <code>v</code>, a rough eigenvector for it of length 1.`,
     budget: `At most ${QUO_CAP.toLocaleString('en-GB')} cycles per deck.`,
     given: `${SYM('n &le; 8')} The eigenvalue largest in size is at least 1.1 times the size of
 every other eigenvalue. Its eigenvector makes an angle of less than 80&deg; with the vector
-(1, 2, &hellip;, n). <code>v</code> and <code>lambda</code> are not cleared and may hold numbers
-from an earlier deck. <code>w</code> is a scratch vector for your own use.`,
+(1, 2, &hellip;, n). <code>v</code> and <code>lambda</code> may hold old numbers when your routine starts: set them all. <code>w</code> is a scratch vector for your own use.`,
     accept: `|lambda &minus; &lambda;<sub>*</sub>| &le; ${QUO_TOL} &times; ‖A‖ and
 | |v| &minus; 1 | &le; ${QUO_TOL}, but only |A&middot;v &minus; lambda&middot;v| &le; ${QUO_SHAPE}
 &times; ‖A‖, for the A loaded and the v and lambda returned. &lambda;<sub>*</sub> is the
@@ -532,14 +531,13 @@ const nearestParams = () => [matrix('A', 'in'), scalar('mu', 'in'), vector('v', 
 export const nearest = {
   id: 'nearest', chapter: 5, order: 3, title: 'NEAREST',
   brief: card({
-    ret: `<code>lambda</code>, the eigenvalue of A nearest <code>mu</code>, and <code>v</code>, an
+    ret: `Find <code>lambda</code>, the eigenvalue of A nearest <code>mu</code>, and <code>v</code>, an
 eigenvector for it of length 1.`,
     budget: `At most ${NEAR_CAP.toLocaleString('en-GB')} cycles per deck.`,
     given: `${SYM('n &le; 7')} <code>mu</code>, a number. Exactly one eigenvalue is nearest mu:
 mu is at most 0.4 times as far from it as from any other eigenvalue, and no eigenvalue is within
 10<sup>&minus;5</sup>&middot;‖A‖ of mu. The eigenvector of the nearest eigenvalue makes an angle of less than 80&deg;
-with the vector (1, 2, &hellip;, n). <code>v</code> and <code>lambda</code> are not cleared and may hold
-numbers from an earlier deck. Scratch arrays for your own use: <code>F</code> (n by n),
+with the vector (1, 2, &hellip;, n). <code>v</code> and <code>lambda</code> may hold old numbers when your routine starts: set them all. Scratch arrays for your own use: <code>F</code> (n by n),
 <code>p</code> (n integers), <code>w</code> and <code>t</code> (n numbers each).`,
     accept: EIGEN_ACCEPT(NEAR_TOL, 'the eigenvalue of A nearest mu'),
     acceptPlain: EIGEN_PLAIN('2&times;10<sup>&minus;5</sup>'),
@@ -793,7 +791,7 @@ const shiftedNative = {
 export const fast = {
   id: 'fast', chapter: 5, order: 4, title: 'FAST', optional: true,
   brief: card({
-    ret: `<code>lambda</code>, the eigenvalue of A whose eigenvector is nearest the sketch
+    ret: `Find <code>lambda</code>, the eigenvalue of A whose eigenvector is nearest the sketch
 <code>s</code>, and <code>v</code>, that eigenvector, of length 1.`,
     budget: `At most ${FAST_CAP.toLocaleString('en-GB')} cycles per deck, including the
 ${DESK} cycles charged for each call of <code>shifted</code>.`,
@@ -896,13 +894,12 @@ function axesFigure(a, b, d, c, s) {
 export const noShear = {
   id: 'no-shear', chapter: 5, order: 5, title: 'NO SHEAR',
   brief: card({
-    ret: `<code>c</code> and <code>s</code> with c<sup>2</sup> + s<sup>2</sup> = 1 and |s| &le; c,
+    ret: `Find <code>c</code> and <code>s</code> with c<sup>2</sup> + s<sup>2</sup> = 1 and |s| &le; c,
 such that the shear (c<sup>2</sup> &minus; s<sup>2</sup>)&middot;b + c&middot;s&middot;(d &minus; a)
 is zero.`,
     given: `Three numbers <code>a</code>, <code>b</code>, <code>d</code>, the entries of the
 symmetric matrix [[a, b], [b, d]]: a and d each at most 10<sup>30</sup> in size, and b zero or
-between 10<sup>&minus;30</sup> and 10<sup>30</sup> in size. <code>c</code> and <code>s</code> are
-not cleared and may hold numbers from an earlier deck.`,
+between 10<sup>&minus;30</sup> and 10<sup>30</sup> in size. <code>c</code> and <code>s</code> may hold old numbers when your routine starts: set both.`,
     accept: `|c<sup>2</sup> + s<sup>2</sup> &minus; 1| &le; ${AXES_NORM_TOL}; |s| &minus; c &le;
 ${AXES_TOL}; and |(c<sup>2</sup> &minus; s<sup>2</sup>)&middot;b + c&middot;s&middot;(d &minus; a)|
 &le; ${AXES_TOL} &times; ‖A‖, with a, b and d as loaded and
@@ -975,8 +972,8 @@ sum such as &tau; + &radic;(&tau;<sup>2</sup> + 1), the two terms cancelled to 0
     const { a, b, d } = info.loaded;
     if (mem.c === undefined || mem.s === undefined) return { ok: false, message: 'c or s has no value: assign both' };
     const f = axesFigure(a, b, d, mem.c, mem.s);
-    return verdict(Math.max(f.norm / AXES_NORM_TOL, f.shear / AXES_TOL, f.wide / AXES_TOL), 1, 'worst measure / its limit',
-      `|c² + s² − 1| = ${fmt(f.norm)}; shear / ‖A‖ = ${fmt(f.shear)}; max(0, |s| − c) = ${fmt(f.wide)}`);
+    return verdict(Math.max(f.norm / AXES_NORM_TOL, f.shear / AXES_TOL, f.wide / AXES_TOL), 1, 'the largest of the three misses below, each divided by its own limit,',
+      `c² + s² is off 1 by ${fmt(f.norm)}; the shear is ${fmt(f.shear)} × the size of the matrix; |s| is larger than c by ${fmt(f.wide)}`);
   },
   limits: { cyclesPerTest: 500 },
   par: { cycles: 593, size: 8, error: 0.329 },
@@ -1075,11 +1072,10 @@ for i = 1 to n
 export const spectrum = {
   id: 'spectrum', chapter: 5, order: 6, title: 'SPECTRUM',
   brief: card({
-    ret: `<code>lam</code>: all n eigenvalues of A (an eigenvalue that occurs twice appears twice),
+    ret: `Set <code>lam</code> to all n eigenvalues of A (an eigenvalue that occurs twice appears twice),
 in any order.`,
     budget: `At most 12,000 cycles per deck.`,
-    given: `${SYM('n &le; 6')} You may overwrite <code>A</code>. <code>lam</code> is not cleared
-and may hold numbers from an earlier deck. <code>v</code> and <code>w</code> are scratch vectors
+    given: `${SYM('n &le; 6')} You may overwrite <code>A</code>. <code>lam</code> may hold old numbers when your routine starts: write every entry. <code>v</code> and <code>w</code> are scratch vectors
 for your own use.`,
     accept: `Sorted into increasing order, each entry of <code>lam</code> is within ${SPEC_TOL} &times; ‖A‖ of the
 corresponding eigenvalue of the A loaded, computed by the Bureau. ‖A‖ is the square root of the
@@ -1135,7 +1131,7 @@ cannot separate them, so a routine built on <code>dominant</code> fails here.` }
       { name: 'a repeated eigenvalue', dims: { n: 3 }, inputs: { A: [[2, 1, 1], [1, 2, 1], [1, 1, 2]] } },
       { name: 'old numbers in lam', dims: { n: 3 }, inputs: { A: [[4, 1, 0], [1, 4, 1], [0, 1, 4]], lam: [9, 9, 9] } },
       { name: 'two close eigenvalues', dims: { n: 4 }, inputs: { A: symFromSpectrum(rng, [1, 1.001, 3, -2], 5) } },
-      { name: '1 by 1', dims: { n: 1 }, inputs: { A: [[-3.5]] } },
+      { name: 'one by one', dims: { n: 1 }, inputs: { A: [[-3.5]] } },
     ];
     for (let k = 1; k <= 4; k++) {
       const n = k === 1 ? 6 : rng.int(4, 6);
@@ -1144,7 +1140,7 @@ cannot separate them, so a routine built on <code>dominant</code> fails here.` }
     return decks;
   },
   check(test, mem, info) {
-    return verdict(spectrumFigure(info.loaded.A, mem.lam), SPEC_TOL, 'worst eigenvalue error / ‖A‖');
+    return verdict(spectrumFigure(info.loaded.A, mem.lam), SPEC_TOL, 'the largest error in an eigenvalue, as a fraction of ‖A‖,');
   },
   limits: { cyclesPerTest: 12000 },
   par: { cycles: 25888, size: 25, error: 0.028 },
@@ -1217,12 +1213,11 @@ function blockTridiagonal() {
 export const threeDiagonals = {
   id: 'three-diagonals', chapter: 5, order: 7, title: 'THREE DIAGONALS', optional: true,
   brief: card({
-    ret: `<code>d</code> (n numbers) and <code>e</code> (n &minus; 1 numbers) such that T has the
+    ret: `Find <code>d</code> (n numbers) and <code>e</code> (n &minus; 1 numbers) such that T has the
 same eigenvalues as A, where T is the symmetric matrix with d on its diagonal, e on the lines
 just above and just below the diagonal, and zeros everywhere else.`,
     budget: `At most ${TRI_CAP.toLocaleString('en-GB')} cycles per deck.`,
-    given: `${SYM('2 &le; n &le; 11')} You may overwrite <code>A</code>. <code>d</code> and
-<code>e</code> are not cleared and may hold numbers from an earlier deck. <code>v</code> and
+    given: `${SYM('2 &le; n &le; 11')} You may overwrite <code>A</code>. <code>d</code> and <code>e</code> may hold old numbers when your routine starts: write every entry. <code>v</code> and
 <code>w</code> are scratch vectors for your own use.`,
     accept: `Sorted into increasing order, each eigenvalue of T is within ${TRI_TOL} &times; ‖A‖ of
 the corresponding eigenvalue of the A loaded, computed by the Bureau. ‖A‖ is the square root of
@@ -1275,7 +1270,7 @@ the diagonal is already 0 before you call <code>mirror</code>.` },
   tests(rng) {
     const decks = [
       { name: 'three by hand', dims: { n: 3 }, inputs: { A: [[1, 3, 4], [3, 2, 1], [4, 1, 3]] } },
-      { name: '2 by 2', dims: { n: 2 }, inputs: { A: [[5, 2], [2, 5]] } },
+      { name: 'two by two', dims: { n: 2 }, inputs: { A: [[5, 2], [2, 5]] } },
       { name: 'two columns already done', dims: { n: 5 }, inputs: { A: blockTridiagonal() } },
       { name: 'old numbers in d and e', dims: { n: 4 }, inputs: { A: [[2, 1, 1, 1], [1, 2, 1, 1], [1, 1, 2, 1], [1, 1, 1, 2]], d: [7, 7, 7, 7], e: [7, 7, 7] } },
     ];
@@ -1286,7 +1281,7 @@ the diagonal is already 0 before you call <code>mirror</code>.` },
     return decks;
   },
   check(test, mem, info) {
-    return verdict(sameSpectrum(info.loaded.A, mem.d, mem.e), TRI_TOL, 'worst eigenvalue shift / ‖A‖');
+    return verdict(sameSpectrum(info.loaded.A, mem.d, mem.e), TRI_TOL, 'the largest difference between an eigenvalue of T and one of A, as a fraction of ‖A‖,');
   },
   limits: { cyclesPerTest: TRI_CAP },
   par: { cycles: 9288, size: 15, error: 0.006 },
@@ -1365,10 +1360,9 @@ for i = 1 to n
 export const fullSpectrum = {
   id: 'spectrum-larger', chapter: 5, order: 8, title: 'SPECTRUM, LARGER', optional: true,
   brief: card({
-    ret: `<code>lam</code>: all n eigenvalues of A, in any order.`,
+    ret: `Set <code>lam</code> to all n eigenvalues of A, in any order.`,
     budget: `At most ${BIG_CAP.toLocaleString('en-GB')} cycles per deck.`,
-    given: `${SYM('2 &le; n &le; 11')} You may overwrite <code>A</code>. <code>lam</code> is not
-cleared and may hold numbers from an earlier deck. Scratch arrays for your own use:
+    given: `${SYM('2 &le; n &le; 11')} You may overwrite <code>A</code>. <code>lam</code> may hold old numbers when your routine starts: write every entry. Scratch arrays for your own use:
 <code>d</code>, <code>v</code> and <code>w</code> (n numbers each) and <code>e</code>
 (n &minus; 1 numbers).`,
     accept: `Sorted into increasing order, each entry of <code>lam</code> is within ${BIG_TOL} &times; ‖A‖ of the
@@ -1398,7 +1392,7 @@ sign.</p>`,
 which can be close to 1. Shift, as in NEAREST: work on T &minus; mu&middot;I instead, and add
 mu&middot;I back after multiplying in reverse order. With mu near an eigenvalue, e[n&minus;1]
 collapses in two or three rounds. For mu, take the eigenvalue of the bottom 2 by 2 block that is
-nearer its bottom-right entry. Using that entry itself as mu can stall: on <em>2 by 2</em>
+nearer its bottom-right entry. Using that entry itself as mu can stall: on <em>two by two</em>
 (A = [[5, 2], [2, 5]]) e[n&minus;1] never moves. When e[n&minus;1] is negligible against d[n&minus;1] and
 d[n], d[n] is an eigenvalue: set it aside and carry on with rows 1 to n &minus; 1. If an e
 higher up becomes negligible, work on the part below it first.</p>`,
@@ -1418,7 +1412,7 @@ few dozen cycles per row.</p>`,
   }],
   tests(rng) {
     const decks = [
-      { name: '2 by 2', dims: { n: 2 }, inputs: { A: [[5, 2], [2, 5]] } },
+      { name: 'two by two', dims: { n: 2 }, inputs: { A: [[5, 2], [2, 5]] } },
       { name: 'three by hand', dims: { n: 3 }, inputs: { A: [[1, 3, 4], [3, 2, 1], [4, 1, 3]] } },
       { name: 'two columns already done', dims: { n: 5 }, inputs: { A: blockTridiagonal() } },
       { name: 'two close eigenvalues', dims: { n: 6 }, inputs: { A: symFromSpectrum(rng, [1, 1.0005, 3, -2, 5, 0.2], 5) } },
@@ -1431,7 +1425,7 @@ few dozen cycles per row.</p>`,
     return decks;
   },
   check(test, mem, info) {
-    return verdict(spectrumFigure(info.loaded.A, mem.lam), BIG_TOL, 'worst eigenvalue error / ‖A‖');
+    return verdict(spectrumFigure(info.loaded.A, mem.lam), BIG_TOL, 'the largest error in an eigenvalue, as a fraction of ‖A‖,');
   },
   limits: { cyclesPerTest: BIG_CAP },
   par: { cycles: 42636, size: 35, error: 0.013 },
@@ -1440,7 +1434,7 @@ few dozen cycles per row.</p>`,
     naive: { sources: { fullspectrum: 'spectrum(A, lam, v, w)\n' }, expect: 'fail', failsOn: 'random 1, n = 11' },
     'bottom figure as the shift': {
       sources: { fullspectrum: SRC.fullspectrum.replace('    mu = d[hi] - e[hi-1] * e[hi-1] / (h + r)\n', '    mu = d[hi]\n') },
-      expect: 'fail', failsOn: '2 by 2',
+      expect: 'fail', failsOn: 'two by two',
     },
     'no shift': {
       sources: { fullspectrum: SRC.fullspectrum.replace('    mu = d[hi] - e[hi-1] * e[hi-1] / (h + r)\n', '    mu = 0\n') },

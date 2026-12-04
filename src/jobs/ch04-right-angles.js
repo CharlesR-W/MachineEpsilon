@@ -35,12 +35,14 @@ const colOf = (M, j) => M.map((row) => row[j]);
  */
 export function worstOf(parts, message = '') {
   let best = null;
-  for (const [q, tol, label] of parts) {
-    if (!(q >= 0) || !Number.isFinite(q)) return verdict(q, tol, label, message);
-    if (!best || q / tol > best[0] / best[1]) best = [q, tol, label];
+  for (const [q, tol, label, opts] of parts) {
+    if (!(q >= 0) || !Number.isFinite(q)) return verdict(q, tol, label, message, opts);
+    if (!best || q / tol > best[0] / best[1]) best = [q, tol, label, opts];
   }
-  return verdict(best[0], best[1], best[2], message);
+  return verdict(best[0], best[1], best[2], message, best[3]);
 }
+/** verdict() option: the card states this limit in %. */
+const PCT = { percent: true };
 
 /** A random m×m orthogonal matrix (float64, Gram–Schmidt twice on a Gaussian matrix). */
 export function randomOrthogonal(rng, m) {
@@ -183,7 +185,7 @@ function surveyCheck(test, mem, info) {
   const scale = fro(A) * ref.norm2(b);
   let worst = 0;
   for (let j = 0; j < A[0].length; j++) worst = Math.max(worst, Math.abs(ref.dot(colOf(A, j), r)));
-  return verdict(worst / scale, SURVEY_TOL, 'worst |A[:,j]·(b − Ax)| / (|A|·|b|)');
+  return verdict(worst / scale, SURVEY_TOL, 'the largest |A[:,j]·(b − A·x)|, as a fraction of |A| × |b|,');
 }
 
 function surveyDeck(rng, name, m, n, kappa) {
@@ -203,13 +205,13 @@ function surveyDeck(rng, name, m, n, kappa) {
 export const survey = {
   id: 'survey', chapter: 4, order: 1, title: 'SURVEY',
   brief: card({
-    ret: `<code>x</code> (n numbers) that makes the sum of the squares of the misfits
+    ret: `Find <code>x</code> (n numbers) that makes the sum of the squares of the misfits
 b[i] &minus; (A[i,1]x[1] + &hellip; + A[i,n]x[n]), for i = 1 to m, as small as possible.`,
     given: `<code>A</code>, m rows by n columns (n &lt; m &le; 12, n &le; 5), not all zero.
 <code>b</code>, m numbers, not all zero. Every number is zero or between 10<sup>&minus;3</sup> and
 100 in size. No column of A is close to a combination of the others: |A&middot;y| &ge;
 |A|&middot;|y| / ${SURVEY_APART} for every vector y of n numbers. Here ${LENGTH}, and ${FROB}.
-<code>x</code> is not cleared and may hold numbers from an earlier deck. <code>G</code> (n by n)
+<code>x</code> may hold old numbers when your routine starts: write every entry. <code>G</code> (n by n)
 and <code>z</code> (n numbers) are scratch arrays for your own use.`,
     accept: `for every column j of A, |A[:,j]&middot;(b &minus; A&middot;x)| &le; ${SURVEY_TOL} &times;
 |A| &times; |b|, computed from the A and b loaded and the x returned.`,
@@ -293,7 +295,7 @@ function qrCheck(test, mem, info) {
   const A = info.loaded.A, Q = mem.Q, R = mem.R;
   const orth = ref.orthogonalityError(Q);
   const fac = fro(ref.matsub(A, ref.matmul(Q, R))) / fro(A);
-  return worstOf([[orth, ORTH_TOL, '|QᵀQ − I|'], [fac, FAC_TOL, '|A − QR| / |A|']]);
+  return worstOf([[orth, ORTH_TOL, 'how far the columns of Q are from length 1 and right angles (all dot products together),'], [fac, FAC_TOL, 'the difference between Q·R and A, in % of |A|,', PCT]]);
 }
 
 const qrAccept = `|Q<sup>T</sup>Q &minus; I| &le; ${ORTH_TOL} and |A &minus; Q&middot;R| &le;
@@ -303,10 +305,9 @@ elsewhere); ${FROB}.`;
 const qrAcceptPlain = `The columns of Q must have length 1 and be at right angles to each other
 (their dot products within ${ORTH_TOL} of 1 and 0, measured over all pairs together), and
 Q&middot;R must equal A to within 0.01 % of |A|.`;
-const qrRet = `<code>Q</code> (m by n) and <code>R</code> (n by n, upper triangular) with
+const qrRet = `Find <code>Q</code> (m by n) and <code>R</code> (n by n, upper triangular) with
 Q&middot;R = A, where the columns of Q have length 1 and are at right angles to each other.`;
-const qrSheets = `Only the entries of <code>R</code> on and above the diagonal exist. <code>Q</code>
-and <code>R</code> are not cleared and may hold numbers from an earlier deck: write every entry.`;
+const qrSheets = `Only the entries of <code>R</code> on and above the diagonal exist. <code>Q</code> and <code>R</code> may hold old numbers when your routine starts: write every entry.`;
 
 const qrParams = () => [matrix('A', 'in', ['m', 'n']), matrix('Q', 'out', ['m', 'n']), matrix('R', 'out', ['n', 'n'], { mask: 'upper' })];
 
@@ -483,7 +484,7 @@ function curveCheck(test, mem, info) {
   const { t, y } = info.loaded, n = test.dims.n;
   const A = t.map((x) => Array.from({ length: n }, (_, j) => x ** j));
   const cs = leastSquares(A, y);
-  return verdict(ref.norm2(ref.sub(mem.c, cs)) / ref.norm2(cs), CURVE_TOL, '|c − best c| / |best c|');
+  return verdict(ref.norm2(ref.sub(mem.c, cs)) / ref.norm2(cs), CURVE_TOL, 'the distance from c to the best coefficients, in % of their size,', '', PCT);
 }
 
 function curveDeck(name, m, n, f, noise, rng, extra = {}) {
@@ -509,15 +510,14 @@ const CURVES = [
 export const curve = {
   id: 'curve', chapter: 4, order: 4, title: 'CURVE',
   brief: card({
-    ret: `<code>c</code> (n numbers): the coefficients of the polynomial
+    ret: `Find <code>c</code> (n numbers), the coefficients of the polynomial
 c[1] + c[2]&middot;t + c[3]&middot;t<sup>2</sup> + &hellip; + c[n]&middot;t<sup>n&minus;1</sup>
 that makes the sum of the squares of the misfits y[i] &minus; (polynomial at t[i]), for i = 1 to
 m, as small as possible.`,
     given: `<code>t</code>, m points evenly spaced from t[1] = &minus;1 to t[m] = 1.
 <code>y</code>, m readings, not all zero, each zero or between 10<sup>&minus;3</sup> and
 10<sup>3</sup> in size. n &le; 8 and n + 2 &le; m &le; 16. The best polynomial misses no reading
-by more than 1/100 of the largest |y[i]|. <code>c</code> is not cleared and may hold numbers from
-an earlier deck. Scratch arrays for your own use: <code>A</code> and <code>Q</code> (m by n),
+by more than 1/100 of the largest |y[i]|. <code>c</code> may hold old numbers when your routine starts: write every entry. Scratch arrays for your own use: <code>A</code> and <code>Q</code> (m by n),
 <code>R</code> and <code>G</code> (n by n), <code>w</code> (m numbers) and <code>z</code>
 (n numbers).`,
     accept: `|c &minus; c&#770;| &le; ${CURVE_TOL} &times; |c&#770;|, where c&#770; holds the
@@ -610,18 +610,17 @@ function mirrorCheck(test, mem, info) {
   const hx = x.map((xi, i) => xi - beta * v[i] * vx - (i === 0 ? alpha : 0));
   const eMirror = Math.abs(beta * vv / 2 - 1);
   const eMap = ref.norm2(hx) / nx;
-  return verdict(Math.max(eMirror, eMap), MIRROR_TOL, 'max(|beta·(v·v)/2 − 1|, |H·x − (alpha, 0, …)| / |x|)');
+  return verdict(Math.max(eMirror, eMap), MIRROR_TOL, 'the larger miss, in %, of beta·(v·v) from 2 and of H·x from (alpha, 0, …, 0),', '', PCT);
 }
 
 export const mirror = {
   id: 'mirror', chapter: 4, order: 5, title: 'MIRROR',
   brief: card({
-    ret: `<code>v</code>, <code>beta</code> and <code>alpha</code> such that the mirror
+    ret: `Find <code>v</code>, <code>beta</code> and <code>alpha</code> such that the mirror
 H&middot;y = y &minus; beta&middot;v&middot;(v&middot;y) sends x to (alpha, 0, &hellip;, 0), with
 beta&middot;(v&middot;v) = 2 and |v[1]| &ge; 10<sup>&minus;100</sup>&middot;|v|.`,
     given: `<code>x</code>, n numbers (2 &le; n &le; 10), not all zero, each zero or between
-10<sup>&minus;30</sup> and 10<sup>30</sup> in size. <code>v</code> is not cleared and may hold
-numbers from an earlier deck: write every entry.`,
+10<sup>&minus;30</sup> and 10<sup>30</sup> in size. <code>v</code> may hold old numbers when your routine starts: write every entry.`,
     accept: `|v[1]| &ge; 10<sup>&minus;100</sup>&middot;|v|; |beta&middot;(v&middot;v)/2 &minus; 1|
 &le; ${MIRROR_TOL}; and |H&middot;x &minus; (alpha, 0, &hellip;, 0)| &le; ${MIRROR_TOL} &times; |x|,
 computed from the x loaded and the v, alpha and beta returned, where ${LENGTH}.`,
@@ -806,8 +805,8 @@ function mirrorsCheck(test, mem, info) {
   const qtb = b0.slice(); for (let j = 0; j < n; j++) applyMirror(Hs[j], qtb);
   const nb = ref.norm2(b0);
   const eb = ref.norm2(ref.sub(mem.b, qtb));
-  const parts = [[orth, MIRRORS_TOL, '|QᵀQ − I|'], [fac, MIRRORS_TOL, '|A − QR| / |A|']];
-  if (nb === 0) { if (eb !== 0) return { ok: false, label: '|b − Qᵀb|', message: 'b is all zero, so the returned b must be all zero' }; } else parts.push([eb / nb, MIRRORS_TOL, '|b returned − Qᵀb| / |b|']);
+  const parts = [[orth, MIRRORS_TOL, 'how far the stored mirrors are from true mirrors, in %,', PCT], [fac, MIRRORS_TOL, 'the difference between Q·R and A, in % of |A|,', PCT]];
+  if (nb === 0) { if (eb !== 0) return { ok: false, label: '|b − Qᵀb|', message: 'b is all zero, so the returned b must be all zero' }; } else parts.push([eb / nb, MIRRORS_TOL, 'the difference between the returned b and the loaded b sent through the mirrors, in % of |b|,', PCT]);
   return worstOf(parts);
 }
 
@@ -849,8 +848,8 @@ column that needs no mirror may use &beta;<sub>j</sub> = 0.`,
 numbers. Every number is zero or between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size. The
 columns of A point in clearly different directions: if each column is scaled to length 1, giving
 a matrix B, then |B&middot;y| &ge; |y| / ${MIRRORS_APART} for every vector y of n numbers
-(${LENGTH}). <code>beta</code> and the scratch vector <code>v</code> (m numbers) are not
-cleared and may hold numbers from an earlier deck.`,
+(${LENGTH}). <code>beta</code> and the scratch vector <code>v</code> (m numbers) may
+hold old numbers when your routine starts.`,
     accept: `The Bureau rebuilds the mirrors from the A and beta that you return and forms
 Q = H<sub>1</sub>&middot;H<sub>2</sub>&middot;&hellip;&middot;H<sub>n</sub> (m by m). With R the
 part of the returned A on and above the diagonal: |Q<sup>T</sup>Q &minus; I| &le; ${MIRRORS_TOL},
@@ -989,10 +988,10 @@ function turnCheck(test, mem, info) {
   const h = Math.hypot(a, b);
   const zeroed = h === 0 ? 0 : Math.abs(-s * (a / h) + c * (b / h));
   return worstOf([
-    [Math.abs(c * c + s * s - 1), TURN_TOL, '|c² + s² − 1|'],
-    [zeroed, TURN_TOL, '|−s·x[k] + c·y[k]| / √(x[k]² + y[k]²)'],
-    [Math.max(rowsError(mem.x, x1, L.x, L.y), rowsError(mem.y, y1, L.x, L.y)), TURN_TOL, 'worst entry of x, y off the turn'],
-    [Math.max(rowsError(mem.u, u1, L.u, L.w), rowsError(mem.w, w1, L.u, L.w)), TURN_TOL, 'worst entry of u, w off the turn'],
+    [Math.abs(c * c + s * s - 1), TURN_TOL, 'the miss of c² + s² from 1, in %,', PCT],
+    [zeroed, TURN_TOL, 'the new y[k], in % of the size of (x[k], y[k]),', PCT],
+    [Math.max(rowsError(mem.x, x1, L.x, L.y), rowsError(mem.y, y1, L.x, L.y)), TURN_TOL, 'the worst turned entry of x or y, in % of the numbers involved,', PCT],
+    [Math.max(rowsError(mem.u, u1, L.u, L.w), rowsError(mem.w, w1, L.u, L.w)), TURN_TOL, 'the worst turned entry of u or w (from rotate), in % of the numbers involved,', PCT],
   ]);
 }
 
@@ -1022,9 +1021,9 @@ function turnDeck(name, x, y, k, u, w) { return { name, dims: { n: x.length }, i
 export const turn = {
   id: 'turn', chapter: 4, order: 7, title: 'TURN',
   brief: card({
-    ret: `<code>turn(x, y, k, c, s)</code>: choose c and s with c<sup>2</sup> + s<sup>2</sup> = 1
-that make y[k] zero, and apply that turn to x and y. <code>rotate(x, y, c, s)</code>: apply a
-given turn to x and y. The turn replaces each pair (x[j], y[j]) by
+    ret: `Write <code>turn(x, y, k, c, s)</code>, which chooses c and s with c<sup>2</sup> + s<sup>2</sup> = 1
+that make y[k] zero and applies that turn to x and y, and <code>rotate(x, y, c, s)</code>, which
+applies a given turn to x and y. The turn replaces each pair (x[j], y[j]) by
 (c&middot;x[j] + s&middot;y[j], &minus;s&middot;x[j] + c&middot;y[j]).`,
     given: `Four vectors <code>x</code>, <code>y</code>, <code>u</code>, <code>w</code> of n
 numbers each (1 &le; n &le; 12), and an integer <code>k</code> (1 &le; k &le; n). Every number is
@@ -1149,8 +1148,8 @@ function staircaseCheck(test, mem, info) {
   const nH = fro(H0), miss = fro(ref.matsub(H0, ref.matmul(Q, R)));
   if (nH === 0 && miss !== 0) return { ok: false, label: '|H − QR|', message: 'H is all zero, so Q·R must be all zero' };
   return worstOf([
-    [ref.orthogonalityError(Q), STAIR_TOL, '|QᵀQ − I|'],
-    [nH === 0 ? 0 : miss / nH, STAIR_TOL, '|H − QR| / |H|'],
+    [ref.orthogonalityError(Q), STAIR_TOL, 'how far the columns of Q are from length 1 and right angles, in %,', PCT],
+    [nH === 0 ? 0 : miss / nH, STAIR_TOL, 'the difference between Q·R and H, in % of |H|,', PCT],
   ]);
 }
 
@@ -1185,8 +1184,7 @@ angles to each other and R is upper triangular. Entries that you leave below the
     budget: `At most 20n<sup>2</sup> + 60 cycles per deck (240 for n = 3, 2,940 for n = 12).`,
     given: `<code>H</code>, n by n (2 &le; n &le; 12), with zeros below the line just under the
 diagonal: H[i,j] = 0 whenever i &gt; j + 1. Every number is zero or between
-10<sup>&minus;3</sup> and 10<sup>3</sup> in size. <code>Q</code> (n by n) is not cleared and may
-hold numbers from an earlier deck.`,
+10<sup>&minus;3</sup> and 10<sup>3</sup> in size. <code>Q</code> (n by n) may hold old numbers when your routine starts: write every entry.`,
     accept: `|Q<sup>T</sup>Q &minus; I| &le; ${STAIR_TOL} and |H &minus; Q&middot;R| &le;
 ${STAIR_TOL} &times; |H| for the H loaded, where R is the part of the returned H on and above the
 diagonal; and at most 20n<sup>2</sup> + 60 cycles. Q<sup>T</sup>Q is the matrix of dot products
@@ -1226,7 +1224,7 @@ below the diagonal are not already 0, so one turn per column is enough.` },
   routines: [{ name: 'staircase', params: [matrix('H', 'inout'), matrix('Q', 'out')], starter: '' }],
   tests(rng) {
     const decks = [
-      { name: '3 by 3', dims: { n: 3 }, inputs: { H: [[3, 1, 2], [4, 2, -1], [0, 5, 1]] }, cycleCap: stairCap(3) },
+      { name: 'three by three', dims: { n: 3 }, inputs: { H: [[3, 1, 2], [4, 2, -1], [0, 5, 1]] }, cycleCap: stairCap(3) },
       { name: 'already triangular', dims: { n: 3 }, inputs: { H: [[2, 1, 1], [0, 3, 1], [0, 0, 4]] }, cycleCap: stairCap(3) },
       { name: 'H[1,1] = 0', dims: { n: 4 }, inputs: { H: [[0, 1, 2, 3], [2, 1, 0, 1], [0, 3, 0, 2], [0, 0, 1, 1]] }, cycleCap: stairCap(4) },
       { name: 'old numbers in Q', dims: { n: 3 }, inputs: { H: [[1, 2, 3], [1, 2, 3], [0, 1, 2]], Q: [[7, 7, 7], [7, 7, 7], [7, 7, 7]] }, cycleCap: stairCap(3) },
@@ -1245,7 +1243,7 @@ below the diagonal are not already 0, so one turn per column is enough.` },
     'Q left as found': { sources: { staircase: SRC.staircase.replace('  Q[i, :] = 0\n', '') }, expect: 'fail', failsOn: 'old numbers in Q' },
     'Q turned the wrong way': {
       sources: { staircase: SRC.staircase.replace('rotate(Q[1:k+1, k], Q[1:k+1, k+1], c, s)', 'rotate(Q[k, 1:n], Q[k+1, 1:n], c, s)') },
-      expect: 'fail', failsOn: '3 by 3',
+      expect: 'fail', failsOn: 'three by three',
     },
   },
 };

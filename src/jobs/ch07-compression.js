@@ -177,9 +177,9 @@ function rankOneCheck(test, mem, info) {
   if (sigma === undefined) return { ok: false, message: 'sigma has no value: set it before the routine ends' };
   const [ex] = layerExcess(A, [{ s: sigma, u, v }]);
   return worstOf([
-    [Math.abs(ref.norm2(u) - 1), ONE_TOL, '| |u| − 1 |'],
-    [Math.abs(ref.norm2(v) - 1), ONE_TOL, '| |v| − 1 |'],
-    [ex, ONE_TOL, 'excess over the best layer / |A|'],
+    [Math.abs(ref.norm2(u) - 1), ONE_TOL, 'the miss of the length of u from 1,'],
+    [Math.abs(ref.norm2(v) - 1), ONE_TOL, 'the miss of the length of v from 1,'],
+    [ex, ONE_TOL, '√(your layer\'s squared distance from A − the best layer\'s), as a fraction of |A|,'],
   ]);
 }
 
@@ -189,7 +189,7 @@ const FIXED_ROUNDS = (n) => SRC.rankone.replace('for round = 1 to 1000', `for ro
 export const rankOne = {
   id: 'rank-one', chapter: 7, order: 1, title: 'RANK ONE',
   brief: card({
-    ret: `<code>u</code> (m entries), <code>v</code> (n entries) and <code>sigma</code> such that the
+    ret: `Find <code>u</code> (m entries), <code>v</code> (n entries) and <code>sigma</code> such that the
 layer &sigma;&middot;u&middot;v<sup>T</sup> is as close to A as any layer can be, with u and v of
 length 1.`,
     given: `<code>A</code>, an m &times; n matrix (2 &le; m, n &le; 16), with no entry larger than
@@ -253,7 +253,7 @@ round.` },
       { name: 'a layer nearly hidden', dims: { m: 2, n: 3 }, inputs: { A: [[1, 1, 0.001], [0, 0, 1.3]] } },
       { name: 'old numbers in u and v', dims: { m: 3, n: 2 }, inputs: { A: [[1, 2], [3, 4], [5, 6]], u: [9, 9, 9], v: [9, 9] } },
       { name: 'two nearly equal layers', dims: { m: 8, n: 8 }, inputs: { A: plate(rng, 8, 8, [600, 565, 40, 20, 10, 5, 2, 1]) } },
-      { name: 'entries about 1e-12', dims: { m: 5, n: 4 }, inputs: { A: [[3e-12, 1e-12, 0, 2e-20], [1e-12, 4e-12, 1e-12, 0], [0, 1e-12, 5e-12, 1e-12], [2e-13, 0, 1e-12, 6e-12], [1e-12, 1e-12, 1e-12, 1e-12]] } },
+      { name: 'entries about 10⁻¹²', dims: { m: 5, n: 4 }, inputs: { A: [[3e-12, 1e-12, 0, 2e-20], [1e-12, 4e-12, 1e-12, 0], [0, 1e-12, 5e-12, 1e-12], [2e-13, 0, 1e-12, 6e-12], [1e-12, 1e-12, 1e-12, 1e-12]] } },
       { name: 'large entries, 16 × 16', dims: { m: 16, n: 16 }, inputs: { A: plate(rng, 16, 16, [9000, 3000, 900, 300, 90, 30, 9, 3, 1, 1, 1, 1, 1, 1, 1, 1]) } },
     ];
     for (let k = 1; k <= 4; k++) {
@@ -315,16 +315,16 @@ function rankKCheck(test, mem, info) {
   const layers = Array.from({ length: k }, (_, j) => ({ s: S[j], u: U.map((r) => r[j]), v: V.map((r) => r[j]) }));
   const ex = layerExcess(A, layers);
   return worstOf([
-    [ref.orthogonalityError(U), K_ORTH, '|UᵀU − I|'],
-    [ref.orthogonalityError(V), K_ORTH, '|VᵀV − I|'],
-    [Math.max(...ex), K_TOL, 'worst excess of the first j layers over the best j layers / |A|'],
+    [ref.orthogonalityError(U), K_ORTH, 'the combined error of the columns of U (length 1, right angles),'],
+    [ref.orthogonalityError(V), K_ORTH, 'the combined error of the columns of V (length 1, right angles),'],
+    [Math.max(...ex), K_TOL, 'the largest √(squared distance of the first j layers from A − the best j layers\'), as a fraction of |A|,'],
   ]);
 }
 
 export const rankK = {
   id: 'rank-k', chapter: 7, order: 2, title: 'RANK K',
   brief: card({
-    ret: `<code>U</code> (m &times; k), <code>S</code> (k entries) and <code>V</code> (n &times; k)
+    ret: `Find <code>U</code> (m &times; k), <code>S</code> (k entries) and <code>V</code> (n &times; k)
 such that, for every j &le; k, the first j layers S[1]&middot;U[:,1]&middot;V[:,1]<sup>T</sup> +
 &hellip; + S[j]&middot;U[:,j]&middot;V[:,j]<sup>T</sup> are as close to A as any j layers can be.`,
     given: `<code>A</code>, an m &times; n matrix (2 &le; m, n &le; 16), with entries zero or between

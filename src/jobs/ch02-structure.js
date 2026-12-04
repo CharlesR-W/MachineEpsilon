@@ -10,7 +10,7 @@ const BALANCE = `|b[i] &minus; (A[i,1]x[1] + &hellip; + A[i,n]x[n])| &le; ${TOL}
 /** The same rule in words (acceptPlain). */
 const BALANCE_PLAIN = `Put <code>x</code> into each equation: the two sides must agree to within
 ${TOL * 100} % of that equation's size, which is the sum of its |A[i,j]| times the largest |x[j]|, plus |b[i]|.`;
-const LABEL = 'largest equation imbalance / that equation\'s size';
+const LABEL = 'in the worst equation, the difference between the two sides, in % of that equation\'s size,';
 /** Name a random deck by its size; a repeated size gets a suffix so that names stay unique. */
 function randomName(decks, n) {
   const base = `random, n = ${n}`;
@@ -142,7 +142,7 @@ const fromLower = (L) => L.map((row, i) => row.map((v, j) => (j <= i ? v : L[j][
 const lowerOf = (A) => A.map((row, i) => row.map((v, j) => (j <= i ? v : 0)));
 
 function solveCheck(test, mem, info) {
-  return verdict(rowScaledError(info.loaded.A, mem.x, info.loaded.b), TOL, LABEL);
+  return verdict(rowScaledError(info.loaded.A, mem.x, info.loaded.b), TOL, LABEL, '', { percent: true });
 }
 
 /** Right-hand side b = A·x for a chosen x, rounded to the machine. */
@@ -236,16 +236,15 @@ const PER_UNKNOWN = 25;
 export const band = {
   id: 'band', chapter: 2, order: 1, title: 'BAND',
   brief: card({
-    ret: `<code>x</code>, the solution of A&middot;x = b, where each row of A has at most three
-nonzero entries: on the diagonal and next to it.`,
+    ret: `Solve A&middot;x = b for <code>x</code>, where each row of A has at most three nonzero entries:
+on the diagonal and next to it.`,
     budget: `At most ${PER_UNKNOWN} cycles per unknown: ${PER_UNKNOWN}&middot;n cycles per deck
 (1,000 for n = 40).`,
     given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 40), with A[i,j] = 0 whenever
 i and j differ by more than 1. Each A[i,i] is nonzero, and |A[i,i]| is at least ${DOM} times the sum
 of the other |A[i,j]| in row i. <code>b</code>, a vector of <code>n</code> numbers. Every number is
 zero or between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size. You may write over <code>A</code>
-and <code>b</code>. <code>x</code> is not cleared before your routine runs and may hold numbers
-from an earlier deck.`,
+and <code>b</code>. <code>x</code> may hold old numbers when your routine starts: write every entry.`,
     accept: BALANCE,
     acceptPlain: BALANCE_PLAIN,
     note: `You may call <code>gsolve</code> and <code>backsolve</code>. Once accepted, this
@@ -345,16 +344,15 @@ arithmetic on a zero costs the same cycles as on any other number.`,
 export const arrow = {
   id: 'arrow', chapter: 2, order: 2, title: 'ARROW',
   brief: card({
-    ret: `<code>x</code>, the solution of A&middot;x = b, where A is nonzero only in row 1,
-column 1 and on the diagonal.`,
+    ret: `Solve A&middot;x = b for <code>x</code>, where A is nonzero only in row 1, column 1 and on the
+diagonal.`,
     budget: `At most ${PER_UNKNOWN} cycles per unknown: ${PER_UNKNOWN}&middot;n cycles per deck
 (1,000 for n = 40).`,
     given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 40), with A[i,j] = 0 unless
 i = 1, j = 1 or i = j. Each A[i,i] is nonzero, and |A[i,i]| is at least ${DOM} times the sum of the
 other |A[i,j]| in row i. <code>b</code>, a vector of <code>n</code> numbers. Every number is zero
 or between 10<sup>&minus;4</sup> and 10<sup>4</sup> in size. You may write over <code>A</code> and
-<code>b</code>. <code>x</code> is not cleared before your routine runs and may hold numbers from an
-earlier deck.`,
+<code>b</code>. <code>x</code> may hold old numbers when your routine starts: write every entry.`,
     accept: BALANCE,
     acceptPlain: BALANCE_PLAIN,
     note: `You may call <code>gsolve</code>, <code>backsolve</code> and <code>bandsolve</code>.
@@ -466,7 +464,7 @@ function symCheck(test, mem, info) {
   const A = fromLower(info.loaded.A);
   let worst = 0;
   info.result.forEach((x, k) => { worst = Math.max(worst, rowScaledError(A, x, test.rhs[k].map(r4))); });
-  return verdict(worst, TOL, LABEL);
+  return verdict(worst, TOL, LABEL, '', { percent: true });
 }
 
 /**
@@ -484,7 +482,7 @@ function halfCheck(test, mem, info) {
   const A = fromLower(info.loaded.A);
   let worst = 0;
   info.result.forEach((x, k) => { worst = Math.max(worst, halfError(A, x, test.rhs[k].map(r4))); });
-  return verdict(worst, TOL, 'largest rescaled equation imbalance / that equation\'s size');
+  return verdict(worst, TOL, 'in the worst rescaled equation, the difference between the two sides, in % of that equation\'s size,', '', { percent: true });
 }
 
 const symParams = (factor, solve) => [
@@ -502,9 +500,9 @@ function symDeck(rng, name, A, extra = {}) {
 export const half = {
   id: 'half', chapter: 2, order: 3, title: 'HALF',
   brief: card({
-    ret: `Two routines. <code>symfactor(A)</code> runs once; then, for each of ${HALF_RHS} vectors
-<code>b</code>, <code>symsolve(A, b, x)</code> returns <code>x</code>, the solution of A&middot;x = b,
-where A is the full symmetric matrix as sent (both halves).`,
+    ret: `Solve A&middot;x = b for <code>x</code>, for ${HALF_RHS} vectors <code>b</code> and the same
+symmetric matrix A (as sent, both halves), with two routines: <code>symfactor(A)</code> runs once, then
+<code>symsolve(A, b, x)</code> runs once for each b.`,
     budget: `At most ${HALF_CAP.toLocaleString('en-GB')} cycles per deck, for
 <code>symfactor</code> once and <code>symsolve</code> ${HALF_RHS} times.`,
     given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 12), symmetric (A[i,j] = A[j,i])
@@ -515,9 +513,7 @@ nearly singular: after row i and column i are divided by &radic;A[i,i] for every
 the largest column sum of the sizes of M's entries. Every number is zero or between
 10<sup>&minus;4</sup> and 10<sup>4</sup> in size. <code>symfactor</code> may leave anything it likes
 in the lower half of A. <code>symsolve</code> may read A and <code>b</code> (<code>n</code>
-numbers) but not change them, and there is no scratch array. <code>x</code> (<code>n</code>
-numbers) is not cleared before <code>symsolve</code> runs and may hold numbers from an earlier
-deck.`,
+numbers) but not change them, and there is no scratch array. <code>x</code> (<code>n</code> numbers) may hold old numbers when <code>symsolve</code> starts: write every entry.`,
     accept: `for every <code>b</code>, after row i and column i of A, and b[i], are divided by
 &radic;A[i,i] (so x[i] is multiplied by &radic;A[i,i]): ${BALANCE}.`,
     acceptPlain: `For every <code>b</code>, put <code>x</code> into each equation: the two sides
@@ -618,9 +614,9 @@ what stopped the machine, read A[j,i] instead: it holds the same number.`,
 export const noRoots = {
   id: 'no-roots', chapter: 2, order: 4, title: 'NO ROOTS', optional: true,
   brief: card({
-    ret: `Two routines. <code>signfactor(A)</code> runs once; then, for each of ${HALF_RHS} vectors
-<code>b</code>, <code>signsolve(A, b, x)</code> returns <code>x</code>, the solution of A&middot;x = b,
-where A is the full symmetric matrix as sent (both halves). Diagonal entries may be negative.`,
+    ret: `Solve A&middot;x = b for <code>x</code>, for ${HALF_RHS} vectors <code>b</code> and the same
+symmetric matrix A (as sent, both halves; diagonal entries may be negative), with two routines:
+<code>signfactor(A)</code> runs once, then <code>signsolve(A, b, x)</code> runs once for each b.`,
     budget: `At most ${HALF_CAP.toLocaleString('en-GB')} cycles per deck, for
 <code>signfactor</code> once and <code>signsolve</code> ${HALF_RHS} times.`,
     given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 8), symmetric (A[i,j] = A[j,i]).
@@ -628,8 +624,7 @@ Only the lower half is stored, as in HALF: an entry A[i,j] with j &gt; i does no
 is nonzero and may be positive or negative, and |A[i,i]| is at least ${DOM} times the sum of the
 other |A[i,j]| in row i. Every number is zero or between 10<sup>&minus;4</sup> and 10<sup>4</sup> in
 size. <code>signfactor</code> may leave anything it likes in the lower half of A.
-<code>signsolve</code> may read A and <code>b</code> but not change them. <code>x</code> is not cleared before
-<code>signsolve</code> runs and may hold numbers from an earlier deck.`,
+<code>signsolve</code> may read A and <code>b</code> but not change them. <code>x</code> may hold old numbers when <code>signsolve</code> starts: write every entry.`,
     accept: `for every <code>b</code>: ${BALANCE}.`,
     acceptPlain: `For every <code>b</code>, put <code>x</code> into each equation: the two sides must
 agree to within ${TOL * 100} % of that equation's size, which is the sum of its |A[i,j]| times the
@@ -709,7 +704,7 @@ const PER_FIGURE = 12;
 export const inverse = {
   id: 'inverse', chapter: 2, order: 5, title: 'INVERSE',
   brief: card({
-    ret: `<code>X</code>, the inverse of A (A&middot;X = I): column j of X is the solution of
+    ret: `Set <code>X</code> to the inverse of A, so that A&middot;X = I: column j of X is the solution of
 A&middot;x = e<sub>j</sub>, where e<sub>j</sub> is 1 in place j and 0 elsewhere.`,
     budget: `At most ${PER_FIGURE} cycles per entry of X: ${PER_FIGURE}&middot;n&sup2; cycles per deck
 (19,200 for n = 40).`,
@@ -717,8 +712,7 @@ A&middot;x = e<sub>j</sub>, where e<sub>j</sub> is 1 in place j and 0 elsewhere.
 (n &le; 40), with A[i,j] = 0 whenever i and j differ by more than 1. Each A[i,i] is nonzero, and
 |A[i,i]| is at least ${DOM} times the sum of the other |A[i,j]| in row i. Every number is zero or
 between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size. You may write over <code>A</code>.
-<code>X</code>, <code>n</code> by <code>n</code>, is not cleared and may hold numbers from an
-earlier deck. <code>p</code> (<code>n</code> integers), <code>e</code> and <code>w</code>
+<code>X</code>, <code>n</code> by <code>n</code>, may hold old numbers when your routine starts: write every entry. <code>p</code> (<code>n</code> integers), <code>e</code> and <code>w</code>
 (<code>n</code> numbers each) are scratch vectors for your own use.`,
     accept: `for every column j of X, with x = column j and b = e<sub>j</sub>: ${BALANCE}.`,
     acceptPlain: `Each column of <code>X</code> is checked as a solution of its own equations
@@ -792,7 +786,7 @@ then after the first column A no longer holds the matrix you were given.`,
       const e = Array.from({ length: n }, (_, i) => (i === j ? 1 : 0));
       worst = Math.max(worst, rowScaledError(A, x, e));
     }
-    return verdict(worst, TOL, `${LABEL}, over every column of X`);
+    return verdict(worst, TOL, 'over every column of X, in the worst equation, the difference between the two sides, in % of that equation\'s size,', '', { percent: true });
   },
   par: { cycles: 35020, size: 11, error: 0.015 },
   solutions: {

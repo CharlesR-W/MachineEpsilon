@@ -11,9 +11,8 @@ const BALANCE = `for every i, |b[i] &minus; (A[i,1]x[1] + &hellip; + A[i,n]x[n])
 const balancePlain = (M = 'A') => `In every equation, the two sides of ${M}&middot;x = b may differ
 by at most 3 % of the sum of the sizes of that equation's terms (|b[i]| and each
 |${M}[i,j]&middot;x[j]|).`;
-const LABEL = 'worst equation: imbalance / sum of term sizes';
-const OLD_X = `<code>x</code> is not cleared before your routine runs and may hold numbers from an
-earlier job: write every entry of <code>x</code>.`;
+const LABEL = 'in the worst equation, the difference between the two sides, in % of the sum of the sizes of its terms,';
+const OLD_X = `<code>x</code> may hold old numbers when your routine starts: write every entry.`;
 
 export const chapter = {
   id: 'ch1', number: 1, title: 'Triangles', machine: 'Mark I', precision: P,
@@ -139,7 +138,7 @@ function randZeroCorner(rng, n) {
 }
 
 function solveCheck(test, mem, info) {
-  return verdict(rowError(info.loaded.A, mem.x, info.loaded.b), TOL, LABEL);
+  return verdict(rowError(info.loaded.A, mem.x, info.loaded.b), TOL, LABEL, '', { percent: true });
 }
 
 const systemParams = () => [matrix('A', 'inout'), vector('b', 'inout'), vector('x', 'out')];
@@ -235,7 +234,7 @@ gsolve(A, b, x)
 export const triangle = {
   id: 'triangle', chapter: 1, order: 1, title: 'TRIANGLE',
   brief: card({
-    ret: `<code>x</code>, the vector of <code>n</code> numbers with U&middot;x = b.`,
+    ret: `Solve U&middot;x = b for <code>x</code>, where U is upper triangular.`,
     given: `<code>U</code>, an upper triangular matrix of <code>n</code> rows: only the entries on
 and above the diagonal are stored, and no diagonal entry U[i,i] is zero. <code>b</code>, a vector
 of <code>n</code> numbers. n &le; 8, and every number is zero or between 10<sup>&minus;8</sup> and
@@ -294,7 +293,7 @@ j &ge; i. Every index runs from 1 to n.` },
     }
     return decks;
   },
-  check(test, mem, info) { return verdict(rowError(upperOf(info.loaded.U), mem.x, info.loaded.b), TOL, LABEL); },
+  check(test, mem, info) { return verdict(rowError(upperOf(info.loaded.U), mem.x, info.loaded.b), TOL, LABEL, '', { percent: true }); },
   limits: { cyclesPerTest: 1e4 },
   par: { cycles: 272, size: 5, error: 0.06 },
   solutions: {
@@ -323,8 +322,8 @@ j &ge; i. Every index runs from 1 to n.` },
 export const lower = {
   id: 'lower', chapter: 1, order: 2, title: 'LOWER',
   brief: card({
-    ret: `<code>x</code>, the vector of <code>n</code> numbers with L&middot;x = b, where every
-diagonal coefficient of L is taken as 1.`,
+    ret: `Solve L&middot;x = b for <code>x</code>, where L is lower triangular and every diagonal entry
+of L counts as 1.`,
     given: `<code>L</code>, a lower triangular matrix of <code>n</code> rows. The entries below the
 diagonal are coefficients. Each diagonal coefficient is 1, whatever number is stored at L[i,i].
 <code>b</code>, a vector of <code>n</code> numbers. n &le; 8, and every number is zero or between
@@ -374,7 +373,7 @@ total) before adding to it.` },
     }
     return decks;
   },
-  check(test, mem, info) { return verdict(rowError(unitLowerOf(info.loaded.L), mem.x, info.loaded.b), TOL, LABEL); },
+  check(test, mem, info) { return verdict(rowError(unitLowerOf(info.loaded.L), mem.x, info.loaded.b), TOL, LABEL, '', { percent: true }); },
   limits: { cyclesPerTest: 1e4 },
   par: { cycles: 112, size: 5, error: 0.098 },
   solutions: {
@@ -399,7 +398,7 @@ total) before adding to it.` },
 export const eliminate = {
   id: 'eliminate', chapter: 1, order: 3, title: 'ELIMINATE',
   brief: card({
-    ret: `<code>x</code>, the vector of <code>n</code> numbers with A&middot;x = b.`,
+    ret: `Solve A&middot;x = b for <code>x</code>.`,
     given: `<code>A</code>, an <code>n</code> by <code>n</code> matrix (n &le; 8) in which each
 diagonal entry is larger in size than all the other entries of its row put together: |A[i,i]| &gt;
 the sum of |A[i,j]| over j &ne; i. <code>b</code>, a vector of <code>n</code> numbers. No number is
@@ -470,12 +469,12 @@ You may change <code>A</code> and <code>b</code> here (they are <code>inout</cod
 export const zero = {
   id: 'zero', chapter: 1, order: 4, title: 'ZERO',
   brief: card({
-    ret: `<code>x</code>, the vector of <code>n</code> numbers with A&middot;x = b.`,
+    ret: `Solve A&middot;x = b for <code>x</code>.`,
     given: `<code>A</code>, an <code>n</code> by <code>n</code> matrix (n &le; 6) of whole numbers no
 larger than 30 in size, some of them 0; the system has exactly one solution. <code>b</code>, a
 vector of <code>n</code> numbers no larger than 100 in size. You may change <code>A</code> and
-<code>b</code>. The Office has checked that every number met during elimination is either exactly
-0 or not close to 0. ${OLD_X}`,
+<code>b</code>. The Office has checked that, during elimination, every entry of A is either
+exactly 0 or not close to 0: rounding never leaves a tiny number where a 0 should be. ${OLD_X}`,
     accept: BALANCE,
     acceptPlain: `${balancePlain('A')} A and b are the ones sent, before your routine changed them.`,
     note: `You may call <code>backsolve(U, b, x)</code>. Once accepted, this routine is filed in the
@@ -546,7 +545,7 @@ colon. <code>else</code> takes only a block. Comparisons are <code>== != &lt; &l
 export const smallPivot = {
   id: 'small-pivot', chapter: 1, order: 5, title: 'SMALL PIVOT',
   brief: card({
-    ret: `<code>x</code>, the vector of <code>n</code> numbers with A&middot;x = b.`,
+    ret: `Solve A&middot;x = b for <code>x</code>.`,
     given: `<code>A</code>, an <code>n</code> by <code>n</code> matrix (n &le; 8), and
 <code>b</code>, a vector of <code>n</code> numbers. Each system has exactly one solution, and small
 changes to A or b change the solution only a little. The rows of A are on similar scales: no row's
@@ -631,8 +630,8 @@ const WEEK = 1800; // cycles per deck: factor once and solve RHS times
 export const standingOrder = {
   id: 'standing-order', chapter: 1, order: 6, title: 'STANDING ORDER',
   brief: card({
-    ret: `For each of the ${RHS} vectors <code>b</code>, <code>x</code> with A&middot;x = b, where A is
-the matrix as it was sent (before <code>factor</code> changed it).`,
+    ret: `Solve A&middot;x = b for <code>x</code>, for ${RHS} vectors <code>b</code> and the same matrix A,
+with two routines: <code>factor</code> runs once on A, then <code>solve</code> runs once for each b.`,
     budget: `Each deck (<code>factor</code> once, then <code>solve</code> ${RHS} times) must take at
 most ${WEEK.toLocaleString('en-GB')} cycles.`,
     given: `<code>A</code>, an <code>n</code> by <code>n</code> matrix (n &le; 7) of the same kind as
@@ -719,7 +718,7 @@ work that depends on b.` },
     if (!info.result) return { ok: false, message: 'the routines did not finish' };
     let worst = 0;
     info.result.forEach((x, k) => { worst = Math.max(worst, rowError(info.loaded.A, x, test.rhs[k].map(r3))); });
-    return verdict(worst, TOL, LABEL);
+    return verdict(worst, TOL, LABEL, '', { percent: true });
   },
   limits: { cyclesPerTest: WEEK },
   par: { cycles: 3116, size: 19, error: 0.237 },
@@ -754,7 +753,7 @@ function randScaledRows(rng, n) {
 export const scale = {
   id: 'scale', chapter: 1, order: 7, title: 'SCALE', optional: true,
   brief: card({
-    ret: `<code>x</code>, the vector of <code>n</code> numbers with A&middot;x = b.`,
+    ret: `Solve A&middot;x = b for <code>x</code>.`,
     given: `<code>A</code>, an <code>n</code> by <code>n</code> matrix (n &le; 6), and
 <code>b</code>, a vector of <code>n</code> numbers. Each equation (row) may be written in its own
 units, so one row's entries can be 10,000 times larger than another's. If each row were divided

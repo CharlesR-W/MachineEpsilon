@@ -89,7 +89,7 @@ this rounding from spoiling the answer.` },
     if (mem.s === undefined) return { ok: false, message: unsetMessage('s') };
     const exact = v.reduce((a, b) => a + b, 0);
     const scale = v.reduce((a, b) => a + Math.abs(b), 0);
-    return sizedError(mem.s - exact, scale, ADD_TOL, 'error / sum of sizes');
+    return sizedError(mem.s - exact, scale, ADD_TOL, 'the error in s, in % of the exact sum,', { percent: true, explain: false });
   },
   limits: { cyclesPerTest: 1e3 },
   par: { cycles: 3, size: 1, error: 0.233 },
@@ -107,7 +107,7 @@ const TOTAL_TOL = 0.02;
 export const total = {
   id: 'total', chapter: 0, order: 1, title: 'TOTAL',
   brief: card({
-    ret: `<code>s</code> = v[1] + v[2] + &hellip; + v[n].`,
+    ret: `Set <code>s</code> to the sum v[1] + v[2] + &hellip; + v[n].`,
     given: `<code>v</code>, a vector of <code>n</code> numbers (1 &le; n &le; 20), none larger than
 1000 in size. <code>n</code> is different on each deck. <code>s</code> has no value until your
 routine sets it.`,
@@ -121,7 +121,7 @@ month to month.</p>`,
   hints: [
     `<p>The deck list shows which decks failed and why. Two mistakes are common here. If a deck
 stopped with <em>s has no value</em>, the routine read <code>s</code> before it had a value (as in
-<code>s = s + v[i]</code>). If only <em>1, 2, 3, 4</em> passed, the routine names v[1]
+<code>s = s + v[i]</code>). If only <em>the numbers 1 to 4</em> passed, the routine names v[1]
 to v[4], which works only when n = 4.</p>`,
     `<p>Set <code>s</code> to 0, then add the numbers to it one at a time with a <code>for</code>
 loop from 1 to <code>n</code> (see the example in <em>New in this job</em>).</p>`,
@@ -153,7 +153,7 @@ only when n = 4. Use a loop up to <code>n</code>.` },
   }],
   tests(rng) {
     const decks = [
-      { name: '1, 2, 3, 4', dims: { n: 4 }, inputs: { v: [1, 2, 3, 4] } },
+      { name: 'the numbers 1 to 4', dims: { n: 4 }, inputs: { v: [1, 2, 3, 4] } },
       { name: 'a negative number', dims: { n: 3 }, inputs: { v: [2.5, -1.25, 0.75] } },
       { name: 'one number', dims: { n: 1 }, inputs: { v: [7.5] } },
       { name: 'two zeros', dims: { n: 2 }, inputs: { v: [0, 0] } },
@@ -170,13 +170,13 @@ only when n = 4. Use a loop up to <code>n</code>.` },
     const exact = v.reduce((a, b) => a + b, 0);
     const scale = v.reduce((a, b) => a + Math.abs(b), 0);
     if (mem.s === undefined) return { ok: false, message: unsetMessage('s') };
-    return sizedError(mem.s - exact, scale, TOTAL_TOL, 'error / sum of sizes');
+    return sizedError(mem.s - exact, scale, TOTAL_TOL, 'the error in s, in % of the sum of the sizes of the numbers,', { percent: true, explain: false });
   },
   limits: { cyclesPerTest: 1e4 },
   par: { cycles: 61, size: 3, error: 0.096 },
   solutions: {
     intended: { sources: { total: `s = 0\nfor i = 1 to n\n  s = s + v[i]\n` }, expect: 'pass' },
-    'no start value': { sources: { total: `for i = 1 to n\n  s = s + v[i]\n` }, expect: 'fail', failsOn: '1, 2, 3, 4' },
+    'no start value': { sources: { total: `for i = 1 to n\n  s = s + v[i]\n` }, expect: 'fail', failsOn: 'the numbers 1 to 4' },
     'four terms': { sources: { total: `s = v[1] + v[2] + v[3] + v[4]\n` }, expect: 'fail', failsOn: 'a negative number' },
     'backwards': { sources: { total: `s = 0\nfor i = n downto 1\n  s += v[i]\n` }, expect: 'pass' },
   },
@@ -189,7 +189,7 @@ const DOT_TOL = 0.02;
 export const product = {
   id: 'product', chapter: 0, order: 2, title: 'PRODUCT',
   brief: card({
-    ret: `<code>s</code> = x[1]&middot;y[1] + x[2]&middot;y[2] + &hellip; + x[n]&middot;y[n].`,
+    ret: `Set <code>s</code> to x[1]&middot;y[1] + x[2]&middot;y[2] + &hellip; + x[n]&middot;y[n].`,
     given: `<code>x</code> and <code>y</code>, two vectors of <code>n</code> numbers each (1 &le; n
 &le; 20), none larger than 1000 in size. <code>s</code> has no value until your routine sets it.`,
     accept: `|s &minus; exact value| &le; ${DOT_TOL} &times; (|x[1]&middot;y[1]| + &hellip; + |x[n]&middot;y[n]|).`,
@@ -261,7 +261,7 @@ the exact result, then the 3-digit number that was stored.`,
     let exact = 0, scale = 0;
     for (let i = 0; i < x.length; i++) { exact += x[i] * y[i]; scale += Math.abs(x[i] * y[i]); }
     if (mem.s === undefined) return { ok: false, message: unsetMessage('s') };
-    return sizedError(mem.s - exact, scale, DOT_TOL, 'error / sum of product sizes');
+    return sizedError(mem.s - exact, scale, DOT_TOL, 'the error in s, in % of the sum of the sizes of the products,', { percent: true, explain: false });
   },
   limits: { cyclesPerTest: 1e4 },
   par: { cycles: 88, size: 3, error: 0.139 },
@@ -279,12 +279,11 @@ const MATVEC_TOL = 0.02;
 export const table = {
   id: 'table', chapter: 0, order: 3, title: 'TABLE',
   brief: card({
-    ret: `<code>y</code>, the vector of <code>m</code> numbers with y[i] = A[i,1]&middot;x[1] +
-&hellip; + A[i,n]&middot;x[n] for each row i.`,
+    ret: `Set <code>y</code> = A&middot;x: for each row i, y[i] = A[i,1]&middot;x[1] + &hellip; +
+A[i,n]&middot;x[n].`,
     given: `<code>A</code>, a matrix of <code>m</code> rows and <code>n</code> columns (m, n &le;
 8); <code>x</code>, a vector of <code>n</code> numbers; none larger than 1000 in size.
-<code>y</code> is not cleared before your routine runs and may hold numbers from an earlier job:
-write every entry of <code>y</code>.`,
+<code>y</code> may hold old numbers when your routine starts: write every entry.`,
     accept: `for every row i, |y[i] &minus; exact value| &le; ${MATVEC_TOL} &times; (|A[i,1]&middot;x[1]| + &hellip; + |A[i,n]&middot;x[n]|).`,
     acceptPlain: `Each y[i] may differ from its exact value by at most 2 % of
 |A[i,1]&middot;x[1]| + &hellip; + |A[i,n]&middot;x[n]|, the sum of the sizes of the products in
@@ -309,8 +308,7 @@ setting it keeps those numbers in its answer.</p>`,
       { id: 'matrix-index', manual: 'arrays',
         html: `<code>A[i, j]</code> is the entry in row <code>i</code>, column <code>j</code>. <code>A</code>
 has two dimensions: <code>m</code> rows and <code>n</code> columns. Programs cannot create
-arrays: every array you may use is shown in memory. An <code>out</code> array is not cleared before
-your routine runs, so write every entry of <code>y</code>.`,
+arrays: every array you may use is shown in memory. `,
         code: `t = 0\nfor i = 1 to m\n  for j = 1 to n\n    t += A[i, j]           # adds up every entry of A` },
     ],
     tips: [
@@ -350,8 +348,8 @@ your routine runs, so write every entry of <code>y</code>.`,
       const e = scale === 0 ? (mem.y[i] === 0 ? 0 : Infinity) : Math.abs(mem.y[i] - exact) / scale;
       worst = Math.max(worst, e);
     }
-    return verdict(worst, MATVEC_TOL, 'worst row: error / sum of product sizes',
-      worst === Infinity ? 'a row whose products are all zero must give y[i] = 0' : '');
+    return verdict(worst, MATVEC_TOL, 'the largest error in a y[i], in % of the sum of the sizes of the products in its row,',
+      worst === Infinity ? 'a row whose products are all zero must give y[i] = 0' : '', { percent: true, explain: false });
   },
   limits: { cyclesPerTest: 1e4 },
   par: { cycles: 146, size: 5, error: 0.301 },
@@ -370,7 +368,7 @@ const excessExact = (x) => 1 / (Math.sqrt(x * x + 1) + x); // stable in float64 
 export const smallDifference = {
   id: 'small-difference', chapter: 0, order: 4, title: 'SMALL DIFFERENCE',
   brief: card({
-    ret: `<code>e</code> = &radic;(x&sup2; + 1) &minus; x.`,
+    ret: `Set <code>e</code> to &radic;(x&sup2; + 1) &minus; x.`,
     given: `<code>x</code>, one number, 0 &le; x &le; 5000. <code>e</code> has no value until your
 routine sets it.`,
     accept: `|e &minus; exact value| &le; ${EXCESS_TOL} &times; exact value.`,
@@ -381,10 +379,9 @@ off the line. The slanting distance to the stake is &radic;(x&sup2; + 1). We nee
 to know how much longer it is than x. Distances of up to 5000 units occur.</p>`,
   }),
   hints: [
-    `<p>Load the deck <em>x = 40</em> and STEP through the card's formula with the tape in view.
-<code>x * x + 1</code> is 1601, stored as 1600. The square root of 1600 is exactly 40, so
-<code>e</code> = 40 &minus; 40 = 0, and DRIFT shows <code>e</code> in red. The exact answer is about
-0.0125.</p>`,
+    `<p>On the deck <em>x = 40</em>, the tape shows <code>x * x + 1</code> = 1601 stored as 1600.
+The square root of 1600 is exactly 40, so <code>e</code> = 40 &minus; 40 = 0, and DRIFT shows
+<code>e</code> in red. The exact answer is about 0.0125.</p>`,
     `<p>The 1 is lost when 1601 is rounded to 1600. After that, &radic;(x&sup2; + 1) and x agree in
 all 3 digits, and their difference has no correct digit. Writing the formula in more steps does not
 help, because each step is rounded in the same way. You need a formula for <code>e</code> that does
@@ -412,11 +409,11 @@ pale cells are close, and red cells have no correct digit.`,
         point: 'drift',
         needs: 'failed-run',
         done: { state: 'view', is: 'drift' } },
-      { html: `Click the deck <em>x = 40</em> and STEP through it, watching the tape and the colours.
-With the card's formula, <code>x * x + 1</code> is 1601, stored as 1600. The square root is then
-exactly 40, and <code>e</code> = 40 &minus; 40 = 0. Find a way to compute <code>e</code> that does
-not subtract two nearly equal numbers. The hints help.`,
-        point: 'step',
+      { html: `Click the deck <em>x = 40</em> to load its inputs afresh (a deck that failed during the
+check was run without the tape). Then press STEP, one statement at a time, and watch the tape. Look
+at the number stored for <code>x * x + 1</code> and at the value of <code>e</code>. The hints explain what goes
+wrong and how to avoid it.`,
+        point: 'deck:x = 40',
         done: { on: 'checked', accepted: true } },
     ],
     tips: [
@@ -448,7 +445,7 @@ memory to DRIFT, and STEP through <code>e = sqrt(x * x + 1) - x</code>.` },
   check(test, mem, info) {
     if (mem.e === undefined) return { ok: false, message: unsetMessage('e') };
     const t = excessExact(info.loaded.x);
-    return verdict(Math.abs(mem.e - t) / t, EXCESS_TOL, 'relative error');
+    return verdict(Math.abs(mem.e - t) / t, EXCESS_TOL, 'the error in e, in % of its exact value,', '', { percent: true });
   },
   limits: { cyclesPerTest: 1e3 },
   par: { cycles: 165, size: 1, error: 0.101 },
@@ -477,7 +474,7 @@ const unit3 = (x) => 10 ** (Math.floor(Math.log10(x)) - (P - 1));
 export const ledger = {
   id: 'ledger', chapter: 0, order: 5, title: 'LEDGER', optional: true,
   brief: card({
-    ret: `<code>s</code> = v[1] + v[2] + &hellip; + v[n].`,
+    ret: `Set <code>s</code> to the sum v[1] + v[2] + &hellip; + v[n].`,
     budget: `At most 6 cycles per number in <code>v</code>: a deck of <code>n</code> numbers is
 stopped after 6n cycles.`,
     given: `<code>v</code>, a vector of <code>n</code> numbers (n &le; 200), none larger than 1000
@@ -551,8 +548,8 @@ loop can do at most 6 cycles of arithmetic per entry.` },
     if (mem.s === undefined) return { ok: false, message: unsetMessage('s') };
     const exact = v.reduce((a, b) => a + b, 0);
     const size = v.reduce((a, b) => a + Math.abs(b), 0);
-    const label = 'error in units of the 3rd digit';
-    if (size === 0) return mem.s === 0 ? { quantity: 0, tolerance: LEDGER_TOL, label } : { ok: false, label, message: 'every entry is 0, so s must be 0' };
+    const label = 'the error in s, in units of the 3rd significant digit,';
+    if (size === 0) return mem.s === 0 ? verdict(0, LEDGER_TOL, label) : { ok: false, label, message: 'every entry is 0, so s must be 0' };
     return verdict(Math.abs(mem.s - exact) / unit3(Math.max(Math.abs(exact), size / 10)), LEDGER_TOL, label);
   },
   limits: {},
