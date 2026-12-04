@@ -1,4 +1,4 @@
-/* MACHINE EPSILON — cream paper, ink, one teal. Tokens and components follow
+/* MACHINE EPSILON — plaster and paper, umber ink, one bottle green (the token is still named --teal), walnut-and-brass nameplate. Tokens and components follow
    docs/rework/mockup/VISUAL-SPEC.md. Warm colours mean numerical trouble and nothing else. */
 
 /* ============================================================ tokens */
@@ -8,28 +8,30 @@
   --mono: "IBM Plex Mono", "DejaVu Sans Mono", ui-monospace, monospace;
   --serif: "IBM Plex Serif", Georgia, serif;
 
-  --paper-0: #ECE5D3; --paper-1: #F8F4E9; --paper-2: #FFFDF6; --paper-3: #EFE9DA;
-  --rule: #D3CAB3; --rule-strong: #8A826A;
-  --ink: #1E2B2B; --ink-2: #465352; --ink-3: #586462;
-  --teal: #1E5E5A; --teal-deep: #123F3C; --teal-tint: #DBE9E4; --teal-line: #23857E; --on-teal: #FFFDF6;
-  --note: #E4EFEA;
+  --paper-0: #E6DAC2; --paper-1: #F1E8D5; --paper-2: #FBF6EA; --paper-3: #EBE1CC;
+  --rule: #D3C4A5; --rule-strong: #8E7A5B;
+  --ink: #2A2118; --ink-2: #4E4234; --ink-3: #62564A;
+  --teal: #3B5A44; --teal-deep: #27402F; --teal-tint: #DCE4D2; --teal-line: #4F7D5A; --on-teal: #FBF6EA;
+  --brass: #A07F45; --plate: #3A2C20; --on-plate: #F1E4C8;
+  --note: #E5EAD8;
   --fail: #A8322B; --fail-tint: #F4DDD6;
-  --inv-bg: #1E2B2B; --inv-ink: #FFFDF6;
+  --inv-bg: #2A2118; --inv-ink: #FBF6EA;
   --d1: #F8E7B0; --d2: #F3C873; --d3: #EA9C4C; --d4: #E07243; --d5: #A8322B;
   --d1-ink: #1E2B2B; --d2-ink: #1E2B2B; --d3-ink: #1E2B2B; --d4-ink: #1E2B2B; --d5-ink: #FFFDF6;
-  --shadow-card: 0 1px 0 rgba(60,50,30,.10), 0 8px 18px -10px rgba(60,50,30,.35);
-  --scrim: rgba(40,34,22,.45);
+  --shadow-card: 0 1px 0 rgba(70,50,25,.12), 0 8px 18px -10px rgba(70,50,25,.4);
+  --scrim: rgba(42,33,24,.45);
   --r-cell: 3px; --r: 6px;
   color-scheme: light;
 }
 html[data-theme="dark"] {
-  --paper-0: #101B1B; --paper-1: #172625; --paper-2: #1E3130; --paper-3: #132120;
-  --rule: #2E4442; --rule-strong: #648480;
-  --ink: #ECE6D6; --ink-2: #B9C2BC; --ink-3: #93A09B;
-  --teal: #6CC5BA; --teal-deep: #3E8F86; --teal-tint: #1F3F3C; --teal-line: #5FD0C4; --on-teal: #0E1A1A;
-  --note: #1C3835;
+  --paper-0: #16120E; --paper-1: #1E1914; --paper-2: #27201A; --paper-3: #1A1511;
+  --rule: #3D3329; --rule-strong: #7C6B55;
+  --ink: #EFE4CF; --ink-2: #C9BBA4; --ink-3: #A49681;
+  --teal: #9EC2A1; --teal-deep: #6F9C76; --teal-tint: #2A3A2D; --teal-line: #ADD5B0; --on-teal: #16120E;
+  --brass: #B8975A; --plate: #0F0C09; --on-plate: #E9DAB8;
+  --note: #222F24;
   --fail: #F0776B; --fail-tint: #43231F;
-  --inv-bg: #ECE6D6; --inv-ink: #101B1B;
+  --inv-bg: #EFE4CF; --inv-ink: #16120E;
   --d1: #3F3A1F; --d2: #6E551C; --d3: #C07A22; --d4: #E07A45; --d5: #F45B4E;
   --d1-ink: #ECE6D6; --d2-ink: #ECE6D6; --d3-ink: #101B1B; --d4-ink: #101B1B; --d5-ink: #101B1B;
   --shadow-card: 0 1px 0 rgba(0,0,0,.4), 0 8px 18px -10px rgba(0,0,0,.8);
@@ -92,13 +94,13 @@ a, .textlink { color: var(--teal); text-decoration: underline; text-underline-of
 .slots .lbl { font-size: 14px; color: var(--ink-2); margin-right: 4px; }
 
 /* ============================================================ top bar */
-.topbar { height: 48px; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 0 14px 0 16px; border-bottom: 1px solid var(--rule); background: var(--paper-1); white-space: nowrap; }
-.brand { display: flex; align-items: center; gap: 9px; font: 700 16px var(--cond); letter-spacing: .08em; background: none; border: 0; padding: 0; color: var(--ink); }
-.brand i { width: 24px; height: 24px; border-radius: 4px; background: var(--teal); color: var(--on-teal); display: grid; place-items: center; font: italic 400 17px var(--serif); letter-spacing: 0; }
+.topbar { height: 48px; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 0 14px 0 16px; border-bottom: 1px solid var(--rule); box-shadow: 0 1px 0 color-mix(in srgb, var(--brass) 35%, transparent); background: var(--paper-1); white-space: nowrap; }
+.brand { display: flex; align-items: center; gap: 10px; font: 400 16px var(--serif); letter-spacing: .12em; background: none; border: 0; padding: 0; color: var(--ink); }
+.brand i { width: 26px; height: 26px; border-radius: 3px; background: var(--plate); color: var(--on-plate); box-shadow: inset 0 0 0 1.5px var(--brass), inset 0 0 0 3px var(--plate), inset 0 0 0 3.5px color-mix(in srgb, var(--brass) 60%, transparent); display: grid; place-items: center; font: italic 400 17px var(--serif); letter-spacing: 0; }
 .crumb { display: flex; align-items: baseline; gap: 9px; min-width: 0; overflow: hidden; }
 .topbar > .btn, .topbar > .brand, .tfigs, .slots { flex: none; }
 .crumb .no { font: 600 15px var(--mono); color: var(--teal); }
-.crumb .job { font: 700 18px var(--cond); letter-spacing: .03em; overflow: hidden; text-overflow: ellipsis; }
+.crumb .job { font: 400 18px var(--serif); letter-spacing: .08em; overflow: hidden; text-overflow: ellipsis; }
 .crumb .ch { color: var(--ink-3); font-size: 14px; }
 .tfigs { display: flex; align-items: center; gap: 16px; }
 .tfig { font-size: 14px; color: var(--ink-2); display: inline-flex; align-items: baseline; gap: 6px; }
@@ -135,7 +137,7 @@ a, .textlink { color: var(--teal); text-decoration: underline; text-underline-of
 .jobcard .num { font: 600 15px var(--mono); color: var(--teal); display: flex; gap: 10px; align-items: baseline; }
 .jobcard .num .state { font: 500 13.5px var(--ui); color: var(--ink-3); }
 .jobcard .num .state.ok { color: var(--teal); }
-.jobcard h1 { font: 700 26px/30px var(--cond); letter-spacing: .03em; padding-bottom: 7px; border-bottom: 2px solid var(--teal); margin-bottom: 10px; }
+.jobcard h1 { font: 400 27px/32px var(--serif); letter-spacing: .08em; padding-bottom: 7px; border-bottom: 2px solid var(--teal); margin-bottom: 10px; }
 .jobcard.folded h1 { font-size: 23px; line-height: 27px; }
 .jobcard dl { margin: 0; display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 7px 10px; font-size: 15px; line-height: 21px; }
 .jobcard dt { color: var(--ink-3); font-weight: 500; font-size: 14px; }
@@ -389,7 +391,7 @@ table.keys kbd { font-size: 14px; color: var(--ink); }
 .manual .toc a:hover { color: var(--teal); text-decoration: underline; }
 .manual .doc { overflow-y: auto; padding: 22px 34px 60px; scroll-behavior: smooth; }
 .manual .doc > * { max-width: 74ch; }
-.manual .doc h1 { font: 700 26px/32px var(--cond); letter-spacing: .03em; }
+.manual .doc h1 { font: 400 26px/32px var(--serif); letter-spacing: .05em; }
 .manual .doc .imprint { font-size: 14px; color: var(--ink-3); margin: 2px 0 14px; }
 .manual .doc h2 { font: 700 20px/26px var(--cond); margin: 26px 0 8px; padding-bottom: 5px; border-bottom: 2px solid var(--teal); display: flex; gap: 8px; align-items: baseline; scroll-margin-top: 12px; }
 .manual .doc h2 .sec { color: var(--teal); font-family: var(--mono); font-size: 16px; }
@@ -402,6 +404,8 @@ table.keys kbd { font-size: 14px; color: var(--ink); }
 .manual .doc td, .manual .doc th { padding: 4px 14px 4px 0; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
 .manual .doc th { font-weight: 600; color: var(--ink-2); font-size: 14px; }
 .manual .doc .bulletin { margin-bottom: 14px; }
+.manual .doc p.story { font: 400 16.5px/27px var(--serif); max-width: 64ch; }
+.manual .doc p.story + p.story { text-indent: 1.5em; margin-top: 0; }
 .tooltip { position: fixed; z-index: 70; pointer-events: none; background: var(--inv-bg); color: var(--inv-ink); padding: 8px 11px; border-radius: 5px; box-shadow: var(--shadow-card); font-size: 14px; line-height: 19px; max-width: 340px; }
 .tooltip .tt-h { font: 600 14.5px var(--mono); margin-bottom: 3px; }
 .tooltip .tt-r { display: flex; justify-content: space-between; gap: 18px; }
@@ -413,9 +417,10 @@ table.keys kbd { font-size: 14px; color: var(--ink); }
 /* ============================================================ title */
 .title-screen { position: absolute; inset: 0; background: #2a2520 url(../assets/bureau.webp) center top / cover no-repeat; }
 .title-screen::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(20,18,14,0) 45%, rgba(20,18,14,.55) 100%); }
-html[data-theme="dark"] .title-screen::after { background: linear-gradient(180deg, rgba(8,14,14,.35) 0%, rgba(8,14,14,.8) 100%); }
-.title-card { position: absolute; z-index: 2; left: 50%; bottom: 44px; transform: translateX(-50%); width: min(620px, calc(100% - 32px)); text-align: center; padding: 22px 30px 18px; }
-.title-card h1 { font: 700 40px/46px var(--cond); letter-spacing: .06em; }
+html[data-theme="dark"] .title-screen::after { background: linear-gradient(180deg, rgba(14,10,6,.35) 0%, rgba(14,10,6,.8) 100%); }
+.title-card { position: absolute; z-index: 2; left: 50%; bottom: 44px; transform: translateX(-50%); width: min(620px, calc(100% - 32px)); text-align: center; padding: 22px 30px 18px;
+  border: 1px solid var(--brass); outline: 1px solid color-mix(in srgb, var(--brass) 45%, transparent); outline-offset: -6px; box-shadow: 0 18px 40px -12px rgba(30,20,10,.6); }
+.title-card h1 { font: 400 40px/46px var(--serif); letter-spacing: .1em; }
 .title-card .sub { color: var(--ink-2); margin: 2px 0 12px; }
 .title-card p { font: 400 17px/26px var(--serif); margin: 0 0 16px; }
 .title-card .links { margin-top: 14px; display: flex; justify-content: center; gap: 22px; font-size: 14.5px; flex-wrap: wrap; }
@@ -424,13 +429,13 @@ html[data-theme="dark"] .title-screen::after { background: linear-gradient(180de
 /* ============================================================ job board */
 .board { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
 .board-head { display: flex; align-items: baseline; gap: 16px; padding: 18px 28px 8px; flex-wrap: wrap; }
-.board-head h1 { font: 700 30px/36px var(--cond); letter-spacing: .02em; }
+.board-head h1 { font: 400 30px/36px var(--serif); letter-spacing: .06em; }
 .board-head .sub { color: var(--ink-2); }
 .board-head .key { margin-left: auto; display: flex; gap: 16px; font-size: 14px; color: var(--ink-2); flex-wrap: wrap; }
 .board-head .key i { font-style: normal; font-weight: 700; margin-right: 4px; color: var(--teal); }
 .board-body { overflow-y: auto; padding: 4px 28px 16px; display: grid; gap: 18px; align-content: start; }
 .chapter .ch-head { display: flex; align-items: baseline; gap: 12px; width: 100%; padding: 4px 0 5px; border: 0; border-bottom: 2px solid var(--ink); background: none; text-align: left; margin-bottom: 9px; }
-.chapter .ch-head b { font: 700 20px/26px var(--cond); letter-spacing: .02em; }
+.chapter .ch-head b { font: 400 20px/26px var(--serif); letter-spacing: .04em; }
 .chapter .ch-head span { font-size: 14px; color: var(--ink-3); }
 .chapter .ch-head .tog { margin-left: auto; color: var(--teal); text-decoration: underline; text-underline-offset: 3px; }
 .chapter .ch-intro { max-width: 78ch; margin: 0 0 10px; padding: 9px 13px; background: var(--paper-1); border: 1px solid var(--rule); border-radius: var(--r); }
@@ -438,7 +443,7 @@ html[data-theme="dark"] .title-screen::after { background: linear-gradient(180de
 .jobrow { display: grid; grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); gap: 12px; }
 .jc { min-height: 148px; display: flex; flex-direction: column; padding: 12px 14px 11px; text-align: left; font: inherit; cursor: pointer; }
 .jc .num { font: 600 14.5px var(--mono); color: var(--teal); }
-.jc h2 { font: 700 20px/24px var(--cond); letter-spacing: .03em; margin-top: 1px; }
+.jc h2 { font: 400 19px/24px var(--serif); letter-spacing: .06em; margin-top: 1px; }
 .jc p { font-size: 14.5px; line-height: 20px; margin-top: 7px; padding-top: 7px; border-top: 2px solid var(--teal); color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .jc .foot { margin-top: auto; padding-top: 8px; font-size: 14px; color: var(--ink-2); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .jc .st { font: 700 13px var(--cond); letter-spacing: .08em; color: var(--teal); border: 2px solid var(--teal); padding: 0 8px; border-radius: 3px; transform: rotate(-2deg); }
@@ -474,7 +479,7 @@ html[data-theme="dark"] .title-screen::after { background: linear-gradient(180de
 .board .more { color: var(--ink-3); font-size: 14.5px; }
 .drawer { margin: 0 28px 14px; padding: 12px 18px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 24px; align-items: center; }
 .drawer::before { display: none; }
-.drawer h2 { font: 700 21px/26px var(--cond); letter-spacing: .03em; }
+.drawer h2 { font: 400 21px/26px var(--serif); letter-spacing: .05em; }
 .drawer h2 .num { font: 600 15px var(--mono); color: var(--teal); margin-right: 8px; }
 .drawer p { font-size: 15px; color: var(--ink-2); }
 .drawer .uses { font-size: 14.5px; color: var(--ink-2); }

@@ -3,6 +3,7 @@
 import * as store from './store.js';
 import * as P from './progress.js';
 import { h } from './format.js';
+import { showManual } from './manual.js';
 
 export class TitleScreen {
   constructor(app) {
@@ -20,7 +21,8 @@ export class TitleScreen {
         h('div', { class: 'links' },
           link('Skip the introduction (all controls shown from the start)', () => app.openJob(P.skipIntroduction().id), { 'data-title': 'skip' }),
           link('Choose a job (every job is open)', () => app.openBoard(), { 'data-title': 'board' }),
-          link('Load a saved game…', () => app.importSave(), { 'data-title': 'load' })));
+          link('Load a saved game…', () => app.importSave(), { 'data-title': 'load' }),
+          link('The Bureau, 1958', () => showManual(app, 'bureau'), { 'data-title': 'story' })));
     } else {
       const job = P.continueTarget();
       card.append(
@@ -28,7 +30,8 @@ export class TitleScreen {
         h('div', { class: 'links' },
           link('Job board', () => app.openBoard(), { 'data-title': 'board' }),
           link('Settings', () => app.showSettings(), { 'data-title': 'settings' }),
-          link('Load a saved game…', () => app.importSave(), { 'data-title': 'load' })));
+          link('Load a saved game…', () => app.importSave(), { 'data-title': 'load' }),
+          link('The Bureau, 1958', () => showManual(app, 'bureau'), { 'data-title': 'story' })));
     }
     this.root = h('div', { class: 'title-screen' }, card);
     app.mount(this.root);

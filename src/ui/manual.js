@@ -11,6 +11,11 @@ const c = (t) => `<span class="c">${t}</span>`;
 
 const SECTIONS = [
   { group: 'The machine' },
+  { id: 'bureau', title: 'The Bureau, 1958', html: `
+<p class="story">It is 1958. The Bureau of Computation occupies the top floor of an old ministry building, and for thirty years it has done arithmetic for anyone with a form and a reason: the Royal Observatory, the Ordnance Survey, the Admiralty, the Bridge Office, the Stores Department down the corridor. Until this spring the work was done by hand, by a room of <i>computers</i> (the word was a job title then) with desk calculators, seven-figure tables and a second clerk to check every sheet.</p>
+<p class="story">Then EPSILON arrived: a decimal drum computer, six cabinets long, installed along the east wall where the filing used to be. It is fast, it never tires, and it does exactly what it is told. It also keeps only three significant digits, because the drum is small and the Bureau could not afford a bigger one, and it rounds after every operation it performs.</p>
+<p class="story">You are the Bureau's newest coder. Jobs arrive as cards. Each card says what the client wants and how the answer will be checked; how to get it is your affair. The old hands will tell you that a method which is perfectly sound on paper can fall apart on a machine that rounds, though not always why. Bigger machines with more digits are promised for later in the year. The habits you learn on this one will still matter there.</p>` },
+
   { id: 'intro', title: 'About this manual', html: `
 <p>This manual is the reference for EPSILON, the Bureau's computer, and for its <b>order code</b>, the language you write routines in. You do not need to read it before you start. Each job's notes introduce the syntax that job needs, with a short example and a link to the section here that gives the full rules. Sections 3 to 11 are the language reference.</p>
 <h3>How a job works</h3>

@@ -5,7 +5,7 @@
 
 /** Ids accepted by showManual(app, id) and by a syntax item's `manual` field. */
 export const MANUAL_SECTION_IDS = Object.freeze([
-  'intro', 'numbers', 'shadow',
+  'bureau', 'intro', 'numbers', 'shadow',
   'sheet', 'names', 'arith', 'arrays', 'control', 'builtins', 'calls', 'vector', 'acc', 'timing', 'faults',
   'console', 'scoring',
   'bulletins',
