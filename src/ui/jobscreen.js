@@ -1,18 +1,25 @@
-// jobscreen.js — the console for one job: card, order code, memory, tape,
-// transport, decks, Verify and the score card.
+// jobscreen.js — the console for one job: card, notes, decks, program, tape, memory, the
+// transport and the one status line. RUN and FAST check every deck (ONBOARDING §7.3); nothing
+// is judged before it has run (§6). Controls the player has not unlocked are not drawn (§2).
 import { JobSession } from '../engine/index.js';
 import * as store from './store.js';
 import * as P from './progress.js';
-import { h, fmtErr, fmtInt, fmtSci, toast, finiteOrNull } from './format.js';
+import { h, esc, fmtErr, fmtInt, fmtNum, toast, finiteOrNull } from './format.js';
 import { CodeEditor } from './editor.js';
-import { MemoryPanel, driftLegendCSS, logLegendCSS, valueLegendCSS } from './memory.js';
+import { MemoryPanel, driftLevel, scalarDrift, cellRows, placeTooltip } from './memory.js';
 import { sound } from './audio.js';
-import { cardToHtml } from '../jobs/card.js';
+import { isCard } from '../jobs/card.js';
+import { Tutorial } from './tutorial.js';
+import { NotesColumn, unlockNoteHtml } from './notes.js';
+import { UNLOCK_BY_ID, anchorOf } from './unlocks.js';
+import { keyHint, keyList } from './keys.js';
 
-const SPEEDS = [1, 2, 4, 8, 15, 30, 60, 120, 250, 500, 1000, 3000];
+export const SPEEDS = [1, 2, 5, 10, 20, 50, 100, 250, 1000, 3000];     // statements a second
 const TAPE_MAX = 400;
 const TRACE_EACH_MAX = 48;      // up to this many statements per frame are traced one by one
 const FRAME_MS = 8;
+const MIN_RUN_MS = 900;         // an animated deck stays on screen at least this long before the check
+const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
 
 export class JobScreen {
   constructor(app, job) {
@@ -22,399 +29,593 @@ export class JobScreen {
     this.slot = this.rec.slot;
     this.sources = store.slotSources(job, this.slot);
     this.session = null;
-    this.run = null;
+    this.run = null;               // the DeckRun in memory
+    this.display = false;          // the run only shows the deck's inputs (the program does not compile)
     this.deck = 0;
-    this.mode = 'idle';            // idle | run | fast | verify | seek
-    this.deckResults = [];         // per deck: DeckResult from verify or a finished run (for the current sources)
-    this.verify = null;
-    this.verifyResult = null;
-    this.bar = null;               // failbar content
+    this.mode = 'idle';            // idle | run | fast | check
+    this.marks = [];               // per deck: { state: 'pass' | 'fail' | 'unchecked' | 'running', r: DeckResult }
+    this.check = null;             // the Verify behind a check
+    this.last = null;              // { result, outcome } of the last full check of these sources
+    this.stepping = false;         // show the next-line band (only while stepping or paused)
+    this.stepCount = 0;
     this.frameDepth = null;        // selected call-stack frame (null = innermost)
-    this.history = [];
-    this.histPos = 0;
-    this.lastCheckAt = 0;
-    this.speed = store.settings().speed ?? 4;
-    this.raf = 0;
-    this.compileTimer = 0;
+    this.locals = null;            // the routine's variables as last seen, kept greyed after it returns
+    this.cardOpen = null;          // null: folded once the program has run
+    this.history = []; this.histPos = 0;
+    this.speed = Math.min(SPEEDS.length - 1, store.settings().speed ?? 2);
+    this.raf = 0; this.compileTimer = 0; this.errTimer = 0; this.editTimer = 0;
+    this.freshUnlocks = P.visit(job).filter((id) => this.applies(id));      // unlock notes to show on this visit
+    this.usedUnlocks = new Set();
+    this.tutorial = new Tutorial(job.notes, this.rec.notes, { accepted: this.rec.solved, guided: store.settings().guidedSteps !== false });
     this.build();
     this.compile();
+    this.tutorial.settle(this.tutorCtx());
+    this.afterTutorial();
   }
+
+  get rec() { return store.jobRec(this.job.id); }   // never cache: another tab may replace the save
+  get deckName() { return this.session ? this.session.decks[this.deck].name : null; }
+  get source() { return this.job.routines.map((r) => this.sources[r.name]).join('\n'); }
 
   // ================================================================= DOM
   build() {
     const job = this.job;
-    const root = this.root = h('div', { class: 'jobscreen' });
+    const stage = !P.visible('drift') ? 'stage-b' : job.chapter >= 2 ? 'stage-d' : 'stage-c';
+    const root = this.root = h('div', { class: `jobscreen ${stage}${P.visible('decks') ? '' : ' intro'}` });
 
-    // ---- job card
-    this.cardBody = h('div', { class: 'card-body' });
-    root.append(h('section', { class: 'panel col-card' },
-      h('div', { class: 'phead' }, h('span', { class: 'title' }, 'Job card'), h('span', { class: 'grow' }), h('span', {}, P.jobNo(job))),
-      this.cardBody));
+    // ---- left: card, notes, decks
+    this.cardEl = h('section', { class: 'card jobcard', 'data-ui': 'card' });
+    this.notesEl = h('section', { class: 'notes', 'data-ui': 'notes' });
+    this.deckHead = h('span', { class: 'meta' });
+    this.deckList = h('ol', { class: 'decklist' });
+    const decks = h('section', { class: 'panel decks', 'data-ui': 'decks' }, h('header', {}, h('h3', {}, 'Test decks'), this.deckHead), this.deckList);
+    root.append(h('aside', { class: 'col-left' }, this.cardEl, this.notesEl, decks));
 
-    // ---- code column
-    this.tabsEl = h('div', { class: 'tabs' });
-    this.sigEl = h('div', { class: 'sigbar' });
+    // ---- centre: program and tape
+    this.tabsEl = h('div', { class: 'tabs', 'data-ui': 'tabs', 'data-ui-custom': '' });
+    this.sigEl = h('div', { class: 'sigline' });
     const cmHost = h('div', { class: 'cm-host' });
     this.sealedEl = h('div', { class: 'sealed-note', hidden: true });
     cmHost.append(this.sealedEl);
-    const editorPanel = h('section', { class: 'panel editor-panel' },
-      h('div', { class: 'phead' }, h('span', { class: 'title' }, 'Order code'), h('span', { class: 'grow' }),
-        h('span', { title: 'click a line number to set a breakpoint' }, 'gutter: breakpoints')),
-      this.tabsEl, this.sigEl, cmHost);
-    this.tapeEl = h('div', { class: 'tape' });
-    this.immInput = h('input', { type: 'text', spellcheck: 'false', placeholder: 'immediate line — Enter runs it now:  A[2,2] * 3    t = sqrt(2.)    ↑↓ history', onkeydown: (e) => this.onImmKey(e) });
-    this.tapeCount = h('span', {}, '');
-    const tapePanel = h('section', { class: 'panel tape-panel' },
-      h('div', { class: 'phead' }, h('span', { class: 'title' }, 'Tape'), h('span', {}, 'operands · exact · stored'), h('span', { class: 'grow' }), this.tapeCount,
-        h('button', { class: 'btn small', onclick: () => this.clearTape() }, 'clear')),
-      this.tapeEl,
-      h('div', { class: 'immediate' }, h('span', { class: 'prompt' }, '›'), this.immInput));
+    const editorPanel = h('section', { class: 'panel editor-panel', 'data-ui': 'editor' }, this.tabsEl, this.sigEl, cmHost);
+    this.tapeBody = h('tbody');
+    this.tapeEmpty = h('div', { class: 'tape-empty' }, 'Each arithmetic operation is listed here as it runs: the exact result, then the number stored.');
+    this.tapeScroll = h('div', { class: 'tape-scroll' }, this.tapeEmpty,
+      h('table', { class: 'tape', hidden: true }, h('thead', {}, h('tr', {}, h('th', {}, 'Line'), h('th', { style: { textAlign: 'left' } }, 'Operation'), h('th', {}, 'Exact result'), h('th', {}, 'Stored'), h('th', { class: 'cost' }, 'Cycles'))), this.tapeBody));
+    this.immInput = h('input', { type: 'text', spellcheck: 'false', placeholder: 'Type an expression or a statement and press Enter, e.g. 1.0 + 10000.0', onkeydown: (e) => this.onImmKey(e) });
+    const tapePanel = h('section', { class: 'panel tape-panel', 'data-ui': 'tape' },
+      h('header', {}, h('h3', {}, 'Tape'), h('span', { class: 'meta' }, 'every arithmetic operation of the last statements')),
+      this.tapeScroll,
+      h('div', { class: 'immediate', 'data-ui': 'immediate' }, h('span', { class: 'prompt' }, '›'), this.immInput));
     root.append(h('div', { class: 'col-code' }, editorPanel, tapePanel));
 
-    // ---- memory column
-    this.memWrap = h('div', { class: 'mem-wrap' });
-    this.memOverlay = h('div', { class: 'mem-overlay', hidden: true });
-    this.memWrap.append(this.memOverlay);
+    // ---- right: memory (arrays, variables), covered by the result panel after an accepted check
     this.viewBtns = {};
-    const seg = h('div', { class: 'seg' }, ...['value', 'drift', 'log'].map((v) => (this.viewBtns[v] = h('button', { onclick: () => this.setView(v), title: { value: 'machine values (V)', drift: 'rounding drift: distance from the unrounded twin (D)', log: 'orders of magnitude (L)' }[v] }, v.toUpperCase()))));
-    this.legendBar = h('span', { class: 'bar' });
-    this.legendLo = h('span', {}); this.legendHi = h('span', {});
-    this.legend = h('span', { class: 'legend' }, this.legendLo, this.legendBar, this.legendHi);
-    const memPanel = h('section', { class: 'panel mem-panel' },
-      h('div', { class: 'phead' }, h('span', { class: 'title' }, 'Memory'), seg, h('span', { class: 'grow' }), this.legend), this.memWrap);
+    const vb = (v, label, ui, title) => (this.viewBtns[v] = h('button', { ...(ui ? { 'data-ui': ui } : {}), title, onclick: () => this.setView(v) }, label));
+    const seg = h('div', { class: 'seg', 'data-ui-gate': 'drift' },
+      vb('value', 'VALUE', null, `The numbers as stored (${keyList('view-value')})`), vb('drift', 'DRIFT', 'drift', ''), vb('log', 'LOG', 'log', ''));
+    this.legendEl = h('div', { class: 'legend', 'data-ui-gate': 'drift', hidden: true });
+    this.callEl = h('div', { class: 'callline', 'data-ui': 'call-line', 'data-ui-custom': '', hidden: true });
+    this.memWrap = h('div', { class: 'mem-wrap' });
+    this.memMsg = h('div', { class: 'mem-msg', hidden: true });
+    this.memWrap.append(this.memMsg);
     this.varsEl = h('div', { class: 'vars' });
-    this.stackEl = h('div', { class: 'stack' });
-    const regsPanel = h('section', { class: 'panel regs-panel' },
-      h('div', { class: 'phead' }, h('span', { class: 'title' }, 'Registers'), h('span', { class: 'grow' }), this.regsInfo = h('span', {})),
-      h('div', { class: 'regs' }, this.varsEl, this.stackEl));
-    root.append(h('div', { class: 'col-mem' }, memPanel, regsPanel));
+    this.digitsEl = h('span', { class: 'chip', 'data-ui': 'digits' });
+    this.zoomEl = h('div', { class: 'zoom', 'data-ui': 'zoom', 'data-off': '1' }, 'Size',
+      h('button', { title: 'Draw large arrays smaller', onclick: () => this.setZoom(-1) }, '−'), h('button', { title: 'Draw large arrays larger', onclick: () => this.setZoom(1) }, '+'));
+    const memPanel = h('section', { class: 'panel mem-panel', 'data-ui': 'memory' },
+      h('header', {}, h('h3', {}, 'Memory'), h('span', { class: 'sp' }), seg),
+      this.legendEl, this.callEl, this.memWrap, this.varsEl,
+      h('div', { class: 'mem-foot' }, this.digitsEl, h('span', { class: 'sp' }), this.zoomEl));
+    this.panelEl = h('section', { class: 'result-panel', hidden: true });
+    root.append(h('div', { class: 'col-mem' }, memPanel, this.panelEl));
 
-    // ---- failbar
-    this.barEl = h('div', { class: 'failbar', hidden: true });
-    root.append(this.barEl);
-
-    // ---- console
-    const B = (label, icon, key, fn, title, cls = '') => h('button', { class: `btn ${cls}`, onclick: fn, title }, h('span', { class: 'ic' }, icon), label, h('span', { class: 'k' }, key));
-    this.btnStep = B('Step', '▸|', 'F10', () => this.step(), 'execute one statement (F10 or Alt+S)');
-    this.btnRun = B('Run', '▶', 'F5', () => this.startMode('run'), 'run, animated, at the set speed (F5 or Alt+R)');
-    this.btnFast = B('Fast', '▶▶', 'F6', () => this.startMode('fast'), 'run as fast as the machine goes (F6 or Alt+F)');
-    this.btnStop = B('Stop', '■', 'Esc', () => this.stop(), 'stop (Esc)');
-    this.btnReset = B('Reset', '↺', 'F8', () => this.resetDeck(), 'reload this deck from fresh inputs (F8 or Alt+X)');
+    // ---- console: transport and the status line
+    const B = (id, label, cls, fn) => h('button', { class: `btn ${cls}`, 'data-ui': id, onclick: fn }, label, h('kbd', {}, keyHint(id)));
+    this.btnStep = B('step', 'STEP', 'tall', () => this.step());
+    this.btnRun = B('run', 'RUN', 'run primary', () => this.runKey());
+    this.btnFast = B('fast', 'FAST', 'tall', () => this.start('fast'));
+    this.btnRun.title = `Run the deck in memory, then check the others (${keyList('run')})`;
     this.speedLabel = h('span', {});
-    const speed = h('input', { type: 'range', min: 0, max: SPEEDS.length - 1, step: 1, value: this.speed, oninput: (e) => { this.speed = +e.target.value; store.setSetting('speed', this.speed); this.updateSpeed(); } });
-    this.lightsEl = h('div', { class: 'lights' });
-    this.deckHead = h('div', { class: 'hd' });
-    this.scCycles = this.scoreBox('cycles');
-    this.scSize = this.scoreBox('size');
-    this.scAccept = this.scoreBox('acceptance', 'accept');
-    this.btnVerify = h('button', { class: 'btn primary', onclick: () => this.startVerify(), title: 'run every deck and score the program (F9 or Alt+V)' }, 'Verify', h('span', { class: 'k' }, 'F9'));
-    this.progressFill = h('div', { class: 'fill' });
+    const speed = h('input', { type: 'range', min: 0, max: SPEEDS.length - 1, step: 1, value: this.speed, 'aria-label': 'RUN speed', oninput: (e) => { this.speed = +e.target.value; store.setSetting('speed', this.speed); this.updateSpeed(); } });
+    this.statusEl = h('div', { class: 'status ready', 'data-ui': 'result', role: 'status' });
     root.append(h('div', { class: 'console' },
-      h('div', { class: 'console-inner', style: { gridColumn: '1 / 4' } },
-        h('div', { class: 'transport' }, this.btnStep, this.btnRun, this.btnFast, this.btnStop, this.btnReset,
-          h('div', { class: 'speed' }, h('span', {}, 'speed ', this.speedLabel), speed)),
-        h('div', { class: 'decks' }, this.deckHead, this.lightsEl),
-        h('div', { class: 'scores' }, this.scCycles.el, this.scSize.el, this.scAccept.el, h('div', { class: 'verify-box' }, this.btnVerify)),
-        h('div', { class: 'progress' }, this.progressFill))));
+      h('div', { class: 'transport' }, this.btnStep, this.btnRun, this.btnFast, h('div', { class: 'speed', 'data-ui-gate': 'fast' }, this.speedLabel, speed)),
+      this.statusEl));
+
+    // ---- top-bar figures (main.js places this node in the top bar)
+    const fig = (attr, id, label) => { const b = h('b', {}, '—'), s = h('small', {}); return { el: h('span', { class: 'tfig', [attr]: id }, label, b, s), b, s }; };
+    this.fCycles = fig('data-ui', 'cycles', 'Cycles'); this.fTime = fig('data-ui', 'figures', 'Time');
+    this.fSize = fig('data-ui-gate', 'figures', 'Size'); this.fErr = fig('data-ui', 'error', 'Error');
+    this.figsEl = h('div', { class: 'tfigs' }, this.fCycles.el, this.fTime.el, this.fSize.el, this.fErr.el);
+
+    this.coachEl = h('div', { class: 'coach', hidden: true }, h('div', { class: 'ring' }), this.coachTag = h('div', { class: 'tagc' }));
+    document.body.append(this.coachEl);
 
     this.app.mount(root);
     this.updateSpeed();
-
-    // editor + memory need layout
     this.editor = new CodeEditor(cmHost, {
       onChange: (routine, text) => this.onEdit(routine, text),
-      onBreakpoints: () => {},
+      onLeaveLine: () => { if (this.errTimer) this.showErrors(); },
+      canBreak: () => { const ok = P.visible('breakpoints'); if (ok) this.use('breakpoints'); return ok; },
     });
     this.editor.setRoutines(job.routines.map((r) => ({ name: r.name, text: this.sources[r.name] })));
-    this.mem = new MemoryPanel(this.memWrap, document.getElementById('tooltip'));
-    this.mem.onDrawn = (sum) => this.updateLegendRange(sum);
-    this.setView(store.settings().view || 'value');
+    this.mem = new MemoryPanel(this.memWrap, document.getElementById('tooltip'), { labels: () => ({ types: P.visible('int-arrays'), fields: P.visible('fields') }) });
+    this.mem.onDrawn = (sum) => this.onMemDrawn(sum);
+    this.notes = new NotesColumn(this.notesEl, this);
+    this.view = P.visible('drift') ? (store.settings().view || 'value') : 'value';
+    if (this.view === 'log' && !P.visible('log')) this.view = 'value';
+    this.setView(this.view, true);
+    this.digitsEl.textContent = `${job.precision} significant digits${(job.features || []).includes('acc') ? ` · acc: ${2 * job.precision} digits` : ''}`;
+    this.digitsEl.title = 'Every result is rounded to this many significant digits before it is stored.';
     this.renderTabs();
     this.renderCard();
-    this.renderTape();
+    this.applyGates();
     this.editor.refresh();
-  }
-
-  get rec() { return store.jobRec(this.job.id); }   // never cache: another tab may replace the save
-
-  scoreBox(label, cls = '') {
-    const vl = h('div', { class: 'vl' }, '—'), sub = h('div', { class: 'sub' }, '');
-    const lb = h('div', { class: 'lb' }, label);
-    return { el: h('div', { class: `score ${cls}` }, lb, vl, sub), vl, sub, lb };
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (this.mem) { this.mem.retheme(); this.editor.refresh(); } });
   }
 
   destroy() {
-    this.stop();
+    this.abort();
+    store.introduce(this.freshUnlocks);
     document.getElementById('tooltip').hidden = true;
-    cancelAnimationFrame(this.raf);
-    clearTimeout(this.compileTimer);
+    cancelAnimationFrame(this.raf); cancelAnimationFrame(this.coachRaf);
+    clearTimeout(this.compileTimer); clearTimeout(this.errTimer); clearTimeout(this.editTimer);
+    this.coachEl.remove();
+    this.mem.destroy(); this.mem = null;
     store.flush();
+  }
+
+  /** Hide what is not unlocked; give every gated control its note as a tooltip. */
+  applyGates() {
+    for (const scope of [this.root, this.figsEl, this.app.top]) {
+      for (const el of scope.querySelectorAll('[data-ui], [data-ui-gate]')) {
+        const id = el.dataset.ui || el.dataset.uiGate;
+        if (el.dataset.uiCustom === undefined) el.hidden = !P.visible(id) || el.dataset.off === '1';
+        const u = UNLOCK_BY_ID[el.dataset.ui];
+        if (u && u.note && !el.title && this.applies(u.id)) el.title = plainText(this.unlockNote(u.id));
+      }
+    }
+    this.root.classList.toggle('bp-on', P.visible('breakpoints'));
+    const tapeOn = P.visible('tape');
+    this.root.querySelector('.tape-panel').hidden = !tapeOn && !P.visible('immediate');
+    this.tapeScroll.hidden = !tapeOn;
+    if (this.mem) { this.mem.layoutDirty = true; this.mem.request(); }
+  }
+
+  // ================================================================= unlock notes and coach marks
+  /** Can this unlock's note be said of this job? One that cannot waits for a job where it can. */
+  applies(id) {
+    const job = this.job, mem = memoryDecls(job);
+    switch (id) {
+      case 'callable': case 'call-line': return (job.library || []).length > 0;
+      case 'tabs': return job.routines.length > 1;
+      case 'int-arrays': return mem.some((d) => d.kind !== 'scalar' && (d.type === 'int' || d.mode === 'scratch'));
+      case 'fields': return mem.some((d) => d.display && d.display.field);
+      case 'mask': return mem.some((d) => d.mask);
+      case 'natives': return !!job.natives && Object.keys(job.natives).length > 0;
+      case 'board-lines': return false;                       // said on the board
+      default: return true;
+    }
+  }
+
+  unlockNote(id) {
+    const job = this.job, mem = memoryDecls(job);
+    const code = (names) => names.map((n) => `<code>${n}</code>`).join(' and ');
+    const lib = (job.library || [])[0];
+    const owner = lib ? P.campaign.exporter.get(lib) : null;
+    const field = mem.find((d) => d.display && d.display.field);
+    const ints = mem.filter((d) => d.kind !== 'scalar' && d.type === 'int').map((d) => d.name);
+    const scratch = mem.filter((d) => d.mode === 'scratch').map((d) => d.name);
+    if (id === 'int-arrays') {       // either kind may be missing from this job
+      return [ints.length ? `${code(ints)} ${ints.length > 1 ? 'hold' : 'holds'} whole numbers only` : null,
+        scratch.length ? `${code(scratch)} ${scratch.length > 1 ? 'are' : 'is'} scratch space, set to zero at the start of each deck` : null].filter(Boolean).join('; ') + '.';
+    }
+    const ownerSkipped = owner && !store.jobRec(owner.id).solved && store.jobRec(owner.id).skipped;
+    return unlockNoteHtml(id, {
+      routine: lib ? `<code>${lib}</code>` : '', owner: owner ? P.jobNo(owner) : '',
+      routineCount: WORDS[job.routines.length] || String(job.routines.length), routines: job.routines.map((r) => r.name).join(' and '),
+      intArrays: code(ints), scratchArrays: code(scratch), maskArrays: code(mem.filter((d) => d.mask).map((d) => d.name)),
+      fieldArray: field ? `<code>${field.name}</code>` : '', fieldShape: field ? field.display.field.join(' × ') : '',
+      native: job.natives ? code(Object.keys(job.natives)) : '',
+    }, ownerSkipped);
+  }
+
+  /** The player used a newly unlocked control: its outline goes. */
+  use(id) {
+    if (!this.freshUnlocks.includes(id) || this.usedUnlocks.has(id)) return;
+    this.usedUnlocks.add(id);
+    store.introduce([id]);
+    this.afterTutorial();
+  }
+  /** The player dismissed an unlock note. */
+  introduced(id) {
+    this.freshUnlocks = this.freshUnlocks.filter((x) => x !== id);
+    store.introduce([id]);
+    this.afterTutorial();
+  }
+  /** An event-driven unlock (UNLOCK_TRIGGERS) just happened. */
+  trigger(name) {
+    const ids = P.trigger(name).filter((id) => this.applies(id));
+    this.freshUnlocks.push(...ids.filter((id) => !this.freshUnlocks.includes(id)));
+    this.applyGates();
+    this.afterTutorial();
+  }
+
+  /** Redraw the notes and move the coach mark after anything the tutorial may react to. */
+  afterTutorial() {
+    const point = this.tutorial.done ? null : this.tutorial.point;
+    this.coachUnlock = point ? null : this.freshUnlocks.find((id) => UNLOCK_BY_ID[id].note && !this.usedUnlocks.has(id) && this.target(anchorOf(id))) || null;
+    this.coach = point ? { point, tag: `Step ${this.tutorial.step + 1}` } : this.coachUnlock ? { point: anchorOf(this.coachUnlock), tag: 'New' } : null;
+    this.notes.render();
+    // one filled button: RUN, unless a step points at another button or the result panel has the next action
+    const el = point ? this.target(point) : null;
+    const other = el && el.classList.contains('btn') && el !== this.btnRun ? el : null;
+    for (const b of [this.btnStep, this.btnFast]) b.classList.toggle('primary', b === other);
+    this.btnRun.classList.toggle('primary', !other && this.panelEl.hidden);
+    cancelAnimationFrame(this.coachRaf);
+    this.coachEl.hidden = true;
+    if (this.coach) this.followCoach();
+  }
+
+  /** The element a coach mark points at, or null while it is hidden. */
+  target(point) {
+    const el = point.startsWith('deck:')
+      ? [...this.deckList.children].find((li) => li.dataset.deck === point.slice(5))
+      : (this.root.querySelector(`[data-ui="${point}"]`) || this.app.top.querySelector(`[data-ui="${point}"]`));
+    return el && el.getClientRects().length ? el : null;
+  }
+  followCoach() {
+    const el = this.coach && this.target(this.coach.point);
+    if (el && !this.app.ov) {
+      const r = el.getBoundingClientRect(), big = r.width > 400 || r.height > 200, pad = big ? -3 : 5;
+      Object.assign(this.coachEl.style, { left: `${r.left - pad}px`, top: `${r.top - pad}px`, width: `${r.width + 2 * pad}px`, height: `${r.height + 2 * pad}px` });
+      this.coachTag.textContent = this.coach.tag;
+      this.coachEl.classList.toggle('below', r.top < 80 && !big);
+      this.coachEl.classList.toggle('inside', big);
+      this.coachEl.hidden = false;
+    } else this.coachEl.hidden = true;
+    this.coachRaf = requestAnimationFrame(() => this.followCoach());
+  }
+
+  // ================================================================= tutorial events
+  tutorCtx() { return { source: this.source, view: this.view, loadedDeck: this.deckName }; }
+  /** Values for {placeholders} and step variants: the scalar outputs of the deck in memory. */
+  tutorVars() {
+    const outs = {}, outValues = {};
+    for (const s of this.outputs()) { outs[s.name] = s.type === null ? null : s.text.replace('-', '−'); outValues[s.name] = s.type === null ? undefined : s.value; }
+    return { outs, outValues, failedDeck: this.tutorial.failedDeck };
+  }
+  saveTutorial() { store.setNotes(this.job.id, this.tutorial.saved()); }
+  /** Send an event to the tutorial controller (INTERFACES §2.2). */
+  emit(name, fields = {}) {
+    const r = this.tutorial.handle({ name, ...fields }, this.tutorCtx());
+    this.saveTutorial();
+    this.afterTutorial();
+    if (r.goto === 'next-job') this.goNext();
   }
 
   // ================================================================= card
   renderCard() {
-    const job = this.job, ch = this.chapter, rec = this.rec;
-    const el = this.cardBody;
-    el.innerHTML = '';
+    const job = this.job, rec = this.rec, el = this.cardEl, brief = job.brief;
     const state = P.jobState(job);
+    const open = this.cardOpen ?? !rec.ran;
+    el.className = `card jobcard${open ? '' : ' folded'}`;
+    el.innerHTML = '';
     el.append(
-      h('div', { class: 'jobno' }, `JOB ${P.jobNo(job)}${job.optional ? ' ★' : ''} · CHAPTER ${job.chapter}${ch ? ' · ' + ch.title.toUpperCase() : ''}`),
-      h('h1', {}, job.title),
-      h('div', { class: 'statusline' },
-        state === 'solved' ? h('span', { class: 'ok' }, '● accepted') : state === 'skipped' ? h('span', { class: 'skip' }, '◌ requisitioned (bureau routine issued)') : h('span', { class: 'note' }, '○ open'),
-        P.isStale(job) ? h('span', { class: 'stale' }, '  · stale: a library routine changed; re-verify') : null),
-      h('h2', {}, 'Brief'),
-      h('div', { class: 'brief', html: cardToHtml(job.brief) || '<p>(no brief)</p>' }),
-    );
-    // signatures
-    el.append(h('h2', {}, 'Routines you write'));
-    for (const r of job.routines) el.append(h('div', { class: 'sig', html: sigHTML(r) }));
-    // memory
-    const decls = memoryDecls(job);
-    if (decls.length) {
-      el.append(h('h2', {}, 'Memory'));
-      const t = h('table', { class: 'decls' });
-      for (const d of decls) {
-        const shape = d.kind === 'scalar' ? '' : `[${(d.shape || []).join(', ')}]`;
-        t.append(h('tr', {}, h('td', {}, d.name), h('td', {}, `${d.type === 'int' ? 'int ' : ''}${d.kind}${shape}${d.mask ? ` (${d.mask} triangle)` : ''}${d.display && d.display.field ? ` · ${d.display.field.join('×')} field` : ''}`),
-          h('td', { class: `mode-${d.mode || 'inout'}` }, d.mode || 'inout')));
-      }
-      el.append(t);
-      const notes = [];
-      if ((job.features || []).length) notes.push(`units fitted: ${job.features.map((f) => (f === 'acc' ? 'double-length accumulator' : 'vector unit')).join(', ')}`);
-      if ((job.disabled || []).length) notes.push(`disabled: ${job.disabled.join(', ')}`);
-      if (job.natives) for (const [n, nat] of Object.entries(job.natives)) notes.push(`${n}(${(nat.params || []).map((p) => p.name).join(', ')}) — black box, ${typeof nat.cost === 'number' ? nat.cost + ' cycles' : nat.costText || 'cost stated in the brief'}`);
-      const lim = job.limits || {};
-      if (lim.cyclesPerTest) notes.push(`cycle cap per deck: ${fmtInt(lim.cyclesPerTest)}`);
-      if (lim.cycles) notes.push(`TIME budget: ${fmtInt(lim.cycles)} over all decks`);
-      if (lim.size) notes.push(`SIZE budget: ${lim.size} statements`);
-      for (const n of notes) el.append(h('div', { class: 'note' }, n));
+      h('div', { class: 'num' }, `${P.jobNo(job)}${job.optional ? ' ★' : ''}`,
+        h('span', { class: `state${state === 'solved' ? ' ok' : ''}` }, state === 'solved' ? '✓ accepted' : state === 'skipped' ? 'skipped' : job.optional ? 'optional' : '')),
+      h('h1', {}, job.title));
+    const toggle = (label) => h('button', { class: 'textlink more', onclick: () => { this.cardOpen = !open; this.renderCard(); this.mem.layoutDirty = true; } }, label);
+    if (!isCard(brief)) {                 // a plain HTML brief (the dev fixture)
+      if (open) el.append(h('div', { class: 'letter', style: { border: 0, marginTop: 0, paddingTop: 0 }, html: brief || '' }));
+      if (rec.ran) el.append(toggle(open ? 'fold' : 'more ▸'));
+      return;
     }
-    // library
-    const lib = P.libraryFor(job);
-    if (lib.info.length) {
-      el.append(h('h2', {}, 'Library in use'));
-      for (const l of lib.info) {
-        const src = !l.available ? 'not available' : l.from === 'bureau' ? 'bureau issue (sealed)' : `your ${l.owner ? P.jobNo(l.owner) + ' ' + l.owner.title : ''}${l.slot != null ? ', slot ' + store.SLOT_NAMES[l.slot] : ''}`;
-        el.append(h('div', { class: `libline${l.available ? '' : ' missing'}` }, h('span', { class: 'lname' }, l.name), h('span', { class: 'lsrc' }, src),
-          l.owner ? h('button', { class: 'linkish', onclick: () => this.app.openJob(l.owner.id) }, 'open') : null));
+    const dl = h('dl', {});
+    const row = (label, html, attrs = {}) => { const dd = h('dd', { html }); dl.append(h('dt', attrs, label), dd); if (attrs['data-ui'] || attrs['data-ui-gate']) dd.setAttribute('data-ui-gate', attrs['data-ui'] || attrs['data-ui-gate']); return dd; };
+    row('Task', brief.ret);
+    if (brief.budget) row('Limit', brief.budget);
+    if (open) {
+      row('Given', brief.given);
+      // the formula is the lesson from 0.4 on; before that it sits behind "exact rule"
+      const from04 = P.campaign.order.includes('small-difference') ? P.indexOf(job) >= P.campaign.order.indexOf('small-difference') : job.chapter > 0;
+      if (brief.acceptPlain && !from04 && !this.ruleOpen) {
+        const dd = row('Accepted when', brief.acceptPlain);
+        dd.append(' ', h('button', { class: 'textlink', onclick: () => { this.ruleOpen = true; this.renderCard(); } }, 'exact rule ▸'));
+      } else row('Accepted when', (brief.acceptPlain ? brief.acceptPlain : '') + `<span class="rule-formula">${brief.accept}</span>`);
+      if (brief.note) row('Library', brief.note, { 'data-ui': 'library' });
+      const lib = P.libraryFor(job);
+      if (lib.info.length) {
+        const dd = row('You may call', '', { 'data-ui': 'callable' });
+        const list = h('div', { class: 'lib' });
+        for (const l of lib.info) {
+          const src = !l.available ? 'not in your library yet' : l.from === 'bureau' ? 'Bureau routine (sealed, because you skipped this job)' : `yours, from ${l.owner ? P.jobNo(l.owner) : 'an earlier job'}`;
+          list.append(h('div', {}, l.available && l.from === 'player'
+            ? h('button', { class: 'textlink mono', title: 'Read this routine', onclick: () => this.openLib(l.name) }, l.name)
+            : h('code', {}, l.name), h('span', { class: `tag${l.from === 'player' ? ' yours' : ''}` }, src)));
+        }
+        dd.append(list);
+      }
+      if (job.natives) for (const [n, nat] of Object.entries(job.natives)) {
+        row('Bureau routine', `<code>${n}(${(nat.params || []).map((p) => p.name).join(', ')})</code> cannot be read. ${typeof nat.cost === 'number' ? `It costs ${nat.cost} cycles a call.` : nat.costText || 'The card gives its cost.'}`, { 'data-ui': 'natives' });
       }
     }
-    // memos
-    const hints = job.hints || [];
-    if (hints.length) {
-      el.append(h('h2', {}, 'Memos from the senior analyst', h('span', { class: 'grow' }), h('span', {}, `${rec.memos.length}/${hints.length} opened`)));
-      hints.forEach((txt, k) => {
-        const open = rec.memos.includes(k);
-        const locked = !open && k > 0 && !rec.memos.includes(k - 1);
-        const memo = h('div', { class: `memo ${open ? 'open' : 'sealed'}${locked ? ' locked' : ''}` });
-        const head = h('div', { class: 'memo-head', title: locked ? 'open the earlier memo first' : open ? '' : 'opening a memo is noted on the score card (no penalty)' },
-          `Memo ${k + 1}`, h('span', { class: 'grow', style: { flex: 1 } }), h('span', { class: 'mstamp' }, open ? 'OPENED' : locked ? 'SEALED' : 'CLICK TO OPEN'));
-        memo.append(head);
-        if (open) memo.append(h('div', { class: 'memo-body', html: txt }));
-        else if (!locked) head.addEventListener('click', () => { store.openMemo(job.id, k); sound('click'); this.renderCard(); });
-        el.append(memo);
-      });
-    }
-    // requisition
-    if (state !== 'solved' && state !== 'skipped') {
-      const can = !!P.referenceSources(job);
-      el.append(h('div', { class: 'requisition' },
-        h('p', { style: { margin: '0 0 6px' } }, 'Stuck? The bureau can requisition this job: it is marked skipped, the bureau\'s own routine is issued to your library, and the next job opens. You may come back and solve it later.'),
-        h('button', { class: 'btn danger', disabled: !can, onclick: () => this.requisition() }, 'Requisition…')));
-    }
-    if (state === 'skipped') {
-      el.append(h('div', { class: 'requisition' }, 'The bureau routine stands in for this job in your library. Solving it yourself replaces it.'));
-    }
+    el.append(dl);
+    if (state === 'skipped') el.append(h('div', { class: 'stale' }, 'You skipped this job. The Bureau\'s sealed routine stands in for it until yours is accepted.'));
+    else if (P.isStale(job)) el.append(h('div', { class: 'stale' }, 'This job needs checking again: a routine it calls, or its decks, changed. Press RUN.'));
+    if (open) el.append(h('div', { class: 'letter' }, h('div', { class: 'from' }, `From: ${plainText(brief.from)}`), h('div', { html: brief.body })));
+    if (rec.ran || !open) el.append(toggle(open ? 'fold' : 'more ▸'));
   }
 
-  requisition() {
-    this.app.confirm('Requisition this job?', `<p>${this.job.title} will be marked <b>skipped</b>. The bureau's reference routine is issued to your library in its place, sealed, and the next job opens.</p><p>Nothing is lost: you can return and solve it at any time.</p>`, 'Requisition', () => {
-      P.requisition(this.job);
-      sound('click');
-      this.renderCard();
-      const nx = P.nextJob(this.job);
-      toast(nx ? `Requisitioned. Next: ${nx.title}` : 'Requisitioned.');
+  canSkip() { const st = P.jobState(this.job); return st === 'open' && !!P.referenceSources(this.job); }
+  skip() {
+    const nx = () => P.nextJob(this.job);
+    this.app.confirm(`Skip ${P.jobNo(this.job)} ${this.job.title}?`, `<p>${UNLOCK_BY_ID.skip.note}</p>`, 'Skip this job', () => {
+      if (!P.skip(this.job)) { toast('This job cannot be skipped.'); return; }
+      const next = nx();
+      if (next) this.app.openJob(next.id); else this.app.openBoard();
     });
+  }
+  goNext() {
+    const nx = P.nextJob(this.job);
+    if (nx) this.app.openJob(nx.id); else this.app.openBoard();
   }
 
   // ================================================================= tabs / slots
   renderTabs() {
-    const el = this.tabsEl;
+    const el = this.tabsEl, job = this.job;
     el.innerHTML = '';
-    const errs = this.session ? this.session.errors : [];
-    for (const r of this.job.routines) {
+    const errs = this.errorsShown && this.session ? this.session.errors : [];
+    const libs = [...this.editor.docs.keys()].filter((n) => !job.routines.some((r) => r.name === n));
+    el.hidden = job.routines.length < 2 && !libs.length;
+    const tab = (name, extra, cls = '') => h('button', { class: `tab${cls}${this.editor.current === name ? ' on' : ''}`, onclick: () => { this.editor.show(name); this.renderTabs(); this.paintExec(false); } }, name, extra);
+    for (const r of job.routines) {
       const n = errs.filter((e) => e.routine === r.name).length;
-      el.append(h('div', { class: `tab${this.editor.current === r.name ? ' on' : ''}`, onclick: () => { this.editor.show(r.name); this.renderTabs(); this.paintExec(false); } },
-        r.name, n ? h('span', { class: 'err' }, `✗${n}`) : null));
+      el.append(tab(r.name, n ? h('span', { class: 'err' }, `✕ ${n}`) : null));
     }
-    for (const name of this.editor.docs.keys()) {
-      if (this.job.routines.some((r) => r.name === name)) continue;
-      el.append(h('div', { class: `tab lib${this.editor.current === name ? ' on' : ''}`, onclick: () => { this.editor.show(name); this.renderTabs(); this.paintExec(false); } }, `${name} (library, read-only)`));
-    }
-    el.append(h('span', { class: 'grow' }));
-    const routine = this.job.routines.find((r) => r.name === this.editor.current);
-    this.sigEl.innerHTML = routine ? sigHTML(routine) : `<span class="rname">${this.editor.current}</span> <span class="pmode">— library routine; edit it in its own job</span>`;
+    for (const name of libs) el.append(tab(name, h('small', {}, 'library, read only'), ' lib'));
+    const routine = job.routines.find((r) => r.name === this.editor.current);
+    this.sigEl.innerHTML = routine ? `${el.hidden ? '<span class="lead">Your routine</span>' : ''}<span>${sigHTML(routine)}</span>`
+      : `<span><b>${esc(this.editor.current)}</b> <i>is a library routine. Change it in its own job.</i></span>`;
+  }
+
+  /** Show a library routine of the player's own, read only. */
+  openLib(name) {
+    this.ensureLibTab(name);
+    if (!this.editor.has(name)) { toast('This routine is sealed.'); return; }
+    this.editor.show(name); this.renderTabs(); this.paintExec(false);
+    this.use('callable');
   }
 
   setSlot(k) {
     if (k === this.slot) return;
-    this.stop();
+    this.abort();
     store.setActiveSlot(this.job.id, k);
     this.slot = k;
     this.sources = store.slotSources(this.job, k);
     for (const r of this.job.routines) this.editor.setText(r.name, this.sources[r.name]);
-    this.app.renderTop();
-    this.deckResults = [];
-    this.verifyResult = null;
+    this.marks = []; this.last = null; this.hidePanel();
     this.compile();
+    this.use('slots');
+    this.app.renderTop();
   }
 
   // ================================================================= compile
   onEdit(routine, text) {
     this.sources[routine] = text;
     store.setSlotSource(this.job.id, this.slot, routine, text);
-    if (this.mode !== 'idle') this.stop();
-    if (this.verify) { this.verify.stop(); this.verify = null; }
-    this.run = null;
-    this.deckResults = [];
-    this.setBar(null);
-    this.mem.stale = true; this.mem.request();
+    this.abort();
+    this.marks = []; this.last = null; this.hidePanel();
     this.editor.clearLines();
-    clearTimeout(this.compileTimer);
-    this.compileTimer = setTimeout(() => this.compile(), 220);
+    this.editor.clearErrors(); this.errorsShown = false;
+    clearTimeout(this.compileTimer); this.compileTimer = setTimeout(() => this.compile(), 250);
+    // an error is shown only after 600 ms without typing, or when the cursor leaves the line (§6.1)
+    clearTimeout(this.errTimer); this.errTimer = setTimeout(() => this.showErrors(), 600);
+    clearTimeout(this.editTimer); this.editTimer = setTimeout(() => this.emit('edit'), 400);
+    if (this.status && this.status.kind !== 'ready') this.setReady();
+    this.renderDecks(); this.renderFigures();
   }
 
+  /** an edit is waiting for its debounced compile: compile now, so we run what is on screen */
+  flushCompile() { if (this.compileTimer) this.compile(); }
+
   compile() {
-    clearTimeout(this.compileTimer);
-    this.compileTimer = 0;
+    clearTimeout(this.compileTimer); this.compileTimer = 0;
     const lib = P.libraryFor(this.job);
     try {
       this.session = new JobSession(this.job, { ...this.sources }, { library: lib.map });
     } catch (e) {
-      this.session = null;
-      this.run = null;
       console.error(e);
-      this.setBar({ kind: 'fail', tag: 'JOB DEFINITION', text: `The job card itself is faulty (not your program): ${e.message}` });
+      this.session = null; this.run = null;
+      this.setStatus('bad', `This job's definition is faulty (not your program): ${esc(e.message)}`);
+      this.render();
       return;
     }
     if (this.deck >= this.session.decks.length) this.deck = 0;
-    this.editor.showErrors(this.session.errors);
-    this.renderTabs();
-    if (!this.session.ok) {
-      this.run = null;
-      const e = this.session.errors[0];
-      this.setBar({ kind: 'fail', tag: `${this.session.errors.length} COMPILE ERROR${this.session.errors.length > 1 ? 'S' : ''}`,
-        html: `<span class="where">${e.routine} line ${e.line}:${e.col}</span> ${escapeHTML(e.message)}`,
-        actions: [['go to line', () => { this.editor.show(e.routine); this.renderTabs(); this.editor.cm.setCursor({ line: e.line - 1, ch: e.col - 1 }); this.editor.focus(); }]] });
-    } else if (this.bar && this.bar.tag && /COMPILE/.test(this.bar.tag)) this.setBar(null);
     this.freshRun();
+    if (!this.status || this.status.kind === 'ready' || this.status.compile) this.setReady();
   }
 
-  /** A new paused run of the selected deck (memory shows the loaded inputs). */
+  /** Show the compile errors of what is in the editor, inline and in the status line. */
+  showErrors() {
+    clearTimeout(this.errTimer); this.errTimer = 0;
+    this.flushCompile();
+    if (!this.session) return false;
+    this.errorsShown = true;
+    this.editor.showErrors(this.session.errors);
+    this.renderTabs();
+    if (this.session.ok) { if (this.status && this.status.compile) this.setReady(); return false; }
+    const e = this.session.errors[0], n = this.session.errors.length;
+    this.setStatus('bad', `${n > 1 ? `${n} errors. The first: line` : 'Line'} ${e.line}${this.job.routines.length > 1 ? ` of <code>${esc(e.routine)}</code>` : ''}: ${esc(e.message)}`,
+      [['Go to the line', () => { this.editor.show(e.routine); this.renderTabs(); this.editor.cm.setCursor({ line: e.line - 1, ch: e.col - 1 }); this.editor.focus(); }]], { compile: true });
+    this.emit('compile-error', { message: e.message });
+    return true;
+  }
+
+  /** Load the selected deck: memory shows its inputs and nothing has run (the Ready state). */
   freshRun() {
     this.mode = 'idle';
-    this.frameDepth = null;
-    if (!this.session || !this.session.ok) { this.run = null; this.render(); return; }
-    try {
-      this.run = this.session.startDeck(this.deck, { tracing: true });
-    } catch (e) {
-      console.error(e);
-      this.run = null;
-      this.setBar({ kind: 'fail', tag: 'JOB DEFINITION', text: `deck could not be loaded: ${e.message}` });
+    this.frameDepth = null; this.stepping = false; this.stepCount = 0; this.locals = null; this.scalarWrites = null;
+    this.run = null; this.display = false;
+    if (this.session) {
+      try {
+        if (this.session.ok) this.run = this.session.startDeck(this.deck, { tracing: true });
+        else {                 // the program does not compile: still show the deck's inputs
+          const blank = Object.fromEntries(this.job.routines.map((r) => [r.name, '']));
+          this.run = new JobSession(this.job, blank, { library: P.libraryFor(this.job).map }).startDeck(this.deck, { tracing: false });
+          this.display = true;
+        }
+      } catch (e) {
+        // when the program does not compile for want of a library routine, no deck can be shown
+        if (this.session.ok) { console.error(e); this.setStatus('bad', `This deck could not be loaded: ${esc(e.message)}`); }
+        this.run = null; this.display = false;
+      }
     }
-    this.mem.clearFlashes();
-    this.mem.setMarks([]);
-    this.tapeMark(`deck ${this.deck + 1} · ${this.session.decks[this.deck].name} · loaded`, true);
-    if (this.run && this.run.finished) {
-      if (this.session.size === 0) this.setBar({ kind: 'info', tag: 'EMPTY', text: 'The routine has no statements yet. Write it in the editor, then Step (F10) to watch it run.' });
-      else this.onRunFinished();
-    }
+    this.mem.clearAccess();
+    this.clearTape();
     this.render();
   }
 
-  resetDeck() { this.stop(); this.setBar(null); this.freshRun(); }
+  setReady() {
+    const empty = this.session && this.session.ok && this.session.size === 0;
+    this.setStatus('ready', empty ? 'Ready. Write the routine in the editor, then press RUN.'
+      : P.visible('step') ? 'Ready. Press RUN, or STEP to go one statement at a time.' : 'Ready. Press RUN.');
+  }
+
+  /** Reset memory to the loaded deck's inputs without running (fires `restart`). */
+  restartDeck(andStep = false) {
+    this.abort();
+    this.hidePanel();
+    this.freshRun();
+    this.setReady();
+    this.emit('restart', { deck: this.deckName });
+    if (andStep && this.runnable()) { this.stepping = true; this.pausedStatus(); this.render(); }
+  }
 
   selectDeck(i) {
-    if (!this.session) return;
-    this.stop();
+    if (!this.session || i < 0 || i >= this.session.decks.length || !P.visible('deck-load')) return;
+    this.abort();
+    this.hidePanel();
     this.deck = i;
-    this.setBar(this.deckBar(i));
     this.freshRun();
+    const m = this.marks[i];
+    if (m && m.state === 'fail') this.setStatus('bad', `${this.deckLabel(i)} failed at the last check: ${this.reason(m.r)}. Its inputs are loaded.`);
+    else this.setReady();
+    this.use('deck-load');
+    this.emit('deck', { deck: this.deckName, index: i });
   }
 
   // ================================================================= transport
-  ensureRunnable() {
-    if (!this.session || !this.session.ok) {
-      sound('reject');
-      if (this.session && this.session.errors.length) { const e = this.session.errors[0]; this.editor.show(e.routine); this.renderTabs(); }
-      return false;
-    }
-    if (!this.run || this.run.finished) { if (this.run && this.run.finished) this.freshRun(); else this.freshRun(); }
+  /** Can the program run? Says why not in the status line. */
+  runnable() {
+    this.flushCompile();
+    if (!this.session) return false;
+    if (!this.session.ok) { this.showErrors(); sound('reject'); return false; }
+    if (this.session.size === 0) { this.setStatus('bad', 'The routine is empty: write it in the editor first.'); sound('reject'); return false; }
     return !!this.run;
   }
 
+  /** RUN's button and keys: RUN, or STOP while something runs. */
+  runKey() { if (this.mode !== 'idle') this.stop(); else this.start('run'); }
+
   step() {
-    if (this.mode === 'verify') return;
-    this.flushCompile();
+    if (!P.visible('step') || this.mode === 'check') return;
     if (this.mode !== 'idle') { this.stop(); return; }
-    if (!this.session || !this.session.ok) { this.ensureRunnable(); return; }
-    if (!this.run || this.run.finished) { this.freshRun(); return; }   // first press loads the deck
+    if (!this.runnable()) return;
+    this.use('step');
+    this.hidePanel();
+    if (this.run.finished || this.display) { this.restartDeck(true); return; }     // STEP after a finished deck starts it again
+    const line = this.run.vm.position()?.line ?? 0;
+    this.stepping = true;
     this.execOne();
+    this.stepCount++;
     sound('step');
-    if (this.run.finished) this.onRunFinished();
+    this.emit('step', { line, count: this.stepCount, rounded: this.lastRounded });
+    if (this.run.finished) this.deckFinished('step'); else this.pausedStatus();
     this.render();
   }
 
-  /** execute one statement traced, collecting flashes and tape */
+  pausedStatus(lead = '') {
+    const pos = this.run.vm.position();
+    this.setStatus('paused', `${lead}Paused before line ${pos ? pos.line : '?'}${pos && pos.routine !== this.job.routines[0].name ? ` of <code>${esc(pos.routine)}</code>` : ''}. STEP runs it; RUN continues from here.`);
+  }
+
+  /** execute one statement traced, collecting outlines and tape */
   execOne() {
     const run = this.run;
     if (!run.tracing) run.setTracing(true);
     run.run({ maxSteps: 1 });
     const acc = run.vm.lastAccess();
-    this.mem.flash(acc);
+    this.mem.setAccess(acc);
     if (run.fault) this.mem.setMarks([...acc.reads, ...acc.writes]);   // the cells the faulting statement touched
-    this.scalarFlash = acc.scalars;
+    this.scalarWrites = acc.scalars;
+    this.lastRounded = (run.vm.tape || []).some(isRounded);
     this.appendTape(run.vm.tape, run.vm.tapeTruncated);
   }
 
-  startMode(m) {
-    if (this.mode === 'verify') return;
-    this.flushCompile();
-    if (this.mode === m) return;
-    if (!this.ensureRunnable()) return;
+  /** RUN (animated) or FAST: the deck in memory, then every other deck. */
+  start(m) {
+    if (m === 'fast' && !P.visible('fast')) return;
+    if (this.mode !== 'idle') return;
+    if (!this.runnable()) return;
+    if (m === 'fast') this.use('fast');
+    if (!this.rec.ran) { store.markRan(this.job.id); this.renderCard(); }
+    this.hidePanel();
+    const resume = !this.run.finished && !this.display && this.run.statements > 0;     // a pause: go on from where it is
+    if (!resume) { this.freshRun(); this.marks = []; }
     this.mode = m;
-    this.resumeKey = posKey(this.run.vm.position());
-    this.lastT = performance.now();
+    this.stepping = m === 'run';
+    this.resumeKey = resume ? posKey(this.run.vm.position()) : null;     // run past the breakpoint it is paused on
+    this.startT = this.lastT = performance.now();
     this.budget = 0;
-    if (m === 'fast') this.tapeMark('fast — tape records only the last statements of each frame');
+    this.setStatus('running', `Running ${this.deckLabel(this.deck)}… Esc stops.`);
     this.loop();
     this.render();
   }
 
+  /** STOP: pause the deck being run, or abandon the check of the others. */
   stop() {
-    if (this.mode === 'verify' && this.verify) { this.verify.stop(); this.verify = null; this.progressFill.style.width = '0'; }
-    if (this.seeker) this.seeker = null;
     const was = this.mode;
+    if (was === 'idle') return;
+    this.abort();
+    if (was === 'check') { this.marks = []; this.setStatus('ready', 'Stopped before every deck was checked. Nothing was judged.'); this.render(); return; }
+    this.stepping = true;
+    const pos = this.run.vm.position();
+    this.pausedStatus('Stopped. ');
+    this.render();
+    this.emit('pause', { line: pos ? pos.line : 0, reason: 'stop' });
+  }
+
+  /** Stop whatever runs, silently (an edit, a slot change, leaving). */
+  abort() {
+    if (this.check) { this.check.stop(); this.check = null; }
+    this.seeker = null;
     this.mode = 'idle';
     cancelAnimationFrame(this.raf); this.raf = 0;
-    if (this.run && !this.run.tracing) this.run.setTracing(true);
-    if (was !== 'idle') this.render();
+    if (this.run && !this.run.tracing && !this.display) this.run.setTracing(true);
   }
 
   loop() {
     cancelAnimationFrame(this.raf);
-    this.raf = requestAnimationFrame((t) => this.tick(t));
+    this.raf = requestAnimationFrame(() => this.tick());
   }
 
   tick() {
     this.raf = 0;
     const t0 = performance.now();
-    if (this.mode === 'run' || this.mode === 'fast') {
-      const run = this.run;
-      if (!run || run.finished) { this.mode = 'idle'; this.render(); return; }
-      const bps = this.editor.breakpoints();
-      let hitBp = false;
+    if (this.seeker) {
+      const r = this.seeker.next();          // each step of the seeker is one engine slice of under 8 ms
+      if (r.done) { this.seeker = null; this.render(); return; }
+      this.loop();
+      return;
+    }
+    if (this.mode === 'check') { this.tickCheck(); return; }
+    if (this.mode !== 'run' && this.mode !== 'fast') return;
+    const run = this.run;
+    let hitBp = false;
+    if (this.mode === 'run' && !run.finished) {
+      const bps = P.visible('breakpoints') ? this.editor.breakpoints() : new Set();
       const tracedStep = () => {
         const k = posKey(run.vm.position());
         if (bps.has(k) && k !== this.resumeKey) { hitBp = true; return false; }
@@ -422,316 +623,575 @@ export class JobScreen {
         this.execOne();
         return !run.finished;
       };
-      if (this.mode === 'run') {
-        const dt = Math.min(250, t0 - this.lastT);
-        this.lastT = t0;
-        this.budget += dt / 1000 * SPEEDS[this.speed];
-        let n = Math.floor(this.budget);
-        this.budget -= n;
-        if (n > TRACE_EACH_MAX) {
-          // untraced bulk, then a short traced burst so the panel still flashes
-          const bulk = n - 24;
-          run.setTracing(false);
-          if (this.resumeKey && bps.has(this.resumeKey)) { this.resumeKey = null; }
-          run.run({ maxSteps: bulk, ms: FRAME_MS - 2, breakpoints: bps.size ? bps : null });
-          run.setTracing(true);
-          if (!run.finished && bps.has(posKey(run.vm.position()))) hitBp = true;
-          n = 24;
-          if (!hitBp && !run.finished) { this.tapeMark('· · ·', true); }
-        }
-        for (let i = 0; i < n && !hitBp && !run.finished; i++) {
-          if (!tracedStep()) break;
-          if (performance.now() - t0 > FRAME_MS) { this.budget = 0; break; }
-        }
-        if (n > 0) sound('step');
-      } else {
+      const dt = Math.min(250, t0 - this.lastT);
+      this.lastT = t0;
+      // until the speed slider exists, a long deck speeds up by itself: double every 2 s after the first 4
+      const ramp = P.visible('fast') ? 1 : 2 ** Math.max(0, (t0 - this.startT - 4000) / 2000);
+      this.budget += dt / 1000 * SPEEDS[this.speed] * ramp;
+      let n = Math.floor(this.budget);
+      this.budget -= n;
+      if (n > TRACE_EACH_MAX) {
+        // untraced bulk, then a short traced burst so the panel still shows activity
         run.setTracing(false);
-        run.run({ ms: FRAME_MS - 1, breakpoints: bps.size ? bps : null });
+        if (this.resumeKey && bps.has(this.resumeKey)) { run.run({ maxSteps: 1 }); this.resumeKey = null; }
+        run.run({ maxSteps: n - 24, ms: FRAME_MS - 2, breakpoints: bps.size ? bps : null });
         run.setTracing(true);
-        if (bps.has(posKey(run.vm.position())) && !run.finished) hitBp = true;
-        else if (!run.finished) { this.tapeMark('· · ·', true); for (let i = 0; i < 6 && !hitBp && !run.finished; i++) tracedStep(); }
+        if (!run.finished && bps.has(posKey(run.vm.position()))) hitBp = true;
+        n = 24;
+        if (!hitBp && !run.finished) this.tapeMark('· · ·');
       }
-      if (run.finished) { this.mode = 'idle'; this.onRunFinished(); }
-      else if (hitBp) { this.mode = 'idle'; toast('breakpoint'); this.resumeKey = posKey(run.vm.position()); }
+      for (let i = 0; i < n && !hitBp && !run.finished; i++) {
+        if (!tracedStep()) break;
+        if (performance.now() - t0 > FRAME_MS) { this.budget = 0; break; }
+      }
+      if (n > 0) sound('step');
+    } else if (!run.finished) {              // FAST: no animation, no breakpoints
+      run.setTracing(false);
+      run.run({ ms: FRAME_MS - 1 });
+      run.setTracing(true);
+    }
+    if (run.finished) {
+      if (this.mode === 'run' && t0 - this.startT < MIN_RUN_MS) { this.render(); this.loop(); return; }   // let the last statement be seen
+      const how = this.mode;
+      this.mode = 'idle';
+      this.deckFinished(how);
+    } else if (hitBp) {
+      this.mode = 'idle'; this.stepping = true;
+      const pos = run.vm.position();
+      this.pausedStatus('Breakpoint. ');
       this.render();
-      if (this.mode !== 'idle') this.loop();
+      this.emit('pause', { line: pos.line, reason: 'breakpoint' });
       return;
     }
-    if (this.mode === 'verify') {
-      const v = this.verify;
-      if (!v) { this.mode = 'idle'; return; }
-      const done = v.advance(FRAME_MS);
-      const pr = v.progress;
-      this.progressFill.style.width = `${(100 * pr.deck / pr.of).toFixed(1)}%`;
-      // light up decks as they finish
-      for (let i = 0; i < v.decks.length; i++) this.deckResults[i] = v.decks[i];
-      this.verifyRunning = pr.deck;
-      this.renderDecks();
-      if (done) { this.mode = 'idle'; this.verify = null; this.onVerified(v.result); return; }
-      this.loop();
-      return;
-    }
-    if (this.mode === 'seek' && this.seeker) {
-      const r = this.seeker.next();          // each step of the seeker is one engine slice of under 8 ms
-      if (r && r.done) { this.seeker = null; this.mode = 'idle'; this.render(); return; }
-      this.renderConsole();
-      this.loop();
-    }
+    this.render();
+    if (this.mode !== 'idle') this.loop();
   }
 
-  onRunFinished() {
-    const run = this.run;
-    const r = run.result;
-    if (!r) return;
-    if (!run.tampered) this.deckResults[this.deck] = r;
-    if (r.fault) sound('fault'); else sound(r.ok ? 'accept' : 'reject');
-    this.setBar(this.runBar(r, run.tampered));
-    this.renderDecks();
+  /** The `fault` and `run` events for one finished deck. */
+  emitDeck(r) {
+    if (r.fault) this.emit('fault', { kind: r.fault.kind, line: r.fault.line || 0 });
+    this.emit('run', { deck: r.name, passed: !!r.ok, fault: r.fault ? r.fault.kind : null });
+  }
+
+  /** The deck in memory finished under STEP, RUN or FAST. */
+  deckFinished(how) {
+    const run = this.run, r = run.result, others = this.session.decks.length - 1;
+    this.stepping = false;
+    if (r.fault) sound('fault');
+    if (!r.fault && !this.job.routines.some((x) => x.name === this.editor.current)) { this.editor.show(this.job.routines[0].name); this.renderTabs(); }
+    this.emitDeck(r);
+    if (run.tampered) {
+      if (how === 'step') { this.setStatus('ready', 'This run does not count: the immediate line changed memory. RUN checks every deck from its inputs.'); return; }
+      this.startCheck(null);                     // rerun it from its inputs with the others
+      return;
+    }
+    if (how === 'step') {
+      this.marks[this.deck] = { state: r.ok ? 'pass' : 'fail', r };
+      if (r.ok) this.setStatus('ready', others ? 'This deck passed. RUN checks the others.' : 'This deck passed. Press RUN to have it checked.');
+      else this.setStatus('bad', `${this.deckLabel(this.deck)} failed: ${this.reason(r)}.`, this.failActions(r));
+      return;
+    }
+    if (!r.ok) {                                 // the first deck failed: the check stops here
+      this.marks = this.session.decks.map((_, i) => (i === this.deck ? { state: 'fail', r } : { state: 'unchecked' }));
+      sound('reject');
+      this.setStatus('bad', `${this.deckLabel(this.deck)} failed: ${this.reason(r)}.${others ? ' The other decks were not checked.' : ''}`, this.failActions(r));
+      this.emit('checked', { accepted: false, failedDeck: r.name });
+      return;
+    }
+    this.startCheck(this.deck);
+  }
+
+  failActions(r) {
+    const a = [['Restart this deck', () => this.restartDeck()]];
+    if (P.visible('step')) {
+      if (r.fault && r.fault.statement > 1) a.push(['Go to just before the fault', () => this.seekBeforeFault()]);
+      else a.push(['Step it from the start', () => this.restartDeck(true)]);
+    }
+    return a;
+  }
+
+  /** Check every deck from fresh inputs, unanimated. `already`: the deck that just ran clean (its events have fired). */
+  startCheck(already) {
+    const n = this.session.decks.length;
+    const order = [this.deck, ...Array.from({ length: n }, (_, i) => i).filter((i) => i !== this.deck)];
+    this.check = this.session.verify({ order, stopAtFail: true, keep: this.deck });
+    this.checkSources = { ...this.session.sources };
+    this.checkSeen = 0;
+    this.checkSilent = already;
+    this.mode = 'check';
+    this.marks = this.session.decks.map((_, i) => (i === already ? this.marks[i] || { state: 'running' } : { state: 'running' }));
+    this.setStatus('running', n > 1 ? `Checking the other decks… Esc stops.` : 'Checking…');
+    this.loop();
+    this.render();
+  }
+
+  tickCheck() {
+    const v = this.check;
+    if (!v) { this.mode = 'idle'; return; }
+    const done = v.advance(FRAME_MS);
+    for (; this.checkSeen < v.decks.length; this.checkSeen++) {
+      const r = v.decks[this.checkSeen];
+      this.marks[r.index] = { state: r.ok ? 'pass' : 'fail', r };
+      if (r.index !== this.checkSilent) this.emitDeck(r);
+    }
+    if (!done) { this.setStatus('running', `Checking the other decks: ${v.decks.length} of ${v.order.length} done. Esc stops.`); this.renderDecks(); this.loop(); return; }
+    this.mode = 'idle'; this.check = null;
+    this.checked(v);
+  }
+
+  /** A check ended with a verdict. */
+  checked(v) {
+    const result = v.result;
+    this.stepping = false; this.frameDepth = null;
+    if (v.failed) {
+      const i = v.failed.index, r = v.failed.result;
+      this.marks = this.session.decks.map((_, k) => this.marks[k] && this.marks[k].r ? this.marks[k] : { state: 'unchecked' });
+      const moved = i !== this.deck || this.run !== v.failed;
+      this.deck = i;
+      this.run = v.failed; this.display = false; this.locals = null;
+      this.run.setTracing(true);
+      this.mem.clearAccess();
+      this.clearTape();
+      this.tapeMark('This deck ran without the tape. Restart it and STEP to see each operation.');
+      sound(r.fault ? 'fault' : 'reject');
+      this.setStatus('bad', `${this.deckLabel(i)} failed: ${this.reason(r)}.${moved ? ' It is loaded now, as it ended.' : ''}`, this.failActions(r));
+      this.render();
+      this.emit('checked', { accepted: false, failedDeck: r.name });
+      return;
+    }
+    const before = P.campaign.chapters.filter((c) => P.chapterOpen(c.number)).length;
+    const outcome = P.recordCheck(this.job, this.slot, this.checkSources, { ...result, error: finiteOrNull(result.error) });
+    const opened = P.campaign.chapters.filter((c) => P.chapterOpen(c.number));
+    this.last = { result, outcome, opened: opened.length > before ? opened[opened.length - 1] : null };
+    if ((this.run.tampered || !this.run.finished || this.display) && v.kept) { this.run = v.kept; this.run.setTracing(true); this.display = false; this.mem.clearAccess(); }
+    if (result.passed) {
+      sound('accept');
+      this.setStatus('ok', this.acceptedText());
+      if (outcome.canPin) this.trigger('pin-offered');
+      this.showPanel();
+    } else {
+      sound('reject');
+      this.setStatus('bad', `Every deck passed, but the run is not accepted: ${esc(result.failures.join('; '))}.`);
+    }
+    this.renderCard();
+    this.app.renderTop();
+    this.render();
+    this.emit('checked', { accepted: result.passed, failedDeck: null });
   }
 
   // ================================================================= seek
   /** Replay the selected deck to just before its fault. */
   seekBeforeFault() {
-    this.stop();
-    if (!this.session || !this.session.ok) return;
-    const deck = this.deck;
-    const self = this;
-    this.mode = 'seek';
-    this.setBar({ kind: 'info', tag: 'WINDING', text: 'replaying the deck to the statement before the fault…' });
+    this.abort();
+    if (!this.session || !this.session.ok || !this.run || !this.run.fault || !this.run.fault.statement) return;
+    const deck = this.deck, target = this.run.fault.statement - 1, self = this;
+    this.hidePanel();
+    this.setStatus('running', 'Running the deck again up to the statement before the fault…');
     this.seeker = (function* () {
-      // pass 1 (skipped when this deck's fault is already known): find the faulting statement
-      let fault = self.deckResults[deck] && self.deckResults[deck].fault;
-      if (!fault || !fault.statement) {
-        const probe = self.session.startDeck(deck, { tracing: false });
-        while (!probe.finished) { probe.run({ ms: FRAME_MS - 1 }); yield; }
-        if (!probe.fault) { self.run = probe; probe.setTracing(true); self.mode = 'idle'; self.onRunFinished(); return; }
-        fault = probe.fault;
-        if (!fault.statement) { self.run = probe; self.mode = 'idle'; self.setBar(self.runBar(probe.result, false)); return; }  // a load fault: nothing precedes it
-      }
-      // pass 2: stop one statement short
       const run = self.session.startDeck(deck, { tracing: false });
-      const target = fault.statement - 1;
       while (!run.finished && run.statements < target) { run.run({ untilStatement: target, ms: FRAME_MS - 1 }); yield; }
       run.setTracing(true);
-      self.run = run;
-      self.frameDepth = null;
-      self.mem.setMarks([]);
-      self.tapeMark(`deck ${deck + 1}: wound forward ${fmtInt(target)} statements — the next statement faults`);
-      self.setBar({ kind: 'fail', tag: 'NEXT STATEMENT FAULTS', html: 'The machine is paused just before the fault. Inspect memory and registers, try the immediate line, then <b>Step</b> to watch it happen.', actions: [['step', () => self.step()]] });
-      self.mem.clearFlashes();
+      self.run = run; self.display = false;
+      self.frameDepth = null; self.stepping = true; self.stepCount = target; self.locals = null;
+      self.mem.clearAccess();
+      self.clearTape();
+      self.setStatus('paused', `Paused before line ${run.vm.position()?.line ?? '?'}. This statement faults: press STEP to watch it.`);
+      self.emit('restart', { deck: self.deckName });
     })();
     this.loop();
   }
 
-  // ================================================================= verify
-  /** an edit is waiting for its debounced compile: compile now, so we run what is on screen */
-  flushCompile() { if (this.compileTimer) { this.compile(); } }
-
-  startVerify() {
-    if (this.mode === 'verify') return;
-    this.stop();
-    this.flushCompile();
-    if (!this.session) return;
-    if (!this.session.ok) { this.ensureRunnable(); toast('fix the compile errors first'); return; }
-    this.deckResults = [];
-    this.verify = this.session.verify();
-    this.verifySources = { ...this.session.sources };
-    this.mode = 'verify';
-    this.setBar({ kind: 'info', tag: 'VERIFYING', text: `running all ${this.session.decks.length} decks…  (Esc stops)` });
-    this.loop();
-    this.render();
+  // ================================================================= status line
+  /** The one place state is reported. actions: [[label, fn], …] */
+  setStatus(kind, html, actions = [], extra = {}) {
+    this.status = { kind, html, actions, ...extra };
+    this.renderStatus();
   }
-
-  onVerified(result) {
-    this.verifyResult = result;
-    this.verifyRunning = null;
-    this.progressFill.style.width = '0';
-    const outcome = P.recordVerify(this.job, this.slot, this.verifySources, { ...result, error: finiteOrNull(result.error) });
-    sound(result.passed ? 'accept' : 'reject');
-    const firstFail = result.decks.findIndex((d) => !d.ok);
-    if (!result.passed && firstFail >= 0) {
-      this.deck = firstFail;
-      this.freshRun();
-      this.setBar(this.deckBar(firstFail, true));
-    } else if (!result.passed) {
-      this.setBar({ kind: 'fail', tag: 'NOT ACCEPTED', text: result.failures.join(' · ') });
-      this.render();
-    } else {
-      this.setBar({ kind: 'ok', tag: 'ACCEPTED', text: `TIME ${fmtInt(result.time)} · SIZE ${result.size} · ERROR ${fmtErr(result.error)}${outcome.pinned ? ' · pinned to the library' : ''}` });
-      this.render();
-    }
-    this.renderCard();
-    this.app.renderTop();
-    this.app.showScoreCard(this, result, outcome);
-  }
-
-  // ================================================================= failbar
-  /** Bar describing deck i's last result (from verify or a run). */
-  deckBar(i, fromVerify = false) {
-    const r = this.deckResults[i];
-    if (!r) return null;
-    const name = this.session ? this.session.decks[i].name : r.name;
-    const head = `${fromVerify ? 'VERIFY · ' : ''}DECK ${i + 1} '${name}'`;
-    if (r.ok) return { kind: 'ok', tag: 'DECK ACCEPTED', text: `${head}: ${verdictText(r)}` };
-    if (r.fault) {
-      const replay = r.fault.statement ? [['to just before the fault', () => this.seekBeforeFault()]] : [];
-      return { kind: 'fail', tag: 'FAULT', html: `${escapeHTML(head)}: <span class="where">${r.fault.routine}${r.fault.line ? ' line ' + r.fault.line : ''}</span> ${escapeHTML(r.fault.message)}`,
-        actions: [...replay, ['step from start', () => { this.resetDeck(); }]] };
-    }
-    return { kind: 'fail', tag: 'NOT ACCEPTED', html: `${escapeHTML(head)}: ${escapeHTML(verdictText(r))}`,
-      actions: [['step from start', () => this.resetDeck()], ['run to end', () => { this.resetDeck(); this.startMode('fast'); }]] };
-  }
-  runBar(r, tampered) {
-    const b = this.deckBar(this.deck) || {};
-    if (tampered) return { kind: 'info', tag: 'TAMPERED RUN', text: `${r.fault ? 'fault: ' + r.fault.message : verdictText(r)} — the immediate line changed this run, so it does not count. Verify scores fresh decks.` };
-    if (r.fault) return { ...b, actions: [...(r.fault.statement ? [['to just before the fault', () => this.seekBeforeFault()]] : []), ['restart deck', () => this.resetDeck()]] };
-    return b;
-  }
-
-  setBar(b) {
-    this.bar = b;
-    const el = this.barEl;
-    if (!b) { el.hidden = true; this.root.classList.remove('has-bar'); this.mem.layoutDirty = true; this.mem.request(); return; }
-    el.hidden = false;
-    this.root.classList.add('has-bar');
-    el.className = `failbar${b.kind === 'ok' ? ' ok' : b.kind === 'info' ? ' info' : ''}`;
+  renderStatus() {
+    const s = this.status, el = this.statusEl;
+    if (!s) return;
+    el.className = `status ${s.kind}`;
     el.innerHTML = '';
-    const why = h('span', { class: 'why' });
-    if (b.html) why.innerHTML = b.html; else why.textContent = b.text || '';
-    why.title = why.textContent;
-    el.append(h('span', { class: 'tag' }, b.tag), why);
-    for (const [label, fn] of b.actions || []) el.append(h('button', { class: 'btn small teal', onclick: fn }, label));
-    el.append(h('button', { class: 'btn small', title: 'dismiss', onclick: () => this.setBar(null) }, '×'));
-    this.mem.layoutDirty = true; this.mem.request();
+    const msg = h('div', { class: 'msg', html: s.html });
+    msg.title = msg.textContent;
+    const live = this.liveCheck();
+    if (live) msg.append(h('span', { class: 'live', 'data-ui': 'live-check' }, live));
+    el.append(h('i', { class: 'dot' }), msg);
+    if (s.actions.length) el.append(h('div', { class: 'acts' }, ...s.actions.map(([label, fn]) => h('button', { class: 'btn sm', onclick: fn }, label))));
+  }
+  /** While paused (from 5.1): what the check would say if the routine stopped here. Grey, never a verdict. */
+  liveCheck() {
+    const run = this.run;
+    if (!P.visible('live-check') || !run || this.display || run.finished || this.mode !== 'idle' || !run.statements) return null;
+    const c = run.checkLive();
+    if (c.waiting) return `Check: waiting for ${c.waiting.join(', ')}.`;
+    if (c.checkError || !Number.isFinite(c.error)) return null;
+    return `If the routine stopped here: ERROR ${fmtErr(c.error)}.`;
+  }
+
+  deckLabel(i) {
+    const d = this.session.decks[i];
+    const dims = Object.entries(d.dims || {}).map(([k, v]) => `${k} = ${v}`).join(', ');
+    return `Deck ${i + 1}, <em>${esc(d.name)}</em>${dims ? ` (${dims})` : ''}`;
+  }
+  /** Why a deck failed (or how it passed), in words. */
+  reason(r) {
+    if (r.fault) {
+      if (r.fault.kind === 'cycle-cap') return 'it went over the cycle limit';
+      const multi = this.job.routines.length > 1 || r.fault.routine !== this.job.routines[0].name;
+      return `${esc(r.fault.message)}${r.fault.line ? ` (line ${r.fault.line}${multi ? ` of ${esc(r.fault.routine)}` : ''})` : ''}`;
+    }
+    if (r.quantity !== null && r.quantity !== undefined && r.tolerance != null) {
+      return `${esc(r.label || 'the error')} is ${fmtNum(r.quantity)}; allowed ${fmtNum(r.tolerance)}${r.message ? `. ${esc(r.message)}` : ''}`;
+    }
+    return esc(r.message || (r.ok ? 'passed' : 'not accepted'));
+  }
+
+  // ================================================================= result panel
+  acceptedText() {
+    const n = this.session.decks.length;
+    return `<b>Accepted.</b>${!P.visible('decks') ? '' : n > 1 ? ` All ${n} decks passed.` : ' The deck passed.'}`;
+  }
+  hidePanel() {
+    if (this.panelEl.hidden) return;
+    this.panelEl.hidden = true;
+    if (this.status && this.status.kind === 'ok') this.setStatus('ok', this.acceptedText(), [['Show the result', () => this.showPanel()]]);
+    if (this.tutorial) this.afterTutorial();
+  }
+  showPanel() {
+    if (!this.last || !this.last.result.passed) return;
+    const { result, outcome, opened } = this.last;
+    const job = this.job, el = this.panelEl, par = job.par || {}, lim = result.limits || {}, brief = isCard(job.brief) ? job.brief : {};
+    el.innerHTML = '';
+    el.append(h('div', { class: 'stamp' }, 'ACCEPTED'));
+    // the acceptance measure of the deck in memory (INTERFACES §5)
+    const r = this.run && this.run.result && this.run.result.ok ? this.run.result : result.decks[this.deck];
+    if (!P.visible('error') && brief.acceptPlain) el.append(h('p', { html: brief.acceptPlain }));
+    else if (r && r.quantity != null && r.tolerance != null) el.append(h('p', { html: `On ${this.deckLabel(this.deck)}: ${this.reason(r)}.` }));
+    const figs = h('div', { class: 'figrow' });
+    const F = (k, v, s, attr) => h('div', { class: 'fig', [attr[0]]: attr[1] }, h('div', { class: 'k' }, k), h('div', { class: 'v' }, v), h('div', { class: 's' }, s));
+    figs.append(F('Error', fmtErr(result.error), 'passes at 1 or less', ['data-ui-gate', 'error']),
+      F('Time', fmtInt(result.time), [lim.cycles != null ? `limit ${fmtInt(lim.cycles)}` : null, par.cycles != null ? `Bureau: ${fmtInt(par.cycles)}` : 'cycles, all decks'].filter(Boolean).join(' · '), ['data-ui-gate', 'figures']),
+      F('Size', String(result.size), [lim.size != null ? `limit ${lim.size}` : null, par.size != null ? `Bureau: ${par.size}` : 'statements'].filter(Boolean).join(' · '), ['data-ui-gate', 'figures']));
+    el.append(figs);
+    const outs = this.outputs();
+    if (outs.length) {
+      const ref = (brief.reference || {})[this.deckName] || {};
+      const box = h('div', { class: 'outs' }, h('div', { class: 'lbl' }, `Outputs on the deck in memory, ${this.session.decks[this.deck].name}:`));
+      for (const s of outs) box.append(h('div', {}, `${s.name} = ${s.type === null ? '—' : s.text.replace('-', '−')}`, ref[s.name] !== undefined ? h('small', {}, ` · exact ${String(ref[s.name])}`) : null));
+      el.append(box);
+    }
+    if (brief.acceptedNote) el.append(h('p', { html: brief.acceptedNote }));
+    if (opened) el.append(h('p', {}, `Chapter ${opened.number} · ${opened.title} is open.`));
+    // other slots, and the version in the library
+    const rec = this.rec, N = store.SLOT_NAMES, lib = store.libEntry(job.id);
+    const cols = [{ label: `Slot ${N[this.slot]} (this one)`, f: result }];
+    for (let k = 0; k < 3; k++) { const sr = rec.slots[k].result; if (k !== this.slot && sr && sr.passed && P.visible('slots')) cols.push({ label: `Slot ${N[k]}`, f: sr }); }
+    if (outcome.canPin && lib && lib.figures) cols.push({ label: 'In your library', f: lib.figures });
+    if (cols.length > 1) {
+      const t = h('table', { 'data-ui-gate': outcome.canPin ? 'pin' : 'slots' }, h('tr', {}, h('th', {}, ''), ...cols.map((c) => h('th', {}, c.label)), (lim.cycles != null || lim.size != null) ? h('th', {}, 'Limit') : null));
+      for (const [lab, key, limit] of [['Time', 'time', lim.cycles], ['Size', 'size', lim.size], ['Error', 'error', 1]]) {
+        t.append(h('tr', {}, h('td', {}, lab), ...cols.map((c) => h('td', {}, key === 'error' ? fmtErr(c.f[key]) : fmtInt(c.f[key]))),
+          (lim.cycles != null || lim.size != null) ? h('td', {}, limit != null ? (key === 'error' ? '1' : fmtInt(limit)) : '') : null));
+      }
+      el.append(t);
+    }
+    if (outcome.canPin) {
+      const deps = P.dependents(job.id).length;
+      el.append(h('div', { class: 'pinbox', 'data-ui': 'pin' }, h('div', { html: unlockNoteHtml('pin', { routine: `<code>${P.exportsOf(job).join(', ')}</code>` }) }),
+        h('div', {}, h('button', { class: 'btn sm secondary', onclick: () => {
+          P.pinSlot(job, this.slot, this.checkSources, result);
+          this.last.outcome = { ...outcome, canPin: false, pinned: true };
+          toast(deps ? `Pinned. ${deps} job${deps > 1 ? 's' : ''} marked for re-checking.` : 'Pinned.');
+          this.use('pin'); this.showPanel(); this.app.renderTop();
+        } }, 'Pin this version'))));
+    }
+    const nx = P.nextJob(job);
+    const optional = P.jobsIn(job.chapter).find((j) => j.optional && P.jobOpen(j) && !P.isDone(j) && j !== nx && j !== job);
+    if (optional && P.visible('jobs')) el.append(h('p', { style: { color: 'var(--ink-2)' } }, `${P.jobNo(optional)} ${optional.title} ★ is optional. It is on the job board.`));
+    el.append(h('div', { class: 'acts' },
+      nx ? h('button', { class: 'btn primary', 'data-next-job': nx.id, onclick: () => this.app.openJob(nx.id) }, `Next job: ${P.jobNo(nx)} ${nx.title} ▸`)
+        : P.visible('jobs') ? h('button', { class: 'btn primary', onclick: () => this.app.openBoard() }, 'Job board') : null,
+      h('button', { class: 'btn quiet line', onclick: () => this.hidePanel() }, 'Back to the program')));
+    el.hidden = false;
+    if (this.status && this.status.kind === 'ok') this.setStatus('ok', this.acceptedText());
+    this.applyGates();
+    this.afterTutorial();
   }
 
   // ================================================================= immediate line
   onImmKey(e) {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !e.ctrlKey) {
       const text = this.immInput.value.trim();
       if (!text) return;
       this.history.push(text); this.histPos = this.history.length;
       this.immInput.value = '';
       this.immediate(text);
       e.preventDefault();
-    } else if (e.key === 'ArrowUp') {
+    } else if (e.key === 'ArrowUp' && !e.altKey) {
       if (this.histPos > 0) { this.histPos--; this.immInput.value = this.history[this.histPos]; }
       e.preventDefault();
-    } else if (e.key === 'ArrowDown') {
+    } else if (e.key === 'ArrowDown' && !e.altKey) {
       if (this.histPos < this.history.length) { this.histPos++; this.immInput.value = this.history[this.histPos] ?? ''; }
       e.preventDefault();
-    } else if (e.key === 'Escape') { this.immInput.blur(); }
-    e.stopPropagation();
+    }
   }
 
   immediate(text) {
     if (this.mode !== 'idle') this.stop();
     this.flushCompile();
     this.immCount = (this.immCount || 0) + 1;
-    if (!this.run) { if (!this.ensureRunnable()) { this.tapeLine('imm-err', `› ${text}   — the program does not compile; fix it first`); return; } }
+    this.use('immediate');
+    if (!this.run || this.display) { this.tapeLine('err', `› ${text}\n  The program does not compile. Fix it first.`); this.emit('immediate', { text, ok: false }); return; }
     let res;
     try { res = this.run.execImmediate(text); } catch (err) { res = { ok: false, error: { message: String(err.message || err) } }; }
-    this.tapeLine('imm', `› ${text}`);
+    this.tapeLine('', `› ${text}`);
     if (res.tape && res.tape.length) this.appendTape(res.tape, false, true);
     if (!res.ok) {
-      if (res.error) this.tapeLine('imm-err', `  ${res.error.col && res.error.col > 1 ? ' '.repeat(res.error.col - 1) + '^ ' : ''}${res.error.message}`);
-      else if (res.fault) this.tapeLine('imm-err', `  fault: ${res.fault.message}`);
+      if (res.error) this.tapeLine('err', `  ${res.error.col && res.error.col > 1 ? ' '.repeat(res.error.col - 1) + '^ ' : ''}${res.error.message}`);
+      else if (res.fault) this.tapeLine('err', `  The machine stopped: ${res.fault.message}`);
     } else if (res.value) {
       const v = res.value;
-      let out;
-      if (v.kind === 'scalar') out = `${v.text}${v.type === 'real' && Number.isFinite(v.shadow) && v.shadow !== v.value ? `   (shadow ${fmtSci(v.shadow, 6)})` : ''}`;
-      else if (v.kind === 'vector') out = `[ ${v.items.map((x) => x.text).join('  ')} ]`;
-      else if (v.kind === 'boolean') out = v.value ? 'true' : 'false';
-      else out = JSON.stringify(v);
-      this.tapeLine('imm-out', `  = ${out}`);
-    } else this.tapeLine('imm-out', '  done');
-    if (res.access) { this.mem.flash(res.access); this.scalarFlash = res.access.scalars; }
+      const out = v.kind === 'scalar' ? `${v.text}${v.type === 'real' && Number.isFinite(v.shadow) && v.shadow !== v.value ? `   (unrounded: ${fmtNum(v.shadow, 7)})` : ''}`
+        : v.kind === 'vector' ? `[ ${v.items.map((x) => x.text).join('  ')} ]` : v.kind === 'boolean' ? (v.value ? 'true' : 'false') : JSON.stringify(v);
+      this.tapeLine('', `  = ${out}`);
+    } else {
+      this.tapeLine('', '  done');
+      if (this.status.kind !== 'bad') this.setStatus(this.status.kind === 'paused' ? 'paused' : 'ready', 'The immediate line changed memory, so this run will not count. RUN checks every deck from its inputs.');
+    }
+    if (res.access) { this.mem.setAccess(res.access); this.scalarWrites = res.access.scalars; }
     this.render();
+    this.emit('immediate', { text, ok: !!res.ok });
   }
 
   // ================================================================= tape
-  clearTape() { this.tapeEl.innerHTML = ''; this.tapeRows = 0; this.renderTape(); }
-  renderTape() {
-    if (!this.tapeEl.childElementCount) this.tapeEl.append(h('div', { class: 'empty' }, 'Every real operation is printed here while you step: operands, the exact result, and what was stored.'));
-  }
+  clearTape() { this.tapeBody.innerHTML = ''; this.tapeBody.parentNode.hidden = true; this.tapeEmpty.hidden = false; }
   pruneTape() {
-    const el = this.tapeEl;
-    const empty = el.querySelector('.empty'); if (empty) empty.remove();
+    const el = this.tapeBody;
+    this.tapeEmpty.hidden = true; el.parentNode.hidden = false;
     while (el.childElementCount > TAPE_MAX) el.firstChild.remove();
-    el.scrollTop = el.scrollHeight;
+    this.tapeScroll.scrollTop = this.tapeScroll.scrollHeight;
   }
-  tapeMark(text, dedupe = false) {
-    if (dedupe && this.tapeEl.lastChild && this.tapeEl.lastChild.dataset.mark === text) return;
-    const d = h('div', { class: 'row' }, h('span', { class: 'ln' }, ''), h('span', { class: 'op', style: { color: 'var(--faint)' } }, text));
-    d.dataset.mark = text;
-    this.tapeEl.append(d);
+  tapeMark(text) {
+    const lastRow = this.tapeBody.lastChild;
+    if (lastRow && lastRow.dataset.mark === text) return;
+    const tr = h('tr', { class: 'mark' }, h('td', { colspan: 5 }, text));
+    tr.dataset.mark = text;
+    this.tapeBody.append(tr);
     this.pruneTape();
   }
   tapeLine(cls, text) {
-    this.tapeEl.append(h('div', { class: `row ${cls}` }, h('span', { class: 'ln' }, ''), h('span', { class: cls }, text)));
+    this.tapeBody.append(h('tr', { class: `imm ${cls}` }, h('td', { colspan: 5 }, text)));
     this.pruneTape();
   }
   appendTape(entries, truncated, imm = false) {
     if (!entries || !entries.length) return;
-    for (const prev of this.tapeEl.querySelectorAll('.row.latest')) prev.classList.remove('latest');
+    for (const prev of this.tapeBody.querySelectorAll('tr.last')) prev.className = '';
     const frag = document.createDocumentFragment();
-    const start = Math.max(0, entries.length - TAPE_MAX);
-    for (let i = start; i < entries.length; i++) {
+    for (let i = Math.max(0, entries.length - TAPE_MAX); i < entries.length; i++) {
       const e = entries[i];
-      const op = h('span', { class: 'op' });
-      const parts = String(e.text).split(' → ');
-      if (parts.length === 2) {
-        const lossy = e.exact !== undefined && e.stored !== undefined && e.exact !== e.stored && !/^(true|false)$/.test(e.stored);
-        op.classList.add(lossy ? 'lossy' : 'exactop');
-        const eq = parts[0].lastIndexOf(' = ');
-        if (eq >= 0) op.append(parts[0].slice(0, eq + 3), h('span', { class: 'exact' }, parts[0].slice(eq + 3)));
-        else op.append(parts[0]);
-        op.append(h('span', { class: 'arrow' }, ' → '), h('span', { class: 'stored' }, parts[1]));
-      } else op.textContent = e.text;
-      frag.append(h('div', { class: 'row latest' }, h('span', { class: 'ln' }, imm ? '›' : e.line ? `L${e.line}` : ''), op, h('span', { class: 'cost' }, e.cost ? `${e.cost}c` : '')));
+      const [left, stored] = String(e.text).split(' → ');
+      const eq = left.lastIndexOf(' = ');
+      let op = left, exact = '', st = stored ?? '';
+      if (stored === undefined && eq >= 0) { op = left.slice(0, eq); st = left.slice(eq + 3); }      // max(a, b) = stored
+      else if (eq >= 0) { op = left.slice(0, eq); exact = left.slice(eq + 3); }
+      const exactTd = h('td', {});
+      if (exact && isRounded(e)) {             // the digits that rounding removes
+        let k = 0; while (k < exact.length && k < st.length && exact[k] === st[k]) k++;
+        exactTd.append(exact.slice(0, k), h('span', { class: 'drop' }, exact.slice(k)));
+      } else exactTd.textContent = exact;
+      frag.append(h('tr', { class: 'last new' }, h('td', {}, imm ? '›' : e.line ? String(e.line) : ''), h('td', { class: 'op' }, op), exactTd, h('td', {}, st), h('td', { class: 'cost' }, e.cost ? String(e.cost) : '')));
     }
-    if (truncated) frag.append(h('div', { class: 'row' }, h('span', { class: 'ln' }, ''), h('span', { class: 'op' }, '… (more than 2000 operations in this statement)')));
-    this.tapeEl.append(frag);
+    if (truncated) frag.append(h('tr', { class: 'mark' }, h('td', { colspan: 5 }, 'More than 2000 operations in this statement; the rest are not listed.')));
+    this.tapeBody.append(frag);
     this.pruneTape();
   }
 
   // ================================================================= view
-  setView(v) {
+  setView(v, quiet = false) {
+    if (v !== 'value' && !P.visible(v === 'log' ? 'log' : 'drift')) return;
     this.view = v;
-    store.setSetting('view', v);
+    if (!quiet) { store.setSetting('view', v); this.use(v === 'log' ? 'log' : 'drift'); }
     for (const [k, b] of Object.entries(this.viewBtns)) b.classList.toggle('on', k === v);
     this.mem.setView(v);
     this.renderLegend();
+    this.renderVars();
+    if (!quiet) this.emit('view', { view: v });
   }
-  renderLegend() {
-    const p = this.job.precision;
-    if (this.view === 'drift') { this.legendBar.style.background = driftLegendCSS(); this.legendLo.textContent = `10^-${p}`; this.legendHi.textContent = '1 ▨ diverged'; }
-    else if (this.view === 'log') { this.legendBar.style.background = logLegendCSS(); this.legendLo.textContent = 'small |x|'; this.legendHi.textContent = 'large'; }
-    else { this.legendBar.style.background = valueLegendCSS(); this.legendLo.textContent = '−'; this.legendHi.textContent = '+'; }
-  }
-
-  updateLegendRange(sum) {
-    const p = this.job.precision;
-    if (this.view === 'log') {
-      if (Number.isFinite(sum.lmin)) { this.legendLo.textContent = `1e${Math.floor(sum.lmin)}`; this.legendHi.textContent = `1e${Math.ceil(sum.lmax)}`; }
-      else { this.legendLo.textContent = 'small'; this.legendHi.textContent = 'large'; }
-    } else if (this.view === 'drift') {
-      this.legendLo.textContent = `1e-${p}`;
-      this.legendHi.textContent = `1${sum.diverged ? ` · ${sum.diverged} ▨` : ''}  worst ${sum.dmax ? fmtSci(sum.dmax, 1) : '0'}`;
+  renderLegend(sum) {
+    const el = this.legendEl;
+    el.dataset.off = this.view === 'value' ? '1' : '';
+    el.hidden = this.view === 'value' || !P.visible('drift');
+    if (el.hidden) return;
+    const key = `${this.view}:${sum ? sum.diverged > 0 : ''}:${sum && this.view === 'log' ? `${Math.floor(sum.lmin)}:${Math.ceil(sum.lmax)}` : ''}`;
+    if (key === this.legendKey) return;
+    this.legendKey = key;
+    el.innerHTML = '';
+    if (this.view === 'drift') {
+      el.append('Drift: none', h('span', { class: 'ramp' }, ...['paper-2', 'd1', 'd2', 'd3', 'd4', 'd5'].map((c) => h('i', { style: { background: `var(--${c})` } }))), 'no digit right');
+      if (sum && sum.diverged) el.append(h('span', { title: 'The unrounded run of your program did not produce a number here, so there is nothing to compare with.' }, '· hatched: no comparison'));
+    } else {
+      const lo = sum && Number.isFinite(sum.lmin) ? fmtNum(10 ** Math.floor(sum.lmin), 1) : 'small', hi = sum && Number.isFinite(sum.lmax) ? fmtNum(10 ** Math.ceil(sum.lmax), 1) : 'large';
+      el.append(`Size: ${lo}`, h('span', { class: 'ramp' }, ...[8, 30, 55, 78, 100].map((t) => h('i', { style: { background: `color-mix(in srgb, var(--teal) ${t}%, var(--paper-2))` } }))), hi);
     }
   }
-
-  updateSpeed() { this.speedLabel.textContent = `${SPEEDS[this.speed]} /s`; }
+  onMemDrawn(sum) {
+    this.renderLegend(sum);
+    if (sum.large !== (this.zoomEl.dataset.off !== '1')) {
+      this.zoomEl.dataset.off = sum.large ? '' : '1';
+      if (sum.large && !P.visible('zoom')) this.trigger('array-too-large'); else this.applyGates();
+    }
+  }
+  setZoom(dir) { this.mem.setZoom(this.mem.zoom * (dir > 0 ? 1.4 : 1 / 1.4)); this.use('zoom'); }
+  updateSpeed() { this.speedLabel.textContent = `Speed: ${SPEEDS[this.speed]} a second`; }
 
   // ================================================================= render
   render() {
     // a selected caller frame may have returned
     if (this.frameDepth !== null && (!this.run || this.frameDepth >= this.run.vm.stack.length - 1)) this.frameDepth = null;
-    this.renderConsole();
+    this.btnRun.firstChild.textContent = this.mode === 'idle' ? 'RUN' : 'STOP';
+    this.btnRun.lastChild.textContent = this.mode === 'idle' ? keyHint('run') : 'Esc';
+    this.btnStep.disabled = this.mode === 'check';
+    this.btnFast.disabled = this.mode !== 'idle';
+    this.renderFigures();
     this.renderDecks();
     this.renderMemory();
-    this.renderRegisters();
+    this.renderVars();
     this.paintExec();
+    this.renderStatus();
+  }
+
+  /** The last full check of what is in the editor, from this visit or the save. */
+  lastFigures() {
+    if (this.last) return this.last.result;
+    const r = this.rec.slots[this.slot].result;
+    return r && !r.stale && r.hash === store.hashSources(this.sources) && P.versionsCurrent(r.libVersions) ? r : null;
+  }
+  renderFigures() {
+    const run = this.run, sess = this.session, lim = this.job.limits || {}, par = this.job.par || {};
+    const cap = sess && sess.decks[this.deck] ? sess.decks[this.deck].cycleCap : null;
+    this.fCycles.b.textContent = run && !this.display ? fmtInt(run.vm.cycles) : '—';
+    this.fCycles.b.className = run && run.fault && run.fault.kind === 'cycle-cap' ? 'over' : '';
+    this.fCycles.s.textContent = cap != null ? `limit ${fmtInt(cap)}` : '';
+    this.fCycles.el.title = 'Cycles used so far by the deck in memory.';
+    const f = this.lastFigures();
+    const set = (fg, text, ok, over, sub, title) => { fg.b.textContent = text; fg.b.className = over ? 'over' : ok ? 'ok' : ''; fg.s.textContent = sub; fg.el.title = title; };
+    set(this.fTime, f ? fmtInt(f.time) : '—', f && f.passed, f && lim.cycles != null && f.time > lim.cycles, lim.cycles != null ? `limit ${fmtInt(lim.cycles)}` : '',
+      `TIME: cycles over all decks at the last check.${par.cycles != null ? ` The Bureau's own routine: ${fmtInt(par.cycles)}.` : ''}`);
+    const size = sess && sess.ok ? sess.size : null;
+    set(this.fSize, size != null ? String(size) : '—', f && f.passed, size != null && lim.size != null && size > lim.size, lim.size != null ? `limit ${lim.size}` : '',
+      `SIZE: statements in your program.${par.size != null ? ` The Bureau's own routine: ${par.size}.` : ''}`);
+    set(this.fErr, f ? fmtErr(f.error) : '—', f && f.passed, f && !(f.error <= 1) && Number.isFinite(f.error), '',
+      'ERROR: the worst deck\'s error divided by the error the card allows, at the last check. 1 or less passes.');
+  }
+
+  renderDecks() {
+    const el = this.deckList;
+    el.innerHTML = '';
+    if (!this.session) return;
+    const decks = this.session.decks, can = P.visible('deck-load'), showCyc = P.visible('cycles');
+    el.classList.toggle('two', !showCyc && decks.length > 2);
+    decks.forEach((d, i) => {
+      const m = this.marks[i] || {};
+      const dims = Object.entries(d.dims || {}).map(([k, v]) => `${k} = ${v}`).join(', ');
+      const word = m.state === 'pass' ? 'passed' : m.state === 'fail' ? 'failed' : m.state === 'unchecked' ? 'not checked' : m.state === 'running' ? 'being checked' : 'not run yet';
+      const li = h('li', { class: `${m.state || ''}${i === this.deck ? ' cur' : ''}${can ? ' can' : ''}`, 'data-deck': d.name,
+        title: `Deck ${i + 1}: ${d.name}${dims ? ` (${dims})` : ''}. ${word[0].toUpperCase()}${word.slice(1)}${m.r ? `: ${plainText(this.reason(m.r))}` : ''}.${can && i !== this.deck ? ' Click to load it.' : ''}`,
+        onclick: () => { if (i !== this.deck) this.selectDeck(i); } },
+      h('span', { class: 'mark' }, m.state === 'pass' ? '✓' : m.state === 'fail' ? '✕' : m.state === 'unchecked' ? '–' : ''),
+      h('span', { class: 'nm' }, d.name),
+      showCyc && m.r && d.cycleCap != null ? h('span', { class: `cyc${m.r.cycles > d.cycleCap ? ' over' : ''}` }, `${fmtInt(m.r.cycles)} / ${fmtInt(d.cycleCap)}`) : m.state === 'unchecked' && showCyc ? h('span', { class: 'cyc' }, 'not checked') : null);
+      el.append(li);
+    });
+    const passed = this.marks.filter((m) => m && m.state === 'pass').length;
+    this.deckHead.textContent = this.marks.some((m) => m && m.r) ? `${passed} of ${decks.length} passed` : `${decks.length} set${decks.length > 1 ? 's' : ''} of test inputs`;
+  }
+
+  renderMemory() {
+    const run = this.run;
+    if (!run) { this.mem.setData([], this.job.precision); return; }
+    this.memMsg.hidden = !run.tampered;
+    this.memMsg.textContent = 'The immediate line changed memory: this run does not count.';
+    const alias = new Map();
+    const st = run.vm.callStack();
+    if (st.length) {
+      const fr = run.frame(this.frameDepth ?? st.length - 1);
+      if (fr) for (const a of fr.arrays) if (a.name !== a.array) alias.set(a.array, `${a.name} in ${fr.routine}`);
+    }
+    if (!this.runIds) this.runIds = new WeakMap();
+    if (!this.runIds.has(run)) this.runIds.set(run, (this.runSeq = (this.runSeq || 0) + 1));
+    const key = `${this.runIds.get(run)}:${run.vm.steps}:${run.vm.cycles}:${this.immCount || 0}:${run.status}`;
+    const arrays = run.memory().arrays;
+    this.memWrap.hidden = !arrays.length;
+    this.mem.setData(arrays, this.job.precision, alias, { key });
+    // the call line: where a called routine was called from
+    const call = this.callEl;
+    call.hidden = st.length < 2 || !P.visible('call-line');
+    if (!call.hidden) {
+      const depth = this.frameDepth ?? st.length - 1;
+      call.innerHTML = '';
+      for (let d = st.length - 1; d >= 0; d--) {
+        call.append(h('span', { class: 'lbl' }, d === st.length - 1 ? 'in' : 'called from'),
+          h('button', { class: d === depth ? 'on' : '', title: 'Show this routine\'s variables', onclick: () => { this.frameDepth = d === st.length - 1 ? null : d; this.use('call-line'); this.render(); } }, d === st.length - 1 ? st[d].routine : `${st[d].routine} line ${st[d].line}`));
+      }
+    }
+  }
+
+  /** Scalar outputs of the job as memory shows them now: live from the routine while it runs. */
+  outputs() {
+    const run = this.run;
+    if (!run) return [];
+    const names = memoryDecls(this.job).filter((d) => d.kind === 'scalar' && (d.mode === 'out' || d.mode === 'inout')).map((d) => d.name);
+    const mem = run.memory().scalars, fr = run.vm.stack.length ? run.frame(0) : null;
+    return names.map((n) => {
+      const live = fr && fr.scalars.find((s) => s.name === n && s.role !== 'local' && s.type !== null);
+      return live || mem.find((s) => s.name === n) || { name: n, type: null, text: '—' };
+    });
+  }
+
+  /** Variables as cells under the arrays (ONBOARDING §6.2): one list, read from the routine's frame. */
+  renderVars() {
+    const el = this.varsEl, run = this.run;
+    if (!el) return;
+    el.innerHTML = '';
+    if (!run) return;
+    const p = this.job.precision, decls = memoryDecls(this.job);
+    const st = run.vm.callStack(), depth = this.frameDepth ?? st.length - 1;
+    const wrote = new Set(this.scalarWrites || []);
+    let list, title = null, acc = null;
+    if (st.length) {
+      const fr = run.frame(depth);
+      list = fr.scalars.map((s) => ({ ...s }));
+      acc = fr.acc;
+      if (depth > 0 || fr.routine !== this.job.routines[0].name) title = `in ${fr.routine}`;
+      if (depth === 0) this.locals = list.filter((s) => s.role === 'local' && s.type !== null);
+    } else {
+      const mem = run.memory();
+      list = mem.scalars.map((s) => ({ ...s, role: (decls.find((d) => d.name === s.name) || {}).mode || 'memory' }));
+      for (const [name, v] of Object.entries(mem.dims)) list.push({ name, role: 'dim', type: 'int', value: v, text: String(v), shadow: v });
+      if (run.finished && this.locals) list.push(...this.locals.filter((s) => !list.some((x) => x.name === s.name)).map((s) => ({ ...s, gone: true })));
+    }
+    if (!list.length && !acc) return;
+    list.sort((a, b) => (a.role === 'dim') - (b.role === 'dim'));
+    if (title) el.append(h('div', { class: 'vhead' }, 'Variables ', h('span', {}, title)));
+    const tt = document.getElementById('tooltip');
+    const cell = (s, tag) => {
+      let cls = 'cell', d = 0;
+      if (s.type === null) cls += ' unset';
+      else if (s.type === 'int') cls += ' int';
+      else if (this.view === 'drift') { d = scalarDrift(s.value, s.shadow); const L = driftLevel(d, p); cls += Number.isNaN(L) ? ' div' : L ? ` d${L}` : ''; }
+      if (wrote.has(s.name) && !s.gone) cls += ' wr';
+      const c = h('span', { class: cls }, s.type === null ? '—' : s.text.replace('-', '−'));
+      const node = h('span', { class: `var${s.gone ? ' gone' : ''}`, 'data-var': s.name }, s.name, c, tag ? h('small', {}, tag) : null);
+      node.addEventListener('mousemove', (e) => {
+        tt.innerHTML = `<div class="tt-h">${esc(s.name)}</div>${cellRows(s.text, s.type, s.shadow, s.type === 'real' ? scalarDrift(s.value, s.shadow) : 0, p)}${s.gone ? '<div class="tt-note">A variable of the routine, as it was when the routine ended.</div>' : ''}`;
+        tt.hidden = false; placeTooltip(tt, e);
+      });
+      node.addEventListener('mouseleave', () => { tt.hidden = true; });
+      return node;
+    };
+    for (const s of list) el.append(cell(s, s.role === 'out' || s.role === 'inout' ? 'out' : null));
+    if (acc) el.append(cell({ name: 'acc', ...acc }, `${2 * p} digits`));
   }
 
   paintExec(reveal = true) {
@@ -747,7 +1207,7 @@ export class JobScreen {
     ed.clearLines();
     const run = this.run;
     this.sealedEl.hidden = true;
-    if (!run) return;
+    if (!run || this.display || this.session.size === 0) return;
     if (run.fault && run.finished) {
       const f = run.fault;
       const st = run.vm.callStack();
@@ -756,23 +1216,24 @@ export class JobScreen {
       ed.markLine(f.routine, f.line, 'line-fault', this.reveal && this.mode === 'idle');
       return;
     }
+    if (!this.stepping) return;              // the next-line band exists only while stepping or paused
     const st = run.vm.callStack();
     if (!st.length) return;
     const depth = this.frameDepth ?? st.length - 1;
     for (let d = 0; d < st.length; d++) {
       const fr = st[d];
       this.ensureLibTab(fr.routine);
-      if (d === st.length - 1) ed.markLine(fr.routine, fr.line, 'line-exec', this.reveal && d === depth && (this.mode === 'idle' || this.mode === 'run'));
+      if (d === st.length - 1) ed.markLine(fr.routine, fr.line, 'line-exec', this.reveal && d === depth);
       else ed.markLine(fr.routine, fr.line, 'line-caller', this.reveal && d === depth && this.mode === 'idle');
     }
     const top = st[depth];
-    if (top && !ed.has(top.routine) && (this.mode === 'idle' || this.mode === 'run')) {
+    if (top && !ed.has(top.routine)) {
       this.sealedEl.hidden = false;
-      this.sealedEl.textContent = `executing ${top.routine}, line ${top.line} — a bureau routine; its source is sealed`;
+      this.sealedEl.textContent = `Running ${top.routine}, line ${top.line}. This is a Bureau routine; it cannot be read.`;
     }
   }
 
-  /** While stepping inside a player library routine, show its source read-only. */
+  /** While stepping inside a library routine of the player's own, show its source read only. */
   ensureLibTab(routine) {
     if (this.editor.has(routine)) return;
     const owner = P.campaign.exporter.get(routine);
@@ -781,166 +1242,23 @@ export class JobScreen {
     this.editor.addDoc(routine, entry.sources[routine], true);
     this.renderTabs();
   }
-
-  renderConsole() {
-    const run = this.run, sess = this.session;
-    const m = this.mode;
-    this.btnStop.disabled = m === 'idle';
-    this.btnRun.classList.toggle('on', m === 'run');
-    this.btnFast.classList.toggle('on', m === 'fast');
-    this.btnVerify.classList.toggle('on', m === 'verify');
-    this.btnStep.disabled = m === 'verify' || m === 'seek';
-    // cycles
-    const lim = this.job.limits || {};
-    if (run) {
-      const cap = this.session.decks[this.deck].cycleCap ?? lim.cyclesPerTest;
-      this.scCycles.vl.textContent = fmtInt(run.vm.cycles);
-      this.scCycles.vl.classList.toggle('over', run.fault && run.fault.kind === 'cycle-cap');
-      this.scCycles.sub.textContent = `${cap ? 'cap ' + fmtInt(cap) + ' · ' : ''}${fmtInt(run.vm.steps)} steps`;
-    } else { this.scCycles.vl.textContent = '—'; this.scCycles.sub.textContent = ''; }
-    // size
-    if (sess) {
-      this.scSize.vl.textContent = sess.ok ? sess.size : '—';
-      this.scSize.vl.classList.toggle('over', lim.size != null && sess.size > lim.size);
-      const par = this.job.par || {};
-      this.scSize.sub.textContent = `${lim.size != null ? 'limit ' + lim.size + ' · ' : ''}${par.size != null ? 'bureau ' + par.size : ''}`;
-    }
-    // acceptance quantity, live
-    const now = performance.now();
-    if (run && (m === 'idle' || m === 'seek' || now - this.lastCheckAt > 250)) {
-      this.lastCheckAt = now;
-      const c = run.finished && run.result ? run.result : run.checkNow();
-      const box = this.scAccept;
-      box.lb.textContent = (c.label || 'acceptance').toLowerCase();
-      if (run.fault) { box.vl.textContent = 'FAULT'; box.vl.className = 'vl bad'; box.sub.textContent = run.fault.kind; }
-      else if (c.quantity !== null && c.quantity !== undefined) {
-        box.vl.textContent = `${fmtSci(c.quantity, 2)}`;
-        box.vl.className = `vl ${c.error <= 1 ? 'good' : 'bad'}`;
-        box.sub.textContent = `tol ${fmtSci(c.tolerance, 1)} · ERROR ${fmtErr(c.error)}${run.finished ? '' : ' · live'}`;
-      } else {
-        box.vl.textContent = c.ok === false || !(c.error <= 1) ? '✗' : '✓';
-        box.vl.className = `vl ${c.error <= 1 ? 'good' : 'bad'}`;
-        box.sub.textContent = (c.message || `ERROR ${fmtErr(c.error)}`).slice(0, 40);
-      }
-    } else if (!run) { this.scAccept.vl.textContent = '—'; this.scAccept.vl.className = 'vl'; this.scAccept.sub.textContent = ''; }
-  }
-
-  renderDecks() {
-    const el = this.lightsEl;
-    el.innerHTML = '';
-    if (!this.session) return;
-    const decks = this.session.decks;
-    decks.forEach((d, i) => {
-      const r = this.deckResults[i];
-      const running = this.mode === 'verify' && this.verifyRunning === i;
-      const cls = running ? 'running' : r ? (r.ok ? 'pass' : 'fail') : '';
-      el.append(h('button', { class: `deck-light ${cls}${i === this.deck ? ' sel' : ''}`, title: `${i + 1}: ${d.name}${r ? ' — ' + (r.ok ? 'accepted' : r.fault ? 'fault: ' + r.fault.message : verdictText(r)) : ''}`,
-        onclick: () => this.selectDeck(i) }));
-    });
-    const d = decks[this.deck];
-    const dims = Object.entries(d.dims || {}).map(([k, v]) => `${k}=${v}`).join(' ');
-    const passed = this.deckResults.filter((r) => r && r.ok).length;
-    const known = this.deckResults.filter(Boolean).length;
-    this.deckHead.innerHTML = '';
-    this.deckHead.append(h('span', {}, `DECK ${this.deck + 1}/${decks.length}`), h('span', { class: 'dname' }, `${d.name}${dims ? '  ·  ' + dims : ''}`),
-      ...(known ? [h('span', {}, `${passed}/${decks.length} pass`)] : []));
-  }
-
-  renderMemory() {
-    const run = this.run;
-    if (!run) { this.mem.stale = true; this.mem.request(); this.memOverlay.hidden = !(this.session && !this.session.ok); this.memOverlay.textContent = 'the program does not compile — memory shows the last run'; return; }
-    this.memOverlay.hidden = !run.tampered;
-    this.memOverlay.textContent = 'tampered: the immediate line changed this run; it will not count';
-    const mem = run.memory();
-    const alias = new Map();
-    const st = run.vm.callStack();
-    if (st.length) {
-      const fr = run.frame(this.frameDepth ?? st.length - 1);
-      if (fr) for (const a of fr.arrays) if (a.name !== a.array) alias.set(a.array, `${a.name} in ${fr.routine}`);
-    }
-    if (!this.runIds) this.runIds = new WeakMap();
-    if (!this.runIds.has(run)) this.runIds.set(run, (this.runSeq = (this.runSeq || 0) + 1));
-    const key = `${this.runIds.get(run)}:${run.vm.steps}:${run.vm.cycles}:${this.immCount || 0}:${run.status}`;
-    this.mem.setData(mem.arrays, this.job.precision, alias, { stale: false, key });
-  }
-
-  renderRegisters() {
-    const el = this.varsEl, sk = this.stackEl;
-    el.innerHTML = ''; sk.innerHTML = '';
-    const run = this.run;
-    if (!run) { el.append(h('span', { class: 'note' }, 'no run')); this.regsInfo.textContent = ''; return; }
-    const p = this.job.precision;
-    const flash = new Set(this.scalarFlash || []);
-    this.scalarFlash = null;
-    const ff = !!run.fault;
-    const st = run.vm.callStack();          // kept by the engine after a fault
-    const depth = this.frameDepth ?? st.length - 1;
-    const varEl = (s, cls = '') => {
-      const vcls = s.type === null ? 'unset' : s.type === 'real' ? 'real' : '';
-      let dr = null;
-      if (s.type === 'real') {
-        const d = !Number.isFinite(s.shadow) ? NaN : s.shadow === 0 ? (s.value === 0 ? 0 : 1) : Math.abs(s.value - s.shadow) / Math.abs(s.shadow);
-        dr = h('span', { class: 'dr', style: { background: Number.isNaN(d) ? '#ff3b5c' : d === 0 ? 'transparent' : `rgb(${driftRGB(d, p)})` } });
-      }
-      const title = s.type === 'real' ? `${s.name} = ${s.text}\nshadow ${s.shadow}` : s.type === 'int' ? `${s.name} = ${s.text} (int)` : `${s.name}: no value yet`;
-      return h('span', { class: `var${flash.has(s.name) ? ' flash' : ''} ${cls}`, title },
-        h('span', { class: `nm${s.role === 'dim' ? ' dim' : ''}` }, s.name), h('span', { class: `vl ${vcls}` }, s.text), dr);
-    };
-    // after a fault the innermost frame is reported at the faulting line (a cycle-cap fault can leave the frame on the next one)
-    const lineOf = (d, fr) => (ff && d === st.length - 1 && run.fault.routine === fr.routine && run.fault.line) || fr.line;
-    if (st.length) {
-      const fr = run.frame(depth);
-      el.append(h('span', { class: 'frame-name' }, `${fr.routine.toUpperCase()} · line ${lineOf(depth, fr)}${depth !== st.length - 1 ? ' (caller)' : ff ? ' · AT THE FAULT' : ''}`));
-      for (const s of fr.scalars) el.append(varEl(s));
-      if (fr.acc) el.append(h('span', { class: 'var acc' }, h('span', { class: 'nm' }, 'ACC'), h('span', { class: 'vl real' }, fr.acc.text), h('span', { class: 'note' }, `  ${2 * p} digits`)));
-    }
-    const ms = run.memory().scalars;
-    if (ms.length) {
-      el.append(h('span', { class: 'frame-name' }, 'MEMORY SCALARS'));
-      for (const s of ms) el.append(varEl(s));
-    }
-    if (!st.length && !ms.length) el.append(h('span', { class: 'note' }, run.finished ? 'deck finished' : '—'));
-    // stack
-    sk.append(h('div', { class: 'hd' }, 'CALL STACK'));
-    if (!st.length) sk.append(h('div', { class: 'note' }, run.finished ? (run.fault ? 'stopped by fault' : 'finished') : 'driver'));
-    for (let d = st.length - 1; d >= 0; d--) {
-      const fr = st[d];
-      sk.append(h('div', { class: `fr${d === depth ? ' top' : ''}`, onclick: () => { this.frameDepth = d === st.length - 1 ? null : d; this.render(); } }, `${d === depth ? '▸ ' : '  '}${fr.routine}:${lineOf(d, fr)}`));
-    }
-    this.regsInfo.textContent = run.finished ? (run.fault ? 'FAULTED' : 'DONE') : this.mode === 'idle' ? 'PAUSED' : this.mode.toUpperCase();
-  }
 }
 
 // ------------------------------------------------------------------ helpers
 function posKey(pos) { return pos ? `${pos.routine}:${pos.line}` : null; }
+function plainText(html) { const d = document.createElement('div'); d.innerHTML = html; return d.textContent; }
 
-function escapeHTML(s) { return String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
-
-function verdictText(r) {
-  if (r.fault) return `fault: ${r.fault.message}`;
-  if (r.quantity !== null && r.quantity !== undefined) {
-    const lbl = r.label || 'quantity';
-    return `${lbl} ${fmtSci(r.quantity, 2)} ${r.ok ? '≤' : '>'} tolerance ${fmtSci(r.tolerance, 1)}${r.message ? ' — ' + r.message : ''}`;
-  }
-  return r.message || (r.ok ? 'accepted' : `ERROR ${fmtErr(r.error)}`);
-}
-
-function driftRGB(d, p) {
-  const t = Math.max(0, Math.min(1, (Math.log10(d) + p) / p));
-  const stops = [[0, [24, 78, 70]], [0.5, [150, 118, 40]], [0.8, [255, 110, 50]], [1, [255, 40, 60]]];
-  for (let k = 1; k < stops.length; k++) if (t <= stops[k][0]) {
-    const [t0, a] = stops[k - 1], [t1, b] = stops[k], u = (t - t0) / (t1 - t0);
-    return a.map((x, i) => Math.round(x + (b[i] - x) * u)).join(',');
-  }
-  return '255,40,60';
+/** Did this tape entry store something other than its exact result? */
+function isRounded(e) {
+  if (e.exact === undefined || e.stored === undefined || /^(true|false)$/.test(e.stored)) return false;
+  if (String(e.exact).endsWith('…')) return true;
+  const a = Number(e.exact), b = Number(e.stored);
+  return Number.isFinite(a) && Number.isFinite(b) ? a !== b : e.exact !== e.stored;
 }
 
 export function sigHTML(r) {
-  const ps = (r.params || []).map((p) => {
-    const shape = p.kind === 'scalar' ? '' : `[${(p.shape || []).join(',')}]`;
-    return `<span class="pmode">${p.mode}</span> <span class="pname">${p.name}</span><span class="pmode">${shape ? ' ' + (p.type === 'int' ? 'int ' : '') + (p.kind === 'matrix' ? 'matrix' : 'vector') + shape : p.type === 'int' ? ' int' : ''}${p.mask ? ' ' + p.mask : ''}</span>`;
-  });
-  return `<span class="rname">${r.name}</span>(${ps.join(', ')})`;
+  const ps = (r.params || []).map((p) => `<i>${p.mode}</i> ${esc(p.name)}`);
+  return `<b>${esc(r.name)}</b>(${ps.join(', ')})`;
 }
 
 function memoryDecls(job) {

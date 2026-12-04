@@ -1,22 +1,29 @@
-// memory.js — the memory panel: every memory array drawn on one canvas.
-// Small arrays show their exact digits; large ones become heat maps; vectors
-// flagged as fields are drawn as images. Views: VALUE, DRIFT, LOG.
+// memory.js — the memory panel's arrays, drawn on one canvas. Small arrays show their digits as
+// cells; large ones become heat maps; vectors declared as fields are drawn as plates.
+// Views: VALUE, DRIFT, LOG. Colours come from the CSS tokens (styles/main.css), so the panel
+// follows the theme. Fill is drift; outline is activity (VISUAL-SPEC §1.3).
 import { fp } from '../engine/index.js';
-import { fmtShadow, fmtSci, digitsOk } from './format.js';
+import { fmtShadow, fmtNum, digitsOk } from './format.js';
 
 const NUMERIC_MAX = 12;        // rows/cols up to this show digits
-const VEC_NUMERIC_MAX = 16;    // vectors up to this length show digits (as columns)
-const LABEL_H = 17;
-const GAP_X = 18, GAP_Y = 12, PAD = 10;
-const FLASH_MS = 520;
+const VEC_NUMERIC_MAX = 16;    // vectors up to this length show digits (as a column)
+const LABEL_H = 24;
+const GAP_X = 20, GAP_Y = 14, PAD = 14, CELL_GAP = 3;
 
-const C = {
-  bg: [10, 12, 11], cell: [17, 22, 21], rule: '#23302c', rule2: '#36463f',
-  text: '#d9d3c1', dim: '#5a6660', label: '#a9a492', muted: '#6f7a73',
-  amber: [242, 169, 59], teal: [69, 208, 189], red: [255, 91, 74],
-};
+// ---------------------------------------------------------------- theme
+const hex = (s) => { const m = /^#?([0-9a-f]{6})$/i.exec(s.trim()); const n = m ? parseInt(m[1], 16) : 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+function readTheme() {
+  const cs = getComputedStyle(document.documentElement);
+  const v = (name) => cs.getPropertyValue(name).trim();
+  const T = { mono: v('--mono') || 'monospace', ui: v('--ui') || 'sans-serif' };
+  for (const k of ['paper-1', 'paper-2', 'paper-3', 'rule', 'rule-strong', 'ink', 'ink-2', 'ink-3', 'teal', 'teal-deep', 'teal-line', 'teal-tint', 'fail', 'd1', 'd2', 'd3', 'd4', 'd5', 'd3-ink', 'd5-ink']) T[k] = hex(v(`--${k}`));
+  T.drift = [[0, T.d1], [0.25, T.d2], [0.5, T.d3], [0.75, T.d4], [1, T.d5]];
+  T.log = [[0, T['paper-2']], [1, T.teal]];
+  return T;
+}
+const css = (c, a = 1) => (a === 1 ? `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})` : `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`);
+const lum = (c) => (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255;
 
-// ---------------------------------------------------------------- colour maps
 // colours are returned in a shared scratch triple (no allocation per cell): use them at once
 const TMP = [0, 0, 0];
 function lerp(a, b, t) { TMP[0] = a[0] + (b[0] - a[0]) * t; TMP[1] = a[1] + (b[1] - a[1]) * t; TMP[2] = a[2] + (b[2] - a[2]) * t; return TMP; }
@@ -27,38 +34,26 @@ function ramp(stops, t) {
   }
   return stops[stops.length - 1][1];
 }
-// drift: exact → dark; one rounding → dim teal; half the digits → amber; none → red
-const DRIFT_STOPS = [[0, [22, 38, 35]], [0.25, [24, 78, 70]], [0.5, [150, 118, 40]], [0.72, [235, 140, 40]], [0.9, [255, 80, 50]], [1, [255, 40, 60]]];
-const LOG_STOPS = [[0, [20, 30, 48]], [0.3, [30, 90, 110]], [0.6, [69, 180, 160]], [0.85, [235, 170, 70]], [1, [255, 236, 190]]];
 
+/** Position on the drift scale: -1 exact, NaN diverged, else 0..1 (DESIGN §7.4); 0.5 or more of drift is the end of the scale. */
 export function driftT(d, p) {
-  if (d === 0) return -1;                        // exact
+  if (d === 0) return -1;
   if (Number.isNaN(d)) return NaN;
-  return Math.max(0.02, Math.min(1, (Math.log10(d) + p) / p));
+  if (d >= 0.5) return 1;
+  return Math.max(0, Math.min(1, (Math.log10(d) + p) / p));
 }
-export function driftColor(d, p) {
+/** The legend's level for a drift: 0 (below one rounding) to 5 (no digit correct); NaN if diverged. */
+export function driftLevel(d, p) {
   const t = driftT(d, p);
-  if (t < 0) return C.cell;
-  return ramp(DRIFT_STOPS, t);
+  if (Number.isNaN(t)) return NaN;
+  return t <= 0 ? 0 : Math.min(5, Math.floor(t * 5) + 1);
 }
-export const driftLegendCSS = () => `linear-gradient(90deg, ${DRIFT_STOPS.map(([t, c]) => `rgb(${c.map(Math.round)}) ${t * 100}%`).join(', ')})`;
-export const logLegendCSS = () => `linear-gradient(90deg, ${LOG_STOPS.map(([t, c]) => `rgb(${c.map(Math.round)}) ${t * 100}%`).join(', ')})`;
-export const valueLegendCSS = () => `linear-gradient(90deg, rgb(69,208,189), rgb(17,22,21) 50%, rgb(242,169,59))`;
-
-function valueColor(v, vmax, strong) {
-  if (v === 0 || !vmax) return C.cell;
-  const a = Math.sqrt(Math.min(1, Math.abs(v) / vmax));
-  const c = v > 0 ? C.amber : C.teal;
-  return lerp(C.cell, c, (strong ? 0.85 : 0.32) * a);
+/** Drift of a single number against its unrounded value, on its own magnitude (variables have no array). */
+export function scalarDrift(v, s) {
+  if (!Number.isFinite(s)) return NaN;
+  if (s === 0) return v === 0 ? 0 : 1;
+  return Math.abs(v - s) / Math.abs(s);
 }
-function logColor(v, lo, hi) {
-  if (v === 0) return [8, 10, 10];
-  const l = Math.log10(Math.abs(v));
-  const t = hi > lo ? (l - lo) / (hi - lo) : 1;
-  return ramp(LOG_STOPS, t);
-}
-const rgb = (c) => `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
-const lum = (c) => (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255;
 
 // ---------------------------------------------------------------- cell data
 /** Read an array once: values, shadows, drift, existence, plus summary stats. */
@@ -91,37 +86,45 @@ function textLen(A, p) {
 
 // ---------------------------------------------------------------- the panel
 export class MemoryPanel {
-  constructor(host, tooltip) {
+  /** opts.labels(): { types: bool, fields: bool } — whether int/scratch labels and field plates are unlocked */
+  constructor(host, tooltip, opts = {}) {
     this.host = host;
     this.tooltip = tooltip;
+    this.opts = opts;
     this.canvas = document.createElement('canvas');
     host.append(this.canvas);
     this.ctx = this.canvas.getContext('2d');
+    this.T = readTheme();
     this.view = 'value';
+    this.zoom = 1;
     this.arrays = [];
     this.p = 3;
     this.alias = new Map();
-    this.flashes = new Map();   // key -> { t, kind }
+    this.reads = new Set();     // 'array:index' read by the last statement
+    this.writes = new Set();    // …and written
+    this.marks = new Set();     // cells a faulting statement touched
     this.blocks = [];
     this.data = new Map();
-    this.dirty = true;
     this.hover = null;
     this.stale = false;
-    this.offscreen = document.createElement('canvas');
-    this.hatch = null;
+    this.large = false;         // some array is drawn as a heat map because it does not fit as digits
     this.ro = new ResizeObserver(() => { this.layoutDirty = true; this.request(); });
     this.ro.observe(host);
     this.canvas.addEventListener('mousemove', (e) => this.onMove(e));
-    this.canvas.addEventListener('mouseleave', () => { this.hover = null; this.tooltip.hidden = true; });
+    this.canvas.addEventListener('mouseleave', () => { this.hover = null; this.tooltip.hidden = true; this.request(); });
     this.raf = 0;
   }
+  destroy() { this.ro.disconnect(); cancelAnimationFrame(this.raf); }
 
-  setView(v) { this.view = v; this.heatCache = new Map(); this.dirty = true; this.request(); }
+  /** The theme or the fonts changed: read the tokens again. */
+  retheme() { this.T = readTheme(); this.hatch = null; this.heatCache = new Map(); this.layoutDirty = true; this.request(); }
+  setView(v) { this.view = v; this.heatCache = new Map(); this.request(); }
+  setZoom(z) { this.zoom = Math.max(0.5, Math.min(4, z)); this.layoutDirty = true; this.request(); }
 
   /** arrays: MemArray[]; alias: Map(memName -> 'U in backsolve') */
   setData(arrays, p, alias = new Map(), opts = {}) {
     const shapeKey = arrays.map((a) => `${a.name}:${a.rows}x${a.cols}`).join(',');
-    if (shapeKey !== this.shapeKey) { this.layoutDirty = true; this.shapeKey = shapeKey; this.flashes.clear(); }
+    if (shapeKey !== this.shapeKey) { this.layoutDirty = true; this.shapeKey = shapeKey; this.clearAccess(); }
     // new MemArray objects (a fresh run): rebind the blocks
     if (arrays.length !== this.arrays.length || arrays.some((a, i) => a !== this.arrays[i])) this.layoutDirty = true;
     const same = opts.key !== undefined && opts.key === this.dataKey && !this.layoutDirty;
@@ -129,23 +132,18 @@ export class MemoryPanel {
     this.arrays = arrays; this.p = p; this.alias = alias;
     this.stale = !!opts.stale;
     if (!same) this.dataDirty = true;
-    this.dirty = true;
     this.request();
   }
 
-  /** access: { reads, writes } from state().access */
-  flash(access) {
-    if (!access) return;
-    const t = performance.now();
-    for (const r of access.reads || []) { const k = `${r.array}:${r.index}`; const f = this.flashes.get(k); if (!f || f.kind !== 'w' || t - f.t > 60) this.flashes.set(k, { t, kind: 'r' }); }
-    for (const w of access.writes || []) this.flashes.set(`${w.array}:${w.index}`, { t, kind: 'w' });
-    this.dirty = true;
+  /** The cells the statement just executed read and wrote. The outlines stay until the next statement. */
+  setAccess(access) {
+    this.reads = new Set((access && access.reads || []).map((r) => `${r.array}:${r.index}`));
+    this.writes = new Set((access && access.writes || []).map((w) => `${w.array}:${w.index}`));
     this.request();
   }
-  /** persistent red outlines (cells involved in a fault) */
-  setMarks(list) { this.marks = new Set(list.map((r) => `${r.array}:${r.index}`)); this.dirty = true; this.request(); }
-
-  clearFlashes() { this.flashes.clear(); this.dirty = true; this.request(); }
+  clearAccess() { this.reads = new Set(); this.writes = new Set(); this.marks = new Set(); this.request(); }
+  /** cells involved in a fault */
+  setMarks(list) { this.marks = new Set(list.map((r) => `${r.array}:${r.index}`)); this.request(); }
 
   request() { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.draw(); }); }
 
@@ -154,35 +152,37 @@ export class MemoryPanel {
     const W = this.host.clientWidth, H = this.host.clientHeight;
     const dpr = window.devicePixelRatio || 1;
     this.W = W; this.H = H;
-    this.canvas.width = Math.max(1, W * dpr); this.canvas.height = Math.max(1, H * dpr);
-    this.canvas.style.width = W + 'px'; this.canvas.style.height = H + 'px';
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.layoutDirty = false;
-    if (!this.arrays.length) { this.blocks = []; return; }
-
-    // numeric font: the largest that lets every block fit, width and height
-    const ctx = this.ctx;
-    const family = getComputedStyle(document.body).fontFamily;
+    const size = (h) => {
+      this.canvas.width = Math.max(1, W * dpr); this.canvas.height = Math.max(1, h * dpr);
+      this.canvas.style.width = W + 'px'; this.canvas.style.height = h + 'px';
+      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    size(H);
+    if (!this.arrays.length) { this.blocks = []; this.large = false; return; }
+    const ctx = this.ctx, T = this.T;
+    const lab = this.opts.labels ? this.opts.labels() : { types: true, fields: true };
     const makePlan = () => this.arrays.map((A) => {
-      const field = A.decl && A.decl.display && A.decl.display.field;
+      const field = lab.fields && A.decl && A.decl.display && A.decl.display.field;
       const isVec = A.kind === 'vector';
       if (field && isVec && field[0] * field[1] === A.rows) return { A, mode: 'heat', rows: field[0], cols: field[1], field: true };
-      if (isVec) return A.rows <= VEC_NUMERIC_MAX ? { A, mode: 'num', rows: A.rows, cols: 1, vec: true } : { A, mode: 'heat', rows: 1, cols: A.rows, strip: true };
-      return A.rows <= NUMERIC_MAX && A.cols <= NUMERIC_MAX ? { A, mode: 'num', rows: A.rows, cols: A.cols } : { A, mode: 'heat', rows: A.rows, cols: A.cols };
+      if (isVec) return A.rows <= VEC_NUMERIC_MAX ? { A, mode: 'num', rows: A.rows, cols: 1, vec: true } : { A, mode: 'heat', rows: 1, cols: A.rows, strip: true, big: true };
+      return A.rows <= NUMERIC_MAX && A.cols <= NUMERIC_MAX ? { A, mode: 'num', rows: A.rows, cols: A.cols } : { A, mode: 'heat', rows: A.rows, cols: A.cols, big: true };
     });
     const tl = new Map(this.arrays.map((A) => [A.name, textLen(A, this.p)]));
     const fit = (plan, fsz) => {
-      ctx.font = `${fsz}px ${family}`;
+      ctx.font = `500 ${fsz}px ${T.mono}`;
       const cw = ctx.measureText('0').width;
-      for (const pl of plan) if (pl.mode === 'num') { pl.tl = tl.get(pl.A.name); pl.cw = Math.ceil(cw * pl.tl + 7); pl.ch = Math.round(fsz * 1.55); pl.fs = fsz; }
+      for (const pl of plan) if (pl.mode === 'num') { pl.tl = tl.get(pl.A.name); pl.cw = Math.ceil(cw * pl.tl + (fsz >= 14 ? 16 : 10)) + CELL_GAP; pl.ch = Math.round(fsz * (fsz >= 14 ? 2.1 : 1.8)) + CELL_GAP; pl.fs = fsz; }
       return plan.every((pl) => pl.mode !== 'num' || pl.cw * pl.cols + 2 * PAD <= W);
     };
+    const labelW = (pl) => { ctx.font = `600 15px ${T.mono}`; const a = ctx.measureText(pl.A.name).width; ctx.font = `400 13.5px ${T.ui}`; return a + 8 + ctx.measureText(this.labelText(pl).slice(1).filter(Boolean).join('   ')).width + 6; };
     const place = (plan, cell) => {
-      let x = PAD, y = PAD, rowH = 0;
+      let x = PAD, y = PAD - 4, rowH = 0;
       const blocks = [];
       for (const pl of plan) {
         let w, h, cs = 0, rows = pl.rows, cols = pl.cols;
-        if (pl.mode === 'num') { w = pl.cw * cols; h = pl.ch * rows; }
+        if (pl.mode === 'num') { w = pl.cw * cols - CELL_GAP; h = pl.ch * rows - CELL_GAP; }
         else {
           if (pl.strip) {  // long vector: a band of cells, wrapped into rows
             cs = Math.max(1, Math.min(cell, 14));
@@ -191,31 +191,28 @@ export class MemoryPanel {
           } else cs = Math.max(1, Math.min(pl.field ? 2 * cell : cell, Math.floor((W - 2 * PAD) / cols)));
           w = cs * cols; h = cs * rows;
         }
-        const bw = Math.max(w, labelW(pl)), bh = h + LABEL_H;
+        const bw = Math.max(w, Math.min(labelW(pl), W - 2 * PAD)), bh = h + LABEL_H;
         if (x > PAD && x + bw > W - PAD) { x = PAD; y += rowH + GAP_Y; rowH = 0; }
-        blocks.push({ ...pl, x, y: y + LABEL_H, w, h, cs, rows, cols, bw: Math.max(bw, Math.min(W - PAD - x, w)) });
+        blocks.push({ ...pl, x, y: y + LABEL_H, w, h, cs, rows, cols, bw });
         x += bw + GAP_X; rowH = Math.max(rowH, bh);
       }
       return { blocks, height: y + rowH + PAD };
     };
-    const labelW = (pl) => { ctx.font = `11px ${family}`; return ctx.measureText(this.labelText(pl).join('       ')).width + 8; };
     let res = null;
-    for (let fs = 18; fs >= 9; fs--) {
+    for (let fs = 16; fs >= 10; fs--) {
       const plan = makePlan();
-      if (!fit(plan, fs) && fs > 9) continue;
-      for (const pl of plan) if (pl.mode === 'num' && pl.cw * pl.cols + 2 * PAD > W) { pl.mode = 'heat'; if (pl.vec) { pl.rows = 1; pl.cols = pl.A.rows; pl.strip = true; } }
-      let cell = 22;
+      if (!fit(plan, fs) && fs > 10) continue;
+      for (const pl of plan) if (pl.mode === 'num' && pl.cw * pl.cols + 2 * PAD > W) { pl.mode = 'heat'; pl.big = true; if (pl.vec) { pl.rows = 1; pl.cols = pl.A.rows; pl.strip = true; } }
+      let cell = Math.round(14 * this.zoom);
       res = place(plan, cell);
-      while (res.height > H && cell > 1) { cell = cell > 6 ? cell - 2 : cell - 1; res = place(plan, cell); }
-      if (res.height <= H) break;
+      // shrink to fit only at the default size: once the player zooms, the panel scrolls instead
+      while (this.zoom === 1 && res.height > H && cell > 1) { cell = cell > 6 ? cell - 2 : cell - 1; res = place(plan, cell); }
+      if (res.height <= H || this.zoom !== 1) break;
     }
     this.blocks = res.blocks;
-    this.contentH = res.height;
-    if (res.height > H) {
-      // still too tall (many numeric arrays): let the host scroll
-      this.H = res.height;
-      this.canvas.height = res.height * dpr; this.canvas.style.height = res.height + 'px';
-      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.large = res.blocks.some((b) => b.mode === 'heat' && b.big);
+    if (res.height > H) {            // still too tall: let the host scroll
+      this.H = res.height; size(res.height);
       this.host.style.overflowY = 'auto';
     } else this.host.style.overflowY = 'hidden';
   }
@@ -224,93 +221,72 @@ export class MemoryPanel {
   draw() {
     if (this.layoutDirty) { this.layout(); this.dataDirty = true; }
     if (this.dataDirty) {
-      // a cell's text grew past its column (e.g. 1.23e-5): lay out again
+      // a cell's text grew past its column: lay out again
       if (this.blocks.some((B) => B.mode === 'num' && textLen(B.A, this.p) > B.tl)) this.layout();
       const old = this.data || new Map();
       this.data = new Map(this.arrays.map((A) => [A.name, readArray(A, this.p, old.get(A.name))])); this.dataDirty = false; this.heatCache = new Map();
       const sum = this.summary(); this.glmin = sum.lmin; this.glmax = sum.lmax;   // one LOG scale for every array
     }
-    const ctx = this.ctx, now = performance.now();
+    const ctx = this.ctx, T = this.T;
     ctx.clearRect(0, 0, this.W, this.H);
-    if (!this.arrays.length) {
-      ctx.fillStyle = C.muted; ctx.font = `12px ${getComputedStyle(document.body).fontFamily}`;
-      ctx.fillText('no memory: step the program to load a deck', PAD, PAD + 14);
-      return;
-    }
+    if (!this.arrays.length) { if (this.onDrawn) this.onDrawn(this.summary()); return; }
     if (!this.hatch) this.hatch = this.makeHatch();
-    let flashing = false;
     for (const B of this.blocks) {
       const D = this.data.get(B.A.name);
       this.drawLabel(B, D);
       if (B.mode === 'num') this.drawNumeric(B, D); else this.drawHeat(B, D);
     }
-    // flashes on top
-    for (const [key, f] of this.flashes) {
-      const age = now - f.t;
-      if (age > FLASH_MS) { this.flashes.delete(key); continue; }
-      flashing = true;
-      const [name, idx] = key.split(':');
-      const B = this.blocks.find((b) => b.A.name === name);
-      if (!B) continue;
-      const r = this.cellRect(B, +idx);
-      if (!r) continue;
-      const a = 1 - age / FLASH_MS;
-      const col = f.kind === 'w' ? C.amber : C.teal;
-      ctx.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},${(f.kind === 'w' ? 0.45 : 0.28) * a})`;
-      ctx.fillRect(r.x, r.y, r.w, r.h);
-      if (r.w >= 4) {
-        ctx.strokeStyle = `rgba(${col[0]},${col[1]},${col[2]},${0.95 * a})`;
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(r.x + 0.75, r.y + 0.75, r.w - 1.5, r.h - 1.5);
-      }
+    // activity outlines on heat maps (numeric cells draw their own)
+    for (const [set, kind] of [[this.reads, 'r'], [this.writes, 'w'], [this.marks, 'f']]) for (const key of set) {
+      const i = key.lastIndexOf(':');
+      const B = this.blocks.find((b) => b.A.name === key.slice(0, i));
+      if (!B || B.mode === 'num') continue;
+      const r = this.cellRect(B, +key.slice(i + 1));
+      ctx.strokeStyle = css(kind === 'r' ? T['teal-line'] : kind === 'w' ? T.ink : T.fail); ctx.lineWidth = 2;
+      ctx.strokeRect(r.x - 1, r.y - 1, Math.max(4, r.w + 2), Math.max(4, r.h + 2));
     }
-    if (this.marks && this.marks.size) {
-      ctx.save(); ctx.setLineDash([3, 2]); ctx.strokeStyle = '#ff5b4a'; ctx.lineWidth = 2;
-      for (const key of this.marks) {
-        const [name, idx] = key.split(':');
-        const B = this.blocks.find((b) => b.A.name === name);
-        const r = B && this.cellRect(B, +idx);
-        if (r) ctx.strokeRect(r.x + 1, r.y + 1, Math.max(2, r.w - 2), Math.max(2, r.h - 2));
-      }
-      ctx.restore();
+    if (this.hover && this.blocks.includes(this.hover.B)) {
+      const r = this.cellRect(this.hover.B, this.hover.k);
+      ctx.strokeStyle = css(T.ink); ctx.lineWidth = 1; ctx.setLineDash([2, 2]);
+      ctx.strokeRect(r.x - 1.5, r.y - 1.5, r.w + 3, r.h + 3); ctx.setLineDash([]);
     }
-    if (this.hover) this.drawHover();
-    if (this.stale) { ctx.fillStyle = 'rgba(10,12,11,0.55)'; ctx.fillRect(0, 0, this.W, this.H); }
-    if (flashing) this.request();
+    if (this.stale) { ctx.fillStyle = css(T['paper-1'], 0.6); ctx.fillRect(0, 0, this.W, this.H); }
     if (this.onDrawn) this.onDrawn(this.summary());
   }
 
   makeHatch() {
-    const c = document.createElement('canvas'); c.width = c.height = 6;
+    const T = this.T, c = document.createElement('canvas'); c.width = c.height = 7;
     const g = c.getContext('2d');
-    g.fillStyle = '#2a0d12'; g.fillRect(0, 0, 6, 6);
-    g.strokeStyle = '#ff3b5c'; g.lineWidth = 1.4;
-    g.beginPath(); g.moveTo(-1, 7); g.lineTo(7, -1); g.moveTo(-1, 1); g.lineTo(1, -1); g.moveTo(5, 7); g.lineTo(7, 5); g.stroke();
+    g.fillStyle = css(T['paper-3']); g.fillRect(0, 0, 7, 7);
+    g.strokeStyle = css(T['rule-strong']); g.lineWidth = 1.4;
+    g.beginPath(); g.moveTo(-1, 8); g.lineTo(8, -1); g.moveTo(-1, 1); g.lineTo(1, -1); g.moveTo(6, 8); g.lineTo(8, 6); g.stroke();
     return this.ctx.createPattern(c, 'repeat');
   }
 
+  /** [name, shape and kind, alias] */
   labelText(B) {
     const A = B.A;
-    const shape = A.kind === 'matrix' ? `${A.rows}×${A.cols}` : B.field ? `${B.rows}×${B.cols} field` : `${A.rows}`;
-    const extra = [shape, A.type === 'int' ? 'int' : null, A.mode, A.mask ? `${A.mask} only` : null].filter(Boolean).join(' · ');
+    const lab = this.opts.labels ? this.opts.labels() : { types: true, fields: true };
+    const shape = A.kind === 'matrix' ? `${A.rows} × ${A.cols}` : B.field ? `${B.rows} × ${B.cols} plate` : `${A.rows}`;
+    const extra = [shape, lab.types && A.type === 'int' ? 'whole numbers' : null, lab.types && A.mode === 'scratch' ? 'scratch' : A.mode === 'out' ? 'out' : null,
+      A.mask ? `${A.mask} triangle only` : null].filter(Boolean).join(' · ');
     const al = this.alias.get(A.name);
     return [A.name, extra, al ? `as ${al}` : ''];
   }
 
   drawLabel(B, D) {
-    const ctx = this.ctx;
-    ctx.font = `11px ${getComputedStyle(document.body).fontFamily}`;
-    ctx.textBaseline = 'alphabetic';
+    const ctx = this.ctx, T = this.T;
+    ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
     let x = B.x;
-    const y = B.y - 5;
+    const y = B.y - 8;
     const [name, extra, al] = this.labelText(B);
     ctx.save();
-    ctx.beginPath(); ctx.rect(B.x - 2, B.y - LABEL_H, B.bw + 2, LABEL_H); ctx.clip();
-    ctx.fillStyle = '#f2a93b'; ctx.fillText(name, x, y); x += ctx.measureText(name).width + 7;
-    ctx.fillStyle = C.muted;
-    ctx.fillText(extra, x, y); x += ctx.measureText(extra).width + 7;
-    if (al) { ctx.fillStyle = '#45d0bd'; ctx.fillText(al, x, y); x += ctx.measureText(al).width + 7; }
-    if (this.view === 'drift' && D && D.diverged) { ctx.fillStyle = '#ff5b4a'; ctx.fillText(`${D.diverged} diverged`, x, y); }
+    ctx.beginPath(); ctx.rect(B.x - 2, B.y - LABEL_H, Math.max(B.bw, this.W - PAD - B.x) + 2, LABEL_H); ctx.clip();
+    ctx.font = `600 15px ${T.mono}`; ctx.fillStyle = css(T.ink); ctx.fillText(name, x, y); x += ctx.measureText(name).width + 8;
+    ctx.font = `400 13.5px ${T.ui}`; ctx.fillStyle = css(T['ink-3']);
+    ctx.fillText(extra, x, y); x += ctx.measureText(extra).width + 8;
+    if (al) { ctx.fillStyle = css(T.teal); ctx.fillText(al, x, y); x += ctx.measureText(al).width + 8; }
+    if (this.view === 'drift' && D && D.diverged) { ctx.fillStyle = css(T['ink-2']); ctx.fillText(`${D.diverged} hatched`, x, y); }
     ctx.restore();
   }
 
@@ -320,52 +296,72 @@ export class MemoryPanel {
     if (A.kind === 'matrix') { r = Math.floor(k / A.cols); c = k % A.cols; }
     else if (B.mode === 'num') { r = k; c = 0; }
     else { r = Math.floor(k / B.cols); c = k % B.cols; }
-    if (B.mode === 'num') return { x: B.x + c * B.cw, y: B.y + r * B.ch, w: B.cw, h: B.ch };
+    if (B.mode === 'num') return { x: B.x + c * B.cw, y: B.y + r * B.ch, w: B.cw - CELL_GAP, h: B.ch - CELL_GAP };
     return { x: B.x + c * B.cs, y: B.y + r * B.cs, w: B.cs, h: B.cs };
   }
 
-  cellColor(D, k) {
-    const v = D.vals[k], p = this.p;
-    if (this.view === 'drift') { const d = D.dr[k]; if (Number.isNaN(d)) return null; return driftColor(d, p); }
-    if (this.view === 'log') return logColor(v, this.glmin, this.glmax);
-    return valueColor(v, D.vmax, false);
+  /** fill for a cell: null = hatched (diverged); undefined = plain paper */
+  cellColor(D, k, heat) {
+    const T = this.T, v = D.vals[k];
+    if (this.view === 'drift') {
+      const t = driftT(D.dr[k], this.p);
+      if (Number.isNaN(t)) return null;
+      return t <= 0 ? undefined : ramp(T.drift, t);
+    }
+    if (this.view === 'log') {
+      if (v === 0) return undefined;
+      const l = Math.log10(Math.abs(v));
+      return ramp(T.log, this.glmax > this.glmin ? 0.08 + 0.92 * (l - this.glmin) / (this.glmax - this.glmin) : 0.6);
+    }
+    if (!heat || v === 0 || !D.vmax) return undefined;
+    // VALUE on a heat map: size as teal for positive, as ink for negative
+    return lerp(T['paper-2'], v > 0 ? T.teal : T['ink-2'], 0.9 * Math.sqrt(Math.min(1, Math.abs(v) / D.vmax)));
   }
 
   drawNumeric(B, D) {
-    const ctx = this.ctx, A = B.A;
-    ctx.font = `${B.fs}px ${getComputedStyle(document.body).fontFamily}`;
+    const ctx = this.ctx, A = B.A, T = this.T;
+    ctx.font = `500 ${B.fs}px ${T.mono}`;
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'right';
+    const isInt = A.type === 'int';
     for (let r = 0; r < B.rows; r++) for (let c = 0; c < B.cols; c++) {
       const k = A.kind === 'matrix' ? r * A.cols + c : r;
-      const x = B.x + c * B.cw, y = B.y + r * B.ch;
-      if (D.ex && !D.ex[k]) {
-        ctx.strokeStyle = '#1a2321'; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(x + 4, y + B.ch - 4); ctx.lineTo(x + B.cw - 4, y + 4); ctx.stroke();
-        continue;
+      if (D.ex && !D.ex[k]) continue;                    // outside the mask: no cell
+      const { x, y, w, h } = this.cellRect(B, k);
+      const key = `${A.name}:${k}`;
+      const col = isInt ? undefined : this.cellColor(D, k, false);
+      let ink = isInt ? T['ink-2'] : T.ink;
+      ctx.beginPath(); ctx.roundRect(x, y, w, h, 3);
+      if (this.marks.has(key)) {                         // the cell a faulting statement touched
+        ctx.fillStyle = css(T.fail); ctx.fill(); ink = [255, 253, 246];
+      } else if (col === null) { ctx.fillStyle = this.hatch; ctx.fill(); ink = T['ink-2']; }
+      else if (col === undefined) {
+        ctx.fillStyle = css(T['paper-2']); ctx.fill();
+        ctx.strokeStyle = css(T.rule); ctx.lineWidth = 1; ctx.beginPath(); ctx.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, 3); ctx.stroke();
+      } else {
+        const fill = [col[0], col[1], col[2]];
+        ctx.fillStyle = css(fill); ctx.fill();
+        ink = lum(fill) > 0.5 ? [30, 43, 43] : [255, 253, 246];
+        const t = driftT(D.dr[k], this.p);
+        if (this.view === 'drift' && t >= 0.75) {        // second, non-colour channel: a notched corner
+          const n = t >= 1 ? 9 : 7;
+          ctx.fillStyle = css(ink); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + n, y); ctx.lineTo(x, y + n); ctx.closePath(); ctx.fill();
+        }
       }
-      const col = this.cellColor(D, k);
-      if (col === null) { ctx.fillStyle = this.hatch; ctx.fillRect(x + 1, y + 1, B.cw - 2, B.ch - 2); }
-      else { ctx.fillStyle = rgb(col); ctx.fillRect(x + 1, y + 1, B.cw - 2, B.ch - 2); }
-      const i = A.kind === 'matrix' ? r + 1 : r + 1, j = A.kind === 'matrix' ? c + 1 : 1;
-      const t = A.text(i, j);
-      const bright = col && lum(col) > 0.45;
-      ctx.fillStyle = bright ? '#0a0c0b' : (D.vals[k] === 0 ? C.dim : C.text);
-      if (col === null) ctx.fillStyle = '#ffd0d6';
-      ctx.fillText(t, x + B.cw - 5, y + B.ch / 2 + 1);
+      if (this.writes.has(key)) {                        // written: ink outline with a paper gap
+        ctx.strokeStyle = css(T.ink); ctx.lineWidth = 2.5; ctx.beginPath(); ctx.roundRect(x - 1.5, y - 1.5, w + 3, h + 3, 4); ctx.stroke();
+      } else if (this.reads.has(key)) {                  // read: teal outline
+        ctx.strokeStyle = css(T['teal-line']); ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(x + 1, y + 1, w - 2, h - 2, 3); ctx.stroke();
+      }
+      const i = r + 1, j = A.kind === 'matrix' ? c + 1 : 1;
+      ctx.fillStyle = css(ink);
+      ctx.fillText(A.text(i, j).replace('-', '−'), x + w - (B.fs >= 14 ? 8 : 5), y + h / 2 + 1);
     }
-    // frame: matrix brackets
-    ctx.strokeStyle = C.rule2; ctx.lineWidth = 1;
-    const x0 = B.x - 3.5, x1 = B.x + B.w + 3.5, y0 = B.y + 0.5, y1 = B.y + B.h - 0.5;
-    ctx.beginPath();
-    ctx.moveTo(x0 + 4, y0); ctx.lineTo(x0, y0); ctx.lineTo(x0, y1); ctx.lineTo(x0 + 4, y1);
-    ctx.moveTo(x1 - 4, y0); ctx.lineTo(x1, y0); ctx.lineTo(x1, y1); ctx.lineTo(x1 - 4, y1);
-    ctx.stroke();
     ctx.textAlign = 'left';
   }
 
   drawHeat(B, D) {
-    const ctx = this.ctx, A = B.A;
+    const ctx = this.ctx, A = B.A, T = this.T;
     const rows = B.rows, cols = B.cols;
     let img = this.heatCache.get(A.name + this.view);
     if (!img) {
@@ -377,21 +373,18 @@ export class MemoryPanel {
         hc = { canvas: c, g: g0, id: g0.createImageData(cols, rows) };
         this.heatCanvases.set(A.name, hc);
       }
-      const oc = hc.canvas, g = hc.g, id = hc.id;
-      const px = id.data;
+      const px = hc.id.data;
       const diverged = [];
+      const paper = T['paper-2'], off = T['paper-1'];
       for (let k = 0; k < rows * cols; k++) {
         const o = k * 4;
         if (k >= D.N) { px[o + 3] = 0; continue; }
-        if (D.ex && !D.ex[k]) { px[o] = 12; px[o + 1] = 15; px[o + 2] = 14; px[o + 3] = 255; continue; }
-        let col;
-        if (this.view === 'value') col = valueColor(D.vals[k], D.vmax, true);
-        else col = this.cellColor(D, k);
-        if (col === null) { diverged.push(k); col = [255, 59, 92]; }
+        let col = D.ex && !D.ex[k] ? off : A.type === 'int' && this.view === 'drift' ? paper : this.cellColor(D, k, true);
+        if (col === null) { diverged.push(k); col = T['paper-3']; } else if (col === undefined) col = paper;
         px[o] = col[0]; px[o + 1] = col[1]; px[o + 2] = col[2]; px[o + 3] = 255;
       }
-      g.putImageData(id, 0, 0);
-      img = { canvas: oc, diverged };
+      hc.g.putImageData(hc.id, 0, 0);
+      img = { canvas: hc.canvas, diverged };
       this.heatCache.set(A.name + this.view, img);
     }
     ctx.imageSmoothingEnabled = false;
@@ -400,17 +393,8 @@ export class MemoryPanel {
       ctx.fillStyle = this.hatch;
       for (const k of img.diverged) { const r = this.cellRect(B, k); ctx.fillRect(r.x, r.y, r.w, r.h); }
     }
-    ctx.strokeStyle = C.rule2; ctx.lineWidth = 1;
-    ctx.strokeRect(B.x - 1.5, B.y - 1.5, cols * B.cs + 3, rows * B.cs + 3);
-  }
-
-  drawHover() {
-    const { B, k } = this.hover;
-    if (!this.blocks.includes(B)) return;
-    const r = this.cellRect(B, k);
-    const ctx = this.ctx;
-    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1;
-    ctx.strokeRect(r.x - 0.5, r.y - 0.5, r.w + 1, r.h + 1);
+    ctx.strokeStyle = css(T['rule-strong']); ctx.lineWidth = 1;
+    ctx.strokeRect(B.x - 0.5, B.y - 0.5, cols * B.cs + 1, rows * B.cs + 1);
   }
 
   // ------------------------------------------------------------- hover
@@ -442,24 +426,12 @@ export class MemoryPanel {
     const D = this.data.get(A.name);
     let i, j, label;
     if (A.kind === 'matrix') { i = Math.floor(k / A.cols) + 1; j = k % A.cols + 1; label = `${A.name}[${i}, ${j}]`; }
-    else { i = k + 1; j = 1; label = `${A.name}[${i}]`; if (h.B.field) label += `   (row ${Math.floor(k / h.B.cols) + 1}, col ${k % h.B.cols + 1})`; }
-    const rows = [];
-    if (!A.exists(i, j)) rows.push(['', 'not stored (outside the mask)']);
-    else {
-      rows.push(['machine', A.text(i, j)]);
-      if (A.type === 'real') {
-        rows.push(['shadow', fmtShadow(D.sh[k])]);
-        const d = D.dr[k];
-        rows.push(['drift', Number.isNaN(d) ? 'diverged' : fmtSci(d, 2)]);
-        rows.push(['digits held', digitsOk(d, this.p)]);
-      } else rows.push(['type', 'int']);
-    }
-    tt.innerHTML = `<div class="tt-h">${label}</div>` + rows.map(([a, b]) => `<div class="tt-r"><span>${a}</span><span>${b}</span></div>`).join('')
-      + (Number.isNaN(D.dr[k]) ? '<div class="tt-note">The unrounded twin of this program produced a non-number here; the machine itself carried on.</div>' : '');
+    else { i = k + 1; j = 1; label = `${A.name}[${i}]`; if (h.B.field) label += `   (row ${Math.floor(k / h.B.cols) + 1}, column ${k % h.B.cols + 1})`; }
+    tt.innerHTML = `<div class="tt-h">${label}</div>` + (A.exists(i, j)
+      ? cellRows(A.text(i, j), A.type, D.sh[k], D.dr[k], this.p)
+      : '<div class="tt-note">Not stored. Reading this cell stops the machine.</div>');
     tt.hidden = false;
-    const x = Math.min(e.clientX + 14, window.innerWidth - tt.offsetWidth - 8);
-    const y = Math.min(e.clientY + 14, window.innerHeight - tt.offsetHeight - 8);
-    tt.style.left = x + 'px'; tt.style.top = y + 'px';
+    placeTooltip(tt, e);
   }
 
   /** summary for the legend: max drift over all arrays, diverged count */
@@ -469,6 +441,24 @@ export class MemoryPanel {
       if (D.dmax > dmax) dmax = D.dmax; diverged += D.diverged;
       if (D.lmin < lmin) lmin = D.lmin; if (D.lmax > lmax) lmax = D.lmax;
     }
-    return { dmax, diverged, lmin, lmax };
+    return { dmax, diverged, lmin, lmax, large: this.large };
   }
+}
+
+/** Tooltip rows for one number: stored value, the unrounded run, drift in words. */
+export function cellRows(text, type, shadow, drift, p) {
+  const row = (a, b) => `<div class="tt-r"><span>${a}</span><span>${b}</span></div>`;
+  if (type === null) return '<div class="tt-note">No value yet.</div>';
+  if (type !== 'real') return row('stored', text) + row('', 'whole number: never rounded');
+  return row('stored', text.replace('-', '−'))
+    + row('unrounded run of your program', fmtShadow(shadow).replace('-', '−'))
+    + row('drift', Number.isNaN(drift) ? 'cannot be measured' : drift === 0 ? 'none' : fmtNum(drift, 2))
+    + row('digits that agree', digitsOk(drift, p))
+    + (Number.isNaN(drift) ? '<div class="tt-note">The unrounded run did not produce a number here, so there is nothing to compare with. The machine itself carried on.</div>' : '');
+}
+
+export function placeTooltip(tt, e) {
+  const x = Math.min(e.clientX + 14, window.innerWidth - tt.offsetWidth - 8);
+  const y = Math.min(e.clientY + 14, window.innerHeight - tt.offsetHeight - 8);
+  tt.style.left = x + 'px'; tt.style.top = y + 'px';
 }

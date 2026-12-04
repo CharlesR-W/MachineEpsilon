@@ -28,7 +28,9 @@ export function defineMode() {
 
 /**
  * One editor with a document per routine.
- * opts: { onChange(routine, text), onBreakpoints() }
+ * opts: { onChange(routine, text), onBreakpoints(), onLeaveLine(), canBreak() }
+ * onLeaveLine: the cursor moved to another line (compile errors may then be shown at once).
+ * canBreak: are breakpoints unlocked? (default: yes)
  */
 export class CodeEditor {
   constructor(host, opts) {
@@ -57,7 +59,15 @@ export class CodeEditor {
     this.marks = [];               // compile error marks/widgets
     this.lineClasses = [];         // [doc, handle, class]
     this.current = null;
-    this.cm.on('gutterClick', (cm, line, gutter) => { if (gutter === 'gutter-bp' || gutter === 'CodeMirror-linenumbers') this.toggleBp(line + 1); });
+    this.cm.on('gutterClick', (cm, line, gutter) => {
+      if (this.opts.canBreak && !this.opts.canBreak()) return;
+      if (gutter === 'gutter-bp' || gutter === 'CodeMirror-linenumbers') this.toggleBp(line + 1);
+    });
+    let lastLine = 0;
+    this.cm.on('cursorActivity', (cm) => {
+      const l = cm.getCursor().line;
+      if (l !== lastLine) { lastLine = l; if (this.opts.onLeaveLine) this.opts.onLeaveLine(); }
+    });
     this.suppress = false;
   }
 
@@ -134,7 +144,7 @@ export class CodeEditor {
   refreshBpGutter() {
     this.cm.clearGutter('gutter-bp');
     for (const l of this.bpLines(this.current)) {
-      const m = document.createElement('span'); m.className = 'bp-marker'; m.textContent = '●'; m.title = 'breakpoint (click to remove)';
+      const m = document.createElement('span'); m.className = 'bp-marker'; m.textContent = '●'; m.title = 'Breakpoint. Click to remove it.';
       this.cm.setGutterMarker(l - 1, 'gutter-bp', m);
     }
   }
