@@ -6,7 +6,7 @@ import { JobSession, runJob, ref } from '../src/engine/index.js';
 import { jobById } from '../src/jobs/index.js';
 import { referenceLibrary, libraryWith } from '../src/jobs/library.js';
 import { apartness, parallelism, leastSquares } from '../src/jobs/ch04-right-angles.js';
-import { calls, inRange, METHOD_NAMES } from './helpers-ch04.js';
+import { calls, inRange, METHOD_NAMES, checkPlayerText } from './helpers-ch04.js';
 import { cardText } from '../src/jobs/card.js';
 
 const CH4 = ['survey', 'square-up', 'nearly-parallel', 'curve', 'mirror', 'mirrors', 'turn', 'staircase'];
@@ -106,4 +106,8 @@ test('chapter 4: a mirror whose v[1] is zero or vanishingly small is refused, be
     const deck = r.decks.find((d) => d.name === 'already triangular');
     assert.ok(!deck.ok, `MIRRORS now files '${label}': MIRROR's card can be relaxed`);
   }
+});
+
+test('chapter 4: deck names, card fields, notes and hint deck references follow the rework interfaces', () => {
+  checkPlayerText(CH4.map((id) => jobById[id]), METHOD_NAMES);
 });
