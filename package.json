@@ -4,9 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/"
+    "test": "node --test test/",
+    "ui-check": "node scripts/ui-check.mjs && node scripts/ui-fixture-check.mjs"
   },
   "devDependencies": {
-    "decimal.js": "^10.6.0"
+    "decimal.js": "^10.6.0",
+    "playwright-core": "^1.65.2"
   }
 }
