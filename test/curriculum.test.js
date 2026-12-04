@@ -76,7 +76,10 @@ test('decks: every figure on a deck is exactly what the machine loads', () => {
 const FAMILY = {
   total: [20, 0, 1000], product: [20, 0, 1000], table: [8, 0, 1000], 'small-difference': [0, 0, 5000], ledger: [200, 0, 1000],
   triangle: [8, 1e-8, 1e6], lower: [8, 1e-8, 1e6], eliminate: [8, 0, 100], zero: [6, 0, 100],
-  'small-pivot': [8, 1e-8, 1e6], 'standing-order': [7, 1e-8, 1e6], scale: [6, 1e-8, 1e7], mirror: [8, 1e-3, 1e3],
+  'small-pivot': [8, 1e-16, 1e6], 'standing-order': [7, 1e-8, 1e6], scale: [6, 1e-8, 1e7],
+  survey: [12, 1e-3, 100], 'square-up': [10, 1e-3, 1e3], 'nearly-parallel': [16, 1e-10, 1e3], curve: [16, 1e-3, 1e3],
+  mirror: [10, 1e-30, 1e30], mirrors: [10, 1e-3, 1e3], turn: [12, 1e-200, 1e200], staircase: [12, 1e-3, 1e3],
+  'rank-one': [16, 1e-20, 1e5], 'rank-k': [16, 1e-3, 1e3],
   band: [40, 1e-3, 1e3], arrow: [40, 1e-4, 1e4], half: [12, 1e-4, 1e4], 'no-roots': [8, 1e-4, 1e4], inverse: [40, 1e-3, 1e3],
   residue: [8, 0, 1e8], refine: [7, 1e-4, 1e4], suspect: [40, 1e-4, 1e4],
 };

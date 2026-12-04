@@ -465,7 +465,7 @@ a solution, and only one, and it does not depend delicately on the figures.</p>
 <p>You may write over <code>A</code> and <code>b</code>.</p>`,
     given: `<code>A</code>, <code>n</code> by <code>n</code> (n &le; 8), not singular and not
 nearly so, its rows written to comparable scales; <code>b</code>, a column of <code>n</code>
-figures. Every figure is zero or between 10<sup>&minus;8</sup> and 10<sup>6</sup> in size.`,
+figures. Every figure is zero or between 10<sup>&minus;16</sup> and 10<sup>6</sup> in size.`,
     ret: `<code>x</code> with A&middot;x = b.`,
     accept: BALANCE,
     note: `Library available: <code>backsolve</code>.`,
@@ -490,6 +490,7 @@ the large multipliers that spoiled <em>tiny corner</em>.</p>`,
       { name: 'tiny on the way', dims: { n: 3 }, inputs: { A: [[1, 1, 1], [1, 1.01, 2], [1, 2, 3]], b: [-3, 9, 3] } },
       { name: 'tiny everywhere', dims: { n: 2 }, inputs: { A: [[1e-7, 0.001], [0.001, 0.001]], b: [0.001, 0.002] } },
       { name: 'large everywhere', dims: { n: 2 }, inputs: { A: [[10, 100000], [100000, 100000]], b: [100000, 200000] } },
+      { name: 'a hair\'s breadth', dims: { n: 3 }, inputs: { A: [[2, 1e-16, 1], [3e-14, 3, -1e-11], [1, 0, 4]], b: [4, -3e-16, 1e-15] } },
     ];
     for (let k = 1; k <= 5; k++) {
       const n = rng.int(3, 7);
@@ -499,7 +500,7 @@ the large multipliers that spoiled <em>tiny corner</em>.</p>`,
   },
   check: solveCheck,
   limits: { cyclesPerTest: 3e4 },
-  par: { cycles: 1361, size: 15, error: 0.16 },
+  par: { cycles: 1410, size: 15, error: 0.16 },
   solutions: {
     intended: { sources: { gsolve: SRC.gsolve }, expect: 'pass' },
     naive: { sources: { gsolve: SRC.zsolve }, expect: 'fail', failsOn: 'tiny corner' },

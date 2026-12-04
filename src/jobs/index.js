@@ -6,9 +6,10 @@ import * as ch1 from './ch01-triangles.js';
 import * as ch2 from './ch02-structure.js';
 import * as ch3 from './ch03-trust.js';
 import * as ch4 from './ch04-right-angles.js';
+import * as ch7 from './ch07-compression.js';
 
-export const chapters = [ch0.chapter, ch1.chapter, ch2.chapter, ch3.chapter, ch4.chapter];
+export const chapters = [ch0.chapter, ch1.chapter, ch2.chapter, ch3.chapter, ch4.chapter, ch7.chapter];
 
-export const jobs = [...ch0.jobs, ...ch1.jobs, ...ch2.jobs, ...ch3.jobs, ...ch4.jobs];
+export const jobs = [...ch0.jobs, ...ch1.jobs, ...ch2.jobs, ...ch3.jobs, ...ch4.jobs, ...ch7.jobs];
 
 export const jobById = Object.fromEntries(jobs.map((j) => [j.id, j]));
