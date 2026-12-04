@@ -1,79 +1,435 @@
-# Writing jobs for MACHINE EPSILON
+# Writing a chapter for MACHINE EPSILON
 
-The aim of the game is to make the player reinvent numerical linear algebra.
-It lives or dies on whether a job leads the player to the idea without telling
-them. Read `DESIGN.md` in full (section 7 overrides earlier sections; §1, §4,
-§7.6–7.13 matter most) and `src/engine/API.md` (how to define and run a job).
-The finished chapters `src/jobs/ch00-orientation.js` and `ch01-triangles.js`,
-with `src/jobs/util.js`, `library.js` and `test/curriculum.test.js`, are the
-model to follow for structure, voice and rigour.
+The guide for an agent adding a chapter of jobs. Every rule here is enforced by a test or fixes
+a real defect from an earlier chapter. Where it points at another document, that document is
+binding. Read first: `DESIGN.md` §4 and §7 (§7 overrides earlier sections), `src/engine/API.md`
+§2, §3 and §6 (job format, running jobs, the order code and its costs), `docs/rework/INTERFACES.md`
+§1–2 (card and notes), `docs/rework/STYLE.md` (short; read all of it). Model chapter:
+`src/jobs/ch02-structure.js` with `test/curriculum-ch02.test.js`.
 
-## What a finished job is
+The game makes the player reinvent numerical linear algebra. A job works when its failing deck
+shows the player what is wrong and the memos lead to the idea without handing it over. The
+player can program and remembers what a matrix, a linear system and an eigenvalue are; nothing more.
 
-1. **A complete contract** (§7.6). The card says exactly what must be returned,
-   the admissible input family with dimension and magnitude bounds, and the
-   acceptance quantity with its tolerance. `check` implements exactly that in
-   float64 on the inputs as loaded. Checkers need only be sound inside the
-   stated family, but must be sound everywhere inside it (zero outputs, zero
-   right-hand sides, exact cases).
-2. **Decks that carry the lesson.** Small hand-designed decks, ordered so the
-   obvious program passes the first ones and then fails on one whose failure
-   *shows* what is wrong when watched step by step, in the drift view, or as a
-   fault. A 2×2 or 3×3 the player can follow by hand beats a random 6×6. Then
-   seeded random decks so special-casing does not pass. Choose numbers whose
-   rounding behaviour you have checked by running them.
-3. **Text**: the brief and two or three memos (§4.3) in the game's voice: a
-   1958 computation bureau, dry, economical, a little wry; a job card from a
-   client, memos from a senior analyst. The brief states the what, never the
-   how. Memos are progressively stronger: the first points at what the failing
-   deck shows; the last may give the idea or a derivation in words; none
-   contains code. The textbook name of the method never appears in a title,
-   brief or early memo. The player can program and remembers what a matrix,
-   a linear system and an eigenvalue are, and nothing else. The order code is
-   taught by a separate manual.
-4. **Reference solutions** (`solutions`, never shown): the intended one; the
-   naive one a player would write first, expected to fail on a named deck where
-   the job has a twist; and plausible alternatives with their expected outcome
-   (§7.7: a sound alternative that passes is fine). `par` equals the intended
-   solution's figures.
-5. **Calibrated limits**: intended at ≤ 70 % of any budget and ≤ 50 % of any
-   tolerance; naive failing by a clear margin (≥ 3× tolerance, or a fault).
-6. **Library**: routines are exported with parameter lists designed for later
-   composition, and later jobs genuinely call earlier routines. Routines never
-   allocate; scratch is a parameter.
+## 1. A chapter file and how to register it
 
-## Lessons from review of the first chapters (each was a real defect)
+Reserved chapter numbers (suggestions; the owner may change them):
 
-- Output arrays arrive holding old figures. Include a prefilled-output deck, or
-  a routine that only works on blank output passes here and breaks downstream.
-- A library routine's promised input family must cover every later caller, and
-  the owning job needs decks at those extremes.
-- For every "tempting half-repair" you can think of (a fixed threshold, a guard
-  for one special case, scaling by the wrong thing), add the deck that catches
-  it and keep the half-repair in `solutions` as an expected failure.
-- A budget that is meant to force an idea must be calibrated against a control
-  solution that lacks the idea; keep the control in `solutions`.
-- Do not promise on the card what the checker cannot enforce.
-- Memos must not overclaim (say what the method prevents here, not that it is
-  safe in general) and any formula in words must be unambiguous.
+| No. | Topic | Job file | Test file |
+|---|---|---|---|
+| 8 | Krylov: Arnoldi, Lanczos, GMRES (6.6 CONJUGATE is the first Krylov method) | `src/jobs/ch08-krylov.js` | `test/curriculum-ch08.test.js` |
+| 9 | Sparse: CSR as int arrays, sparse matvec, reordering and fill-in, sparse Cholesky, incomplete factorisations | `src/jobs/ch09-sparse.js` | `test/curriculum-ch09.test.js` |
+| 10 | Memory hierarchy (engine change, §4) | `src/jobs/ch10-memory.js` | `test/curriculum-ch10.test.js` |
+| 11 | More QR: column pivoting, rank-revealing QR, tridiagonalisation | `src/jobs/ch11-householder.js` | `test/curriculum-ch11.test.js` |
 
-## Process
+Chapter numbers are integers and the campaign runs in numeric order, so 11 follows 10 even
+though its mathematics follows Chapter 4. All jobs are open (§3.3), so no intro may assume the
+player has done the chapter before it.
 
-- One file per chapter; export `chapter` and `jobs`; register in
-  `src/jobs/index.js` (other authors edit it too: re-read it immediately before
-  editing and add only your own lines).
-- Keep `test/curriculum.test.js` passing for all jobs; put chapter-specific
-  tests in `test/curriculum-chNN.test.js`.
-- Maximum precision is 7 digits. Verify must stay quick: keep a job's intended
-  solution under about 3 million cycles over all decks.
-- When the suite passes, get an independent adversarial critique of your jobs
-  from Codex (the `codex` agent; tell it to hunt for programs that pass but
-  should not, programs that fail but should pass, contract gaps, and memos that
-  mislead; do not bias it with your own view), fix what is real, and re-check
-  until no material objection remains.
-- Then reread each job as a player who has never heard of the method: is the
-  next idea reachable from what the screen shows? Revise where it is not.
-- Do not modify `src/engine` or `src/ui`. If the engine lacks something, say so
-  in your report with a minimal reproduction and work within what exists.
-- Commit only your own files (end commit messages with
-  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`).
+```js
+// Chapter 8 · Krylov (Mark IV, 7 digits).
+import { ref } from '../engine/index.js';
+import { card, round, verdict, vector, matrix, scalar } from './util.js';
+
+const P = 7;                                       // Mark IV; 7 is the engine's maximum
+export const chapter = { id: 'ch8', number: 8, title: 'Krylov', machine: 'Mark IV', precision: P,
+  intro: `<p>Shown in the notes of the chapter's first job and on the job board.</p>` };
+
+export const basis = {
+  id: 'basis', chapter: 8, order: 1, title: 'BASIS',   // id: campaign-unique, PRNG seed, save key
+  // optional: true,                                // a ★ job, not required
+  brief: card({ … }),                               // §2.1
+  hints: [`<p>…</p>`, `<p>…</p>`, `<p>…</p>`],      // 2 or 3 memos, §2.3
+  notes: { syntax: [ … ], tips: [ … ] },            // optional, §2.2
+  precision: P, features: ['vector', 'acc'], library: ['inner', 'matvec'], dims: ['n', 'k'],
+  routines: [{ name: 'krylovbasis', params: [matrix('A', 'in'), matrix('Q', 'out', ['n', 'k'])], starter: '' }],
+  natives: { … },                                   // optional costed black boxes, API.md §2.6
+  tests(rng) { return [ … ]; },                     // decks, §2.4
+  check(test, mem, info) { return verdict(…); },    // §2.5
+  limits: { cyclesPerTest: 40000 },
+  par: { cycles: 0, size: 0, error: 0 },            // §3.2
+  reference: { krylovbasis: `# Bureau standard routine: …\n…` },   // §3.3
+  solutions: { intended: …, naive: …, … },          // §3.1
+};
+export const jobs = [basis /* , … */];
+```
+
+- Chapter fields `id number title machine precision intro` are required; each job's `precision`
+  equals its chapter's. The manual says "7 from Chapter 5 (Mark IV)"; another precision needs a
+  manual edit, so ask the owner first.
+- `order` starts at 1. Job ids, routine names and syntax ids are unique across the campaign:
+  grep `src/jobs/` first (taken library names include `inner matvec backsolve lowersolve gsolve
+  factor solve mirror mirrors turn rotate tridiag conjugate precondition rankone`).
+- Helpers go in your own file. `util.js` has `card round roundVec roundMat digits rowError
+  wellConditioned verdict sizedError fmtMeasure scalar vector matrix`; the engine's `ref` has
+  float64 references (`ref.cond1`, `ref.symEig`). Import from earlier chapters what they export
+  (ch02: `randTridiag`, `rowScaledError`; ch04: `singularValues`); do not edit them.
+- Declarations: `{ name, kind, type: 'real'|'int', shape, mode: 'in'|'out'|'inout'|'scratch',
+  mask? }`. Programs cannot allocate, so declare every scratch array. Shapes take dimension
+  names and `'n+1'`. Integer arithmetic and indexing are free, so CSR storage costs only its real
+  arithmetic. This runs today (`rowstart` int n+1, `col` int nnz, `val` real nnz; 6 cycles for nnz = 3):
+
+  ```
+  for i = 1 to n
+    s = 0
+    for k = rowstart[i] to rowstart[i+1] - 1
+      s += val[k] * x[col[k]]
+    y[i] = s
+  ```
+
+**Register** in `src/jobs/index.js`: an `import * as ch8 from './ch08-krylov.js';` line,
+`ch8.chapter` in `chapters` and `...ch8.jobs` in `jobs`, in numeric chapter order (the suite
+checks campaign order). Add your jobs to `FAMILY` in `test/curriculum.test.js` (§6.2).
+
+## 2. Player-facing text
+
+### 2.1 The card
+
+`brief: card({...})` (`src/jobs/card.js`; types in INTERFACES §1). `card()` throws on an unknown
+field. Every value is an HTML string except `reference`.
+
+| Field | Req. | What it holds |
+|---|---|---|
+| `ret` | yes | The task, one sentence with symbols. Starts with **Set, Solve, Find, Write or Overwrite** (the only verbs the test accepts). Stands alone: the collapsed card shows only title, `ret` and `budget`, so never "as above" or "as in BAND". |
+| `given` | yes | Every array: shape, size limits, magnitude range of every number, what may be overwritten, what arrives holding old numbers ("write every entry"). The input family, stated exactly. |
+| `accept` | yes | The exact acceptance formula `check` computes. |
+| `acceptPlain` | yes (tests) | One plain sentence saying what `accept` means, in the words of the check's `label`. |
+| `budget` | when a limit is meant to be met | Every limit to meet: `limits.cycles`, `limits.size`, a per-deck `cycleCap` with its formula, a `cyclesPerTest` the text treats as a requirement. If a sensible intended solution could come within 3× of the cap, it is a budget; a pure runaway guard is not stated. |
+| `note` | with a library | "You may call `x` and `y`. Once accepted, this routine is filed in the library as `name(A, b, x)`." |
+| `from` | yes | Client line: "Bridge Office, continuous girders". |
+| `body` | yes | 2–4 sentences of story in `<p>`. Never adds a requirement. |
+| `acceptedNote` | no | One sentence for the Accepted panel: "Filed in the library as `bandsolve(A, b, x)`." |
+| `reference` | no | Exact answers for hand-written decks only: `{ 'three items': { s: '8.634' } }`. Not the Bureau routine (that is `job.reference`). |
+
+The contract (DESIGN §7.6) is complete: what is returned, the input family with dimension and
+magnitude bounds, the acceptance quantity and its tolerance. `check` implements exactly that in
+float64 on `info.loaded` (inputs as rounded and loaded), and is sound everywhere in the family:
+zero outputs, zero right-hand sides, exact cases, n = 1. Never promise what the check cannot enforce.
+
+### 2.2 Notes (`job.notes`, INTERFACES §2)
+
+Keys `syntax` and `tips` only. `steps` exist only on the guided jobs 0.0, 0.2 and 0.4.
+
+**Syntax box**, for every job that introduces syntax or a feature the player has not met:
+`html` is one or two sentences; `code` is plain text, 1–4 lines, never the job's answer, and
+must compile in the named routine (`routine`, default the first) with the job's parameters,
+features and library (tested). `manual` is one of `MANUAL_SECTION_IDS`: `intro numbers shadow
+sheet names arith arrays control builtins calls vector acc timing faults console scoring`. New
+ids are `'<jobId>:<name>'`. From 6.1 RELAX:
+
+```js
+{ id: 'relax:apply', manual: 'calls',
+  html: `<code>apply(x, y)</code> is a Bureau routine that you cannot read. It sets the field y to
+A&middot;x and costs ${n0(APPLY_COST)} cycles (${APPLY_PER_CELL} per cell). You call it like one of
+your own routines.`,
+  code: `apply(f, r)       # now r holds A times f\ns = dot(r, r)` },
+```
+
+**Tips**: one-off analyst messages shown when a condition matches. Events, their fields and the
+fault kinds are in INTERFACES §2.2; `source` is a regex string matched against the player's
+code, every other field is compared with `===`. Ids are unique in the job and stable (saved).
+
+```js
+tips: [
+  { id: 'over-limit', on: 'fault', kind: 'cycle-cap', html: `This deck allows 25&middot;n cycles. …` },
+  { id: 'band-routine', on: 'checked', accepted: false, source: 'bandsolve', html: `…` },
+],
+```
+
+### 2.3 Memos (`hints`)
+
+Two or three, progressively stronger (STYLE §2.1 rule 9): memo 1 says what the failing deck
+shows and where to look; memo 2 says why; the last states the method in words, precise enough
+to code from, with no code. The method's textbook name appears in no title, card, syntax box,
+tip or memo before the last; list your chapter's names in your test (§6.2). Memos do not
+overclaim: say what the method prevents on these decks, not that it is safe in general. Every
+number in a memo ("about 14 cycles per row") must be what the engine produces (§5 checks).
+
+### 2.4 Decks
+
+`tests(rng)` returns hand-designed decks, then seeded random ones (API.md §2.3).
+
+- **Order carries the lesson.** The obvious program passes the first decks, then fails on one
+  whose failure shows what is wrong when stepped, in the drift view, or as a fault. A 3×3 the
+  player can follow by hand beats a random 40×40. Random decks stop special-casing.
+- **Names** (ONBOARDING §6.5): lowercase words saying what is in the deck, ≤ 24 characters,
+  unique in the job, not starting with a digit or a control word (`run return step for if while
+  fast reset verify`), none of the retired words `figure table sheet nought`. Random decks are
+  `random, n = 12`. In text, write deck names as `<em>deck name</em>` and use `<em>` for nothing
+  else: the tests treat every `<em>` as a deck name.
+- Every number on a deck loads exactly at the job's precision: build them with `round(x, P)`.
+- Include a deck whose outputs arrive holding old numbers (`inputs: { …, x: [9, 9, 9] }`), or a
+  routine that only works on blank output passes here and breaks a later caller.
+- For each tempting half-repair (a fixed threshold, a guard for one special case, scaling by the
+  wrong thing) add the deck that catches it and keep the half-repair in `solutions` as a failure.
+
+### 2.5 Check messages
+
+Return `verdict(quantity, tolerance, label, message?, { percent })` from `util.js`. The UI writes
+"‹label› is ‹quantity›; allowed ‹tolerance›. ‹message›", so `label` is a noun phrase in the
+words of `acceptPlain`, never a formula: `'in the worst equation, the difference between the two
+sides, in % of that equation\'s size,'`. `percent: true` when the card states the limit in %.
+Keep `explain` at its default: from 0.4 on every message must carry the ERROR clause. Structural
+failures are `{ ok: false, label, message }` in the card's words ("x is not a permutation of 1 to
+n"). No e-notation; format numbers with `fmtMeasure`. `sizedError` handles an all-zero scale.
+
+### 2.6 STYLE.md in ten lines
+
+1. Instruction first, flavour after; deleting every flavour sentence loses no requirement.
+2. Define each term on first use ("the pivot (the number you divide by, A[k,k])") or do not use it.
+3. One word per thing: number/entry, matrix, vector, zero, significant digits, row exchange.
+4. Concrete numbers, not abstractions: "n ≤ 40", "at most 25 cycles per unknown", a 2×2 example.
+5. Name a deck and say what is in it: "the deck *tiny corner* (a 2×2 whose top-left entry is 0.0001)".
+6. Say exactly what goes wrong and where: "stops with *division by zero* on line 4".
+7. No "not X but Y", lists of three, aphorisms, personified machines, closing quips, em-dashes.
+8. Plain verbs ("is", "has", "uses"); none of the LLM vocabulary in STYLE §1.2.
+9. Bold only at a definition; sentence case except job titles and console controls.
+10. No reference by allusion ("as before"): name the job and say what carries over.
+
+## 3. Solutions, par, the Bureau and the library
+
+### 3.1 `solutions` (never shown)
+
+```js
+solutions: {
+  intended: { sources: { bandsolve: SRC.bandsolve }, expect: 'pass' },
+  naive: { sources: { bandsolve: 'gsolve(A, b, x)\n' }, expect: 'fail', failsOn: 'random, n = 40' },
+  'skips the zeros below': { sources: { bandsolve: SKIP_ZEROS }, expect: 'fail', failsOn: 'random, n = 40' },
+  'one loop back up': { sources: { bandsolve: ONE_LOOP }, expect: 'pass' },
+},
+```
+
+- `intended` passes with ERROR ≤ 0.5 and uses at most 70 % of every cap: each deck's `cycleCap`
+  (else `limits.cyclesPerTest`), `limits.cycles`, `limits.size`.
+- `naive` is what a player writes first. Where the job has a twist it fails on the named deck by
+  a clear margin: a fault, or ERROR ≥ 3 on that deck.
+- Alternatives: plausible other methods with their expected outcome. A sound alternative that
+  passes is fine (DESIGN §7.7); force a lesson through the contract (what is returned, storage,
+  budget), never an accuracy claim. Calibrate a budget meant to force an idea against a control
+  solution that lacks the idea, and keep the control here.
+- Keep the intended solution under about 3 million cycles over all decks (the largest, 6.4
+  DOWNHILL, is 2.1 million), or the suite gets slow.
+
+### 3.2 `par`
+
+`par` is the intended solution's `{ cycles, size, error }`: cycles and size exactly, error within
+5·10⁻⁴. Write zeros, run the suite, copy the figures from the failure message. The UI calls these
+the target figures. Changing a deck or the intended source changes par.
+
+### 3.3 The Bureau's stand-in (`job.reference`)
+
+No job is locked. A player who opens your job without having solved the jobs it calls gets the
+Bureau's sealed stand-in for each routine; nothing is skipped. So every job must be playable with
+Bureau stand-ins in its library. For every job that exports a routine (`exports` defaults to all
+routine names; `exports: []` for none), `test/curriculum-bureau.test.js` checks:
+
+- `reference` has a source for every routine in `routines`;
+- each exported source starts with an honest `# Bureau …` line saying what makes it plain
+  (`# Bureau standard routine: divides by the pivot afresh in every term`); the player never
+  reads it, so it may name the method;
+- it is correct on the full contract: it passes its own job with the Bureau versions of what it
+  calls (`bureauLibrary`);
+- it costs at least 1.3× the intended TIME, made slower honestly (redundant divisions,
+  recomputing instead of reusing), not by padding;
+- every consumer still passes: each calling job's intended solution passes on `bureauLibrary`.
+  Size caps with that in mind. Lowering the 1.3 floor means editing the shared `FLOOR`
+  table: ask the owner.
+
+### 3.4 Library routines
+
+- The routine's name is its library name; `note` and `acceptedNote` give its call signature. A
+  later job lists it in `library` and calls it as a statement, `inner(x, y, s)`. It runs at the
+  caller's precision with its own job's features.
+- Routines never allocate: scratch is a parameter. Design parameter lists for later callers.
+- The family on the card covers every later caller, and the owning job has decks at the
+  extremes callers reach. Test it: `calls(jobId, routine)` in `test/helpers-ch04.js` returns the
+  arguments each deck of a caller hands the routine (see "RANK K hands rankone only plates
+  within its card" in `test/curriculum-ch07.test.js`).
+- Composition: a job with a non-empty `library` must pass when a routine it reaches is replaced
+  by another passing solution of its owner job. At least one routine it reaches needs such an
+  alternative (a passing non-intended solution whose `sources` include it), or the test fails
+  with "no alternative library routine exercised".
+
+## 4. New language features, controls, manual sections and engine changes
+
+Chapter agents do not edit `src/engine/`, `src/ui/`, `src/jobs/card.js`, `util.js` or
+`docs/rework/`. Most chapters need none of them: int arrays, array-valued indices, `div`/`mod`,
+the vector unit, `acc` and costed `natives` exist. If you need more, report it to the owner with
+a minimal reproduction; do not work round it with a private copy.
+
+**A new control (unlock id)**, by the owner or a designated UI agent, one change at a time: add
+`{ id, at: '<first job using it>', note: '<one sentence>' }` to `UNLOCKS` in `src/ui/unlocks.js`
+in campaign order (or `on:` with a new `UNLOCK_TRIGGERS` entry; `anchor` if the coach mark
+belongs elsewhere); put `data-ui="<id>"` on the control and `data-ui-gate="<id>"` on anything
+else it hides; extend `test/unlocks.test.js` and, if it should be asserted, the milestones in
+`scripts/ui-campaign-check.mjs`; record it in INTERFACES §3. Job data names an unlock id only as
+a step's `point`, and chapter agents write no steps.
+
+**A manual section.** `MANUAL_SECTION_IDS` (`src/ui/manual-sections.js`) is frozen and checked
+against `src/ui/manual.js` by `test/interfaces.test.js`. New material goes into an existing
+section (`builtins`, `arrays`, `timing`, …), written by the owner or a manual agent from your
+draft. A new id needs the owner and goes into both files, same order, `{ id, title, html, feature? }`.
+
+**Engine changes (the memory-hierarchy chapter).** The cache chapter changes the cost model
+(PLAN.md "Later"). Exactly one designated agent owns `src/engine/` for it, in its own worktree,
+and lands the engine change separately from its jobs:
+- the new cost model is opt-in per job (a job or chapter field); without it every cycle count is
+  unchanged, so all existing tests and every `par` stay identical;
+- engine tests in `test/vm.test.js` or a new test file; the field and its costs documented in
+  `src/engine/API.md` §2 and §6;
+- the store's panel sits behind the reserved unlock id `memory-hierarchy`; un-reserving it
+  changes `src/ui/unlocks.js` and `test/unlocks.test.js` (owner approves);
+- the manual's `timing` section gets a paragraph on the new costs.
+
+Every other agent leaves `src/engine/` alone, even for a one-line fix.
+
+## 5. Review pipeline (per chapter, in this order)
+
+1. **Draft** the chapter and its test file.
+2. **All tests green**: `npm test` (about 20 s).
+3. **Codex accuracy review.** In this project it found 6 to 13 real errors per chapter: wrong
+   cycle counts in memos, decks outside the card's family, checks that accept wrong answers,
+   memos describing a fault the program does not hit. Run the `codex` agent in the foreground
+   with the brief below, fix what is real, rerun the tests, and send the same agent the fixes
+   (SendMessage) until no material objection remains.
+4. **Gemini line edit**: the `gemini` agent, first line `mode: deslop, model: gemini-4-neon-high`,
+   then a `Notes:` line (readers are programmers who know what a matrix is; keep every number,
+   symbol, deck name, HTML tag and `${…}`; voice of a 1958 computation bureau), then the
+   extracted text. It is a light polish, not a check.
+5. **Accept or reject each edit** for technical accuracy and STYLE.md; apply accepted ones by hand.
+6. **Tests green again**, then §7.
+
+Extract a chapter's player-facing text (for steps 3 and 4):
+
+```sh
+node --input-type=module -e "
+import { jobs, chapter } from './src/jobs/ch08-krylov.js';
+import { cardText } from './src/jobs/card.js';
+console.log('# intro', chapter.intro);
+for (const j of jobs) { const n = j.notes || {}; console.log('\n## ' + j.id + ' ' + j.title + '\n' + cardText(j.brief));
+  j.hints.forEach((h, i) => console.log('memo ' + (i + 1) + ': ' + h));
+  for (const s of n.syntax || []) console.log('syntax ' + s.id + ': ' + s.html + '\n' + s.code);
+  for (const t of n.tips || []) console.log('tip ' + t.id + ': ' + t.html); }"
+```
+
+Run any program against a job:
+
+```sh
+node --input-type=module -e "
+import { runJob } from './src/engine/index.js';
+import { jobById } from './src/jobs/index.js';
+import { referenceLibrary } from './src/jobs/library.js';
+const r = runJob(jobById['band'], { bandsolve: 'gsolve(A, b, x)\n' }, { library: referenceLibrary });
+console.log(r.passed, r.time, r.size, r.error);
+for (const d of r.decks) console.log(d.name, d.ok, d.cycles, d.fault ? d.fault.kind : '', d.message);"
+```
+
+**Review brief** (paste into the `codex` agent; fill the placeholders):
+
+```
+write: no, effort: high, dir: <worktree path>
+
+Goal: find every factual error in Chapter <N> of MACHINE EPSILON, a browser game in which the
+player writes numerical linear algebra routines for a simulated decimal machine. The chapter is
+src/jobs/<file>.js; its tests are test/curriculum-ch<NN>.test.js. Read docs/JOB-AUTHORING.md,
+src/engine/API.md (§2, §3, §6) and docs/rework/INTERFACES.md §1–2 first.
+
+Verify claims by running the engine, not by reading: use runJob/JobSession from
+src/engine/index.js with referenceLibrary or bureauLibrary from src/jobs/library.js (example
+commands in docs/JOB-AUTHORING.md §5). Put scratch scripts outside the repo. Do not edit
+repository files.
+
+For every job, check:
+1. Every number, cycle count, deck description, fault and line number stated in the card,
+   memos, syntax boxes, tips and chapter intro: is it what the engine produces?
+2. Contract: does check() implement exactly the card's `accept`, on info.loaded, soundly over
+   the whole input family the card states (zero outputs, zero right-hand sides, n = 1, exact
+   cases)? Do all decks lie inside that family? Can you write a wrong program that passes, or
+   a correct program inside the contract that fails?
+3. Lesson: does the naive solution fail on its failsOn deck for the reason the memos give? Is
+   there a tempting half-repair that passes and should not?
+4. Library: does each routine's card family cover what later jobs hand it? Does each Bureau
+   stand-in (job.reference) meet the full contract, and do its callers pass with it?
+5. Text: is any requirement only in the client's story (body)? Is the method named before the
+   last memo? Does a memo overclaim, or depend on a guess from the memo before it?
+
+Answer: a numbered list of findings, most serious first. For each: job id, the exact text or
+code at fault, the command you ran and its output, and a proposed fix. Then list the claims you
+checked and found correct. Say "no findings" for a category rather than inventing one.
+```
+
+## 6. Parallel work
+
+### 6.1 Set-up
+
+- One agent per chapter, each in its own worktree and branch from `rework-onboarding`:
+  `git worktree add .claude/worktrees/ch08 -b ch08-krylov rework-onboarding` (or the Agent
+  tool's `isolation: "worktree"`), then link the packages:
+  `ln -s /home/crw/Programming/MachineEpsilon/node_modules .claude/worktrees/ch08/node_modules`.
+- Run your own subagents (Codex, Gemini, others) in the **foreground**. A background grandchild
+  reports to the top-level session, not to you, and you never see its result.
+- Commit only your own files; end messages with
+  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Do not merge into
+  `rework-onboarding` unless the owner says so.
+
+### 6.2 Who owns what
+
+| Files | Owner |
+|---|---|
+| `src/jobs/chNN-*.js`, `test/curriculum-chNN.test.js`, any `test/helpers-chNN.js` | the chapter agent |
+| `src/jobs/index.js`: your import line and your entry in each array | the chapter agent (three additions) |
+| `test/curriculum.test.js`: your line in `FAMILY` | the chapter agent (one line) |
+| `src/engine/` with `API.md` and engine tests | owner, or the one memory-hierarchy agent (§4) |
+| `src/ui/`, `scripts/`, `index.html`, `styles/` | owner or a designated UI agent |
+| `src/jobs/card.js`, `util.js`, `library.js`; `docs/`; `DESIGN.md` | owner |
+| earlier chapters' files; `test/curriculum-bureau.test.js`, `test/curriculum-text.test.js`, `test/helpers*.js` | owner |
+
+**Merge conflicts.** `index.js` keeps `chapters` and `jobs` on one line each, so any two chapter
+branches conflict there. Make exactly the three additions, in numeric order, and change nothing
+else (no reformatting). Same for `FAMILY`: one new line after its last entry line, as
+`id: [largest dimension, smallest nonzero size, largest size]`, e.g. `basis: [40, 1e-3, 1e3],`.
+Whoever merges keeps every chapter's lines, in numeric order.
+
+Your chapter test file starts from this, then adds one test per job that every deck lies in the
+family its card states (symmetry, definiteness, sparsity pattern, κ bounds), and the `calls()`
+checks of §3.4:
+
+```js
+import { test } from 'node:test';
+import { checkPlayerText } from './helpers-ch04.js';   // deck names, acceptPlain, notes keys,
+import { jobs as CH8 } from '../src/jobs/ch08-krylov.js';   // syntax compiles, tips, method names
+const METHOD_NAMES = [/krylov/i, /arnoldi/i, /lanczos/i, /gmres/i, /minres/i];
+test('chapter 8: player text', () => checkPlayerText(CH8, METHOD_NAMES));
+```
+
+The shared suites enforce §1–3 campaign-wide: `test/curriculum.test.js` (index, decks, families,
+solutions, par and margins, composition), `test/curriculum-bureau.test.js` (§3.3) and
+`test/curriculum-text.test.js` (syntax, deck names in text, `ret` verbs, check messages). When
+one fails, read the assertion there before changing anything. `checkPlayerText` is stricter
+than `curriculum-text.test.js`: it allows `<em>` only around deck names.
+
+## 7. Definition of done
+
+- [ ] `npm test` passes in your worktree, rebased on the current `rework-onboarding`.
+- [ ] `npm run ui-check` passes (about 2.5 minutes). It includes `scripts/ui-campaign-check.mjs`,
+      which plays the whole campaign in headless Chromium with every intended solution, yours included.
+- [ ] Screenshots of one of your jobs, accepted, at 1366×768 and 900×420, looked at by you
+      (card readable, task line visible, memory drawn, nothing overlapping):
+
+  ```sh
+  node --input-type=module -e "
+  import { start } from './scripts/ui-lib.mjs';
+  const t = await start({ outDir: '<scratch dir>' });
+  await t.open('#board'); await t.job('<job id>'); await t.solve();
+  await t.page.click('[data-ui=run]'); await t.idle();
+  await t.shot('<job id>-1366x768', { width: 1366, height: 768 });
+  await t.shot('<job id>-900x420', { width: 900, height: 420 });
+  await t.done();"
+  ```
+
+- [ ] Codex review (§5) run, findings fixed or answered, re-check clean.
+- [ ] Gemini line edit reviewed and applied where accepted; tests green afterwards.
+- [ ] Every job reread as a player who has never heard of the method: is the next idea
+      reachable from what the screen shows?
+- [ ] Only your own files changed (§6.2). Your report to the owner lists any engine, UI or
+      manual change you need, with a minimal reproduction.
