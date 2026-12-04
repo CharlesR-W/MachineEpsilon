@@ -12,11 +12,10 @@ export const chapter = {
 for each spot, and pays for every number sent. An m &times; n picture costs m&middot;n numbers.</p>
 <p>A <b>layer</b> is a matrix of the form &sigma;&middot;u&middot;v<sup>T</sup>, whose entries are
 A[i,j] = &sigma;&middot;u[i]&middot;v[j] for a number &sigma;, a vector u of m entries and a vector v
-of n entries. It costs only m + n + 1 numbers to send. A matrix that is a single layer has
+of n entries. It costs only m + n + 1 numbers to send. A nonzero matrix that is a single layer has
 <b>rank</b> one; a sum of k layers has rank at most k. The jobs in this chapter find the layer
 closest to a picture, and then the closest sum of k layers.</p>
-<p>The machine is still the Mark IV: 7 significant digits, the vector unit and the accumulator,
-with the whole library.</p>`,
+<p>The machine is still the Mark IV: 7 significant digits, the vector unit and the accumulator.</p>`,
 };
 
 // ----------------------------------------------------------------------------- helpers
@@ -204,8 +203,9 @@ when your routine starts.`,
 &radic;(|A &minus; &sigma;&middot;u&middot;v<sup>T</sup>|<sup>2</sup> &minus; best<sup>2</sup>) &le;
 ${ONE_TOL} &times; |A|, where best is the smallest |A &minus; layer| over all layers, worked out by
 the Bureau to 16 digits for the A loaded, and |M| is the square root of the sum of the squares of the entries of M.`,
-    acceptPlain: `<code>u</code> and <code>v</code> must have length 1 to within ${ONE_TOL}, and your
-layer must be as close to A as the best possible layer, to within 0.01 % of |A|.`,
+    acceptPlain: `<code>u</code> and <code>v</code> must have length 1 to within ${ONE_TOL}, and the square of your layer's
+distance from A, |A &minus; &sigma;&middot;u&middot;v<sup>T</sup>|<sup>2</sup>, may exceed the square of
+the best layer's distance by at most (${ONE_TOL} &times; |A|)<sup>2</sup>.`,
     note: `Filed in the library as <code>rankone(A, u, v, sigma)</code>.`,
     from: 'Press Telegraph Company, wirephoto room',
     body: `<p>We send pictures by wire as matrices of shades. An m &times; n picture costs m&middot;n
@@ -340,9 +340,12 @@ starts.`,
 and for every j &le; k, &radic;(|A &minus; first j layers|<sup>2</sup> &minus;
 best<sub>j</sub><sup>2</sup>) &le; ${K_TOL} &times; |A|, where best<sub>j</sub> is the smallest
 |A &minus; L| over all sums L of j layers, for the A loaded, and |M| is the square root of the sum of the squares of the entries of M.`,
-    acceptPlain: `The columns of U must have length 1 and be at right angles to each other, to
-within ${K_ORTH}, and the same for V. After every layer, the picture so far must be as close to A
-as the best picture with that many layers, to within 0.01 % of |A|.`,
+    acceptPlain: `The columns of U must have length 1 and be at right angles to each other.
+This is measured as one combined error: take every squared column length minus 1 and every dot
+product of two different columns, and the square root of the sum of their squares must be at most
+${K_ORTH}. The same holds for V. After every layer j, the square of the distance from A to the first
+j layers may exceed the square of the best j-layer distance by at most (${K_TOL} &times;
+|A|)<sup>2</sup>.`,
     note: `Library: <code>rankone</code>. Filed as <code>rankk(A, U, S, V)</code>.`,
     from: 'Press Telegraph Company, wirephoto room',
     body: `<p>One layer is too coarse for most pictures. We now send a picture as k layers, one after
@@ -361,11 +364,11 @@ is the second-best layer of A. You may overwrite A.</p>`,
     `<p>If you subtract each layer and call <code>rankone</code> again, the right-angle test still
 fails on several decks, most clearly on <em>strong and faint layers</em> (a 12 &times; 10 matrix
 whose first layer is about 80 times stronger than its fourth). Type <code>dot(U[:,1], U[:,4])</code>
-on the immediate line: it comes out about
-0.00001, ten times larger than for the other pairs and above the card's limit of ${K_ORTH} for the whole
-of |U<sup>T</sup>U &minus; I|. Subtracting a layer in 7 digits leaves rounding errors of
-about a ten-millionth of that layer's strength in every entry, partly along the layers already
-removed. A faint later layer picks these errors up in its u and v, so they are no longer at right angles
+on the immediate line. With a routine like this its size is near 0.00001 (the exact value
+depends on your routine), several times larger than for any other pair, and above the card's limit
+of ${K_ORTH} for the whole of |U<sup>T</sup>U &minus; I|. Subtracting a layer in 7 digits leaves
+rounding errors of up to about a ten-millionth of that layer's strength, and some of them lie along
+the layers already removed. A faint later layer picks these errors up in its u and v, so they are no longer at right angles
 to the earlier ones.</p>`,
     `<p>After <code>rankone</code> returns a new u and v (column j of U and V), remove from each
 its part along every earlier column, one at a time: U[:,j] &larr; U[:,j] &minus;

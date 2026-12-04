@@ -262,10 +262,12 @@ equation is from holding) and add it to u, round after round. That stops with an
 every deck. Step through the deck <em>one hot cell</em> (one cell near the middle heated, no
 others) and watch the picture of <code>u</code>: around the hot cell the numbers alternate in sign
 like a chessboard, and the pattern grows about 7 times larger each round.</p>`,
-    `<p>Each cell's equation has 4&middot;u(cell) on its left side. If you change u(cell) by
-r(cell), the left side changes by 4&middot;r(cell), four times the change that would make the
-equation hold. Every correction overshoots, so the error changes sign from round to round and
-grows instead of shrinking.</p>`,
+    `<p>Each cell's equation has 4&middot;u(cell) on its left side. Holding the neighbours
+fixed, changing u(cell) by r(cell) changes the left side by 4&middot;r(cell), four times the change
+that would make the equation hold. The neighbours change in the same round too. Where the error
+alternates in sign from cell to cell, as in the chessboard pattern, their changes push the same
+way, so the overshoot is larger still. The error changes sign from round to round and grows instead
+of shrinking.</p>`,
     `<p>Add a quarter of the residual instead: u &larr; u + r/4. This is the same as solving each
 cell's equation for its own temperature, using the neighbours' values from the last round:
 u(cell) &larr; (f(cell) + sum of the neighbours) / 4 (Jacobi's method). Correcting u over and over
@@ -470,8 +472,8 @@ ${n0(OVER_CAP)} cycles on each plate.</p>`,
 <em>hot top row, two halves</em> (the top row heated, on a plate whose right half conducts 3 times
 better than its left half) and watch one cell in the middle of the picture of <code>u</code> from
 sweep to sweep. Its value moves the same way every sweep and never turns back.</p>`,
-    `<p>Each correction is worked out from neighbours that are themselves still short of their final
-values, so it falls short too. Sweep after sweep, each cell's correction points the same way as the
+    `<p>On that deck, each correction is worked out from neighbours that are themselves still short
+of their final values, so it falls short too. Sweep after sweep, each cell's correction points the same way as the
 last one. Because every correction falls short in the same direction, a longer correction reaches
 the answer in fewer sweeps.</p>`,
     `<p>Work out the same correction as in IN PLACE (t/a[1], the change that would make cell k's
@@ -682,7 +684,8 @@ w = A&middot;r and q = A&middot;p. Solve for a and b. The step a&middot;r + b&mi
 next p; then u &larr; u + p and r &larr; r &minus; a&middot;w &minus; b&middot;q. On the first step
 there is no p yet (set p = 0 at the start), so take the DOWNHILL step alone. Do the same whenever
 (r&middot;Ar)(p&middot;Ap) &minus; (p&middot;Ar)&sup2; is tiny compared with
-(r&middot;Ar)(p&middot;Ap), because then the two equations do not fix a and b.</p>`,
+(r&middot;Ar)(p&middot;Ap), because then the
+equations may not determine a and b reliably at 7 digits.</p>`,
   ],
   notes: {
     tips: [
@@ -880,9 +883,10 @@ f&middot;(f/d).</p>`,
 allows at most 131 calls, fewer once your own arithmetic is counted.`),
       { id: 'large-units', on: 'run', deck: 'one cell in large units', passed: false,
         html: `On this deck the only heated cell, (6, 6), is recorded in units a million times larger
-than the others: d there is 4,000,000, and about 0.000004 elsewhere. A stopping test that compares
-r&middot;z, or r&middot;r, with f&middot;f mixes the two units and stops too early. Compare
-r&middot;z with f&middot;(f/d).` },
+than the others: d there is 4,000,000, and about 0.000004 elsewhere. Comparing r&middot;z with f&middot;f measures
+the residual in common units but the load in the deck's own units. Comparing r&middot;r with
+f&middot;f uses the deck's own units for both, where cell (6, 6) dominates. Both tests stop too
+early on this deck. Compare r&middot;z with f&middot;(f/d), the card's own measure.` },
     ],
   },
   precision: P, features: ['vector', 'acc'], library: ['conjugate'], dims: ['n', 'm'],
