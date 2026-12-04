@@ -78,3 +78,9 @@ accept of 0.1 under 5 minutes, of 0.4 under 20). Fix, then report to the owner.
 fetches cost cycles by rotational position; teaches loop order, blocking (blocked matrix
 multiply, blocked LU), working sets. Engine cost-model change plus a memory-hierarchy panel.
 The unlock table reserves an entry for it. Built after this round merges.
+
+**Owner's later wishlist (2026-12-04, not this round):**
+- Krylov methods: Arnoldi, Lanczos, GMRES (CG already exists as 6.6; frame it as the first Krylov method).
+- More QR / Householder depth (4.2–4.8 already cover Gram–Schmidt, MGS, Householder QR, Givens; candidates: QR with column pivoting, rank-revealing QR, Householder tridiagonalisation feeding 5.x).
+- Sparse matrix methods: real sparse storage (CSR/CSC as int index arrays), sparse matvec, fill-in and reordering (Cuthill–McKee / minimum degree), sparse Cholesky, incomplete-LU/IC preconditioners (ch2 BAND/ARROW only touch structure).
+- Cache / memory hierarchy chapter (above).
