@@ -81,7 +81,7 @@ test('parse errors carry line, column and a readable message', () => {
   e = parseErr('if x = 1\n  y = 2');
   assert.match(e.message, /'=='/);
   e = parseErr('if x > 1:\n  y = 2');
-  assert.match(e.message, /no ':' is needed/);
+  assert.match(e.message, /remove the ':'/);
   e = parseErr('y = x ^ 2');
   assert.match(e.message, /no power operator/); assert.equal(e.col, 7);
   e = parseErr('elif x > 0\n  y = 1');
@@ -119,7 +119,7 @@ test('static checks: names, routines, argument counts', () => {
   const callables = new Map([['solve', { params: [P('A', 'matrix', 'in'), P('b', 'vector', 'in'), P('x', 'vector', 'out')] }],
     ['norm', { params: [P('v', 'vector', 'in'), P('s', 'scalar', 'out')] }]]);
   const params = [P('A', 'matrix'), P('b', 'vector'), P('x', 'vector'), P('k', 'scalar', 'in', [], 'int')];
-  assert.deepEqual(errs('y = z + 1', { params }), ['1:unknown name \'z\'']);
+  assert.match(errs('y = z + 1', { params })[0], /^1:unknown name 'z': it is not a parameter/);
   assert.match(errs('frobnicate(A)', { params })[0], /unknown routine 'frobnicate'/);
   assert.match(errs('solve(A, b)', { params, callables })[0], /solve takes 3 arguments \(A, b, x\), not 2/);
   assert.deepEqual(errs('solve(A, b, x)\nnorm(x, s)\ny = s', { params, callables }), []);
@@ -127,7 +127,7 @@ test('static checks: names, routines, argument counts', () => {
   assert.match(errs('norm(A, s)', { params, callables })[0], /must be a vector/);
   assert.match(errs('y = solve(A, b, x)', { params, callables })[0], /is a routine; call it on its own line/);
   assert.match(errs('y = b(1)', { params, callables })[0], /square brackets/);
-  assert.match(errs('n = 3', { params })[0], /dimension and cannot be changed/);
+  assert.match(errs('n = 3', { params })[0], /array size and cannot be changed/);
   assert.match(errs('sqrt = 3', { params })[0], /built-in function/);
   assert.match(errs('break', { params })[0], /only allowed inside a loop/);
   assert.deepEqual(errs('while k > 0\n  if k == 2\n    break\n  k = k - 1', { params }), []);
@@ -139,7 +139,7 @@ test('static checks: names, routines, argument counts', () => {
   assert.match(errs('y = A', { params })[0], /is a matrix/);
   assert.match(errs('y = sqrt(1, 2)', { params })[0], /takes 1 argument/);
   assert.match(errs('y = foo(1)', { params })[0], /unknown function/);
-  assert.match(errs('for n = 1 to 3\n  y = 1', { params })[0], /dimension and cannot be a loop variable/);
+  assert.match(errs('for n = 1 to 3\n  y = 1', { params })[0], /array size and cannot be a loop variable/);
 });
 
 test('static checks: vectors, slices, matrices', () => {
@@ -162,10 +162,60 @@ test('feature gating and disabled built-ins', () => {
   assert.match(errs('x[1:2] = b[1:2]', nov)[0], /needs the vector unit/);
   assert.match(errs('y = dot(x, b)', nov)[0], /needs the vector unit/);
   assert.match(errs('x = b', nov)[0], /needs the vector unit/);
-  assert.match(errs('y = b', nov)[0], /is an array; use an element/);
+  assert.match(errs('y = b', nov)[0], /is an array; use one entry at a time, like b\[i\]/);
   assert.match(errs('acc = 1', nov)[0], /accumulator 'acc' is not available/);
   assert.match(errs('y = acc', nov)[0], /accumulator 'acc' is not available/);
   assert.match(errs('y = sqrt(2.0)', { params, disabled: ['sqrt'] })[0], /'sqrt' is disabled in this job/);
   assert.deepEqual(errs('acc = 1\nacc += b[1] * x[1]\ny = acc', { params }), []);
   assert.match(errs('swap acc, y\ny = 1', { params })[0], /cannot be swapped/);
+});
+
+test('compile errors that teach: the fix, with the line\'s own names', () => {
+  const outS = [P('v', 'vector', 'in'), P('s', 'scalar', 'out')];
+  assert.match(errs('s = v[1]\nreturn s', { params: outS })[0], /^2:return takes no value: s is an out parameter.*Remove 's' after return/);
+  assert.match(errs('t = v[1]\nreturn t * 2', { params: outS })[0], /Write s = t \* 2 instead, then .return. alone/);
+  assert.match(errs('return v[1]', { params: [...outS, P('r', 'scalar', 'out')] })[0], /Assign the result to an out parameter/);
+  assert.equal(parse('if n > 0\n  return').length, 1);           // a bare return still compiles
+  assert.deepEqual(errs('if v[1] > 0\n  return\ns = 1', { params: outS }), []);
+  let e;
+  e = parseErr('for i in range(n):\n  s = s + v[i]');
+  assert.match(e.message, /write 'for i = 1 to n'/);
+  e = parseErr('for k in range(n - 1)\n  s = 1');
+  assert.match(e.message, /write 'for k = 1 to n - 1'/);
+  e = parseErr('for k in range(1, n)\n  s = 1');
+  assert.match(e.message, /write 'for k = a to b'/);
+  e = parseErr('y = x ** 2');
+  assert.match(e.message, /no power operator '\*\*'/); assert.equal(e.col, 7);
+  e = parseErr('if a > 0 && b > 0\n  y = 1');
+  assert.match(e.message, /write 'and'/);
+  e = parseErr('let s = 0');
+  assert.match(e.message, /need no declaration.*s = 0/);
+  e = parseErr('i++');
+  assert.match(e.message, /write i \+= 1/);
+  e = parseErr('v[k + 1]++');
+  assert.match(e.message, /write v\[k \+ 1\] \+= 1/);
+  assert.equal(parse('done', { allowExpr: true })[0].type, 'expr');  // block-end words are names on the immediate line
+  e = parseErr('break = 0');
+  assert.doesNotMatch(e.message, /one assignment per line/);
+  e = parseErr('if x > 0 then\n  y = 1');
+  assert.match(e.message, /remove 'then'/);
+  e = parseErr('for i = 1 to n step 2\n  y = 1');
+  assert.match(e.message, /while loop/);
+  e = parseErr('x = y = 0');
+  assert.match(e.message, /one assignment per line/);
+});
+
+test('static checks suggest names and list what exists', () => {
+  const params = [P('A', 'matrix'), P('v', 'vector', 'in'), P('total', 'scalar', 'out')];
+  const callables = new Map([['backsolve', { params: [P('U', 'matrix', 'in'), P('b', 'vector', 'in'), P('x', 'vector', 'out')] }]]);
+  assert.match(errs('totl = v[1]\ntotal = totl + tota', { params })[0], /unknown name 'tota'.*did you mean 'total'/);
+  assert.match(errs('y = a[1, 1]', { params })[0], /did you mean 'A'/);
+  assert.match(errs('y = len(v)', { params })[0], /there is no len\(\); the length of v is n/);
+  assert.match(errs('y = pow(v[1], 2)', { params })[0], /multiply instead/);
+  assert.match(errs('y = sqr(v[1])', { params })[0], /did you mean 'sqrt'/);
+  assert.match(errs('backsolv(A, v, v)', { params, callables })[0], /unknown routine 'backsolv'; did you mean 'backsolve'\?. This job may call backsolve/);
+  assert.match(errs('print(total)', { params })[0], /there is no print/);
+  assert.match(errs('y = sqr(v[1])', { params, disabled: ['sqrt'] })[0], /^1:unknown function 'sqr'; the functions are abs,/);
+  assert.match(errs('total = backsolve + 1', { params, callables })[0], /'backsolve' is a routine; call it on its own line/);
+  assert.match(errs('y = totl[1]\ntotal = 1', { params })[0], /unknown array 'totl'; your routine can use only/);
 });

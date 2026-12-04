@@ -20,6 +20,8 @@ export const IMMEDIATE_STEP_CAP = 200_000;
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 function fault(kind, msg) { throw new MachineFault(kind, msg); }
+const CYCLE_CAP = (cap) => `over the cycle limit: this deck allows at most ${cap} cycles`;
+const STEP_CAP = (cap) => `stopped after ${cap} steps, the step limit for this deck. The program may be in an endless loop: check that every while condition can become false`;
 
 // ------------------------------------------------------------------ arrays
 
@@ -68,28 +70,37 @@ export class View {
 }
 
 function idxText(i) { return typeof i === 'number' ? String(i) : fp.toText(i); }
+const INDEX_REAL = (i) => `an index must be an integer, but this one is the real ${idxText(i)}. '/' always gives a real, so use div(a, b) for a whole-number quotient`;
+const entries = (n) => `${n} entr${n === 1 ? 'y' : 'ies'}`;
 
 function addr1(V, i) {
-  if (typeof i !== 'number') fault('type', `index must be an integer, got ${idxText(i)}`);
-  if (i < 1 || i > V.n0) fault('index', `index out of range: ${V.label}[${i}], but ${V.label} has ${V.n0} element${V.n0 === 1 ? '' : 's'}`);
+  if (typeof i !== 'number') fault('type', INDEX_REAL(i));
+  if (V.n0 === 0) fault('index', `${V.label}[${i}] is out of range: ${V.label} is empty (it has no entries)`);
+  if (i < 1) fault('index', `${V.label}[${i}] is out of range: arrays count from 1, so the first entry is ${V.label}[1]`);
+  if (i > V.n0) fault('index', `${V.label}[${i}] is out of range: ${V.label} has ${entries(V.n0)}${V.n0 > 0 ? `, ${V.label}[1] to ${V.label}[${V.n0}]` : ''}`);
   const k = V.off + (i - 1) * V.s0;
   if (V.buf.exists !== null && V.buf.exists[k] === 0) fault('index', `${V.label}[${i}] does not exist (it is ${V.buf.label(k)}, outside the stored ${V.buf.mask} triangle)`);
   return k;
 }
 function addr2(V, i, j) {
-  if (typeof i !== 'number' || typeof j !== 'number') fault('type', `index must be an integer, got ${idxText(typeof i !== 'number' ? i : j)}`);
-  if (i < 1 || i > V.n0 || j < 1 || j > V.n1) fault('index', `index out of range: ${V.label}[${i}, ${j}], but ${V.label} is ${V.n0}×${V.n1}`);
+  if (typeof i !== 'number' || typeof j !== 'number') fault('type', INDEX_REAL(typeof i !== 'number' ? i : j));
+  if (V.n0 === 0 || V.n1 === 0) fault('index', `${V.label}[${i}, ${j}] is out of range: ${V.label} is empty (it has no entries)`);
+  if (i < 1 || j < 1) fault('index', `${V.label}[${i}, ${j}] is out of range: rows and columns count from 1, so the first entry is ${V.label}[1, 1]`);
+  if (i > V.n0 || j > V.n1) fault('index', `${V.label}[${i}, ${j}] is out of range: ${V.label} has ${V.n0} row${V.n0 === 1 ? '' : 's'} and ${V.n1} column${V.n1 === 1 ? '' : 's'}`);
   const d = i - j;
-  if (d < V.dlo || d > V.dhi) fault('index', `${V.label}[${i}, ${j}] does not exist here (only the ${V.dlo > -Infinity ? 'lower' : 'upper'} triangle may be used)`);
+  if (d < V.dlo || d > V.dhi) {
+    const lower = V.dlo > -Infinity;
+    fault('index', `${V.label}[${i}, ${j}] does not exist here: it lies outside the ${lower ? 'lower' : 'upper'} triangular part of ${V.label}, the only part this routine may use`);
+  }
   const k = V.off + (i - 1) * V.s0 + (j - 1) * V.s1;
-  if (V.buf.exists !== null && V.buf.exists[k] === 0) fault('index', `${V.label}[${i}, ${j}] does not exist (only the ${V.buf.mask} triangle of ${V.buf.name} is stored)`);
+  if (V.buf.exists !== null && V.buf.exists[k] === 0) fault('index', `${V.label}[${i}, ${j}] does not exist: only the ${V.buf.mask} triangle of ${V.buf.name} is stored${V.label === V.buf.name ? `, the entries with row ${V.buf.mask === 'lower' ? '≥' : '≤'} column` : ''}`);
   return k;
 }
 
 function rangeOf(lo, hi, n, label, which) {
-  if (typeof lo !== 'number' || typeof hi !== 'number') fault('type', `slice bounds must be integers`);
+  if (typeof lo !== 'number' || typeof hi !== 'number') fault('type', `slice bounds must be integers, but ${idxText(typeof lo !== 'number' ? lo : hi)} is a real`);
   if (hi < lo) return null; // empty
-  if (lo < 1 || hi > n) fault('index', `slice ${lo}:${hi} is out of range for ${label}${which} (size ${n})`);
+  if (lo < 1 || hi > n) fault('index', `slice ${lo}:${hi} is out of range for ${which ? `the${which} of ${label}` : label}: indices run from 1 to ${n}`);
   return [lo, hi];
 }
 
@@ -227,7 +238,7 @@ export class VM {
   }
   rsqrt(a, P) {
     const x = typeof a === 'number' ? this.conv(a, P) : a;
-    if (x.m < 0) fault('sqrt-negative', `square root of a negative number: sqrt(${fp.toText(x)})`);
+    if (x.m < 0) fault('sqrt-negative', `square root of a negative number: sqrt(${fp.toText(x)}). If it should be positive, rounding may have pushed it below zero`);
     const r = fp.sqrt(x, P);
     this.cycles += COST.sqrt;
     if (this.tracing) this.tapeOp('sqrt', x, null, r, P);
@@ -299,20 +310,20 @@ export class VM {
     return b.isReal ? new Real(b.m[k], b.e[k], b.s[k]) : b.iv[k];
   }
   store(V, k, val) {
-    if (V.readonly) fault('read-only', `${V.label} is read-only here`);
+    if (V.readonly) fault('read-only', `${V.label} is read-only here: it is an 'in' array, so this routine cannot change it`);
     const b = V.buf;
     if (b.isReal) {
       const r = typeof val === 'number' ? this.conv(val, this.p) : val;
       b.m[k] = r.m; b.e[k] = r.e; b.s[k] = r.s;
     } else {
-      if (typeof val !== 'number') fault('type', `cannot store the real number ${fp.toText(val)} in the integer array ${V.label}`);
+      if (typeof val !== 'number') fault('type', `cannot store the real number ${fp.toText(val)} in the integer array ${V.label}; integer arrays hold whole numbers only`);
       b.iv[k] = val;
     }
     if (this.tracing) this.noteWrite(b, k);
   }
   readVec(V) {
     const n = V.n0, out = new Array(n);
-    if (V.isMatrix) fault('shape', `${V.label} is a matrix, not a vector`);
+    if (V.isMatrix) fault('shape', `${V.label} is a matrix; a vector was expected here`);
     for (let t = 0; t < n; t++) {
       const k = V.off + t * V.s0;
       if (V.buf.exists !== null && V.buf.exists[k] === 0) fault('index', `${V.label}[${t + 1}] does not exist (only the ${V.buf.mask} triangle of ${V.buf.name} is stored)`);
@@ -321,7 +332,7 @@ export class VM {
     return out;
   }
   writeVec(V, vals) {
-    if (V.readonly) fault('read-only', `${V.label} is read-only here`);
+    if (V.readonly) fault('read-only', `${V.label} is read-only here: it is an 'in' array, so this routine cannot change it`);
     for (let t = 0; t < V.n0; t++) {
       const k = V.off + t * V.s0;
       if (V.buf.exists !== null && V.buf.exists[k] === 0) fault('index', `${V.label}[${t + 1}] does not exist (only the ${V.buf.mask} triangle of ${V.buf.name} is stored)`);
@@ -341,7 +352,7 @@ export class VM {
     const native = routine ? null : this.program.natives[name];
     if (!routine && !native) fault('type', `unknown routine '${name}'`);
     const params = routine ? routine.params : native.params;
-    if (this.stack.length >= MAX_DEPTH) fault('call-depth', `call depth exceeded (more than ${MAX_DEPTH} nested calls)`);
+    if (this.stack.length >= MAX_DEPTH) fault('call-depth', `calls are nested too deep: more than ${MAX_DEPTH} routines are running at once`);
     for (const fr of this.stack) if (fr.routine === routine && routine) fault('call-depth', `recursion is not allowed: ${name} is already running`);
     // bind dimensions and check shapes
     const dims = new Map(), dimFrom = new Map();
@@ -420,7 +431,7 @@ export class VM {
     if (f.outs) {
       for (const o of f.outs) {
         let v = f.vars[o.slot];
-        if (v === undefined) fault('unassigned', `out parameter '${o.name}' of ${f.routine.name} was never given a value`);
+        if (v === undefined) fault('unassigned', `out parameter '${o.name}' of ${f.routine.name} was never given a value; assign ${o.name} before the routine ends`);
         if (o.type === 'int') { if (typeof v !== 'number') fault('type', `out parameter '${o.name}' of ${f.routine.name} must be an integer, got ${fp.toText(v)}`); }
         else if (typeof v === 'number') v = this.conv(v, this.p);
         o.ref.frame.vars[o.ref.slot] = v;
@@ -463,8 +474,8 @@ export class VM {
     native.run(io);
     this.cycles += cost;
     // caps apply here too, so natives called directly by a driver are bounded
-    if (this.cycles > this.cycleCap) fault('cycle-cap', `cycle limit exceeded (${this.cycleCap} cycles for this deck)`);
-    if (this.steps > this.stepCap) fault('step-cap', `machine stopped by operator (more than ${this.stepCap} steps)`);
+    if (this.cycles > this.cycleCap) fault('cycle-cap', CYCLE_CAP(this.cycleCap));
+    if (this.steps > this.stepCap) fault('step-cap', STEP_CAP(this.stepCap));
     return null;
   }
 
@@ -504,8 +515,8 @@ export class VM {
       try {
         f.pc = op.exec(f);
         if (op.step) {
-          if (this.cycles > this.cycleCap) fault('cycle-cap', `cycle limit exceeded (${this.cycleCap} cycles for this deck)`);
-          if (this.steps > this.stepCap) fault('step-cap', `machine stopped by operator (more than ${this.stepCap} steps)`);
+          if (this.cycles > this.cycleCap) fault('cycle-cap', CYCLE_CAP(this.cycleCap));
+          if (this.steps > this.stepCap) fault('step-cap', STEP_CAP(this.stepCap));
         }
       } catch (e) {
         if (e instanceof MachineFault) {
@@ -716,7 +727,7 @@ export class VM {
       if (op.step) this.steps++;
       try {
         f.pc = op.exec(f);
-        if (this.steps > this.stepCap) fault('step-cap', `machine stopped by operator (the immediate line ran more than ${this.immediateCap} steps; nothing was changed)`);
+        if (this.steps > this.stepCap) fault('step-cap', `stopped: the immediate line ran more than ${this.immediateCap} steps; nothing was changed`);
       } catch (e) {
         if (e instanceof MachineFault) {
           const fl = { kind: e.kind, message: e.message, routine: f.routine.name, line: op.line };
@@ -743,14 +754,14 @@ function cmpResult(op, c) {
 
 /** a mod b with the sign of b (floored), for div/mod; ints only, b = 0 faults */
 function intMod(name, a, b) {
-  if (typeof a !== 'number' || typeof b !== 'number') fault('type', `${name} takes integers, got ${fp.toText(typeof a !== 'number' ? a : b)}`);
+  if (typeof a !== 'number' || typeof b !== 'number') fault('type', `${name} takes integers, but ${fp.toText(typeof a !== 'number' ? a : b)} is a real`);
   if (b === 0) fault('divide-by-zero', `${name}(${a}, 0): division by zero`);
   let r = a % b;
   if (r !== 0 && (r < 0) !== (b < 0)) r += b;
   return r === 0 ? 0 : r;
 }
 function intOverflow(a, op, b) {
-  fault('integer-overflow', `integer overflow: ${a} ${op} ${b} is beyond ±10^9`);
+  fault('integer-overflow', `integer overflow: ${a} ${op} ${b} is beyond ±10⁹, the machine's integer limit. Use reals (write 1000.0, not 1000) for larger numbers`);
 }
 
 const SYM = { '+': '+', '-': '−', '*': '×', '/': '÷' };
@@ -921,7 +932,7 @@ class Compiler {
         const init = new Op(s.line, true);
         init.exec = (f) => {
           const lo = From(f), hi = To(f);
-          if (typeof lo !== 'number' || typeof hi !== 'number') fault('type', `loop bounds must be integers, got ${describeValue(typeof lo !== 'number' ? lo : hi).text}`);
+          if (typeof lo !== 'number' || typeof hi !== 'number') fault('type', `loop bounds must be integers, but ${describeValue(typeof lo !== 'number' ? lo : hi).text} is a real. '/' always gives a real, so use div(a, b) for a whole-number quotient`);
           if (down ? lo < hi : lo > hi) return init.alt;
           f.vars[cslot] = lo; f.vars[hslot] = hi; f.vars[vslot] = lo;
           if (vm.tracing) vm.noteVar(f, name);
@@ -993,12 +1004,12 @@ class Compiler {
       const P = this.p;
       op.exec = (f) => {
         const V = TV(f);
-        if (V.readonly) fault('read-only', `${V.label} is read-only here`);
+        if (V.readonly) fault('read-only', `${V.label} is read-only here: it is an 'in' array, so this routine cannot change it`);
         const n = V.n0;
         let vals;
         if (vecRhs) {
           vals = R(f);
-          if (vals.length !== n) fault('shape', `vector lengths differ: ${n} on the left, ${vals.length} on the right`);
+          if (vals.length !== n) fault('shape', `vector lengths differ: ${n} entries on the left, ${vals.length} on the right`);
         } else { const x = R(f); vals = new Array(n).fill(x); }
         if (bop) {
           const old = vm.readVec(V);
@@ -1118,7 +1129,7 @@ class Compiler {
       }
       const [p0, p1] = parts;
       const ev = (p, n, which) => {
-        if (p.t === 'at') { const i = p.e(f); if (typeof i !== 'number') fault('type', `index must be an integer, got ${idxText(i)}`); if (i < 1 || i > n) fault('index', `index ${i} is out of range for ${V.label}${which} (size ${n})`); return [i, i, true]; }
+        if (p.t === 'at') { const i = p.e(f); if (typeof i !== 'number') fault('type', INDEX_REAL(i)); if (i < 1 || i > n) fault('index', `index ${i} is out of range for the${which} of ${V.label}: they are numbered 1 to ${n}`); return [i, i, true]; }
         if (p.t === 'all') return n === 0 ? null : [1, n, false];
         const rg = rangeOf(p.lo(f), p.hi(f), n, V.label, which);
         return rg ? [rg[0], rg[1], false] : null;
@@ -1130,7 +1141,7 @@ class Compiler {
         if (!R || !C) return new View(V.buf, V.off, 0, 1, 1, 1, false, V.readonly, -Infinity, Infinity, `${label}[slice]`);
         // check the view-level triangle restriction over the whole slice
         const dmin = R[0] - C[1], dmax = R[1] - C[0];
-        if (dmin < V.dlo || dmax > V.dhi) fault('index', `${label}[${R[0]}${R[0] !== R[1] ? ':' + R[1] : ''}, ${C[0]}${C[0] !== C[1] ? ':' + C[1] : ''}] reaches outside the triangle that may be used here`);
+        if (dmin < V.dlo || dmax > V.dhi) fault('index', `${label}[${R[0]}${R[0] !== R[1] ? ':' + R[1] : ''}, ${C[0]}${C[0] !== C[1] ? ':' + C[1] : ''}] reaches outside the part of ${label} this routine may use (its ${V.dlo > -Infinity ? 'lower' : 'upper'} triangular part)`);
         const off = V.off + (R[0] - 1) * V.s0 + (C[0] - 1) * V.s1;
         if (isRowFixed) return new View(V.buf, off, C[1] - C[0] + 1, V.s1, 1, 1, false, V.readonly, -Infinity, Infinity, `${label}[${R[0]}, ${C[0]}:${C[1]}]`);
         return new View(V.buf, off, R[1] - R[0] + 1, V.s0, 1, 1, false, V.readonly, -Infinity, Infinity, `${label}[${R[0]}:${R[1]}, ${C[0]}]`);
@@ -1178,7 +1189,7 @@ class Compiler {
       case 'int': { const v = node.value; return () => v; }
       case 'real': {
         let r;
-        try { r = fp.fromString(node.text, P); } catch (e) { throw new LangError(`number ${node.text} is out of range`, node.line, node.col, this.r.name); }
+        try { r = fp.fromString(node.text, P); } catch (e) { throw new LangError(`number ${node.text} is out of range: a real's size must round to less than 10³⁰¹`, node.line, node.col, this.r.name); }
         return () => r;
       }
       case 'acc':
@@ -1290,4 +1301,4 @@ function dotProduct(vm, u, w, P) {
   return s;
 }
 
-function unassigned(name) { fault('unassigned', `'${name}' has no value yet`); }
+function unassigned(name) { fault('unassigned', `'${name}' has no value yet: assign it before reading it; for a total, put ${name} = 0 before the loop`); }
