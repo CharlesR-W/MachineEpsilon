@@ -7,6 +7,7 @@ import { jobById } from '../src/jobs/index.js';
 import { referenceLibrary, libraryWith } from '../src/jobs/library.js';
 import { jobs as CH5, helpers } from '../src/jobs/ch05-resonance.js';
 import { cardText } from '../src/jobs/card.js';
+import { checkPlayerText } from './helpers-ch04.js';
 
 const NAMES = [/power (method|iteration)/i, /rayleigh/i, /inverse iteration/i, /jacobi/i, /householder/i, /\bQR\b/,
   /wilkinson/i, /sturm/i, /bisection/i, /givens/i, /lanczos/i, /hessenberg/i, /tridiagonal/i];
@@ -156,4 +157,8 @@ test('Chapter 5: a MIRROR that only just meets its card still serves THREE DIAGO
     const r = runJob(jobById[id], jobById[id].solutions.intended.sources, { library: libraryWith({ mirror: rough }) });
     assert.equal(r.passed, true, `${id} with the rough MIRROR: error ${r.error}`);
   }
+});
+
+test('Chapter 5: deck names, card fields, notes and hint deck references follow the rework interfaces', () => {
+  checkPlayerText(CH5, NAMES);
 });
