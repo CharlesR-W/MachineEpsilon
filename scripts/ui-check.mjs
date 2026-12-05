@@ -71,17 +71,18 @@ await page.keyboard.type('1');
 eq(await editorText(), '1', 'a plain key types into the editor');
 eq(await S(() => window.__app.screen.deck), deckBefore, 'a plain key does not change the deck');
 
-// a compile error waits until the player stops typing
+// a compile error is shown only when the player asks to run
 await t.program('');
 await page.click('.CodeMirror');
 await page.keyboard.type('s = = 2', { delay: 20 });
 ok(await count('.status.bad') === 0, 'compile error: not shown while typing');
 await wait(900);
-st = await t.status();
-ok(st.kind === 'bad' && /[Ll]ine 1/.test(st.text), `compile error: shown after a pause, with its line (${st.text})`);
+ok(await count('.status.bad, .err-widget, .line-error') === 0, 'compile error: not shown after a pause either');
 await page.keyboard.press('F5');
 await wait(150);
-ok((await t.status()).kind === 'bad' && await count('.decklist li.fail') === 0, 'RUN with a compile error runs nothing');
+st = await t.status();
+ok(st.kind === 'bad' && /[Ll]ine 1/.test(st.text), `compile error: shown on RUN, with its line (${st.text})`);
+ok(await count('.decklist li.fail') === 0, 'RUN with a compile error runs nothing');
 await t.shot('03-compile-error-1366');
 
 // a wrong program: the deck fails, in words, and nothing is scored
