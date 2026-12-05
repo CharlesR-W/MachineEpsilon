@@ -285,4 +285,50 @@ test('PROBES BY PATTERN: the memos give the engine\'s figures', () => {
   assert.ok(view.ok && view.data.groups.length === 100 && view.data.caption === 'columns in 7 groups', JSON.stringify(view.data?.caption));
 });
 
+test('RANKING: every deck is inside the card (n ≤ 1,000, nz ≤ 5,000, no self or repeated citation, cited ≤ 200 times)', () => {
+  const job = byId.ranking;
+  const decks = decksOf(job);
+  for (const d of decks) {
+    const { rowstart, col } = d.inputs, n = d.dims.n, cited = new Array(n).fill(0);
+    assert.ok(n <= 1000 && d.dims.nz <= 5000 && col.length === d.dims.nz && rowstart.length === n + 1 && rowstart[0] === 0, `'${d.name}'`);
+    for (let i = 0; i < n; i++) {
+      const cs = col.slice(rowstart[i], rowstart[i + 1]);
+      assert.ok(new Set(cs).size === cs.length && !cs.includes(i) && cs.every((c) => Number.isInteger(c) && c >= 0 && c < n), `'${d.name}': paper ${i}`);
+      for (const c of cs) cited[c]++;
+    }
+    assert.ok(Math.max(...cited) <= 200, `'${d.name}': a paper cited ${Math.max(...cited)} times`);
+    // the true shares solve the task as the card states it: sum 1, s[j] − 0.85 × (share passed to j) the same for every j
+    const truth = ch9.rankingShares(rowstart, col), passed = new Array(n).fill(0);
+    for (let i = 0; i < n; i++) for (let k = rowstart[i]; k < rowstart[i + 1]; k++) passed[col[k]] += truth[i] / (rowstart[i + 1] - rowstart[i]);
+    const left = truth.map((x, j) => x - 0.85 * passed[j]);
+    assert.ok(Math.abs(truth.reduce((a, b) => a + b, 0) - 1) < 1e-12 && Math.max(...left) - Math.min(...left) < 1e-12, `'${d.name}'`);
+  }
+  assert.ok(decks.some((d) => d.inputs.s?.every((x) => x === 9) && d.inputs.t?.every((x) => x === 9)), 'a deck with old numbers in s and t');
+});
+
+test('RANKING: the memos give the engine\'s figures', () => {
+  const job = byId.ranking;
+  const decks = decksOf(job), k = decks.findIndex((d) => d.name === 'papers citing nothing'), d = decks[k];
+  const empty = [0, 1, 2, 3, 4, 5].filter((i) => d.inputs.rowstart[i + 1] === d.inputs.rowstart[i]);
+  assert.deepEqual(empty, [0, 4]);
+  // memo 1: the program that drops the lost share passes the first deck, sums to 0.2818 here, and the total falls every round
+  const naive = runJob(job, job.solutions.naive.sources, { library: referenceLibrary });
+  assert.ok(naive.decks[0].ok);
+  assert.match(naive.decks[k].message, /your shares sum to 0\.2818;/); assert.match(job.hints[0], /sum to 0\.2818, not 1/);
+  const totals = [];
+  for (let rounds = 1; rounds <= 12; rounds++) {
+    const src = job.solutions.naive.sources.shares.replace('range(200)', `range(${rounds})`);
+    const run = session(job, { shares: src }).startDeck(k, { tracing: false }); run.run();
+    totals.push(run.snapshot().s.reduce((a, b) => a + b, 0));
+  }
+  assert.deepEqual(totals.map((t) => t.toFixed(4)), ['0.7167', '0.4959', '0.3253', ...new Array(9).fill('0.2818')]);
+  assert.match(job.hints[0].replace(/\s+/g, ' '), /0\.7167, 0\.4959 and 0\.3253 after the first three rounds, then 0\.2818 from the fourth/);
+  // memo 3: the intended program stops after 10 to 57 rounds (it records the round in t[0] here)
+  const counting = job.solutions.intended.sources.shares.replace('    s[:] = t\n', '    s[:] = t\n    t[0] = it + 1\n');
+  const s = session(job, { shares: counting });
+  const rounds = s.decks.map((_, i) => { const run = s.startDeck(i, { tracing: false }); run.run(); return run.snapshot().t[0]; });
+  assert.equal(Math.min(...rounds), 10); assert.equal(Math.max(...rounds), 57);
+  assert.match(job.hints[2], /10 to 57 rounds/);
+});
+
 // ============================================================================ end of SECTION E tests

@@ -1165,8 +1165,13 @@ diagonal, so columns 0 and 3 both have entries in rows 1 and 2.` },
 
 // ---------------------------------------------------------------------------- 9.12 ★ RANKING
 
-const RANK_TOL_E = 1e-3;
-const RANK_SUM_TOL_E = 1e-3;
+// The design asked for 10⁻³ on each share and on the sum. At 6 digits that is out of reach in the card's
+// family: a sum of about 1,000 equal shares rounds the same way at every addition, and a ring of papers
+// that cite each other keeps the error. Engine runs (round 3): the intended program reaches 3.8·10⁻³ on
+// family members with at most 200 citations of one paper, 1.9·10⁻² with 996. Hence 10⁻² and the cap.
+const RANK_TOL_E = 1e-2;
+const RANK_SUM_TOL_E = 1e-2;
+const RANK_MAX_CITED_E = 200;
 const RANK_LABEL_E = 'for the worst paper, the difference from its true share, as a fraction of that share,';
 
 /**
@@ -1227,9 +1232,9 @@ for it in range(200):
                 t[col[k]] += p
     e = 0.0
     for j in range(n):
-        e = max(e, abs(t[j] - s[j]))
+        e = max(e, abs(t[j] - s[j]) / t[j])
     s[:] = t
-    if e <= 0.00001 / n:
+    if e <= 0.0001:
         return
 `;
 /** Pass 0.85 along the citations and add 0.15/n: the share of papers that cite nothing is lost. */
@@ -1243,7 +1248,10 @@ s[:] = s / tot
 /** A paper that cites nothing keeps 0.85 of its own share: the total stays 1, but the shares are wrong. */
 const SHARES_KEEPS = SHARES_LEAKY.replace('        if c > 0:\n', '        if c == 0:\n            t[i] += 0.85 * s[i]\n        if c > 0:\n');
 /** A fixed number of rounds and no test of the change. */
-const SHARES_FIXED = (rounds) => SHARES.replace('range(200)', `range(${rounds})`).replace('    if e <= 0.00001 / n:\n        return\n', '');
+const SHARES_FIXED = (rounds) => SHARES.replace('range(200)', `range(${rounds})`)
+  .replace('    e = 0.0\n    for j in range(n):\n        e = max(e, abs(t[j] - s[j]) / t[j])\n', '').replace('    if e <= 0.0001:\n        return\n', '');
+/** Pass 0.85 along the citations, add 0.15/n, then divide by the total every round: the total is 1, but the lost share goes to every paper in proportion to its own share. */
+const SHARES_RESCALED = SHARES_LEAKY.replace('    e = 0.0\n', '    tot = 0.0\n    for j in range(n):\n        tot += t[j]\n    t[:] = t / tot\n    e = 0.0\n');
 
 export const ranking = {
   id: 'ranking', chapter: 9, order: 12, title: 'RANKING', optional: true,
@@ -1254,15 +1262,16 @@ s[j] &minus; 0.85 &times; (the share passed to paper j) is the same number for e
 cites the papers col[k] for k from rowstart[i] to rowstart[i + 1] &minus; 1, so it cites
 c[i] = rowstart[i + 1] &minus; rowstart[i] papers. <code>rowstart</code> has n + 1 entries, with
 rowstart[0] = 0 and rowstart[n] = nz, the length of <code>col</code>. A paper may cite nothing
-(c[i] = 0); no paper cites itself or the same paper twice. The share passed to paper j is the sum of
-s[i]/c[i] over the papers i that cite j (0 if none does). <code>n</code> is the length of
-<code>s</code>, n &le; 1,000, and nz &le; 5,000. <code>t</code> is a spare vector of n entries. Both
+(c[i] = 0); no paper cites itself or the same paper twice, and no paper is cited by more than
+${RANK_MAX_CITED_E} papers. The share passed to paper j is the sum of s[i]/c[i] over the papers i that
+cite j (0 if none does). <code>n</code> is the length of <code>s</code>, n &le; 1,000, and
+nz &le; 5,000. <code>t</code> is a spare vector of n entries. Both
 <code>s</code> and <code>t</code> may hold old numbers when your routine starts.`,
-    accept: `|s[j] &minus; s*[j]| &le; 10<sup>&minus;3</sup> &times; s*[j] for every j, where s* is
-the exact solution of the task, and |s[0] + &hellip; + s[n &minus; 1] &minus; 1| &le;
-10<sup>&minus;3</sup>`,
-    acceptPlain: `Every share must be within 0.1 % of the true share, and the shares must sum to 1
-within 0.001.`,
+    accept: `|s[0] + &hellip; + s[n &minus; 1] &minus; 1| &le; 10<sup>&minus;2</sup>, and
+|s[j] &minus; s*[j]| &le; 10<sup>&minus;2</sup> &times; s*[j] for every j, where s* is the exact
+solution of the task`,
+    acceptPlain: `The shares must sum to 1 within 0.01, and every share must be within 1 % of the true
+share.`,
     from: 'Science Abstracts, citation index',
     body: `<p>The index wants one number for each paper: the share of a reader's time spent on it,
 for a reader who picks up a paper, follows one of its citations chosen at random 85 times in 100, and
@@ -1274,8 +1283,9 @@ remedy.`,
   hints: [
     `<p>Starting from s[j] = 1/n and repeating t[j] = 0.15/n + 0.85 &times; (the share passed to
 paper j), then s = t, passes <em>every paper cites</em>. On <em>papers citing nothing</em> (6 papers,
-of which papers 0 and 4 cite nothing) the check reports that the shares sum to SUMLEAK, not 1. Step
-through it and add up s after each round: the total falls every round.</p>`,
+of which papers 0 and 4 cite nothing) the check reports that the shares sum to 0.2818, not 1. Step
+through it and add up s after each round: the total starts at 1 and is 0.7167, 0.4959 and 0.3253 after
+the first three rounds, then 0.2818 from the fourth round on.</p>`,
     `<p>A paper that cites nothing passes its share to no one. In a round, the papers hand on 0.85
 times the shares of the papers that cite something, and 0.15 is added back, so the total drops by
 0.85 times the shares of the papers that cite nothing. The card allows any amount to be added to every
@@ -1283,8 +1293,9 @@ paper, as long as it is the same amount for all of them.</p>`,
     `<p>In each round, first add up L, the shares of the papers that cite nothing. Set every
 t[j] = (0.15 + 0.85&middot;L)/n. Then for each paper i that cites something, add
 0.85&middot;s[i]/c[i] into t[col[k]] for each paper col[k] it cites. Copy t into s. The total of s
-then stays 1 (up to rounding), and the rounds settle, each one shrinking the remaining error by about
-0.85. Stop when no share changes by more than STOPTEXT.</p>`,
+then stays 1 (up to rounding), and the rounds settle: the remaining error falls by about a factor 0.85
+each round. Stop when no share changes by more than 1/10,000 of itself in a round. On these decks
+that takes 10 to 57 rounds.</p>`,
   ],
   notes: {
     tips: [
@@ -1317,7 +1328,7 @@ and rowstart[5] = rowstart[4].` },
     const sum = mem.s.reduce((a, b) => a + b, 0);
     if (!Number.isFinite(sum)) return { ok: false, label: RANK_LABEL_E, message: 's holds a number that is not finite' };
     if (!(Math.abs(sum - 1) <= RANK_SUM_TOL_E)) {
-      return { ok: false, label: RANK_LABEL_E, message: `your shares sum to ${fmtMeasure(sum, 4)}; they must sum to 1, within 0.001` };
+      return { ok: false, label: RANK_LABEL_E, message: `your shares sum to ${fmtMeasure(sum, 4)}; they must sum to 1, within 0.01` };
     }
     let worst = 0, where = 0;
     for (let j = 0; j < n; j++) {
@@ -1337,13 +1348,14 @@ and rowstart[5] = rowstart[4].` },
       };
     },
   }],
-  par: { cycles: 0, size: 0, error: 0 },
+  par: { cycles: 438199, size: 19, error: 0.0081 },
   solutions: {
     intended: { sources: { shares: SHARES }, expect: 'pass' },
     naive: { sources: { shares: SHARES_LEAKY }, expect: 'fail', failsOn: 'papers citing nothing' },
     'a paper citing nothing keeps its share': { sources: { shares: SHARES_KEEPS }, expect: 'fail', failsOn: 'papers citing nothing' },
-    'twenty rounds': { sources: { shares: SHARES_FIXED(20) }, expect: 'fail', failsOn: 'a long chain' },
+    'fifteen rounds': { sources: { shares: SHARES_FIXED(15) }, expect: 'fail', failsOn: 'a long chain' },
     'loses the share, then scales to 1': { sources: { shares: SHARES_SCALED }, expect: 'pass' },
+    'loses the share, rescales every round': { sources: { shares: SHARES_RESCALED }, expect: 'fail', failsOn: 'papers citing nothing' },
   },
 };
 
