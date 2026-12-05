@@ -420,6 +420,21 @@ test('FEWEST NEW ENTRIES: the memos\' figures are the engine\'s and the Bureau\'
   assert.ok(ch9.tariffOf(wheel, secBIdentity(9)) > 588, 'the wheel as given (hub first) is over its limit');
 });
 
+test('FEWEST NEW ENTRIES: the cycle-cap tip counts order\'s own arithmetic (real comparisons: over on net 6 × 6 with a charge of 2,544)', () => {
+  const job = byId.fewest, decks = decksOf(job);
+  const src = { order: job.solutions.intended.sources.order.replace('deg[i] < deg[v]', 'deg[i] * 1.0 < deg[v] * 1.0') };
+  const k = decks.findIndex((d) => d.name === 'net 6 × 6');
+  const run = new JobSession(job, src, { library: referenceLibrary }).startDeck(k, { tracing: false });
+  run.run({});
+  const r = runJob(job, src, { library: referenceLibrary }), d6 = r.decks[k];
+  assert.equal(d6.fault?.kind, 'cycle-cap'); assert.equal(d6.cycles, 4434);
+  assert.match(run.viewData(0).data.caption, /the Bureau charges 2,544 cycles for this order; this deck allows 3,816/);
+  assert.equal(r.decks.find((d) => d.name === 'survey net 14 × 14').fault?.routine, 'order');
+  const tip = job.notes.tips.find((t) => t.id === 'charge').html.replace(/\s+/g, ' ');
+  assert.match(tip, /plus any arithmetic on real numbers that <code>order<\/code> itself does/);
+  assert.match(tip, /the cycles over the limit are your routine's own/);
+});
+
 test('FEWEST NEW ENTRIES: a p that is not a numbering stops bureausolve before any charge', () => {
   const job = byId.fewest;
   const r = runJob(job, { order: 'p[:] = 0\n' }, { library: referenceLibrary });

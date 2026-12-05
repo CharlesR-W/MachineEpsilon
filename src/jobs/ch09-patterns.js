@@ -1564,8 +1564,10 @@ subtract 1 from the deg of each of its remaining neighbours.</p>`,
   notes: {
     tips: [
       { id: 'charge', on: 'fault', kind: 'cycle-cap',
-        html: `The cycles are the Bureau's charge for your order, and the picture "Your factor" shows
-the entries it charges for. The caption under it gives the charge and this deck's limit.` },
+        html: `The cycles are the Bureau's charge for your order plus any arithmetic on real numbers
+that <code>order</code> itself does. The caption under the picture "Your factor" gives the Bureau's
+charge and this deck's limit. If that charge is within the limit, or the run stopped inside
+<code>order</code>, the cycles over the limit are your routine's own.` },
       { id: 'steps', on: 'fault', kind: 'step-cap',
         html: `Counting every unknown's remaining neighbours afresh at each step of the order takes
 about n<sup>3</sup> steps: 35 million on <em>survey net 18 × 18</em> (n = 324), which fits. A program
