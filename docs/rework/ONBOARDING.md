@@ -515,7 +515,7 @@ Inline errors already catch `for i in range(n):`, a trailing `:`, `**` and `elif
 
 - A fresh job, or a job reopened with saved code, starts in **Ready**. Inputs are loaded and shown in memory, nothing runs, no line is highlighted, and the result line says "Ready: press RUN, or STEP to go one statement at a time" (the STEP part only once STEP is unlocked).
 - The compiler does not run on an empty or comment-only program. If RUN is pressed on one, the result says "The routine is empty: write it in the editor first."
-- Compile errors are shown on a line only after 600 ms without typing, or when the cursor leaves the line. A half-typed line is never painted red mid-word.
+- Compile errors are never shown while editing. They appear, on the line and in the status line, when the player asks to run, step or check a program that does not compile, and clear at the next edit.
 - The current-line highlight exists only while stepping or paused.
 
 ### 6.2 Contradictory readouts
