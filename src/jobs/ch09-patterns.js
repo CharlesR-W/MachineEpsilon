@@ -2941,6 +2941,10 @@ diagonal, so columns 0 and 3 both have entries in rows 1 and 2.` },
 const RANK_TOL_E = 1e-2;
 const RANK_SUM_TOL_E = 1e-2;
 const RANK_MAX_CITED_E = 200;
+// The step limit, stated (round 4). The intended takes at most 222,945 steps; a program that goes through
+// every list once for each paper, every round (the card's sum read literally), takes 88,903,063 on
+// random, n = 1000 (Codex's variant 101,903,076), and stopped at the old unstated 20,000,000.
+const RANK_STEPS_E = 2e8;
 const RANK_LABEL_E = 'for the worst paper, the difference from its true share, as a fraction of that share,';
 
 /**
@@ -3019,6 +3023,25 @@ const SHARES_KEEPS = SHARES_LEAKY.replace('        if c > 0:\n', '        if c =
 /** A fixed number of rounds and no test of the change. */
 const SHARES_FIXED = (rounds) => SHARES.replace('range(200)', `range(${rounds})`)
   .replace('    e = 0.0\n    for j in range(n):\n        e = max(e, abs(t[j] - s[j]) / t[j])\n', '').replace('    if e <= 0.0001:\n        return\n', '');
+/** Hand each paper's unspent share along its citations, last paper first, for ten sweeps, then scale to 1. The random
+ * decks cite only earlier papers, so one such sweep reaches every paper; the long chain's numbers are scrambled so it does not. */
+const SHARES_SWEEPS = `s[:] = 0
+t[:] = 0.15 / n
+for sweep in range(10):
+    for q in range(n):
+        i = n - 1 - q
+        s[i] += t[i]
+        c = rowstart[i + 1] - rowstart[i]
+        if c > 0:
+            p = 0.85 * t[i] / c
+            for k in range(rowstart[i], rowstart[i + 1]):
+                t[col[k]] += p
+        t[i] = 0
+tot = 0.0
+for j in range(n):
+    tot += s[j]
+s[:] = s / tot
+`;
 /** Pass 0.85 along the citations, add 0.15/n, then divide by the total every round: the total is 1, but the lost share goes to every paper in proportion to its own share. */
 const SHARES_RESCALED = SHARES_LEAKY.replace('    e = 0.0\n', '    tot = 0.0\n    for j in range(n):\n        tot += t[j]\n    t[:] = t / tot\n    e = 0.0\n');
 
@@ -3027,6 +3050,8 @@ export const ranking = {
   brief: card({
     ret: `Set <code>s</code> to the shares of the n papers: n numbers that sum to 1, such that
 s[j] &minus; 0.85 &times; (the share passed to paper j) is the same number for every paper j.`,
+    budget: `Your routine may take at most ${n0(RANK_STEPS_E)} steps on each deck (a step is one statement
+carried out, and a statement on a whole vector takes one more for each entry).`,
     given: `<code>rowstart</code> and <code>col</code> list the citations, paper by paper: paper i
 cites the papers col[k] for k from rowstart[i] to rowstart[i + 1] &minus; 1, so it cites
 c[i] = rowstart[i + 1] &minus; rowstart[i] papers. <code>rowstart</code> has n + 1 entries, with
@@ -3057,14 +3082,17 @@ through it and look at the total of s after each round (the picture "Your shares
 plot): it starts at 1 and is 0.7167, 0.4959 and 0.3253 after the first three rounds, then 0.2818 from
 the fourth round on.</p>`,
     `<p>A paper that cites nothing passes its share to no one. In a round, the papers hand on 0.85
-times the shares of the papers that cite something, and 0.15 is added back, so the total drops by
-0.85 times the shares of the papers that cite nothing. The card allows any amount to be added to every
+times the shares of the papers that cite something, and 0.15 is added back, so the new total is
+0.15 + 0.85 &times; (the total share of the papers that cite something). From a total of 1, that is a
+drop of 0.85 times the shares of the papers that cite nothing: on <em>papers citing nothing</em>,
+0.85 &times; 2/6 = 0.2833 in the first round, which leaves 0.7167. The card allows any amount to be added to every
 paper, as long as it is the same amount for all of them.</p>`,
     `<p>In each round, first add up L, the shares of the papers that cite nothing. Set every
 t[j] = (0.15 + 0.85&middot;L)/n. Then for each paper i that cites something, add
 0.85&middot;s[i]/c[i] into t[col[k]] for each paper col[k] it cites. Copy t into s. The total of s
-then stays 1 (up to rounding), and the rounds settle: the remaining error falls by about a factor 0.85
-each round. Stop when no share changes by more than 1/10,000 of itself in a round. On these decks
+then stays 1 (up to rounding), and the rounds settle: the errors, added up over all papers, fall each
+round to at most 0.85 of what they were until rounding takes over (by just that factor on <em>a long
+chain</em>, and faster on most other decks). Stop when no share changes by more than 1/10,000 of itself in a round. On these decks
 that takes 10 to 57 rounds.</p>`,
   ],
   notes: {
@@ -3072,10 +3100,14 @@ that takes 10 to 57 rounds.</p>`,
       { id: 'sum', on: 'checked', accepted: false, failedDeck: 'papers citing nothing',
         html: `In <em>papers citing nothing</em>, papers 0 and 4 cite nothing: rowstart[1] = rowstart[0]
 and rowstart[5] = rowstart[4].` },
+      { id: 'steps', on: 'fault', kind: 'step-cap',
+        html: `This job allows ${n0(RANK_STEPS_E)} steps on each deck. Going through every paper's list
+once for each paper, in every round, takes 89 million steps on <em>random, n = 1000</em>, which fits. A
+loop whose stopping test is never met does not.` },
     ],
   },
   precision: P, features: ['vector'], library: [], dims: [], exports: [],
-  limits: { stepsPerTest: 2e7 },
+  limits: { stepsStated: true, stepsPerTest: RANK_STEPS_E },
   routines: [{ name: 'shares', params: [vector('rowstart', 'in', ['n+1'], 'int'), vector('col', 'in', ['nz'], 'int'), vector('s', 'out'), vector('t', 'scratch')], starter: '' }],
   tests(rng) {
     const deck = (name, rows, old = false) => {
@@ -3083,15 +3115,20 @@ and rowstart[5] = rowstart[4].` },
       for (const r of rows) { const cs = [...r]; rng.shuffle(cs); col.push(...cs); rowstart.push(col.length); }
       return { name, dims: { n, nz: col.length }, inputs: { rowstart, col, ...(old ? { s: new Array(n).fill(9), t: new Array(n).fill(9) } : {}) } };
     };
-    return [
+    const first = [
       deck('every paper cites', [[1], [2, 3], [0], [0, 2]]),
       deck('papers citing nothing', [[], [0], [0, 1], [1], [], [2, 3, 4]], true),
       deck('random, n = 30', citationRowsE(rng, 30, 3, 0.1)),
       deck('random, n = 200', citationRowsE(rng, 200, 4, 0.05)),
       deck('many cite nothing', citationRowsE(rng, 200, 4, 0.3)),
-      deck('a long chain', Array.from({ length: 300 }, (_, i) => (i === 0 ? [] : [i - 1]))),
-      deck('random, n = 1000', citationRowsE(rng, 1000, 5, 0.2)),
     ];
+    const big = deck('random, n = 1000', citationRowsE(rng, 1000, 5, 0.2));
+    // The chain's papers are numbered at random (paper p[t] cites paper p[t − 1]), so that no sweep order
+    // follows it; drawn after the big deck, which keeps its numbers.
+    const p = Array.from({ length: 300 }, (_, i) => i); rng.shuffle(p);
+    const chain = Array.from({ length: 300 }, () => []);
+    for (let t = 1; t < 300; t++) chain[p[t]] = [p[t - 1]];
+    return [...first, deck('a long chain', chain), big];
   },
   check(test, mem, info) {
     const { rowstart, col } = info.loaded, n = rowstart.length - 1, truth = rankingTruthE(test, rowstart, col);
@@ -3126,6 +3163,7 @@ and rowstart[5] = rowstart[4].` },
     'fifteen rounds': { sources: { shares: SHARES_FIXED(15) }, expect: 'fail', failsOn: 'a long chain' },
     'loses the share, then scales to 1': { sources: { shares: SHARES_SCALED }, expect: 'pass' },
     'loses the share, rescales every round': { sources: { shares: SHARES_RESCALED }, expect: 'fail', failsOn: 'papers citing nothing' },
+    'ten sweeps, last paper first': { sources: { shares: SHARES_SWEEPS }, expect: 'fail', failsOn: 'a long chain' },
   },
 };
 

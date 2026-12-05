@@ -724,6 +724,40 @@ test('RANKING: the memos give the engine\'s figures', () => {
   const rounds = s.decks.map((_, i) => { const run = s.startDeck(i, { tracing: false }); run.run(); return run.snapshot().t[0]; });
   assert.equal(Math.min(...rounds), 10); assert.equal(Math.max(...rounds), 57);
   assert.match(job.hints[2], /10 to 57 rounds/);
+  // memo 2: from a total of 1 the first round drops by 0.85 × 2/6 = 0.2833, leaving 0.7167 (totals above)
+  assert.match(job.hints[1].replace(/\s+/g, ' '), /0\.85 &times; 2\/6 = 0\.2833 in the first round, which leaves 0\.7167/);
+  assert.equal((0.85 * 2 / 6).toFixed(4), '0.2833'); assert.equal(totals[0].toFixed(4), '0.7167');
+  // memo 3: the errors added up over all papers fall each round to at most 0.85 of what they were, by just
+  // that factor on the long chain (its first 20 rounds) and faster on papers citing nothing (every round)
+  const l1 = (name, maxRounds) => {
+    const at = decks.findIndex((x) => x.name === name), { rowstart, col } = decks[at].inputs, truth = ch9.rankingShares(rowstart, col), errs = [];
+    for (let r = 1; r <= maxRounds; r++) {
+      const run = session(job, { shares: job.solutions.intended.sources.shares.replace('range(200)', `range(${r})`) }).startDeck(at, { tracing: false }); run.run();
+      errs.push(run.snapshot().s.reduce((a, x, j) => a + Math.abs(x - truth[j]), 0));
+    }
+    return errs.slice(1).map((e, i) => e / errs[i]);
+  };
+  for (const q of l1('a long chain', 20)) assert.ok(Math.abs(q - 0.85) < 0.002, `chain ratio ${q}`);
+  for (const q of l1('papers citing nothing', 11)) assert.ok(q <= 0.85, `ratio ${q}`);
+  assert.match(job.hints[2].replace(/\s+/g, ' '), /at most 0\.85 of what they were/);
+});
+
+test('RANKING: the step limit is on the card, and no sweep order follows the long chain', () => {
+  const job = byId.ranking;
+  assert.ok(job.limits.stepsStated && cardText(job.brief).includes(`at most ${job.limits.stepsPerTest.toLocaleString('en-US')} steps on each deck`));
+  const ok = runJob(job, job.solutions.intended.sources, { library: referenceLibrary });
+  ok.decks.forEach((d) => assert.ok(d.steps <= 0.7 * job.limits.stepsPerTest && d.stepCap === job.limits.stepsPerTest, `'${d.name}'`));
+  // the chain: one paper cites nothing, every other cites one paper, every paper but one is cited once, and its
+  // order along the chain is neither rising nor falling numbers
+  const d = decksOf(job).find((x) => x.name === 'a long chain'), { rowstart, col } = d.inputs, n = d.dims.n;
+  const cites = (i) => col.slice(rowstart[i], rowstart[i + 1]);
+  const head = [...Array(n).keys()].filter((i) => cites(i).length === 0);
+  assert.equal(head.length, 1);
+  const citedBy = new Map(); for (let i = 0; i < n; i++) for (const c of cites(i)) citedBy.set(c, i);
+  const order = [head[0]]; while (citedBy.has(order.at(-1))) order.push(citedBy.get(order.at(-1)));
+  assert.equal(order.length, n);
+  const ups = order.slice(1).filter((x, t) => x > order[t]).length;
+  assert.ok(ups > n / 3 && ups < (2 * n) / 3, `${ups} rises along the chain`);
 });
 
 // ============================================================================ end of SECTION E tests
