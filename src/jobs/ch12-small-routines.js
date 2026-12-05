@@ -758,7 +758,7 @@ machine.`,
     explain: (r) => `It is at x = ${fmtValue(r.at)}, where s = ${fmtValue(r.value)} and sin x = ${fmtValue(Math.sin(r.at))}` }),
   tests() {
     const d = (name, values) => tdeck(name, values, ANGLE_C, ANGLE_S, { inputs: { c: FACT } });
-    return [d('x = 0.5', [0.5]), d('x = 3', [3]), d('x = 10', [10]), d('x = -50', [-50]), d('x = 0', [0]),
+    return [d('x = 0.5', [0.5]), d('x = 10', [10]), d('x = 3', [3]), d('x = -50', [-50]), d('x = 0', [0]),
       d('x = 81.68', [81.68]), d('x = 78.54', [78.54]), d('near the zeros', nearZeros()),
       d('x near 0', nearZero(1e-6, 1.6, 300)), d('x from -100 to 100', sample(bothSigns(0.001, 100), 33, ANGLE_KEEP))];
   },
