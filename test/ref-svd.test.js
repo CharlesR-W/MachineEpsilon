@@ -64,6 +64,21 @@ test('svd: columns of very different size keep every singular value to high rela
   }
 });
 
+test('svd: tiny columns: no squares underflow, so relative accuracy survives', () => {
+  assert.deepEqual(svd([[1, 0], [0, 1e-200]]).s, [1, 1e-200]);
+  // B·D with B = [[1, .5], [.5, 1]], D = diag(1, 1e-200): s1·s2 = |det| = 0.75e-200
+  const s = svd([[1, 0.5e-200], [0.5, 1e-200]]).s;
+  assert.ok(Math.abs(s[0] * s[1] - 0.75e-200) / 0.75e-200 < 1e-14, `s = ${s}`);
+  assert.ok(Math.abs(s[0] - Math.hypot(1, 0.5)) < 1e-15);
+  // entries near the overflow threshold are scaled by a power of two, exactly
+  const big = svd([[1e308, 0], [0, 1e307]]).s;
+  assert.deepEqual(big, [1e308, 1e307]);
+  assert.deepEqual(svd([[Number.MAX_VALUE, 0], [0, Number.MAX_VALUE / 2]]).s, [Number.MAX_VALUE, Number.MAX_VALUE / 2]);
+  // a row far below the largest entry is lost only to underflow of the entries themselves
+  const r = svd([[1e300, 1e300], [1e-300, -1e-300]]).s;
+  assert.ok(Math.abs(r[0] - Math.SQRT2 * 1e300) / 1e300 < 1e-15 && r[1] <= 1e-15 * r[0]);
+});
+
 test('svd: rank-deficient matrices get an orthonormal completion of U', () => {
   const A = [[1, 2, 3], [2, 4, 6], [1, 2, 3], [0, 0, 0]];
   const r = svd(A);

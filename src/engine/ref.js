@@ -284,31 +284,51 @@ export function svd(A, { maxSweeps = 60 } = {}) {
     scl = Math.max(scl, Math.abs(v));
   }
   if (scl === 0) return { U: identity(m).map((r) => r.slice(0, n)), s: new Array(n).fill(0), V: identity(n) };
-  // columns of the scaled copy, and of V, as Float64Arrays
+  // Only a matrix with entries near the overflow threshold is scaled, by an exact power of two;
+  // tiny entries need no scaling, because no square of an entry is ever formed: column norms are
+  // computed scaled, and the rotation from the cosine between the normalised columns.
+  if (scl < 2 ** 500) scl = 1;
+  else scl = 2 ** Math.min(1023, Math.floor(Math.log2(scl)));
+  // columns of the (scaled) copy, and of V, as Float64Arrays
   const W = Array.from({ length: n }, (_, j) => Float64Array.from(A, (row) => row[j] / scl));
   const Vc = Array.from({ length: n }, (_, j) => { const v = new Float64Array(n); v[j] = 1; return v; });
   const tol = Number.EPSILON * m;
-  const sq = (x) => { let s = 0; for (let i = 0; i < x.length; i++) s += x[i] * x[i]; return s; };
+  const norm = (x) => {
+    let big = 0; for (let i = 0; i < x.length; i++) big = Math.max(big, Math.abs(x[i]));
+    if (big === 0) return 0;
+    let s = 0; for (let i = 0; i < x.length; i++) { const r = x[i] / big; s += r * r; }
+    return big * Math.sqrt(s);
+  };
   const rot = (x, y, c, s) => { for (let i = 0; i < x.length; i++) { const a = x[i], b = y[i]; x[i] = c * a - s * b; y[i] = s * a + c * b; } };
-  let converged = false;
+  // A column at or below the noise level m·ε·‖A‖_F (what is left of a column after cancellation in a
+  // rank-deficient matrix) may never settle at right angles to the others: pairs with such a column
+  // are still rotated, but do not hold up convergence for more than three extra sweeps.
+  const fro = W.reduce((h, w) => Math.hypot(h, norm(w)), 0);
+  const noise = tol * fro;
+  let converged = false, quietSweeps = 0;
   for (let sweep = 0; sweep < maxSweeps && !converged; sweep++) {
-    converged = true;
+    let significant = false, any = false;
     for (let p = 0; p < n - 1; p++) for (let q = p + 1; q < n; q++) {
       const wp = W[p], wq = W[q];
-      const alpha = sq(wp), beta = sq(wq);
-      let gamma = 0;
-      for (let i = 0; i < m; i++) gamma += wp[i] * wq[i];
-      if (gamma === 0 || alpha === 0 || beta === 0 || Math.abs(gamma) <= tol * Math.sqrt(alpha) * Math.sqrt(beta)) continue;
-      converged = false;
-      const zeta = (beta - alpha) / (2 * gamma);
+      const np = norm(wp), nq = norm(wq);
+      if (np === 0 || nq === 0) continue;
+      let cos = 0;
+      for (let i = 0; i < m; i++) cos += (wp[i] / np) * (wq[i] / nq);
+      if (cos === 0 || Math.abs(cos) <= tol) continue;
+      any = true;
+      if (Math.min(np, nq) > noise) significant = true;
+      // zeta = (‖wq‖² − ‖wp‖²) / (2 wp·wq), from ratios only
+      const zeta = (nq / np - np / nq) / (2 * cos);
       const t = (zeta >= 0 ? 1 : -1) / (Math.abs(zeta) + Math.hypot(1, zeta));
       const c = 1 / Math.hypot(1, t), s = c * t;
       rot(wp, wq, c, s);
       rot(Vc[p], Vc[q], c, s);
     }
+    if (!any) converged = true;
+    else if (!significant && ++quietSweeps > 3) converged = true;
   }
   if (!converged) throw new Error(`svd: no convergence in ${maxSweeps} sweeps`);
-  const norms = W.map((w) => Math.sqrt(sq(w)));
+  const norms = W.map(norm);
   const order = [...Array(n).keys()].sort((i, j) => norms[j] - norms[i] || i - j);
   const s = order.map((j) => norms[j] * scl);
   // U: normalised columns; a column whose singular value is negligible (≤ m·eps·s₁, rank
@@ -325,7 +345,7 @@ export function svd(A, { maxSweeps = 60 } = {}) {
     for (let e = 0; e < m; e++) {
       const u = new Float64Array(m); u[e] = 1;
       for (let pass = 0; pass < 2; pass++) for (const w of kept) { let d = 0; for (let i = 0; i < m; i++) d += w[i] * u[i]; for (let i = 0; i < m; i++) u[i] -= d * w[i]; }
-      const nu = Math.sqrt(sq(u));
+      const nu = norm(u);
       if (nu > bestNorm) { best = u; bestNorm = nu; }
     }
     for (let i = 0; i < m; i++) best[i] /= bestNorm;

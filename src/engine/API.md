@@ -1265,3 +1265,782 @@ Where DESIGN.md is silent or ambiguous, the engine does the following. These dec
 34. A fault keeps the call stack for inspection (§3.3); `state().position` is then the faulting statement rather than null.
 35. `div`/`mod` are floored (Python's convention, `mod` takes the sign of `b`), free, and int-only at run time (types are dynamic, so a real argument is a `type` fault rather than a compile error). Like the other built-ins they become reserved names, and jobs may disable them. *(Superseded by §6.6–§6.7: the operators `//` and `%` replace them, with the same floored, free, int-only behaviour; `div(a, b)` and `mod(a, b)` are compile errors naming the operator.)*
 36. `ctx.fail(message)` is a failure, not a fault: there is no faulting statement, so `fault` stays null and `state().position` is wherever the machine stopped (normally null, after the last call returned). `checkNow()` on such a run returns the same failure.
+
+---
+
+## 10. Track platform (EXPANSION step B)
+
+Features the track chapters (EXPANSION §6) use. **Every one is opt-in.** For a job that sets none
+of the fields below, the engine behaves as before: every count, fault, message, result field and
+`par` of the 46 core jobs is unchanged. `test/migration-baseline.test.js` holds their counts and
+memory to the figures frozen before the order-code change, and `test/platform-baseline.test.js`
+holds every deck result (messages, fault records and the set of result fields included) and every
+compile error of every listed solution and Bureau source to a fingerprint taken just before this
+section was implemented. Three deliberate exceptions apply to every job, and none touches a valid
+core job: the positional form of `ctx.call` is new (the bindings form returns `undefined`, as
+before); duplicate and colliding routine and native names are now errors (§10.2); a driver that
+calls natives may now be paused between them by a time slice (§10.4, "Host cost"), with
+identical counts.
+
+| job / deck field | section | what it does |
+|---|---|---|
+| (none: always available) | §10.1 | `io.state` / `ctx.state` per-run state, `ctx.keep`, `ctx.publish`, the positional `ctx.call` that returns results, `info.calls` and `info.returns` |
+| `limits.calls`, `test.calls` | §10.2 | hard call quotas (fault `call-quota`) |
+| `disabled: ['/', 'sqrt', …]` | §10.3 | operators and built-ins disabled everywhere |
+| `samples` | §10.4 | diagnostic series at call checkpoints |
+| `table` | §10.5 | thinning of `ctx.keep` rows kept in the deck result |
+| `views` | §10.6 | panels; `run.viewData(k)` |
+| `store`, `limits.registers` | §10.7 | the drum (memory cost model) and the register limit |
+| `allowance(dims, test)`, `test.allowance` | §10.8 | a TIME allowance per deck with a runaway ceiling |
+| `limits.stepsStated`, `limits.cyclesStated` | §10.9 | caps stated as rules of the job |
+| `rejects` | §10.10 | programs that must not compile (curriculum suite) |
+
+Natives gain `io.job` (the job's id), `io.state`, `io.overlaps(a, b)` and a `kind` argument to
+`io.fault` (§10.9). Shared job helpers (`src/jobs/util.js`): §10.11. `ref.svd` and the
+serialisable generator: §10.12. Decisions on the platform review's findings: §11.
+
+### 10.1 Run state, kept rows, published values, results from the driver
+
+**Run state.** Each deck run owns one plain object, created empty (`{}`) when the deck starts.
+Natives see it as `io.state` (in `cost(io)` and in `run(io)`), the driver as `ctx.state`. It is the
+same object for every native and for the driver within one deck run, and a new one for every deck
+run (every `startDeck`, every Verify deck, every rerun). Rules:
+
+- It holds **plain data only**: numbers (NaN and ±Infinity included), strings, booleans, `null`,
+  arrays, plain objects, and typed arrays not backed by a `SharedArrayBuffer`. No functions,
+  class instances, `Map`s, `Set`s or cycles. The engine copies it with `structuredClone`; a value
+  that cannot be copied makes the copy throw an `Error` (an authoring bug).
+- **Namespacing** is by convention: a native keeps its data under its own key (`io.state.draw`), a
+  helper under the key it was given (§10.11). The driver may read and write any key.
+- `check`, `samples.measure` and view `data` receive a fresh **copy** as `info.state` (§10.4),
+  never the live object.
+
+**Kept rows** (`ctx.keep(record)`, for sweeps over an input range; platform review 8). The driver
+appends one record at a time. `record` is a plain object whose values are numbers (any, including
+NaN and ±Infinity), strings, booleans or `null`; anything else (a nested object, an array, a
+function, a typed array) throws an `Error`. The engine stores a frozen shallow copy in
+`run.table` (an array, in the order kept). `check`, `measure` and views receive the rows as
+`info.table`: a frozen array of the frozen rows (all rows once finished, the rows so far while
+paused). The deck result keeps a thinned copy (§10.5), so the rows survive Verify.
+
+**Published values** (`ctx.publish(name, value)`, Track 10 §8.6). The driver hands the views a
+value without touching memory, the store or any counter. `value` is plain data as for run state;
+the engine stores a deep-frozen copy in which every typed array has become a frozen plain array,
+under `name`, replacing any earlier value. `check`, `measure` and views read them as
+`info.published[name]`; `run.published()` returns them.
+
+**The positional `ctx.call`, which returns results** (for table drivers):
+
+```js
+const [x] = yield* ctx.call('recip', [a]);     // one entry per def-line parameter, in order
+```
+
+When the second argument is an **array**, it gives one entry per parameter of the def line (§6.1;
+results are not parameters): for an array parameter a memory name or a `ctx.view(...)`; for an
+`in` scalar a **value**, converted exactly as a deck input of that type is loaded (§2.3): for a
+real parameter a finite number or a decimal string, rounded to p digits (`7`, `"7"`, `7.5` and
+`"2.167"` are all accepted); for an `int` parameter an integer number or a string of one within
+±10⁹ (`7` and `"7"` are accepted; `7.5`, `"7.5"` and `1000000001` throw an `Error`). A string is
+always a value here, never the name of a memory scalar. A conversion failure or a wrong number of
+entries throws an `Error` (authoring bug), before the call's step is counted. The call
+**returns** the routine's or native's results as an array of JS numbers (machine values as
+doubles; an int result as an integer), in the order of its signature (`[]` when it has none);
+they are not stored in memory. Everything else (the call's step, its cost, caps, faults) is as
+for the bindings form, and
+`previews()` (§3.3) is empty during a positional call. The bindings form (an object or nothing as
+second argument, §2.5) is unchanged: results go to the bound memory scalars and it returns
+`undefined`.
+
+**Call counts** (always available).
+- `info.calls` / `run.calls()`: `{ name: count }` of **invocations**: every call that passed its
+  binding (shapes, types and read-only rules checked), including one denied by a quota (§10.2) and
+  one that then faulted inside the callee. A call is counted at that **invocation boundary**,
+  before the callee does anything (a routine's first statement; a native's `cost` and `run`). A
+  call whose binding faults is not counted.
+- `info.returns` / `run.returns()`: `{ name: count }` of **completed** calls (the callee finished
+  and its results reached the caller).
+- Both list every routine (job and library) and native the job can reach, starting at 0, and count
+  calls by anyone in the deck run (player code, library code, the driver). The immediate line's
+  calls are not counted.
+
+**The immediate line** (platform review 11). One policy for all state:
+
+| | statement succeeds | statement fails (compile error or fault) |
+|---|---|---|
+| memory arrays, memory scalars, frame variables, `acc` | kept, and the run is marked `tampered` (as before) | restored (as before; a name the failed line introduced stays listed without a value, as before) |
+| run state | **untouched**: natives called from the line see a temporary copy, discarded afterwards; the run's object and everything a driver holds a reference to are never changed | untouched |
+| call counts, call quotas (§10.2) | not counted, not applied | not counted, not applied |
+| samples (§10.4) | not taken | not taken |
+| kept rows, published values | unchanged (drivers do not run) | unchanged |
+| the store (§10.7): resident lines, recency, counters, per-call records | untouched: accounting is suspended | untouched |
+| cycles, steps, statements | not counted (as before) | not counted |
+| disabled operators and built-ins (§10.3) | apply: compile error, as in code | — |
+| register limit (§10.7) | does not limit names the line creates | — |
+
+So an experiment on the immediate line can change memory, never the run's random stream, quotas,
+samples, store or counters; Verify always starts every deck from fresh run state. Example: `draw(v)`
+typed while paused fills `v` (kept) and leaves the generator where it was, so the run goes on to
+draw the numbers it would have drawn anyway.
+
+### 10.2 Call quotas
+
+```js
+limits: { calls: { apply: 3 } },                                        // every deck
+tests() { return [{ name: 'in the plane', calls: { apply: 2 }, … }]; }   // a deck overrides by name
+```
+
+- The quota for a name on a deck is `test.calls[name]` if the deck has one, else
+  `limits.calls[name]`. Values are integers ≥ 0; quota 0 is allowed (any call faults).
+- **Validation.** A quota key must name a native of the job, a job routine or a name in
+  `job.library`: `validateJob` reports an unknown key or a bad value in `limits.calls`, and
+  `new JobSession` throws on one in a deck's `calls`.
+- **Enforcement point**: the invocation boundary (§10.1). The invocation count is incremented; if
+  it now exceeds the quota the call is **denied**: the fault `call-quota` is raised before the
+  callee does anything (no cost, no cycles, no writes, no steps beyond the calling statement's
+  own). Message: `call quota: apply may be called 3 times on this deck; this was call 4`. The
+  denied attempt stays in `info.calls` (so the deck shows `apply: 4 of 3`) and is not in
+  `info.returns`.
+- **Fault attribution**: the statement that made the call (the caller's routine and line), as for
+  any fault of a call statement; for a call made by the driver, the called name with line 0, as for
+  the other faults raised while binding a driver call (§5.1).
+- **Who counts**: every call in the deck run, whoever makes it (player code, library routines,
+  the driver). A driver that calls a quota'd name spends the quota too.
+- **Results.** When the job declares any quota (`limits.calls`, or `calls` on any deck), every
+  `DeckResult` gains `calls` (final invocation counts of the quota'd names, including a denied
+  attempt, kept on a faulted deck) and `quotas` (`{ name: quota }` in force on that deck).
+  Otherwise neither field is present.
+- A hard quota is a rule of the job, stated on the card, and exempt from the 70 % headroom rule.
+
+**Unique names** (platform review 12). Each name the job can call is exactly one callee:
+- `validateJob` reports two job routines with the same name, a native with the name of a job
+  routine, and a name in `job.library` that is also a job routine or a native of the job;
+- compiling reports a library routine reached through another library routine's job (a sibling
+  or a name in that job's `library`) whose name is one of the running job's routines or natives:
+  `library routine 'apply' (job three-probes) has the name of this job's native apply`. (Before,
+  the running job's routine or native silently took the call.)
+
+### 10.3 Disabling operators and built-ins
+
+```js
+disabled: ['/', 'sqrt']
+```
+
+- Entries: the operator `'/'`, or a built-in name (`sqrt abs sign min max len dot`).
+  `validateJob` reports anything else.
+- `'/'` disables real division in every form: `a / b` in a scalar expression (also between two
+  ints: `7 / 2` is a real division), `v / s` in a vector expression, the augmented `/=` on a
+  variable, an element, a slice or a bare vector, and all of these inside an `acc` statement.
+  Integer `//` and `%` stay available. The compile error: `'/' is disabled in this job: the machine
+  has no divider (whole-number // and % still work)`.
+- A disabled built-in is the compile error `'sqrt' is disabled in this job; compute it another
+  way`.
+- **Where it applies**: every routine compiled for the job, which is the job's own routines **and
+  every library routine collected through `library` lists, whether or not anything calls it**
+  (each with the union of its own job's and the running job's `disabled`, §9 decision 26), and the
+  immediate line in every frame. A library routine that uses a disabled operator therefore makes
+  the job fail to compile, with the error on that library routine. This is the eager rule; the
+  reason is in §11 (finding 13). Authoring rule: a job that disables something lists only library
+  routines whose owning jobs disable it too (Track 12 does).
+- **Natives** are JS and are not restricted; they are the job's own machinery. A job that
+  disables `/` must not offer a native that divides on the player's behalf.
+- **Bureau stand-ins** compile under the same rule, so `test/curriculum-bureau.test.js` catches
+  one that divides.
+
+### 10.4 Samples: diagnostic series at checkpoints
+
+A job may record quantities at defined moments of every deck run, in every mode (Step, Run, Fast,
+Verify), identically whether tracing is on or off:
+
+```js
+samples: {
+  at: ['apply'],                     // checkpoints after completed calls of these routines or natives
+  before: ['apply'],                 // checkpoints at the start of calls of these (default none)
+  args: ['x'],                       // arguments copied at each watched call's start (default none)
+  channels: ['claimed', 'true'],     // named series (default ['value'])
+  limit: 2000,                       // points kept: an even integer ≥ 16 (default 2000)
+  measure(test, mem, info, event) {  // float64, free, cannot disturb the run
+    return { claimed: norm(mem.r), true: norm(residual(test.A, mem.x, test.b)) };
+  },
+},
+```
+
+**Checkpoints.**
+- **Call checkpoints**: each **completed** call, anywhere in the deck run, of a name in `at` (a
+  native, a job routine or a library routine; validated like quota keys). It is taken after the
+  callee has finished and its results have reached the caller: a native after `run`, its charge
+  and the caps; a routine after its `return`. A call that faults or is denied is not a
+  checkpoint.
+- **Before checkpoints**: each call, anywhere in the deck run, of a name in `before` (validated the
+  same way), taken at its invocation boundary (§10.1: after binding and the quota check, before the
+  callee does anything). Memory is then exactly what the caller has formed from the calls before
+  it: Track 8's "your u" at the checkpoint before each `apply`, so the point at 25 completed
+  applies is the u formed from 25 tests. A call whose binding faults or that a quota denies has no
+  before checkpoint. A name may be in both lists.
+- **The end checkpoint** is implied (listing `'end'` in `at` is allowed and changes nothing; a
+  callable named `end` cannot be watched). It is taken once, when the deck finishes: done, failed
+  by `ctx.fail`, or faulted (memory is then as it was at the fault).
+- Checkpoints are numbered in the order they happen by one ordinal **k** = 1, 2, 3, … over the
+  whole deck run (before checkpoints included; nested calls included: a watched call inside
+  another completes first and gets the smaller k); the end checkpoint has the last k.
+- `event` is a fresh object `{ kind: 'before' | 'call' | 'end', at, k, n, args, results, fault,
+  failure }`: `at` is the called name (`'end'` for the end); `n` is the number of **completed**
+  calls of `at` so far (for `'call'` including this one, for `'before'` not including it; for the
+  end, `null`); `args` holds copies of the arguments named in `samples.args`, **as they were when
+  the call began**, by parameter name (other parameters are absent): arrays as `number[]` (a
+  vector or slice, in view order) or `number[][]` (a matrix or sub-matrix) of machine values,
+  masked cells as 0, scalars as numbers; `results` holds the returned results by result name
+  (`{}` before a call). For the end, `args` and `results` are `{}`, and `fault` (a copy of the
+  `Fault`) or `failure` (the `ctx.fail` message) is set when the deck did not finish normally,
+  else `null`.
+- So a job can measure what is meaningful **whatever method the player uses**: the memory the
+  caller has formed when it hands work to the operator (`before`), the vector it hands over
+  (`event.args.x`), the memory the player's routine leaves at its return (list that routine in
+  `at`), the final state. Nothing depends on the names of a player's variables.
+- **Cost of `args`**: the listed arguments are copied at the start of **every** call of a name in
+  `at` (which calls will be measured is known only at completion) and at every before checkpoint
+  that is measured, by direct reads that never touch the store and never fault. Copying a vector
+  costs the host about what a native reading it does; list only what `measure` uses. A call that
+  does not complete discards its copy.
+
+**`measure(test, mem, info, event)`** returns, per point: a number or `null` (one channel only),
+an array of numbers or `null`s aligned with `channels`, or an object `{ channel: number | null }`
+(a missing channel is `null`). `null` is a gap (breakdown, nothing to measure yet). Non-finite
+numbers are stored as `null`. Any other return value is a diagnostic error.
+
+**What `measure` receives (noninterference, platform review 6).**
+- `test`: a deep-frozen copy of the deck, made once per deck run on first use, in which typed
+  arrays have become frozen plain arrays. A helper that caches on the deck object must use a
+  `WeakMap` (the copy cannot take new properties).
+- `mem`: memory as plain copies (as `check` sees it), built lazily and freshly for each call: an
+  array is copied when `measure` first reads it. Mutating it changes nothing.
+- `info`: `{ p, dims, cycles, steps, calls, returns, finished, fault, failure, loaded, state,
+  table, published, diag }`. `dims`, `calls`, `returns` and `fault` are fresh copies; `loaded` is
+  deep-frozen; `state` is a fresh copy of run state, made only if read; `table` and `published` are
+  frozen. **`diag`** is a plain object owned by `measure` alone, persisting from one `measure` call
+  to the next within the deck run: there a job accumulates what its views draw (Track 8 keeps the
+  vectors passed to `apply`). Views get a fresh copy of it, never the object itself. Nothing a
+  diagnostic function can reach is the run's own memory, run state, deck, driver result or fault
+  record.
+- **Errors**: if preparing the arguments fails (a run state that cannot be copied), `measure`
+  throws, or it returns a malformed value, the engine records a diagnostic error
+  `{ where: 'samples', at, k, message }` (in `run.diagnosticErrors` and in the result's
+  `samples.errors`), stops calling `measure` for the rest of that deck run (later checkpoints,
+  the end included, are still counted and the end point is still kept, with `null` in every
+  channel), and carries on. A diagnostic error **never** changes a verdict, a fault, a count or
+  memory.
+
+**Points and thinning (platform reviews 7, 21).** The algorithm, exactly:
+
+```
+stride = 1; points = []
+at a call or before checkpoint k:  if measuring is on and (k − 1) mod stride == 0:
+                          points.push(point(k));
+                          if points.length == limit: keep points[0], points[2], points[4], …; stride *= 2
+at the end checkpoint k:  points.push(point(k))        (always, even if k fails the stride test)
+```
+
+A point is `{ kind, at, k, n, cycles, steps, calls, y }`: `cycles` and `steps` are the deck's counts
+at the checkpoint, `calls` the **completed** counts (`info.returns`) of every name in `at` and `before` at that
+moment, and `y` one value or `null` per channel. After any thinning the call and before points
+kept are exactly those with (k − 1) mod stride = 0, so at most `limit` of them plus the end point
+are kept. For K call and before checkpoints, `measure` is called at most K times when K ≤ `limit`,
+and at most `limit + (limit/2)·⌈log₂(K/limit)⌉` times when K > `limit`, plus once at the end. The
+series always ends with the final state at its actual coordinates.
+
+**Host cost and Stop (platform review 7).** `measure` runs inside a time slice. The clock is read
+at statement boundaries (every ~1000 units of work, as before), after every `measure` call at the
+next such boundary, and between two driver calls: the driver is now resumed one call at a time (a
+driver-level native call is a scheduling point, as a routine call always was), including during
+the start of each new Verify deck within `advance(ms)` (`startDeck` still runs the driver to the
+first statement of its first routine call, as before, so Step mode starts where it did). So
+`run({ ms })` and `advance(ms)` overrun their slice by at most: the polling interval (about 1000
+units of work, as before), plus one statement, one native call or one `measure` call in progress,
+plus the job's own synchronous JS that the engine cannot interrupt (the driver's code between two
+calls, `check`, and building the deck). Counts are unaffected. Keep
+one `measure` call cheap (a few operator applications at most), and a check that must be slow
+(Track 12's EVEN ERROR, ~30 ms) is the author's to accept; the engine does not time them.
+
+**Reading samples.**
+- `run.samples()` (paused or finished): `{ channels, points, checkpoints, stride, errors }`, a
+  detached copy; `checkpoints` is the number of checkpoints so far (the end included once
+  finished).
+- `DeckResult.samples` (on every deck of a job with `samples`): the same, final, captured when the
+  deck finishes, so it survives Verify.
+
+### 10.5 Tables for sweeps (`ctx.keep`) and the `table` field
+
+The rows the driver keeps (§10.1) are complete on the deck run (`run.table`, `info.table`). The
+deck result, which must survive Verify without holding 90 000 rows per deck, keeps them thinned:
+
+```js
+table: { by: 'error', limit: 2000 }        // both optional; limit an integer ≥ 2
+```
+
+`DeckResult.table = { total, rows }` (present whenever the driver kept at least one row) is
+`thinRows(run.table, job.table)`:
+
+```
+n = rows.length; if n ≤ limit: keep every row
+else: keep rows[0] and rows[n − 1]; split rows[1 … n − 2] (m = n − 2 rows) into B = limit − 2 runs,
+      run b = rows[1 + ⌊b·m/B⌋ … 1 + ⌊(b + 1)·m/B⌋ − 1] (b = 0 … B − 1, skipping empty runs);
+      from each run keep the row with the largest score, the first such on a tie, where
+      score = +∞ if row[by] is NaN or ±Infinity; |row[by]| if it is a finite number;
+              −1 if it is missing or not a number
+```
+
+The kept rows stay in their original order with all their fields (actual coordinates). A missing
+or non-numeric `by` field never outranks a measured one; NaN and infinities (failures) always do.
+The same function is `thinRows(rows, { by, limit })` in `src/jobs/util.js`, for a view that thins
+when it draws.
+
+**Table drivers.** `tableDriver(...)` (§10.11) is the standard driver for a routine that maps
+scalar inputs to scalar results: one positional call per value, one kept row per value, and
+`ctx.fail` when a call exceeds a per-value cycle or step allowance, naming the value.
+
+### 10.6 Views
+
+```js
+views: [{ kind: 'spy', title: 'pattern of L', data(test, mem, info) { return { cells: mem.L }; } }]
+```
+
+The schema is EXPANSION §5 with what the track designs added. It is checked by
+`validateViews(job) → string[]` (the declarations; empty when fine) and
+`checkViewData(kind, data) → string[]` (a returned value), both exported from
+`src/engine/views.js` (and `index.js`) and re-exported by `src/jobs/util.js`.
+
+| kind | `data` returns (`?`: optional) |
+|---|---|
+| `spy` | `{ cells: number[][], base?: boolean[][] (same shape), threshold?: number ≥ 0 }` |
+| `heat` | `{ cells: number[][], log?: boolean }` |
+| `trace` | `{ series: [ { label, from: 'samples', channel? } or { label, y: number[], x?: number[] } ], x?: 'cycles' \| 'steps' \| 'k' \| { calls: name }, logy?: boolean }` |
+| `plot` | `{ x: number[], series: [{ label, y: number[] }], logx?, logy?, points?: boolean, lines?: [{ y: number, label? }], xlabels?: string[], floor?: number > 0 }` |
+| `ticks` | `{ truth: number[], marks: number[], scale?: number > 0, log?: boolean, window?: [lo, hi], stack?: boolean }`: the panel draws every value divided by `scale` (default 1); `window` is in those scaled units (Track 8's COPIES: `scale: lam1, window: [0.4, 1.05]`); a value outside the window is drawn as an arrow at its edge |
+| `field` | `{ cells: number[][] }` |
+| `store` | no `data`: the panel reads `run.store()` (§10.7) |
+
+**Validation rules** (what `checkViewData` reports; a view with problems is not drawn and shows
+them):
+- `cells` is an array of rows of equal length (0 rows is allowed: the panel says "nothing to
+  show"); entries are finite numbers or `null` (an empty cell). `base` has the same shape.
+- In `trace`, `plot` and `ticks`, every number is finite or `null`. `x` and each `y` of a plot have
+  the same length; a trace series with its own `x` has `x.length === y.length`; `xlabels`, when
+  given, has `x`'s length. A `null` in `x` drops that point; a `null` in `y` is a gap.
+- `window` has `lo < hi`, both finite. `threshold ≥ 0`. `floor > 0`. `scale` finite and > 0.
+  Labels are strings.
+- A `from: 'samples'` series needs a job with `samples`, and its `channel` (default the first) must
+  be one of `samples.channels`; `{ calls: name }` must name one of `samples.at` or `samples.before` (checked by
+  `validateViews` where the data is static, and by `run.viewData`).
+- Unknown keys are allowed and ignored (room for the UI to grow).
+
+**Rendering rules the data relies on** (for the UI): on a log axis a value ≤ 0 is drawn at `floor`
+when the data gives one, else left out (a gap); `heat` with `log: true` leaves 0 untinted; `spy`
+counts a cell nonzero when |value| > `threshold` × the largest |value| (default threshold 0), so
+an all-zero matrix shows no dots; `field` is drawn on a symmetric signed scale around 0.
+
+**Trace resolution.** A `from: 'samples'` series takes the sample points (`info.samples.points`
+inside `run.viewData`), x from each point by `data.x` (default `'cycles'`; `'k'` the checkpoint
+ordinal; `{ calls: 'apply' }` the point's `calls.apply`), y from its channel; a `null` y is a gap.
+A series with its own `y` uses its `x` if given, else 0, 1, 2, ….
+
+**`run.viewData(k)`** calls `job.views[k].data(test, mem, info)` with the protected arguments of
+`measure` (§10.4; `info.diag` a fresh copy) plus `info.samples` (the series so far, a copy) and
+`info.status` (`'paused'`, `'done'` or `'faulted'`), catches anything it throws, checks the result,
+and returns a **detached** copy: `{ ok: true, kind, title, data }` or
+`{ ok: false, kind, title, error }`. For `store` it returns
+`{ ok: true, kind: 'store', title, data: run.store() }`. A view's error is shown in its panel and
+never affects the run.
+
+**When views exist.** Views are computed from a deck run: paused, finished, or the deck a Verify
+kept with `opts.keep`. A deck Verify did not keep has no view data (its `DeckResult` keeps only
+`samples`, `table` and `store` counts). **The comparison** ("the last verified run kept faint",
+EXPANSION §5): the UI keeps, per job, deck and view, the detached `viewData` it computed from the
+kept run of the last Verify, with the source it came from as provenance, and draws it faintly
+beside the current one **whatever the source is now**: the comparison exists to show what an edit
+changed (EVEN ERROR's main instrument: edit the coefficients, Verify, see the error curve move).
+A panel whose old data cannot be read beside new data (a `store` panel's line ids after the
+layout changed; data of another shape) is drawn without it; the UI decides that per kind.
+
+### 10.7 The drum: memory cost model and register limit
+
+This is the model of `docs/expansion/track-10.md` §2, implemented exactly; its fixtures (§2.4) are
+the tests in `test/store.test.js`.
+
+```js
+store: { lines: 32, words: 8, miss: 100 },     // positive integers
+limits: { registers: 16 },                     // optional, independent of store
+```
+
+**Layout.** At deck start every array of job memory (`job.memory`, or the union of the routines'
+params) is laid out in declaration order, each array and each row of a matrix starting a fresh
+line: a vector of n entries takes ⌈n/words⌉ lines (entry t is in local line ⌊t/words⌋); a matrix of
+r × c takes r·⌈c/words⌉ lines (cell (i, j) is in local line i·⌈c/words⌉ + ⌊j/words⌋). Masked slots
+keep their space. Int arrays are on the drum too. An array's **base** is the number of lines laid
+out before it; a line id is base + local line (ids are for display: the store is fully associative,
+so no cost depends on them). Scalars, loop counters, dimensions and `acc` are registers.
+
+**The store.** It holds at most `lines` lines; the least recently used leaves first. Every read or
+write of an array cell is a **touch**, and makes its line the most recent. A touch of an absent line
+is a **miss**: the line comes in (a write fetches the line too), the least recent line leaves if
+the store was full (an **eviction**, free), and `miss` cycles are added to the deck's cycles at
+once, inside the statement. Hits and evictions cost nothing; misses add no steps. The store starts
+empty on every deck and persists across all calls of the deck.
+
+**What touches** (in the engine's evaluation order, Track 10 §2.3; the fixtures pin it): every
+array read and write made by order code, in the job's routines and in library routines, including
+`dot`, vector statements, swaps, index expressions, conditions, `range` arguments, call arguments
+and `return` values. Touches made by a callee through a view are touches of the caller's array.
+**What does not touch**: loading a deck's inputs; `ctx.read`, `ctx.array`, every inspector,
+`check`, diagnostics (including `samples.args` copies) and views; `len` and dimensions; building a
+view (only the array elements its bounds read do); **natives** (accounting is suspended while
+`cost(io)` and `run(io)` run, including their `get`, `shadow` and `set`: a native costs only its
+stated cost); and the immediate line (suspended, §10.1). `ctx.load(name, …)` removes every line of
+that array from the store, free, and leaves the recency of the others unchanged. Accounting does
+not depend on tracing: Step, Run, Fast and Verify give identical touches, misses and cycles.
+
+Touches made in a statement before a fault inside it stay counted. The cycle cap is checked after
+the statement, as always, so a fault inside the statement wins over `cycle-cap`.
+
+**Telemetry for the `store` panel: `run.store()`** (every run mode, paused or finished; `null` for a
+job without `store`). It returns a detached copy:
+
+```js
+{
+  lines: 32, words: 8, miss: 100,
+  layout: [ { name: 'A', kind: 'matrix', rows: 64, cols: 16, base: 0,   perRow: 2, lines: 128 },
+            { name: 'c', kind: 'vector', rows: 16, cols: 1,  base: 128, perRow: 2, lines: 2 } ],
+            // perRow: lines per row; a vector counts as one row of ⌈n/words⌉ lines
+  totalLines: 130,
+  resident: [ 17, 3, … ],        // line ids in the store, least recent first (resident[0] leaves next)
+  fetches: Int32Array(130),      // per line id: misses that brought it in, cumulative this deck
+  touches, hits, misses, evictions,             // deck totals
+  drumCycles,                                   // misses × miss (already included in cycles)
+  byArray: { A: { touches, hits, misses }, c: { … } },
+  calls: [ { routine: 'totals', touches, hits, misses, byArray: { A: 1024, c: 2 }, state: 'done' } ],
+  last: [ { array: 'A', index: 17, line: 2, write: false, hit: false, evicted: 40 } ] | null,
+}
+```
+
+- **`calls`**: one record per **driver-level** call, in order. A record opens when the call passes
+  its invocation boundary (so a call whose binding faults, or that a quota denies, has no record),
+  is updated live, and closes when the call returns (`state: 'done'`) or when a fault or a cap stops
+  it (`state: 'stopped'`; it is then the deck's last record). While the call is running (the run is
+  paused inside it) its `state` is `'running'`. `byArray` counts misses by array. A library call
+  made inside a routine counts in that routine's record; a driver-level native call has a record
+  with no touches.
+- **`last`**: the touches of the statement just executed, in order: the first 2000 of them when
+  tracing is on, `null` when it is off. `index` is the flat cell index in the memory array;
+  `evicted` is the line id that left, or `null`.
+- A line id belongs to the layout entry with `base ≤ id < base + lines`; for a matrix its row is
+  ⌊(id − base) / perRow⌋ and its first column words·((id − base) mod perRow); for a vector its first
+  entry is words·(id − base).
+- The deck result keeps the counts after Verify: `DeckResult.store = { touches, hits, misses,
+  evictions, drumCycles, byArray, calls }` (on every deck of a job with `store`; `fetches`,
+  `resident` and `last` are not kept).
+
+**Test-only event sink.** `session.startDeck(i, { tracing, storeSink })`: `storeSink(event)` is
+called for every touch, in every mode, with `{ array, index, line, write, hit, evicted }`. Ordered
+fixtures are tested through it with tracing on and off; Verify is compared with traced and untraced
+runs by the totals in `DeckResult.store`. The UI does not use the sink.
+
+**The register limit** (`limits.registers: N`, Track 10 §2.6). A routine's **names** are its `in`
+scalar parameters, every dimension name available to it (those in its parameters' shapes and its
+job's `dims`, used or not), and every name it assigns (loop variables included). Results, array
+names, built-ins and expression temporaries are not names. A routine with more than N names does
+not compile, with the error on its line 1: `too many names: the machine has 16 registers, and this
+routine uses 17 names (i, j, n, s, …); reuse a name, or keep values in an array`. It applies to
+every routine compiled for the job, library routines included (each counted on its own, with its
+own job's dims), and needs no `store`. Names the immediate line creates are not limited.
+
+### 10.8 Allowance and runaway ceiling
+
+```js
+allowance: ({ m, n }, test) => m * n + 150 * (m * Math.ceil(n / 8) + Math.ceil(n / 8)) + 1000,
+// or on a deck: { name: 'long ledger', allowance: 21524, … }
+```
+
+- A deck's allowance is `test.allowance` if set, else `job.allowance(test.dims, test)` if the job
+  has one, else none. It must be a finite number > 0, else `new JobSession` throws (authoring bug).
+  Exported: `deckAllowance(job, test) → number | null`.
+- The deck's cycle cap is `test.cycleCap` if set; else **5 × the allowance** if there is one (the
+  **runaway ceiling**); else `limits.cyclesPerTest`; else the default (10⁹), as before.
+- Outcomes, for a deck with an allowance (a deck without one gains no fields and behaves as before):
+
+| how the deck ended | `ok` | `error` | `message` |
+|---|---|---|---|
+| finished, cycles ≤ allowance | the check's | the check's | the check's |
+| finished, cycles > allowance | `false` | the check's ERROR | `TIME 105024 is over this deck's allowance of 21524 cycles. ` + the check's message |
+| failed by `ctx.fail` | `false` | ∞ | the failure, as before |
+| any fault (index, …), or the cap | `false` | ∞ | the fault's, as before |
+
+  Every deck with an allowance gains `allowance` and `overAllowance` (`cycles > allowance`) in all
+  four cases. When the cap that stopped the deck is the derived runaway ceiling (no `test.cycleCap`),
+  the `cycle-cap` fault's message reads `stopped at the runaway ceiling: over 107620 cycles, five
+  times this deck's allowance of 21524`; with a deck's own `cycleCap` it is the usual message.
+- For the curriculum suite an over-allowance deck fails its deck clearly (as a fault does) for
+  `failsOn`, and the 70 % headroom rule reads the allowance, not the cap.
+
+### 10.9 Stated limits; natives: cost from arguments, overlap, fault kinds
+
+- `limits.stepsStated: true` (Track 9 P1): the step cap is a rule of the job. Its fault (kind
+  `step-cap`) reads `over the step limit for this job: at most 1820 steps on this deck` instead of
+  the endless-loop text, and every `DeckResult` gains `stepCap`.
+- `limits.cyclesStated: true` (Track 9 P2): every `DeckResult` gains `cycleCap` (the deck's cap
+  after §10.8), so the deck line can show `cycles 69032 / 53529`.
+- **A native's cost from its arguments** (Track 9 P4): `cost(io)` may read `io.args` (machine values
+  and shadows), `io.state`, `io.dims` and `io.test`. It runs at the invocation boundary, after the
+  quota check and before `run`; its reads are free and never touch the store; it may call
+  `io.fault(…)` (before anything is charged). It must return a finite number ≥ 0, else an `Error`
+  is thrown (authoring bug). The cost is **charged after `run` returns**, then the caps are checked
+  (§2.6); a native that faults is charged nothing, as a machine operation that faults is charged
+  nothing (§6.12).
+- **`io.overlaps(a, b)`**: whether the array arguments named `a` and `b` share any cell of memory
+  (the same memory array and an overlapping set of cells, strides included). For a native whose
+  contract forbids aliasing (Track 9's `helper`, `operatorNative`).
+- **`io.fault(message, kind = 'native')`**: `kind` may be `'native'` or one of the machine's own
+  kinds `'divide-by-zero'`, `'sqrt-negative'`, `'overflow'`, `'shape'`, `'index'`, `'type'`, so a
+  numerical native fails as the player's own code would (Track 9: a zero pivot in `helper` is
+  `divide-by-zero`). Any other kind throws an `Error`.
+- `io.job` is the running job's id.
+
+### 10.10 Programs that must not compile
+
+`rejects: [{ label, sources: { routine: text }, error: 'too many names' }]`: each must fail to
+compile, with a compile error whose message contains `error`. The curriculum suite checks them
+(they cannot be `solutions`, which must compile).
+
+### 10.11 Shared job helpers (`src/jobs/util.js`)
+
+**`drawNative(opts)`** returns a native that draws random numbers from an explicit generator kept
+in run state (platform review 19). The numbers are fixed per deck and per sequence of draws.
+
+```js
+natives: {
+  draw: drawNative({ kind: 'sign', shape: 'vector' }),     // draw(v): each v[i] = ±1
+  pick: drawNative({ kind: 'index', key: 'pick' }),        // k = pick(m): 0 ≤ k < m
+}
+```
+
+| option | meaning | default |
+|---|---|---|
+| `kind` | `'sign'`, `'uniform'`, `'normal'`, `'index'` | required |
+| `shape` | `'scalar'`: one result `r` (`r = draw()`; `k = pick(m)`); `'vector'`: fills an `out` vector `v` (`draw(v)`; `pick(m, v)`) | `'scalar'` |
+| `lo`, `hi` | `uniform` only: finite, each exactly representable at the precision of the job (checked at the first draw: else the run throws an `Error`), `lo < hi` | 0, 1 |
+| `mu`, `sigma` | `normal` only: finite, `sigma ≥ 0` | 0, 1 |
+| `cost` | cycles per number drawn: finite, ≥ 0 | 1 |
+| `key` | the run-state key (namespace): natives with one key share one stream | `'draw'` |
+| `seed` | text mixed into each deck's seed | `''` |
+
+Options are checked when `drawNative` is called (an `Error` for a bad value), except
+representability, which needs the job's precision.
+
+- **Generator**: sfc32 (`ref.rngState`, `ref.rngU32`, `ref.rngNext`, `ref.rngNormal`, §10.12). The
+  state is `io.state[key] = { w: [a, b, c, d], spare: null | number }`, plain data, created at the
+  first draw of a deck from the text `` `${io.job}:${test.name}:${key}:${seed}` ``. Natives that
+  share a key share the stream; the first one to draw creates it, so give natives with different
+  seeds different keys.
+- **Outputs** (machine values after rounding to p digits; the shadow equals the machine value):
+  - `sign`: −1 or +1 (reals), each with probability ½ (one 32-bit word per number).
+  - `uniform`: lo + (hi − lo)·u for u = `rngNext` in [0, 1), rounded; a draw that rounds to `hi`
+    is drawn again, so every number lies in **[lo, hi)** after rounding (the platform review's
+    0.99999648 → 1.000 cannot happen). An interval so narrow at this precision that 64 draws in a
+    row round to `hi` (for example lo = −10⁻³⁰⁰, hi = 0, where almost every draw underflows to 0)
+    throws an `Error` naming the interval (authoring bug), so one call is bounded.
+  - `normal`: mu + sigma·z with z from `rngNormal` (Box–Muller; the second value is kept as the
+    spare), rounded.
+  - `index`: an int, uniform in **[0, m)** for an `in` int argument `m` with 1 ≤ m ≤ 10⁹, without
+    modulo bias: with L = ⌊2³²/m⌋·m, a 32-bit word w ≥ L is drawn again, else the index is
+    w mod m (fewer than half the words are ever rejected); `m < 1` faults
+    `native`: `pick needs m ≥ 1, got 0`.
+  - Vector shape: entries drawn in index order, `v[0]` first. Cost `cost × length`, charged after
+    the draws, as for any native.
+
+**`operatorNative(opts)`** returns a sealed linear operator, y = A·x or y = Aᵀ·x, the only way the
+player reaches A (Tracks 8 and 9):
+
+```js
+natives: { apply: operatorNative({ matrix: (test) => test.T, cost: ({ n }) => 5 * n }) }
+// the player writes apply(v, y): v an in vector of n entries, y an out vector of n entries
+```
+
+| option | meaning | default |
+|---|---|---|
+| `matrix(test)` | A as `number[][]` (float64), called once per deck object (cached in a `WeakMap`) | one of `matrix`, `apply` |
+| `apply(test, x)` | matrix-free: A·x as a float64 array of A's row count, given a float64 `x` | |
+| `transpose` | `true`: compute Aᵀ·x (with `matrix` only) | `false` |
+| `cost` | a number, or `(dims, test) → number` with the dims bound from the arguments | required |
+| `shape` | `[rows, cols]` of A as shape entries | `['n', 'n']` |
+| `x`, `y` | parameter names | `'x'`, `'y'` |
+
+- **Shapes**: `x` is an `in` real vector of A's column count and `y` an `out` real vector of its
+  row count (swapped under `transpose`), as declared by `shape`; arguments that disagree with each
+  other fault `shape` at binding (not counted). If the deck's actual matrix does not have the bound
+  sizes, the call faults `shape` in `cost` (counted, charged nothing): `apply: the operator is 12 ×
+  12, but x has 10 entries`.
+- **Aliasing**: if `x` and `y` share any cell (`io.overlaps`), the call faults `native` before
+  anything is written or charged: `apply: x and y must be different vectors`.
+- **Machine and shadow**: the machine result is the float64 product of A and `x`'s machine values,
+  each entry rounded once to p digits (an entry of size 10³⁰¹ or more faults `overflow`, a
+  non-finite one faults `native`); the shadow is the float64 product of A and `x`'s shadows,
+  unrounded. All of `y` is computed before any of it is written.
+- **Quotas and the store**: an ordinary native: `limits.calls: { apply: q }` counts it (§10.2);
+  under `store` it touches nothing and costs only `cost` (§10.7).
+
+**`tableDriver(opts)`** returns a driver for table jobs (Track 12 P2):
+
+```js
+driver: tableDriver({
+  routine: 'recip',
+  values: (test) => test.values,                             // the inputs, in order
+  args: (a, test) => [a],                                    // default (a) => [a]
+  row: (a, [x], test) => ({ at: a, value: x, error: x * a - 1 }),   // default { at: a, value: results[0] }
+  cycles: 30, steps: 200,                                    // per-value allowances (optional)
+  format: (a) => String(a),                                  // a value in messages (default String)
+}),
+```
+
+For each value it calls the routine with the positional form, adds `cycles` and `steps` (that
+call's own) to the row, keeps it (`ctx.keep`), then fails the deck (`ctx.fail`) if the call took
+more than `cycles` cycles (`value 2.167 took 32 cycles; at most 30 are allowed`) or more than
+`steps` steps (`value 1.67 took 1200013 steps; at most 200 are allowed`). A fault inside a call
+ends the deck as usual; the rows kept so far stay in `run.table`. It returns the rows, which reach
+`check` as `info.result`.
+
+**Others.**
+- `thinRows(rows, { by = 'error', limit = 2000 })`: §10.5.
+- `machineOps(p)`: `{ add, sub, mul, div, sqrt, round }` on JS numbers, each rounded to p digits
+  exactly as the machine rounds (through `fp`; inputs are first read as the machine reads a deck's
+  numbers), for screened deck generators and for a check and a view that evaluate a formula as the
+  machine would (Track 12 P5, Track 10 §8.9). Faults (division by zero, overflow) throw
+  `MachineFault`.
+- `memoLast(fn, keyOf)`: returns a function that calls `fn(...args)` only when `keyOf(...args)` (a
+  string) differs from the previous call's, and otherwise returns the previous result. `fn` must
+  be pure (depend only on its arguments), and **equal keys must mean equal results**: the key must
+  encode every argument the result depends on (the deck's name, p, the coefficients…), not only
+  the one that usually changes. The result must be plain data as for run state (§10.1); it is
+  returned as a deep-frozen copy in which typed arrays have become frozen plain arrays (as
+  `ctx.publish` does), so a check and a view that share it cannot change it for each other.
+- `validateViews(job)`, `checkViewData(kind, data)`: §10.6.
+- `validateChapters(chapters, jobs) → string[]`: problems with the chapter fields `track` (a
+  non-empty string id; absent on core chapters 0–7, present on every later chapter) and `after` (an
+  array of existing chapter numbers, not containing the chapter's own), and with a job's own
+  `after` (the same rule). The curriculum suite calls it.
+
+The engine's guarantee that diagnostics cannot change a verdict covers what the engine hands them
+(§10.4). State that a job's own JS shares outside the engine (a module-level cache, `memoLast`) is
+the author's to keep pure.
+
+### 10.12 `ref.svd(A)` and the serialisable generator
+
+`svd(A, { maxSweeps = 60 } = {}) → { U, s, V }` for any real m × n matrix (float64, `number[][]`),
+without forming AᵀA: one-sided Jacobi rotations on the columns of A (of Aᵀ when m < n). No square
+of an entry is ever formed (column norms are computed scaled, and each rotation from the cosine
+between normalised columns), so tiny entries do not underflow; a matrix whose largest entry
+exceeds 2⁵⁰⁰ is first divided by a power of two near it (exact). Entries must be finite (else an
+`Error`).
+
+- k = min(m, n). `s`: the k singular values, descending, ≥ 0. `V`: n × k with orthonormal columns.
+  `U`: m × k with orthonormal columns; uᵢ = Avᵢ / sᵢ where sᵢ > m·ε·s₁, and the columns for
+  smaller sᵢ (rank-deficient A) complete an orthonormal set. ‖A − U·diag(s)·Vᵀ‖ is about
+  10⁻¹⁵·‖A‖.
+- Accuracy: every sᵢ to about 10⁻¹⁵·s₁ (an absolute bound). Beyond that, one-sided Jacobi keeps
+  the small singular values to high **relative** accuracy when A = B·D with D diagonal and B's
+  columns well conditioned (columns of very different size), where the square roots of the
+  eigenvalues of AᵀA lose everything below about 10⁻⁸·s₁ (`[[1, 0.5e-200], [0.5, 1e-200]]` gives
+  s₂ to 10⁻¹⁴ relative). Columns at or below the noise level m·ε·‖A‖_F (what cancellation leaves
+  of a rank-deficient matrix's columns) are rotated too but hold up convergence for at most three
+  extra sweeps, so a column below that level that carries structure may keep only the absolute
+  accuracy. No relative accuracy is promised for rows of very different size, nor for entries
+  more than about 10³⁰⁸ below a largest entry above 2⁵⁰⁰, which underflow when it is scaled
+  (`[[1e300, 1e300], [1e-300, -1e-300]]` gives s₂ = 0, within the absolute bound).
+- Repeated values: any orthonormal basis of their subspace. A zero matrix: `s` all 0, and `U`, `V`
+  the first columns of the identity. An empty matrix (m or n = 0): `s = []`.
+- Not converging within `maxSweeps` sweeps throws an `Error` (convergence is quadratic; the jobs'
+  sizes are far below that).
+- `singularValues(A)` is `svd(A).s`.
+
+**Serialisable generator** (for run state): `rngState(seedText) → { w: [a, b, c, d], spare: null }`
+(the same seeding as `makeRng`); `rngU32(st)` → the next 32-bit word (advances `st.w`);
+`rngNext(st)` → a uniform double in [0, 1) from 53 random bits (two words); `rngNormal(st)` → a
+standard normal deviate (Box–Muller, the second deviate of each pair kept in `st.spare`). For one
+seed, `rngNext` gives the same sequence as `makeRng(seed).next()` (the same 15-word warm-up), and
+`rngNormal` the same as `makeRng(seed).normal()`; `makeRng` is unchanged, so no deck changes.
+
+## 11. Decisions on the platform review (`docs/expansion/review-platform.md`)
+
+- **4 (samples see the wrong stage).** Checkpoints are the start of calls of named routines or
+  natives (`before`), their completion (`at`, with the call's arguments as passed and its
+  results), and the end (§10.4). The job measures what any method must materialise at a
+  checkpoint (memory as the caller hands work to the operator, the vector handed over, memory after
+  the player's routine returns, the final state), never a variable of the player's. Faults and failures
+  give an end point carrying the fault; a method that never calls the watched name still has the
+  end. No checkpoints inside a routine (an assignment, a line): no design needs them (Track 12 P6 is
+  optional) and they would depend on the player's code.
+- **5 (cache semantics).** Track 10 §2 is the specification, implemented exactly, with its 34
+  fixtures as tests in traced and untraced runs, and the tests it lists as not piloted: natives and
+  their `cost` touch nothing, the immediate line leaves the store untouched, the modes agree, and
+  per-call records (§10.7).
+- **6 (noninterference).** Diagnostic functions receive frozen or fresh copies (deck, memory,
+  loaded inputs, run state, counts, faults) and a `diag` object that belongs to `measure` alone;
+  their errors are caught, recorded and never change a verdict; tests run features with
+  diagnostics on and off, and with diagnostics that mutate their arguments and throw, and compare
+  verdicts, counts and memory (§10.4, §10.6). A job's own shared JS state is the author's.
+- **7 (diagnostic cost).** No snapshots: `mem` is copied lazily, `args` only for the listed
+  parameters; deterministic online thinning with a doubling stride bounds `measure` calls; the
+  clock is also read at the first statement boundary after a `measure` call and between driver
+  calls, so a slice overruns by at most the bound stated in §10.4 ("Host cost and Stop"); views
+  run only when the UI asks (§10.4).
+- **8 (sweeps).** The review's option 1: a multipoint driver retaining outputs (`ctx.keep`,
+  `info.table`, `tableDriver`), plus `machineOps` for a specified evaluator of returned
+  coefficients (§10.5, §10.11).
+- **9 (dependency gate).** Process, not engine. Every example in §10 is run by
+  `test/platform.test.js`; a chapter agent checks its design's minimal examples against §10 before
+  building jobs.
+- **10 (serialisable state).** `io.state`/`ctx.state`: plain data, fresh per deck run, namespaced
+  by key, copied with `structuredClone`; `drawNative` keeps explicit generator words and the normal
+  spare in it (§10.1, §10.11, §10.12).
+- **11 (immediate line).** One table for all state (§10.1): memory as before; run state (through a
+  temporary copy), counts, quotas, samples, the store and counters never change; Verify starts
+  clean.
+- **12 (quotas).** Counted once at the invocation boundary after binding, before side effects;
+  denied calls fault `call-quota` at the calling statement and stay in the invocation count;
+  completed calls counted separately; names validated as unique; counts kept on faulted decks;
+  every path (player, library, Bureau, driver) counts; the immediate line does not (§10.2).
+- **13 (disabling).** Table in §10.3. `/` is distinct from `//` and `%`. The rule is **eager**:
+  every collected library source is checked, called or not. Reason: the immediate line can call any
+  listed library routine, so a reachability rule would need a second check at every immediate call
+  and would let a job compile with routines that cannot run; eager checking is what the engine
+  already did for built-ins, is simple to state, and costs a player nothing when the owning jobs
+  share the restriction (the authoring rule). Natives are unrestricted machinery.
+- **19 (helpers).** `drawNative` and `operatorNative` contracts in §10.11, with tests of endpoints,
+  n = 1, the normal spare, aliasing and repeated runs.
+- **20 (SVD).** §10.12, tested on rectangular (tall and wide), rank-deficient, rotated nearly
+  parallel and badly scaled inputs against values computed independently (NumPy's LAPACK SVD,
+  frozen in `test/fixtures/svd-reference.json`) and against constructed spectra.
+- **21 (samples schema).** Named channels, a global checkpoint ordinal and real coordinates (cycles,
+  steps, completed call counts), `null` gaps, a stated deterministic thinning that keeps the final
+  point, paused access through `run.samples()`, and the final series in the deck result before
+  Verify discards the run (§10.4, §10.6).
+
+**What the track designs asked for and was built differently, or not built.**
+- Track 8 P2 writes into `info.state` from `measure`; here `measure` gets a copy of run state and
+  accumulates in `info.diag` instead, so a diagnostic can never change what a native reads. Its
+  "your u" curve uses `before: ['apply']` (the checkpoint before each `apply`, as the design asks)
+  and indexes the reference curve by `event.n` (completed applies), not by the invocation count.
+- Track 8 P3 (`info.returned`): not built. A routine's results are memory scalars (`out` scalar
+  params are job memory, §2.1), so `check` reads `mem.m`; a routine that ends without `return`
+  already faults (`unassigned`).
+- Track 9 P1 and P2: `limits.stepsStated` and `limits.cyclesStated`, opt-in so that core results do
+  not change.
+- Track 9 P6 asks that `helper`'s cost be "charged before it runs". Kept as everywhere else: the
+  cost is computed before `run` (in `cost(io)`, so it may depend on the arguments) and charged after
+  it; a call that faults is charged nothing, as a faulting machine operation is. A zero pivot raises
+  `io.fault(…, 'divide-by-zero')`, the player's own fault kind. Its aliasing rule uses
+  `io.overlaps`.
+- Track 10 §8.6 (driver-published inspection state): `ctx.publish` (§10.1).
+- Track 10 §2.6 `rejects[].reason: 'registers' | 'read-only'`: built as `rejects[].error`, a
+  substring of the expected compile error (`'too many names'`, `'read-only'`), so any rejection can
+  be stated.
+- Track 12 P5 (shared evaluator): no engine hook; `machineOps(p)` evaluates exactly as the machine,
+  and `memoLast` lets a check and a view share the result.
+- Track 12 P6 (checkpoints on assignments): not built (optional in the design; see finding 4).
+- Track 12 P2's driver is `tableDriver` (or a driver written with the positional `ctx.call`).
