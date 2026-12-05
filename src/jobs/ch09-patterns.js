@@ -2027,8 +2027,584 @@ const FAMILY_D = { 'helper-solve': [1920, 1e-3, 1e4] };
 // ============================================================================ end of SECTION D
 
 // ============================================================================ SECTION E: 9.10 THREE PROBES, 9.11 PROBES BY PATTERN, 9.12 RANKING
-const SECTION_E = [];
-const FAMILY_E = {};
+// An import declaration is hoisted wherever it stands; the alias keeps it clear of other sections.
+import { operatorNative as sealedOperatorE } from './util.js';
+
+const PROBE_TOL_E = 1e-6;
+const PROBE_LABEL_E = 'in the worst entry, the difference from the sealed matrix, as a fraction of the size of that entry,';
+
+/** A sealed number for a pattern deck: ±10^u with u uniform in [−spread, spread], 6 digits. */
+const sealedNumberE = (rng, spread) => r6((rng.next() < 0.5 ? -1 : 1) * 10 ** rng.uniform(-spread, spread));
+
+// ---------------------------------------------------------------------------- 9.10 THREE PROBES
+
+/** A three-diagonal T as its diagonals; T[i, i+1] and T[i+1, i] always differ. */
+function sealedTridiagE(rng, n, spread) {
+  const td = [], tlo = [0], tup = [];
+  for (let i = 0; i < n; i++) td.push(sealedNumberE(rng, spread));
+  for (let i = 0; i + 1 < n; i++) {
+    const u = sealedNumberE(rng, spread);
+    let l; do { l = sealedNumberE(rng, spread); } while (Math.abs(l) === Math.abs(u));
+    tup.push(u); tlo.push(l);
+  }
+  tup.push(0);
+  return { td, tlo, tup };
+}
+/** The dense T of a THREE PROBES deck (for the sealed operator only). */
+function tridiagDenseE(test) {
+  const n = test.td.length, T = zeros(n);
+  for (let i = 0; i < n; i++) {
+    T[i][i] = test.td[i];
+    if (i > 0) T[i][i - 1] = test.tlo[i];
+    if (i + 1 < n) T[i][i + 1] = test.tup[i];
+  }
+  return T;
+}
+
+const RECOVER = `for k in range(3):
+    v[:] = 0
+    for j in range(k, n, 3):
+        v[j] = 1
+    apply(v, y)
+    for j in range(k, n, 3):
+        d[j] = y[j]
+        if j > 0:
+            up[j - 1] = y[j - 1]
+        if j < n - 1:
+            lo[j + 1] = y[j + 1]
+`;
+const RECOVER_UNIT = `for j in range(n):
+    v[:] = 0
+    v[j] = 1
+    apply(v, y)
+    d[j] = y[j]
+    if j > 0:
+        up[j - 1] = y[j - 1]
+    if j < n - 1:
+        lo[j + 1] = y[j + 1]
+`;
+
+export const threeProbes = {
+  id: 'three-probes', chapter: 9, order: 10, title: 'THREE PROBES',
+  brief: card({
+    ret: `Set <code>d</code>, <code>lo</code> and <code>up</code> to the three diagonals of the sealed
+matrix T, d[i] = T[i, i], lo[i] = T[i, i &minus; 1] and up[i] = T[i, i + 1], calling
+<code>apply</code> at most 3 times.`,
+    budget: `At most 3 calls of <code>apply</code> on each deck. A fourth call stops the machine
+with a call quota fault.`,
+    given: `T is an <code>n</code> by <code>n</code> matrix, 2 &le; n &le; 90, that is zero except on
+its three middle diagonals: T[i, j] = 0 when j &lt; i &minus; 1 or j &gt; i + 1. Every entry on those
+three diagonals is nonzero and between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size, and T is not
+symmetric: T[i, i + 1] and T[i + 1, i] always differ. T is not stored anywhere you can read.
+<code>n</code> is the length of <code>d</code>. lo[0] and up[n &minus; 1] are not checked. <code>v</code>
+and <code>y</code> are spare vectors of n entries. Every vector may hold old numbers when your routine
+starts.`,
+    accept: `|d[i] &minus; T[i, i]| &le; 10<sup>&minus;6</sup> &times; |T[i, i]| for every i, and the same
+for lo[i] against T[i, i &minus; 1] (i &ge; 1) and up[i] against T[i, i + 1] (i &le; n &minus; 2)`,
+    acceptPlain: `Every entry you return must agree with the entry of T it stands for to within one
+millionth of that entry's size.`,
+    note: `You may call <code>apply(v, y)</code>, a Bureau routine that you cannot read: it sets
+y = T&middot;v, each entry rounded to 6 digits, and costs 5&middot;n cycles. v and y must be different
+vectors.`,
+    from: 'Telephone Board, repeater chains',
+    body: `<p>A repeater chain is sealed in its cabinet: each station passes signal only to the station
+on either side, and the Board can measure the chain only by feeding test voltages in at every station
+and reading what comes out (one feed is one call of <code>apply</code>). Each feed takes a morning,
+and we may book three.</p>`,
+    acceptedNote: `Recovering a sparse matrix from a few products, with columns that share no row
+added into one vector, is how sparse Jacobians are estimated (Curtis, Powell and Reid, 1974).`,
+  }),
+  hints: [
+    `<p>One vector per column (v = 1 at column j and 0 elsewhere) gives column j of T in y. That
+passes <em>two</em> and <em>three</em>. On <em>four</em> (T[i, j] = i + 1 + (j + 1)/10, so
+T[2, 1] = 3.2) the fourth call stops the machine: call quota: apply may be called 3 times on this deck;
+this was call 4. Step through it and look at y after each call: column 0 of T fills only y[0] and
+y[1], and column 3 only y[2] and y[3].</p>`,
+    `<p>apply gives y = T&middot;v, the sum of the columns of T, each multiplied by its v[j]. Column j
+of T is zero except in rows j &minus; 1, j and j + 1. Columns 0 and 3 have no row in common, so with
+v[0] = v[3] = 1 and every other v[j] = 0, each y[i] is a single entry of T: y[0] = T[0, 0],
+y[1] = T[1, 0], y[2] = T[2, 3], y[3] = T[3, 3]. Both columns are read in one call.</p>`,
+    `<p>Use three vectors. For k = 0, 1 and 2: set v to 0, then v[j] = 1 for j = k, k + 3, k + 6,
+&hellip;; call apply(v, y); then for each of those j, d[j] = y[j], up[j &minus; 1] = y[j &minus; 1]
+(if j &ge; 1) and lo[j + 1] = y[j + 1] (if j &le; n &minus; 2). Columns 3 apart never share a row,
+because a row of T reaches only one column either side of the diagonal. Each entry of y is one entry of
+T times 1, so nothing is rounded.</p>`,
+  ],
+  notes: {
+    syntax: [
+      { id: 'three-probes:apply', manual: 'calls',
+        html: `<code>apply(v, y)</code> is a Bureau routine that you cannot read. It sets y to
+T&middot;v and costs 5&middot;n cycles. You call it like one of your own routines, at most 3 times on
+each deck; the deck list shows how many calls you have used.`,
+        code: `v[:] = 0\nv[1] = 1\napply(v, y)       # now y is column 1 of T` },
+    ],
+    tips: [
+      { id: 'quota', on: 'checked', accepted: false, failedDeck: 'four',
+        html: `On <em>four</em>, T is 4 by 4 and apply may be called only 3 times, so one call has to
+read more than one column of T.` },
+    ],
+  },
+  precision: P, features: ['vector'], library: [], dims: [], exports: [],
+  routines: [{ name: 'recover', params: [vector('lo', 'out'), vector('d', 'out'), vector('up', 'out'), vector('v', 'scratch'), vector('y', 'scratch')], starter: '' }],
+  natives: { apply: sealedOperatorE({ matrix: tridiagDenseE, cost: ({ n }) => 5 * n, x: 'v', y: 'y' }) },
+  limits: { calls: { apply: 3 } },
+  tests(rng) {
+    const deck = (name, t, extra = {}) => ({ name, dims: { n: t.td.length }, inputs: { ...extra }, ...t });
+    const hand = (rows) => ({ td: rows.map((r, i) => r[i]), tlo: rows.map((r, i) => (i > 0 ? r[i - 1] : 0)), tup: rows.map((r, i) => (i + 1 < rows.length ? r[i + 1] : 0)) });
+    const four = Array.from({ length: 4 }, (_, i) => Array.from({ length: 4 }, (__, j) => (Math.abs(i - j) <= 1 ? r6(i + 1 + (j + 1) / 10) : 0)));
+    const old = (n) => ({ lo: new Array(n).fill(9), d: new Array(n).fill(9), up: new Array(n).fill(9), v: new Array(n).fill(9), y: new Array(n).fill(9) });
+    return [
+      deck('two', hand([[3, -1.5], [0.25, 2]])),
+      deck('three', sealedTridiagE(rng, 3, 1)),
+      deck('four', hand(four)),
+      deck('twelve, old numbers', sealedTridiagE(rng, 12, 1), old(12)),
+      deck('forty, wide range', sealedTridiagE(rng, 40, 3)),
+      deck('ninety', sealedTridiagE(rng, 90, 2)),
+    ];
+  },
+  check(test, mem) {
+    const n = test.td.length;
+    let worst = 0, where = '';
+    const see = (got, want, name) => {
+      const e = Math.abs(got - want) / Math.abs(want);
+      if (!(e <= worst)) { worst = Number.isFinite(e) ? e : Infinity; where = name; }
+    };
+    for (let i = 0; i < n; i++) {
+      see(mem.d[i], test.td[i], `d[${i}]`);
+      if (i > 0) see(mem.lo[i], test.tlo[i], `lo[${i}]`);
+      if (i + 1 < n) see(mem.up[i], test.tup[i], `up[${i}]`);
+    }
+    return verdict(worst, PROBE_TOL_E, PROBE_LABEL_E, worst > PROBE_TOL_E ? `The worst is ${where}` : '');
+  },
+  par: { cycles: 0, size: 0, error: 0 },
+  solutions: {
+    intended: { sources: { recover: RECOVER }, expect: 'pass' },
+    naive: { sources: { recover: RECOVER_UNIT }, expect: 'fail', failsOn: 'four' },
+    'every other column': {
+      sources: { recover: RECOVER.replace('range(3)', 'range(2)').replaceAll('n, 3)', 'n, 2)') },
+      expect: 'fail', failsOn: 'three',
+    },
+    'does not clear v': { sources: { recover: RECOVER.replace('    v[:] = 0\n', '') }, expect: 'fail', failsOn: 'two' },
+  },
+};
+
+// ---------------------------------------------------------------------------- 9.11 ★ PROBES BY PATTERN
+
+/** Sorted column lists of a symmetric pattern on n unknowns: the diagonal and both ends of every edge. */
+function patternRowsE(n, edges) {
+  const rows = Array.from({ length: n }, (_, i) => new Set([i]));
+  for (const [a, b] of edges) { rows[a].add(b); rows[b].add(a); }
+  return rows.map((s) => [...s].sort((a, b) => a - b));
+}
+/** Edges of an m × m grid of cells: right and down neighbours, plus the diagonal ones for nine points. */
+function gridEdgesE(m, nine = false) {
+  const id = (i, j) => i * m + j, e = [];
+  for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) {
+    const steps = nine ? [[0, 1], [1, -1], [1, 0], [1, 1]] : [[0, 1], [1, 0]];
+    for (const [di, dj] of steps) { const a = i + di, b = j + dj; if (a < m && b >= 0 && b < m) e.push([id(i, j), id(a, b)]); }
+  }
+  return e;
+}
+/** A triangulated net: an m × m grid with one diagonal, in a random direction, across each square. */
+function netEdgesE(rng, m) {
+  const id = (i, j) => i * m + j, e = gridEdgesE(m);
+  for (let i = 0; i + 1 < m; i++) for (let j = 0; j + 1 < m; j++) {
+    e.push(rng.next() < 0.5 ? [id(i, j), id(i + 1, j + 1)] : [id(i, j + 1), id(i + 1, j)]);
+  }
+  return e;
+}
+/** The rows of a pattern renumbered by p (p[r] = old number of the unknown numbered r). */
+function renumberRowsE(rows, p) {
+  const at = new Array(p.length);
+  p.forEach((old, r) => { at[old] = r; });
+  return p.map((old) => rows[old].map((c) => at[c]).sort((a, b) => a - b));
+}
+/** Probes used by first-fit grouping of the columns in natural order (the per-deck quota). */
+export function greedyProbes(rows, order = rows.map((_, j) => j)) {
+  const n = rows.length, byCol = Array.from({ length: n }, () => []);
+  rows.forEach((cols, i) => cols.forEach((c) => byCol[c].push(i)));
+  const group = new Array(n).fill(-1);
+  for (const j of order) {
+    const used = new Set();
+    for (const i of byCol[j]) for (const c of rows[i]) if (group[c] >= 0) used.add(group[c]);
+    let g = 0; while (used.has(g)) g++;
+    group[j] = g;
+  }
+  return Math.max(...group) + 1;
+}
+
+const RECOVERALL = `work[:] = -1
+ng = 0
+for j in range(n):
+    for i in range(n):
+        hit = 0
+        for k in range(rowstart[i], rowstart[i + 1]):
+            if col[k] == j:
+                hit = 1
+        if hit == 1:
+            for k in range(rowstart[i], rowstart[i + 1]):
+                if col[k] < j:
+                    work[group[col[k]]] = j
+    g = 0
+    while g < ng and work[g] == j:
+        g += 1
+    group[j] = g
+    if g == ng:
+        ng += 1
+for g in range(ng):
+    for j in range(n):
+        if group[j] == g:
+            v[j] = 1
+        else:
+            v[j] = 0
+    apply(v, y)
+    for i in range(n):
+        for k in range(rowstart[i], rowstart[i + 1]):
+            if group[col[k]] == g:
+                val[k] = y[i]
+`;
+/** Columns s apart share a probe, with s = 2·(widest reach from the diagonal) + 1, or a fixed s. */
+const strideProbes = (s) => `${s === null ? `w = 0
+for i in range(n):
+    for k in range(rowstart[i], rowstart[i + 1]):
+        if abs(col[k] - i) > w:
+            w = abs(col[k] - i)
+s = 2 * w + 1` : `s = ${s}`}
+for g in range(s):
+    v[:] = 0
+    for j in range(g, n, s):
+        v[j] = 1
+    apply(v, y)
+    for i in range(n):
+        for k in range(rowstart[i], rowstart[i + 1]):
+            if col[k] % s == g:
+                val[k] = y[i]
+`;
+/** First-fit grouping with the columns taken in another order: column (a·t + b) % n at turn t. */
+const orderedGreedy = (expr) => RECOVERALL.replace('for j in range(n):\n    for i in range(n):', `for t in range(n):\n    j = ${expr}\n    for i in range(n):`)
+  .replace('                if col[k] < j:\n                    work[group[col[k]]] = j', '                if group[col[k]] >= 0:\n                    work[group[col[k]]] = j')
+  .replace('work[:] = -1\n', 'work[:] = -1\ngroup[:] = -1\n');
+
+/** Each deck's quota (greedy grouping in natural column order; the chapter test recomputes them). */
+export const PBP_QUOTAS = { 'three diagonals, n = 12': 3, 'five diagonals, n = 20': 5, 'plate 10 × 10': 7, 'nine-point plate 10 × 10': 9, 'net 10 × 10': 11, 'plate, renumbered': 9 };
+
+export const probesByPattern = {
+  id: 'probes-by-pattern', chapter: 9, order: 11, title: 'PROBES BY PATTERN', optional: true,
+  brief: card({
+    ret: `Set val[k] = A[i, col[k]] for every entry k listed in row i of the sealed matrix A, within
+each deck's quota of calls of <code>apply</code>.`,
+    budget: `Each deck has its own quota of calls of <code>apply</code>, shown with the deck:
+${Object.entries(PBP_QUOTAS).map(([name, q]) => `${q} on <em>${name}</em>`).join(', ')}. One call more
+stops the machine with a call quota fault.`,
+    given: `<code>rowstart</code> and <code>col</code> list where the nonzero entries of an
+<code>n</code> by <code>n</code> matrix A are, row by row: row i's entries are k = rowstart[i] to
+rowstart[i + 1] &minus; 1, and entry k is in column col[k]. <code>rowstart</code> has n + 1 entries,
+with rowstart[0] = 0 and rowstart[n] = nz, the length of <code>col</code> and <code>val</code>. The
+entries of a row are listed in any column order. Every A[i, i] is listed, every listed entry is nonzero
+and between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size, and every entry not listed is zero.
+A[i, j] is listed exactly when A[j, i] is, but the two numbers differ. n &le; 100, nz &le; 1,000, and
+no row has more than 9 entries. A is not stored anywhere you can read. <code>v</code>, <code>y</code>
+(n reals), <code>group</code> (n integers) and <code>work</code> (nz integers) are spare; the
+picture "Your probes" colours the entries of column j by group[j] when every group[j] is 0 or more.
+<code>val</code> may hold old numbers when your routine starts.`,
+    accept: `|val[k] &minus; A[i, col[k]]| &le; 10<sup>&minus;6</sup> &times; |A[i, col[k]]| for every
+listed entry k, where i is its row`,
+    acceptPlain: `Every entry you return must agree with the entry of A it stands for to within one
+millionth of that entry's size.`,
+    note: `You may call <code>apply(v, y)</code>, a Bureau routine that you cannot read: it sets
+y = A&middot;v, each entry rounded to 6 digits, and costs 5&middot;n cycles. v and y must be different
+vectors.`,
+    from: 'Telephone Board, exchange networks',
+    body: `<p>The Board's exchange networks are sealed like its repeater chains, but each exchange is
+wired to several others, and the wiring charts are on file. A test voltage fed in at one exchange shows
+at that exchange and at the exchanges wired to it.</p>`,
+    acceptedNote: `Sorting columns into groups that share no row is colouring a graph (the columns are
+the points, and two columns that share a row are joined). Taking the columns in order and giving each
+the first colour its neighbours do not use is the greedy colouring of Curtis, Powell and Reid (1974).`,
+  }),
+  hints: [
+    `<p>Columns a fixed stride apart, as in THREE PROBES but with a stride of 2w + 1 when rows reach w
+columns either side of the diagonal, pass the first two decks. On <em>plate 10 × 10</em> (100 cells in
+a 10 by 10 square; each row has the cell and its up to 4 neighbours, 10 columns either side) that
+stride is 21, and the eighth call stops the machine: the quota there is 7. Look at the picture "Your
+probes" for row 11: its entries are in columns 1, 10, 11, 12 and 21.</p>`,
+    `<p>Two columns may share a probe exactly when no row has entries in both. That depends on which
+entries are listed, not on how far apart the column numbers are. On the plate, column 0 shares a row
+with columns 1, 2, 10, 11 and 20 only, so column 3 or column 30 could join it in a probe, although a
+stride of 21 keeps them apart. A probe can carry any set of columns no two of which share a
+row.</p>`,
+    `<p>Give each column a group number, taking the columns in order j = 0, 1, &hellip;, n &minus; 1.
+For column j, find every row i that lists column j, and mark the groups already given to the other
+columns listed in those rows. Give column j the smallest group number that is not marked (0 if none).
+The number of groups this makes on each deck is its quota. Then for each group g: set v[j] = 1 for
+the columns of group g and v[j] = 0 for the others, call apply(v, y), and for every listed entry k of
+every row i whose column col[k] is in group g, set val[k] = y[i].</p>`,
+  ],
+  notes: {
+    tips: [
+      { id: 'quota-plate', on: 'checked', accepted: false, failedDeck: 'plate 10 × 10',
+        html: `On <em>plate 10 × 10</em> apply may be called 7 times. Rows there reach 10 columns either
+side of the diagonal, but each row lists at most 5 entries.` },
+      { id: 'stride-mixes', on: 'checked', accepted: false, failedDeck: 'five diagonals, n = 20',
+        html: `On <em>five diagonals, n = 20</em> each row reaches 2 columns either side of the
+diagonal, so columns 0 and 3 both have entries in rows 1 and 2.` },
+    ],
+  },
+  precision: P, features: ['vector'], library: [], dims: [], exports: [],
+  routines: [{ name: 'recoverall', params: [vector('rowstart', 'in', ['n+1'], 'int'), vector('col', 'in', ['nz'], 'int'), vector('val', 'out', ['nz']),
+    vector('v', 'scratch'), vector('y', 'scratch'), vector('group', 'scratch', ['n'], 'int'), vector('work', 'scratch', ['nz'], 'int')], starter: '' }],
+  natives: {
+    apply: sealedOperatorE({
+      matrix: (test) => { const { rowstart, col } = test.inputs; return fromCSR(rowstart, col, test.sealed); },
+      cost: ({ n }) => 5 * n, x: 'v', y: 'y',
+    }),
+  },
+  tests(rng) {
+    const deck = (name, rows, { spread = 1, shuffle = true, old = false } = {}) => {
+      const n = rows.length, rowstart = [0], col = [], sealed = [];
+      const vals = new Map();
+      for (let i = 0; i < n; i++) {
+        const cs = [...rows[i]];
+        if (shuffle) rng.shuffle(cs);
+        for (const c of cs) {
+          let a; do { a = sealedNumberE(rng, spread); } while (c !== i && vals.has(`${c},${i}`) && Math.abs(vals.get(`${c},${i}`)) === Math.abs(a));
+          vals.set(`${i},${c}`, a); col.push(c); sealed.push(a);
+        }
+        rowstart.push(col.length);
+      }
+      const inputs = { rowstart, col, ...(old ? { val: new Array(col.length).fill(9) } : {}) };
+      return { name, dims: { n, nz: col.length }, inputs, sealed, calls: { apply: greedyProbes(rows) } };
+    };
+    const band = (n, w) => patternRowsE(n, Array.from({ length: n }, (_, i) => Array.from({ length: w }, (__, d) => [i, i + d + 1])).flat().filter(([, b]) => b < n));
+    const plate = patternRowsE(100, gridEdgesE(10));
+    const p = Array.from({ length: 100 }, (_, i) => i); rng.shuffle(p);
+    return [
+      deck('three diagonals, n = 12', band(12, 1), { shuffle: false }),
+      deck('five diagonals, n = 20', band(20, 2), { old: true }),
+      deck('plate 10 × 10', plate),
+      deck('nine-point plate 10 × 10', patternRowsE(100, gridEdgesE(10, true))),
+      deck('net 10 × 10', patternRowsE(100, netEdgesE(rng, 10)), { spread: 3 }),
+      deck('plate, renumbered', renumberRowsE(plate, p)),
+    ];
+  },
+  check(test, mem, info) {
+    const { rowstart, col } = info.loaded, n = rowstart.length - 1;
+    let worst = 0, where = '';
+    for (let i = 0; i < n; i++) for (let k = rowstart[i]; k < rowstart[i + 1]; k++) {
+      const a = test.sealed[k], e = Math.abs(mem.val[k] - a) / Math.abs(a);
+      if (!(e <= worst)) { worst = Number.isFinite(e) ? e : Infinity; where = `val[${k}], the entry A[${i}, ${col[k]}]`; }
+    }
+    return verdict(worst, PROBE_TOL_E, PROBE_LABEL_E, worst > PROBE_TOL_E ? `The worst is ${where}` : '');
+  },
+  views: [{
+    kind: 'spy', title: 'Your probes',
+    about: 'One dot for each listed entry that val holds, coloured by the group of its column; a ring for one val does not hold yet.',
+    data(test, mem, info) {
+      const { rowstart, col } = info.loaded, n = rowstart.length - 1;
+      const cells = zeros(n), base = zeros(n).map((r) => r.map(() => false));
+      for (let i = 0; i < n; i++) for (let k = rowstart[i]; k < rowstart[i + 1]; k++) { cells[i][col[k]] = mem.val[k]; base[i][col[k]] = true; }
+      const g = mem.group, ok = g.every((x) => Number.isInteger(x) && x >= 0);
+      const used = ok ? new Set(g).size : 0;
+      return { cells, base, ...(ok ? { groups: g } : {}), caption: ok ? `columns in ${used} group${used === 1 ? '' : 's'}` : 'group has a number below 0: no colours' };
+    },
+  }],
+  par: { cycles: 0, size: 0, error: 0 },
+  solutions: {
+    intended: { sources: { recoverall: RECOVERALL }, expect: 'pass' },
+    naive: { sources: { recoverall: strideProbes(null) }, expect: 'fail', failsOn: 'plate 10 × 10' },
+    'stride 3, as in THREE PROBES': { sources: { recoverall: strideProbes(3) }, expect: 'fail', failsOn: 'five diagonals, n = 20' },
+    'one column a probe': { sources: { recoverall: strideProbes('n') }, expect: 'fail', failsOn: 'three diagonals, n = 12' },
+    'first fit, last column first': { sources: { recoverall: orderedGreedy('n - 1 - t') }, expect: 'pass' },
+    'first fit, jumbled order': { sources: { recoverall: orderedGreedy('(37 * t) % n') }, expect: 'fail', failsOn: 'plate 10 × 10' },
+  },
+};
+
+// ---------------------------------------------------------------------------- 9.12 ★ RANKING
+
+const RANK_TOL_E = 1e-3;
+const RANK_SUM_TOL_E = 1e-3;
+const RANK_LABEL_E = 'for the worst paper, the difference from its true share, as a fraction of that share,';
+
+/**
+ * A citation index grown one paper at a time: each paper cites 1 to `per` earlier papers, chosen with
+ * probability in proportion to 1 + the citations they have so far; a fraction `quiet` cite nothing.
+ * Returns row lists (row i: the papers paper i cites).
+ */
+function citationRowsE(rng, n, per, quiet) {
+  const rows = Array.from({ length: n }, () => []), tickets = [];
+  for (let i = 0; i < n; i++) {
+    if (i > 0 && rng.next() >= quiet) {
+      const k = Math.min(i, rng.int(1, per)), set = new Set();
+      while (set.size < k) set.add(tickets[rng.int(0, tickets.length - 1)]);
+      rows[i] = [...set];
+      tickets.push(...set);
+    }
+    tickets.push(i);
+  }
+  return rows;
+}
+
+/** The true shares in float64: the iteration with the lost share spread evenly, run to the last bit. */
+export function rankingShares(rowstart, col) {
+  const n = rowstart.length - 1;
+  let s = new Array(n).fill(1 / n);
+  for (let it = 0; it < 5000; it++) {
+    let lost = 0;
+    for (let i = 0; i < n; i++) if (rowstart[i + 1] === rowstart[i]) lost += s[i];
+    const t = new Array(n).fill((0.15 + 0.85 * lost) / n);
+    for (let i = 0; i < n; i++) {
+      const c = rowstart[i + 1] - rowstart[i];
+      for (let k = rowstart[i]; k < rowstart[i + 1]; k++) t[col[k]] += (0.85 * s[i]) / c;
+    }
+    const sum = t.reduce((a, b) => a + b, 0), change = t.reduce((m, v, j) => Math.max(m, Math.abs(v / sum - s[j])), 0);
+    s = t.map((v) => v / sum);
+    if (change <= 1e-16) break;
+  }
+  return s;
+}
+const rankingCacheE = new WeakMap();
+const rankingTruthE = (test, rowstart, col) => {
+  if (!rankingCacheE.has(test)) rankingCacheE.set(test, rankingShares(rowstart, col));
+  return rankingCacheE.get(test);
+};
+
+const SHARES = `s[:] = 1.0 / n
+for it in range(200):
+    lost = 0.0
+    for i in range(n):
+        if rowstart[i + 1] == rowstart[i]:
+            lost += s[i]
+    t[:] = (0.15 + 0.85 * lost) / n
+    for i in range(n):
+        c = rowstart[i + 1] - rowstart[i]
+        if c > 0:
+            p = 0.85 * s[i] / c
+            for k in range(rowstart[i], rowstart[i + 1]):
+                t[col[k]] += p
+    e = 0.0
+    for j in range(n):
+        e = max(e, abs(t[j] - s[j]))
+    s[:] = t
+    if e <= 0.00001 / n:
+        return
+`;
+/** Pass 0.85 along the citations and add 0.15/n: the share of papers that cite nothing is lost. */
+const SHARES_LEAKY = SHARES.replace(/    lost = 0\.0\n[\s\S]*?    t\[:\] = \(0\.15 \+ 0\.85 \* lost\) \/ n\n/, '    t[:] = 0.15 / n\n');
+/** The same, then every share divided by the total: a sound repair (the shares are right up to a common factor). */
+const SHARES_SCALED = `${SHARES_LEAKY.replace('        return\n', '        break\n')}tot = 0.0
+for j in range(n):
+    tot += s[j]
+s[:] = s / tot
+`;
+/** A paper that cites nothing keeps 0.85 of its own share: the total stays 1, but the shares are wrong. */
+const SHARES_KEEPS = SHARES_LEAKY.replace('        if c > 0:\n', '        if c == 0:\n            t[i] += 0.85 * s[i]\n        if c > 0:\n');
+/** A fixed number of rounds and no test of the change. */
+const SHARES_FIXED = (rounds) => SHARES.replace('range(200)', `range(${rounds})`).replace('    if e <= 0.00001 / n:\n        return\n', '');
+
+export const ranking = {
+  id: 'ranking', chapter: 9, order: 12, title: 'RANKING', optional: true,
+  brief: card({
+    ret: `Set <code>s</code> to the shares of the n papers: n numbers that sum to 1, such that
+s[j] &minus; 0.85 &times; (the share passed to paper j) is the same number for every paper j.`,
+    given: `<code>rowstart</code> and <code>col</code> list the citations, paper by paper: paper i
+cites the papers col[k] for k from rowstart[i] to rowstart[i + 1] &minus; 1, so it cites
+c[i] = rowstart[i + 1] &minus; rowstart[i] papers. <code>rowstart</code> has n + 1 entries, with
+rowstart[0] = 0 and rowstart[n] = nz, the length of <code>col</code>. A paper may cite nothing
+(c[i] = 0); no paper cites itself or the same paper twice. The share passed to paper j is the sum of
+s[i]/c[i] over the papers i that cite j (0 if none does). <code>n</code> is the length of
+<code>s</code>, n &le; 1,000, and nz &le; 5,000. <code>t</code> is a spare vector of n entries. Both
+<code>s</code> and <code>t</code> may hold old numbers when your routine starts.`,
+    accept: `|s[j] &minus; s*[j]| &le; 10<sup>&minus;3</sup> &times; s*[j] for every j, where s* is
+the exact solution of the task, and |s[0] + &hellip; + s[n &minus; 1] &minus; 1| &le;
+10<sup>&minus;3</sup>`,
+    acceptPlain: `Every share must be within 0.1 % of the true share, and the shares must sum to 1
+within 0.001.`,
+    from: 'Science Abstracts, citation index',
+    body: `<p>The index wants one number for each paper: the share of a reader's time spent on it,
+for a reader who picks up a paper, follows one of its citations chosen at random 85 times in 100, and
+otherwise picks up any paper at random. We have the citations punched paper by paper.</p>`,
+    acceptedNote: `These shares are PageRank (Brin and Page, 1998), with the damping 0.85 they used.
+A paper that cites nothing is a dangling node, and spreading its share evenly is the usual
+remedy.`,
+  }),
+  hints: [
+    `<p>Starting from s[j] = 1/n and repeating t[j] = 0.15/n + 0.85 &times; (the share passed to
+paper j), then s = t, passes <em>every paper cites</em>. On <em>papers citing nothing</em> (6 papers,
+of which papers 0 and 4 cite nothing) the check reports that the shares sum to SUMLEAK, not 1. Step
+through it and add up s after each round: the total falls every round.</p>`,
+    `<p>A paper that cites nothing passes its share to no one. In a round, the papers hand on 0.85
+times the shares of the papers that cite something, and 0.15 is added back, so the total drops by
+0.85 times the shares of the papers that cite nothing. The card allows any amount to be added to every
+paper, as long as it is the same amount for all of them.</p>`,
+    `<p>In each round, first add up L, the shares of the papers that cite nothing. Set every
+t[j] = (0.15 + 0.85&middot;L)/n. Then for each paper i that cites something, add
+0.85&middot;s[i]/c[i] into t[col[k]] for each paper col[k] it cites. Copy t into s. The total of s
+then stays 1 (up to rounding), and the rounds settle, each one shrinking the remaining error by about
+0.85. Stop when no share changes by more than STOPTEXT.</p>`,
+  ],
+  notes: {
+    tips: [
+      { id: 'sum', on: 'checked', accepted: false, failedDeck: 'papers citing nothing',
+        html: `In <em>papers citing nothing</em>, papers 0 and 4 cite nothing: rowstart[1] = rowstart[0]
+and rowstart[5] = rowstart[4].` },
+    ],
+  },
+  precision: P, features: ['vector'], library: [], dims: [], exports: [],
+  limits: { stepsPerTest: 2e7 },
+  routines: [{ name: 'shares', params: [vector('rowstart', 'in', ['n+1'], 'int'), vector('col', 'in', ['nz'], 'int'), vector('s', 'out'), vector('t', 'scratch')], starter: '' }],
+  tests(rng) {
+    const deck = (name, rows, old = false) => {
+      const n = rows.length, rowstart = [0], col = [];
+      for (const r of rows) { const cs = [...r]; rng.shuffle(cs); col.push(...cs); rowstart.push(col.length); }
+      return { name, dims: { n, nz: col.length }, inputs: { rowstart, col, ...(old ? { s: new Array(n).fill(9), t: new Array(n).fill(9) } : {}) } };
+    };
+    return [
+      deck('every paper cites', [[1], [2, 3], [0], [0, 2]]),
+      deck('papers citing nothing', [[], [0], [0, 1], [1], [], [2, 3, 4]], true),
+      deck('random, n = 30', citationRowsE(rng, 30, 3, 0.1)),
+      deck('random, n = 200', citationRowsE(rng, 200, 4, 0.05)),
+      deck('many cite nothing', citationRowsE(rng, 200, 4, 0.3)),
+      deck('a long chain', Array.from({ length: 300 }, (_, i) => (i === 0 ? [] : [i - 1]))),
+      deck('random, n = 1000', citationRowsE(rng, 1000, 5, 0.2)),
+    ];
+  },
+  check(test, mem, info) {
+    const { rowstart, col } = info.loaded, n = rowstart.length - 1, truth = rankingTruthE(test, rowstart, col);
+    const sum = mem.s.reduce((a, b) => a + b, 0);
+    if (!Number.isFinite(sum)) return { ok: false, label: RANK_LABEL_E, message: 's holds a number that is not finite' };
+    if (!(Math.abs(sum - 1) <= RANK_SUM_TOL_E)) {
+      return { ok: false, label: RANK_LABEL_E, message: `your shares sum to ${fmtMeasure(sum, 4)}; they must sum to 1, within 0.001` };
+    }
+    let worst = 0, where = 0;
+    for (let j = 0; j < n; j++) {
+      const e = Math.abs(mem.s[j] - truth[j]) / truth[j];
+      if (!(e <= worst)) { worst = e; where = j; }
+    }
+    return verdict(worst, RANK_TOL_E, RANK_LABEL_E, worst > RANK_TOL_E ? `The worst is s[${where}]` : '');
+  },
+  views: [{
+    kind: 'plot', title: 'Your shares',
+    about: 'The share in s of each paper, on a log scale. The dashed line is 0.15/n.',
+    data(test, mem, info) {
+      const n = info.loaded.rowstart.length - 1, sum = mem.s.reduce((a, b) => a + b, 0);
+      return {
+        x: mem.s.map((_, j) => j), series: [{ label: 'your share', y: mem.s }], points: true, logy: true, floor: 1e-6,
+        lines: [{ y: 0.15 / n, label: '0.15/n' }], xlabel: 'paper', caption: `the shares sum to ${fmtMeasure(sum, 6)}`,
+      };
+    },
+  }],
+  par: { cycles: 0, size: 0, error: 0 },
+  solutions: {
+    intended: { sources: { shares: SHARES }, expect: 'pass' },
+    naive: { sources: { shares: SHARES_LEAKY }, expect: 'fail', failsOn: 'papers citing nothing' },
+    'a paper citing nothing keeps its share': { sources: { shares: SHARES_KEEPS }, expect: 'fail', failsOn: 'papers citing nothing' },
+    'twenty rounds': { sources: { shares: SHARES_FIXED(20) }, expect: 'fail', failsOn: 'a long chain' },
+    'loses the share, then scales to 1': { sources: { shares: SHARES_SCALED }, expect: 'pass' },
+  },
+};
+
+const SECTION_E = [threeProbes, probesByPattern, ranking];
+const FAMILY_E = { 'three-probes': [90, 1e-3, 1e3], 'probes-by-pattern': [1000, 1e-3, 1e3], ranking: [5000, 1, 5000] };
 // ============================================================================ end of SECTION E
 
 export const jobs = [lists, otherWay, envelope, ...SECTION_B, ...SECTION_C, ...SECTION_D, ...SECTION_E];
