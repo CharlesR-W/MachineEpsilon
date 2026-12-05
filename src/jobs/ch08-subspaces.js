@@ -20,8 +20,8 @@ A&middot;x into y. Each call is one <b>test</b> of the rig and costs 9 cycles fo
 (1,296 for a vector of 144 numbers). Some jobs also limit how many tests you may make, and some
 limit how many vectors you may keep.</p>
 <p>The machine is the Mark IV: 7 significant digits, the vector unit and the accumulator.
-<code>apply</code> computes A&middot;x exactly from the numbers in x and rounds each entry of the
-response to 7 digits.</p>`,
+<code>apply</code> works out A&middot;x from the numbers in x to about 16 digits (in float64) and
+rounds each entry of the response to 7 digits.</p>`,
 };
 
 // ============================================================================= float64 helpers
@@ -61,13 +61,49 @@ function orthCols(cols) {
   }
   return Q;
 }
-/** Eigenvalues of the symmetric tridiagonal (d, e), ascending (float64). */
-function chainNotes(d, e) {
+/**
+ * Eigenvalues of the symmetric tridiagonal (d, e), ascending (float64), by bisection on Sturm
+ * counts. Each eigenvalue is found to about 10⁻¹⁵ of its own size, whatever the size of the
+ * chain's other entries (a huge entry in another block does not blur a small one). A chain with a
+ * number that is not finite has no notes (all NaN).
+ */
+export function chainNotes(d, e) {
   const k = d.length;
   if (k === 0) return [];
-  const T = Array.from({ length: k }, (_, i) => Array.from({ length: k }, (__, j) => (i === j ? d[i] : j === i + 1 ? e[i] : i === j + 1 ? e[j] : 0)));
-  return ref.symEig(T).values.slice().sort((a, b) => a - b);
+  const ee = Array.from({ length: k - 1 }, (_, i) => e[i]);
+  if (![...d, ...ee].every(Number.isFinite)) return new Array(k).fill(NaN);
+  const s = Math.max(...d.map(Math.abs), ...ee.map(Math.abs));
+  if (s === 0) return new Array(k).fill(0);
+  const D = d.map((x) => x / s), E2 = ee.map((x) => (x / s) * (x / s));
+  const pivmin = 1e-300;
+  const below = (x) => {                       // how many eigenvalues of the scaled chain lie below x
+    let c = 0, q = 1;
+    for (let i = 0; i < k; i++) {
+      q = D[i] - x - (i > 0 ? E2[i - 1] / q : 0);
+      if (Math.abs(q) < pivmin) q = -pivmin;
+      if (q < 0) c++;
+    }
+    return c;
+  };
+  let glo = Infinity, ghi = -Infinity;
+  for (let i = 0; i < k; i++) {
+    const r = (i > 0 ? Math.sqrt(E2[i - 1]) : 0) + (i < k - 1 ? Math.sqrt(E2[i]) : 0);
+    glo = Math.min(glo, D[i] - r); ghi = Math.max(ghi, D[i] + r);
+  }
+  const out = [];
+  for (let j = 0; j < k; j++) {                // the (j+1)-th smallest: below(x) ≤ j < below(y)
+    let lo = glo - 1e-300, hi = ghi + 1e-300;
+    for (let it = 0; it < 400 && hi - lo > 2e-16 * Math.max(Math.abs(lo), Math.abs(hi)) + 1e-300; it++) {
+      const mid = lo + (hi - lo) / 2;
+      if (below(mid) > j) hi = mid; else lo = mid;
+    }
+    out.push(((lo + hi) / 2) * s);
+  }
+  return out;
 }
+
+/** |x − target| as a fraction of `scale`, less 10⁻¹³ of it for the rounding in the Bureau's own float64 reference. */
+const relGap = (x, target, scale) => Math.max(0, Math.abs(x - target) - 1e-13 * scale) / scale;
 
 // ============================================================================= sealed symmetric operators (jobs 1–4)
 
@@ -230,7 +266,7 @@ const SPAN_ORTH = 1e-3, SPAN_START = 1e-5, SPAN_REC = 1e-4, SPAN_NEW = 1e-3;
  * returned count. Returns { problem } for a structural failure, else the three measures, the
  * per-column recurrence residuals and the stop verdict.
  */
-export function spanMeasures(A, b, Q, m, k) {
+export function spanMeasures(A, b, Q, m, k, lmax = 0) {
   if (!Number.isInteger(m) || m < 1 || m > k) return { problem: `span returned m = ${m}; it must be a whole number from 1 to ${k}` };
   const cols = Array.from({ length: m }, (_, j) => col(Q, j));
   let orth = 0;
@@ -242,9 +278,11 @@ export function spanMeasures(A, b, Q, m, k) {
   const rec = [], fresh = [];
   for (let j = 0; j < m; j++) {
     const Aq = matvec64(A, cols[j]), a = n64(Aq);
-    // A·q = 0 counts as nothing new, with no recurrence residual
-    fresh.push(a === 0 ? 0 : n64(outside(Aq, basisOf(cols.slice(0, j + 1)))) / a);
-    if (j <= m - 2) rec.push(a === 0 ? 0 : n64(outside(Aq, basisOf(cols.slice(0, j + 2)))) / a);
+    // A·q = 0 counts as nothing new, with no recurrence residual; so does a response no larger than
+    // the float64 rounding in forming A·q (10⁻¹³ of λmax·|q|), which is zero in exact arithmetic
+    const zero = !(a > 1e-13 * lmax * n64(cols[j]));
+    fresh.push(zero ? 0 : n64(outside(Aq, basisOf(cols.slice(0, j + 1)))) / a);
+    if (j <= m - 2) rec.push(zero ? 0 : n64(outside(Aq, basisOf(cols.slice(0, j + 2)))) / a);
   }
   let stop = null;
   for (let j = 0; j <= m - 2; j++) if (!(fresh[j] >= SPAN_NEW)) { stop = `column ${j + 1} carries nothing new from the rig: the part of A·Q[:, ${j}] outside columns 0 to ${j} is ${fmtMeasure(fresh[j])} of its length, under 10⁻³`; break; }
@@ -259,8 +297,8 @@ const SPAN_LABELS = {
 };
 
 function spanCheck(test, mem, info) {
-  const { A } = operatorOf(test), k = test.dims.k;
-  const r = spanMeasures(A, info.loaded.b, mem.Q, mem.m, k);
+  const { A, lam } = operatorOf(test), k = test.dims.k;
+  const r = spanMeasures(A, info.loaded.b, mem.Q, mem.m, k, lam[lam.length - 1]);
   if (r.problem) return { ok: false, label: 'the count m', message: r.problem };
   if (r.stop) return { ok: false, label: 'where your columns stop', message: r.stop };
   const parts = [['orth', r.orth, SPAN_ORTH], ['start', r.start, SPAN_START], ['rec', r.recMax, SPAN_REC]];
@@ -324,7 +362,8 @@ export const span = {
     budget: `At most 70,000 cycles on each deck.`,
     ret: `Write into the first m columns of <code>Q</code> vectors of length 1 at right angles to
 one another, with Q[:, 0] along b and each response A&middot;Q[:, j] a combination of columns 0 to
-j + 1, and return <code>m</code>: k, or fewer where the rig has nothing new to give.`,
+j + 1, and return <code>m</code>, the number of columns you wrote (k, or fewer if the rig has
+nothing new to give).`,
     given: `A, n by n, which you cannot read: <code>apply(x, y)</code> sets y to A&middot;x
 (${PER_ENTRY} cycles for each entry of x). A is symmetric. Its eigenvalues lie between 0 and
 &lambda;<sub>max</sub>, where &lambda;<sub>max</sub> is between 10<sup>&minus;2</sup> and
@@ -333,10 +372,11 @@ j + 1, and return <code>m</code>: k, or fewer where the rig has nothing new to g
 digits; the largest |b[i]| is between 10<sup>&minus;2</sup> and 10<sup>2</sup>. <code>Q</code> is
 n by k, where k (2 &le; k &le; 10, k &le; n) is the number of columns of Q. <code>w</code> and
 <code>v</code> are spare vectors of n numbers. Q, v and w may hold old numbers when your routine
-starts. The rig's step promise: if you build the columns one at a time, each new one from the
-response to the one before, then at each of the first k &minus; 1 steps the part of the response
-that is not a combination of the columns so far is either at least 5 % of the response's length or
-nothing at all (both in exact arithmetic).`,
+starts. The response A&middot;b has length at least 10<sup>&minus;6</sup>&middot;&lambda;<sub>max</sub>&middot;|b|.
+The rig's step promise: if you build columns of length 1 at right angles one at a time, starting from
+b/|b|, each new one the part of the response to the one before that is not a combination of the
+columns so far, then at each of the first k &minus; 1 steps that part is either at least 5 % of the
+response's length or less than 10<sup>&minus;9</sup> of it (in exact arithmetic).`,
     accept: `With Q<sub>m</sub> = columns 0 to m &minus; 1 of Q, all in float64: 1 &le; m &le; k;
 &Vert;Q<sub>m</sub><sup>T</sup>Q<sub>m</sub> &minus; I&Vert; &le; 10<sup>&minus;3</sup> (the square
 root of the sum of the squares of the entries); the sine of the angle between Q[:, 0] and b is at most
@@ -348,10 +388,12 @@ and if m &lt; k, the part of A&middot;Q[:, m &minus; 1] outside the span of colu
 is at most 10<sup>&minus;3</sup>&middot;|A&middot;Q[:, m &minus; 1]|. A response of length 0 counts
 as having nothing new.`,
     acceptPlain: `Your columns must have length 1 and be at right angles (to 10<sup>&minus;3</sup>),
-the first must point along b (to 10<sup>&minus;5</sup>), and the rig's response to each column must
-be made of the columns up to the next one (to 10<sup>&minus;4</sup> of its length). You stop at
-column m exactly when the rig's response to column m &minus; 1 has less than 10<sup>&minus;3</sup> of
-its length outside the columns you have.`,
+the first must point along b (to 10<sup>&minus;5</sup>), and the rig's response to each column but the
+last must be made of the columns up to the next one (to 10<sup>&minus;4</sup> of its length). Return
+m = k unless you stop early. You may stop early, at m &lt; k, only when the response to column
+m &minus; 1 has at most 10<sup>&minus;3</sup> of its length outside columns 0 to m &minus; 1; before
+that, the response to each column j must have at least 10<sup>&minus;3</sup> of its length outside
+columns 0 to j.`,
     from: 'Bridge Office, sealed test rig',
     body: `<p>The rig is sealed. Put a load x on it and it reports the deflections y = A&middot;x. We
 want a set of loads, each of unit size and at right angles to the others, the first along b, such
@@ -359,13 +401,14 @@ that the rig's response to each load is made of that load, the ones before it an
 <p>Stop when the rig has nothing new to give, and tell us how many loads you have.</p>`,
   }),
   hints: [
-    `<p>Look at the picture <i>Part outside the next column</i> on <em>bridge, k = 10 (40)</em>
-(n = 40, k = 10): it climbs from about 10<sup>&minus;7</sup> at column 0 to 0.15 at column 8. Now
+    `<p>The check stops first on <em>bridge, k = 8</em>. Select <em>bridge, k = 10 (40)</em>
+(n = 40, k = 10), where it is clearer, and run it. The picture <i>Part outside the next column</i>
+climbs from about 10<sup>&minus;7</sup> at column 0 to 0.15 at column 8. Now
 take your ninth power (the vector you got by applying the rig eight times to b, before cleaning)
 and remove its parts along the eight powers before it. Compare the length of what is left with the
 length of the power.</p>`,
-    `<p>What is left is about 4&middot;10<sup>&minus;5</sup> of the power at column 8 and
-10<sup>&minus;5</sup> at column 9: only the last two of its seven digits carry anything new. Each
+    `<p>What is left is about 4&middot;10<sup>&minus;5</sup> of the power's length at column 8 and
+10<sup>&minus;5</sup> at column 9, no bigger than the rounding in the power's last two digits. Each
 application of the rig pulls the vector toward A's direction with the largest eigenvalue, so by the
 ninth power almost all of it lies along the earlier powers. Cleaning afterwards cannot bring back
 digits that rounding has already removed.</p>`,
@@ -382,8 +425,8 @@ stop and return how many columns you have. This is the Arnoldi process (1951).</
     syntax: [
       { id: 'span:apply', manual: 'calls',
         html: `<code>apply(x, y)</code> is a Bureau routine that you cannot read: it sets the vector y
-to A&middot;x and costs ${PER_ENTRY} cycles for each entry of x. x and y may be columns of a matrix,
-but not the same vector.`,
+to A&middot;x and costs ${PER_ENTRY} cycles for each entry of x. x and y may be rows or columns of a
+matrix, but they must not share any entry.`,
         code: `apply(Q[:, 0], w)       # w = A times column 0 of Q\nd = dot(Q[:, 0], w)\nreturn 1` },
     ],
     tips: [
@@ -426,9 +469,9 @@ nothing is left once its part along b is removed.` },
   check: spanCheck,
   views: [
     { kind: 'plot', title: 'Part outside the next column',
-      about: 'For each column j: the part of the rig’s response A·Q[:, j] that is not a combination of columns 0 to j + 1, as a fraction of its length. The dashed line is the 10⁻⁴ allowed.',
+      about: 'For each column j from 0 to m − 2: the part of the rig’s response A·Q[:, j] that is not a combination of columns 0 to j + 1, as a fraction of its length. The dashed line is the 10⁻⁴ allowed.',
       data(test, mem) {
-        const { A } = operatorOf(test), k = test.dims.k, m = Number.isInteger(mem.m) ? mem.m : k;
+        const { A } = operatorOf(test), k = test.dims.k, m = Number.isInteger(mem.m) ? Math.max(1, Math.min(k, mem.m)) : k;
         const cols = Array.from({ length: m }, (_, j) => col(mem.Q, j));
         const x = [], y = [];
         for (let j = 0; j + 1 < m; j++) {
@@ -438,9 +481,9 @@ nothing is left once its part along b is removed.` },
         return { x, series: [{ label: 'part outside', y }], logy: true, floor: 1e-10, points: true, lines: [{ y: SPAN_REC, label: 'allowed' }], xlabel: 'column j' };
       } },
     { kind: 'heat', title: 'Right angles, QᵀQ − I',
-      about: 'Entry (i, j) is the dot product of columns i and j of Q, minus 1 on the diagonal: zero for columns of length 1 at right angles.',
+      about: 'Entry (i, j) is the size of the dot product of columns i and j of Q, less 1 on the diagonal: off the diagonal, zero means at right angles; on it, zero means length 1.',
       data(test, mem) {
-        const k = test.dims.k, m = Number.isInteger(mem.m) ? mem.m : k;
+        const k = test.dims.k, m = Number.isInteger(mem.m) ? Math.max(1, Math.min(k, mem.m)) : k;
         const cols = Array.from({ length: m }, (_, j) => col(mem.Q, j));
         return { cells: cols.map((a, i) => cols.map((c, j) => Math.abs(d64(a, c) - (i === j ? 1 : 0)))), log: true, floor: 1e-9 };
       } },
@@ -589,9 +632,10 @@ plane</em> is n = 3, k = 2, A = [[2, 1, 0], [1, 2, 0], [0, 0, 0.5]], b = (1, 0, 
 has k = 10 and 40 &le; n &le; 60; &lambda;<sub>1</sub> is between 10<sup>&minus;2</sup> and
 10<sup>2</sup>; the next eigenvalue is at most 0.8&middot;&lambda;<sub>1</sub>; the part of
 <code>b</code> along the eigenvector of &lambda;<sub>1</sub> is between 0.12 and 0.3 of b's length;
-and if you build vectors one at a time, each new one from the rig's response to the one before,
-then at each of the first k &minus; 1 steps the part of the response that is not a combination of
-the vectors so far is at least 5 % of the response's length (in exact arithmetic). b has n numbers
+and if you build vectors of length 1 at right angles one at a time, starting from b/|b|, each new
+one the part of the rig's response to the one before that is not a combination of the vectors so far,
+then at each of the first k &minus; 1 steps that part is at least 5 % of the response's length (in
+exact arithmetic). b has n numbers
 with 3 significant digits, the largest between 10<sup>&minus;2</sup> and 10<sup>2</sup> in size.
 <code>Q</code> (n by k), <code>S</code> (k by k), <code>v</code> and <code>w</code> (n numbers each)
 are yours to use, and may hold old numbers when your routine starts.`,
@@ -610,15 +654,16 @@ are still 0.2 short.</p>`,
     `<p>The last vector is only one point of the plane. Every vector in the plane is a
 combination of b and A&middot;b, and the rig's response to any such combination is the same
 combination of A&middot;b and A&middot;A&middot;b, which you have already measured. So you can
-compute the quotient x&middot;A&middot;x / x&middot;x for every x in the plane without another
-test. Which x makes it largest?</p>`,
+compute the quotient x&middot;A&middot;x / x&middot;x for every nonzero x in the plane without
+another test. Which x makes it largest?</p>`,
     `<p>Write the operator's action on the plane as a 2 by 2 matrix: with orthonormal q<sub>0</sub>,
 q<sub>1</sub> spanning the plane, entry (i, j) is q<sub>i</sub>&middot;A&middot;q<sub>j</sub>. Its
 larger eigenvalue (by NO SHEAR's turn, or by power steps on this small matrix) is the largest
 quotient over the plane. With k tests the same matrix is k by k, on the k orthonormal vectors that
-SPAN builds, and you computed its entries while cleaning in SPAN: entry (i, j) is the sum of the
-two coefficients of column i removed from A&middot;q<sub>j</sub>. Its largest eigenvalue is the best
-estimate the k tests allow, and power steps on the small matrix cost no tests. This is the
+SPAN builds, and you computed its entries while cleaning in SPAN: for i &le; j, entry (i, j) is the sum
+of the two coefficients of column i removed from A&middot;q<sub>j</sub>, and the matrix is symmetric,
+so entry (j, i) is the same. Its largest eigenvalue is the largest quotient over the span the k tests
+built, and power steps on the small matrix cost no tests. This is the
 Rayleigh&ndash;Ritz method.</p>`,
   ],
   notes: {
@@ -641,7 +686,7 @@ responses you need.` },
       deck('clear leader', { kind: 'best', seed: 'clear leader 1', form: 'leader' }, 10),
       ...[3, 4, 11, 14].map((s) => deck(`best ${s}`, { kind: 'best', seed: `e9b best10 ${s}`, form: 'named' }, 10)),
       deck('old numbers in S', { kind: 'best', seed: 'e9b best10 3', form: 'named' }, 10,
-        { S: Array.from({ length: 10 }, () => new Array(10).fill(9.99)), Q: Array.from({ length: 60 }, () => new Array(10).fill(9.99)) }),
+        { S: Array.from({ length: 10 }, () => new Array(10).fill(9.99)), Q: Array.from({ length: 60 }, () => new Array(10).fill(9.99)), v: new Array(60).fill(9.99), w: new Array(60).fill(9.99) }),
     ];
     for (const [i, layout] of ['wide', 'gap', 'high'].entries()) {
       for (let t = 1; ; t++) {
@@ -656,7 +701,7 @@ responses you need.` },
   },
   check(test, mem) {
     const l1 = topOf(test, 1)[0];
-    return verdict(Math.abs(mem.lam - l1) / l1, BEST_TOL, BEST_LABEL);
+    return verdict(relGap(mem.lam, l1, l1), BEST_TOL, BEST_LABEL);
   },
   views: [
     { kind: 'heat', title: 'QᵀAQ on your columns',
@@ -668,10 +713,10 @@ responses you need.` },
         return { cells: cols.map((a) => AQ.map((y) => Math.abs(d64(a, y)))), log: true };
       } },
     { kind: 'ticks', title: 'Eigenvalues and lam',
-      about: 'Ticks: the five largest eigenvalues of A, divided by the largest. Dot: your lam on the same scale, once returned.',
+      about: 'Ticks: the largest eigenvalues of A (up to five), divided by the largest. Dot: your lam on the same scale, once returned.',
       data(test, mem) {
         const top = topOf(test, 5), l1 = top[0];
-        return { truth: top, marks: Number.isFinite(mem.lam) ? [mem.lam] : [], scale: l1, window: [0, 1.1] };
+        return { truth: top.map((x) => x / l1), marks: Number.isFinite(mem.lam) ? [mem.lam / l1] : [], window: [0, 1.1] };
       } },
   ],
   limits: { cyclesPerTest: 140000, calls: { apply: 10 } },
@@ -776,17 +821,18 @@ export const threeVectors = {
   brief: card({
     ret: `Write into <code>d</code> and <code>e</code> a chain of k weights whose highest note is
 the largest eigenvalue of A, using at most k tests of the rig and no vectors but u, v and w.`,
-    budget: `At most k = 30 calls of <code>apply</code> on each deck. Room for n numbers: <code>u</code>,
-<code>v</code> and <code>w</code> only. <code>b</code> may be read, not written. At most 200,000 cycles on each deck.`,
+    budget: `At most k = 30 calls of <code>apply</code> on each deck, and at most 200,000 cycles. Room for
+three vectors of n numbers, <code>u</code>, <code>v</code> and <code>w</code>, and at most 16 names for single numbers (every scalar and loop counter you assign, and the dimensions, count).
+<code>b</code> may be read, not written.`,
     given: `${CHAIN_DEF} A, n by n with n = 150, which you cannot read: <code>apply(x, y)</code> sets
 y to A&middot;x (${PER_ENTRY * 150} cycles). A is symmetric with eigenvalues between 0 and
 &lambda;<sub>1</sub>, the largest, which is between 10<sup>&minus;2</sup> and 10<sup>2</sup>; the next
 eigenvalue is at most 0.95&middot;&lambda;<sub>1</sub>. <code>b</code> has n numbers with 3
 significant digits, the largest between 10<sup>&minus;2</sup> and 10<sup>2</sup> in size, and its part
-along the eigenvector of &lambda;<sub>1</sub> is at least 0.05 of its length. If you build vectors
-one at a time, each new one from the rig's response to the one before, then at each of the first
-k &minus; 1 steps the part of the response that is not a combination of the vectors so far is at
-least 5 % of the response's length (in exact arithmetic). k = 30 is the length of <code>d</code>;
+along the eigenvector of &lambda;<sub>1</sub> is at least 0.05 of its length. If you build vectors of length 1 at right angles one at a time, starting from b/|b|, each new one the
+part of the rig's response to the one before that is not a combination of the vectors so far, then at
+each of the first k &minus; 1 steps that part is at least 5 % of the response's length (in exact
+arithmetic). k = 30 is the length of <code>d</code>;
 <code>e</code> has k &minus; 1 numbers. d, e, u, v and w may hold old numbers when your routine
 starts.`,
     accept: `With &theta;<sub>1</sub> the largest note of the chain (d, e), computed by the Bureau in
@@ -799,19 +845,19 @@ numbers and nothing else, and we can spare 30 tests. Give us a chain of 30 weigh
 rings at the hull's strongest note, and the Bureau will sound it.</p>`,
   }),
   hints: [
-    `<p>BEST IN SPAN's program keeps a table of 150 by 30 numbers, and here there is room for three
-readings. Look again at BEST IN SPAN's picture <i>QᵀAQ on your columns</i> on <em>random, n = 60</em>,
+    `<p>A program like BEST IN SPAN's, which keeps every clean vector, would need a table of 150 by
+30 numbers here, and there is room for three vectors. Look again at BEST IN SPAN's picture <i>QᵀAQ on your columns</i> on <em>random, n = 60</em>,
 or any deck with k = 10: which entries of the small matrix are not tiny?</p>`,
-    `<p>Everything more than one place from the diagonal was rounding, about 10<sup>&minus;5</sup>
-of the entries beside it. For a symmetric A, the response to column j has no part along columns 0 to
+    `<p>Everything more than one place from the diagonal was rounding, 10<sup>&minus;5</sup> or
+less of the entries beside it. For a symmetric A, the response to column j has no part along columns 0 to
 j &minus; 2 (in exact arithmetic): when you cleaned A&middot;q<sub>j</sub>, only q<sub>j</sub> and
 q<sub>j&minus;1</sub> had anything to remove. So the small matrix is a chain, and you need only the
 last two clean vectors to make the next.</p>`,
     `<p>Keep the last two clean vectors. Apply the rig to the newest, remove from the response its
 parts along those two, and normalise what is left: that is the next clean vector. The part you
 removed along the newest is d[j]; the length of what was left before normalising is e[j], and it is
-also the part to remove along this vector at the next step. This is the Lanczos process (1950); the
-chain is the operator's matrix on the clean vectors.</p>`,
+also the part to remove along this vector at the next step. In exact arithmetic the chain is the
+operator's matrix on the clean vectors. This is the Lanczos process (1950).</p>`,
   ],
   precision: P, features: ['vector', 'acc'], library: [], exports: [], dims: ['n', 'k'],
   routines: [{ name: 'chain3', params: [vector('b', 'in'), vector('d', 'out', ['k']), vector('e', 'out', ['k-1']), vector('u', 'scratch'), vector('v', 'scratch'), vector('w', 'scratch')], starter: '' }],
@@ -821,7 +867,7 @@ chain is the operator's matrix on the clean vectors.</p>`,
     const decks = [
       deck('clear leader', { kind: 'three', seed: 'three clear leader 1', l2: 0.5, cLo: 0.1, cHi: 0.2 }),
       ...[47, 96, 105].map((s) => deck(`three ${s}`, { kind: 'three', seed: `e9c three ${s}`, l2: 0.95, cLo: 0.05, cHi: 0.07 })),
-      deck('old numbers in d, e', { kind: 'three', seed: 'e9c 7', l2: 0.9, cLo: 0.05, cHi: 0.15 }, { d: new Array(30).fill(9), e: new Array(29).fill(9) }),
+      deck('old numbers in d, e', { kind: 'three', seed: 'e9c 7', l2: 0.9, cLo: 0.05, cHi: 0.15 }, { d: new Array(30).fill(9), e: new Array(29).fill(9), u: new Array(150).fill(9), v: new Array(150).fill(9), w: new Array(150).fill(9) }),
     ];
     for (const s of [1, 2]) {
       const l2 = makeRng(`e9c n ${s}`).uniform(0.85, 0.95);
@@ -831,18 +877,18 @@ chain is the operator's matrix on the clean vectors.</p>`,
   },
   check(test, mem) {
     const l1 = topOf(test, 1)[0], th = chainNotes(mem.d, mem.e);
-    return verdict(Math.abs(th[th.length - 1] - l1) / l1, CHAIN_TOL, 'the difference between the chain\'s highest note and the largest eigenvalue of A, as a fraction of that eigenvalue,');
+    return verdict(relGap(th[th.length - 1], l1, l1), CHAIN_TOL, 'the difference between the chain\'s highest note and the largest eigenvalue of A, as a fraction of that eigenvalue,');
   },
   views: [
     { kind: 'ticks', title: 'Notes of your chain',
       about: 'Ticks: the five largest eigenvalues of A, divided by the largest. Dots: the notes of your chain on the same scale.',
       data(test, mem) {
         const top = topOf(test, 5);
-        return { truth: top, marks: chainNotes(mem.d, mem.e), scale: top[0], window: [0.8, 1.02], stack: true };
+        return { truth: top.map((x) => x / top[0]), marks: chainNotes(mem.d, mem.e).map((x) => x / top[0]), window: [0.8, 1.02], stack: true };
       } },
   ],
   rejects: [{ label: 'BEST IN SPAN\'s program', sources: { chain3: BEST_SRC.intended }, error: "unknown array 'Q'" }],
-  limits: { cyclesPerTest: 200000, calls: { apply: 30 } },
+  limits: { cyclesPerTest: 200000, calls: { apply: 30 }, registers: 16 },
   par: { cycles: 662760, size: 13, error: 0.0271 },
   solutions: {
     intended: { sources: { chain3: THREE_SRC.intended }, expect: 'pass' },
@@ -901,13 +947,13 @@ y to A&middot;x (${PER_ENTRY * 100} cycles). A is symmetric with eigenvalues bet
 eigenvalues are equal. &lambda;<sub>2</sub> is between 0.6 and 0.7 of &lambda;<sub>1</sub>; each of
 &lambda;<sub>1</sub>, &hellip;, &lambda;<sub>5</sub> (largest first) is at least
 0.03&middot;&lambda;<sub>1</sub> above the next; every other eigenvalue is below
-&lambda;<sub>5</sub> &minus; 0.03&middot;&lambda;<sub>1</sub>, and a quarter of them are below
+&lambda;<sub>5</sub> &minus; 0.03&middot;&lambda;<sub>1</sub>, and at least 25 of the 100 are below
 &lambda;<sub>1</sub>/4. <code>b</code> has n numbers with 3 significant digits, the largest between
 10<sup>&minus;2</sup> and 10<sup>2</sup> in size, and at least 0.02 of its length along each of the
-eigenvectors of &lambda;<sub>1</sub> to &lambda;<sub>4</sub>. If you build vectors one at a time, each
-new one from the rig's response to the one before, then at each of the first k &minus; 1 steps the
-part of the response that is not a combination of the vectors so far is at least 5 % of the
-response's length (in exact arithmetic). k = 40 is the length of <code>d</code>; <code>e</code> has
+eigenvectors of &lambda;<sub>1</sub> to &lambda;<sub>4</sub>. If you build vectors of length 1 at right angles one at a time, starting from b/|b|, each new one the
+part of the rig's response to the one before that is not a combination of the vectors so far, then at
+each of the first k &minus; 1 steps that part is at least 5 % of the response's length (in exact
+arithmetic). k = 40 is the length of <code>d</code>; <code>e</code> has
 k &minus; 1 numbers. <code>Q</code> (n by k) and <code>w</code> (n numbers) are yours to use. d, e, Q
 and w may hold old numbers when your routine starts.`,
     accept: `With &theta;<sub>1</sub> &ge; &theta;<sub>2</sub> &ge; &theta;<sub>3</sub> &ge; &theta;<sub>4</sub>
@@ -922,15 +968,16 @@ each time it sounds, must agree with A's four largest eigenvalues to within
 For this job the Bureau grants a table of 40 readings.</p>`,
   }),
   hints: [
-    `<p>Run THREE VECTORS' program here on <em>copies 1</em>. The picture <i>Notes of your chain</i>
-shows a stack of four dots at 1: the chain's four highest notes are all A's highest, to five digits,
-while A's next eigenvalue is 0.66.</p>`,
-    `<p>Look at the picture <i>Right angles of the tests</i>: the dot products of the vectors you sent
-to the rig. The early ones are at right angles; the late ones are not at right angles to the early
-ones. The loss comes as the top note converges: once the top direction has been found, rounding
+    `<p>Run THREE VECTORS' program here on <em>copies 1</em>, keeping its vectors as columns of Q. The
+picture <i>Notes of your chain</i> shows a stack of four dots at 1: the chain's four highest notes are
+all A's highest, to five digits, while A's next eigenvalue is 0.66. Then look at the picture
+<i>Right angles of the tests</i>.</p>`,
+    `<p><i>Right angles of the tests</i> shows the dot products of the vectors you sent to the rig.
+The early ones are at right angles; the late ones are not at right angles to the early ones. The loss comes as the top note converges: once the top direction has been found, rounding
 puts a little of it back into each new vector, the rig magnifies it, and the run finds the same note
 again. The picture <i>Part along the top direction</i> shows the part of each vector sent along A's
-top eigenvector falling to rounding and then growing back.</p>`,
+top eigenvector falling to about 10<sup>&minus;3</sup> and growing back to about 0.7, three
+times.</p>`,
     `<p>The table is granted for this. Keep every clean vector. After the three-term step of THREE
 VECTORS, clean the new vector once more against every vector you have stored (remove its part
 along each), then normalise. The chain is then the operator's matrix on vectors that stay at right
@@ -954,8 +1001,8 @@ angles, and each note appears once. This is the Lanczos process with full reorth
   check(test, mem) {
     const top = topOf(test, 4), th = chainNotes(mem.d, mem.e).reverse();
     let worst = 0, at = 0;
-    for (let i = 0; i < 4; i++) { const t = th[i] ?? 0, x = Math.abs(t - top[i]); if (!(x <= worst)) { worst = x; at = i; } }
-    return verdict(worst / top[0], CHAIN_TOL, chainLabel('the chain\'s four highest notes'), `The worst is note ${at + 1} (largest first): ${fmtMeasure(th[at] / top[0], 7)} of the largest eigenvalue, where A has ${fmtMeasure(top[at] / top[0], 7)}`);
+    for (let i = 0; i < 4; i++) { const t = th[i] ?? 0, x = relGap(t, top[i], top[0]); if (!(x <= worst)) { worst = x; at = i; } }
+    return verdict(worst, CHAIN_TOL, chainLabel('the chain\'s four highest notes'), `The worst is note ${at + 1} (largest first): ${fmtMeasure(th[at] / top[0], 7)} of the largest eigenvalue, where A has ${fmtMeasure(top[at] / top[0], 7)}`);
   },
   samples: {
     before: ['apply'], args: ['x'], channels: ['top'],
@@ -972,10 +1019,10 @@ angles, and each note appears once. This is the Lanczos process with full reorth
       about: 'Ticks: the six largest eigenvalues of A, divided by the largest. Dots: the notes of your chain on the same scale; notes at the same place are stacked.',
       data(test, mem) {
         const top = topOf(test, 6);
-        return { truth: top, marks: chainNotes(mem.d, mem.e), scale: top[0], window: [0.4, 1.05], stack: true };
+        return { truth: top.map((x) => x / top[0]), marks: chainNotes(mem.d, mem.e).map((x) => x / top[0]), window: [0.4, 1.05], stack: true };
       } },
     { kind: 'heat', title: 'Right angles of the tests',
-      about: 'Entry (i, j): the dot product of the vectors you sent to the rig in tests i and j, each scaled to length 1, minus 1 on the diagonal. Zero means at right angles.',
+      about: 'Entry (i, j): the size of the dot product of the vectors you sent to the rig in tests i and j, each scaled to length 1 (the diagonal is 0). Zero means at right angles.',
       data(test, mem, info) {
         const X = (info.diag && info.diag.X) || [];
         const U = X.map((x) => { const s = n64(x); return s > 0 ? x.map((t) => t / s) : x; });
@@ -1090,8 +1137,8 @@ need not have neighbouring numbers. <code>f</code> has n numbers, each zero or b
 size, not all zero.`;
 
 /** Float64 two-pass Arnoldi with turns: the smallest |f − A·x|/|f| over x in span{f, …, A^(j−1)f}, j = 0 … max. */
-function krylovMinimum(test, max) {
-  const { f, apply } = plateOf(test), beta = n64(f), out = [1];
+function krylovMinimum(test, f, max) {
+  const { apply } = plateOf(test), beta = n64(f), out = [1];
   const Q = [Array.from(f, (x) => x / beta)], H = [], cs = [], sn = [];
   let g = beta;
   for (let j = 0; j < max; j++) {
@@ -1111,7 +1158,7 @@ function krylovMinimum(test, max) {
   return out;
 }
 const KRYLOV = new Map();
-const krylovOf = (test, max) => { const key = JSON.stringify(test.spec) + max; if (!KRYLOV.has(key)) KRYLOV.set(key, krylovMinimum(test, max)); return KRYLOV.get(key); };
+const krylovOf = (test, f, max) => { const key = JSON.stringify([test.spec, Array.from(f), max]); if (!KRYLOV.has(key)) { KRYLOV.set(key, krylovMinimum(test, f, max)); if (KRYLOV.size > 32) KRYLOV.delete(KRYLOV.keys().next().value); } return KRYLOV.get(key); };
 
 /** Samples of the true residual of u before each test and at the end (jobs 5–7). */
 const residualSamples = (channels, measure) => ({ before: ['apply'], channels, measure });
@@ -1207,21 +1254,23 @@ from your u (|x| is the square root of x&middot;x)`,
 be at most 10<sup>&minus;5</sup> of f in length.`,
     from: 'Heat Office, plates with copper strips',
     body: `<p>The Office's plates now carry copper strips, up to ten thousand times better
-conductors than the rest. We want the temperatures to five places, and we will measure the
-residual ourselves.</p>`,
+conductors than the rest. We will measure the residual f &minus; A&middot;u ourselves.</p>`,
   }),
   hints: [
-    `<p>On <em>strips 1/10000, rivet</em> (strips 10<sup>4</sup> times better conductors, heat put
-into one cell) your r ends at 2.9&middot;10<sup>&minus;6</sup> of f, and the Office measures
+    `<p>The check stops first on <em>strips 1/100, rivet</em>. Select <em>strips 1/10000,
+rivet</em> (strips 10<sup>4</sup> times better conductors, heat put into one cell), where the gap is
+larger, and run it: your r ends at 2.9&middot;10<sup>&minus;6</sup> of f, and the Office measures
 3.9&middot;10<sup>&minus;5</sup>. The picture <i>Your r and the true residual</i> shows where the two
 lines part, near test 77.</p>`,
-    `<p>Your r is never measured: each step subtracts a&middot;w from it. The rounding in each new u,
-and in each w, is never passed on to r. On the strips A has entries up to 10<sup>4</sup> times larger
-than elsewhere, so A turns a small rounding in u into an error in f &minus; A&middot;u up to
-10<sup>4</sup> times larger. r knows nothing of it.</p>`,
+    `<p>Your r is never measured. Each step adds a&middot;p to u and subtracts a&middot;w from r, and
+the machine rounds the two updates separately, so nothing keeps r equal to f &minus; A&middot;u: the
+rounding errors made in u are never passed on to r. On the strips the conductance is 10<sup>4</sup>
+times larger in places, so A turns a small rounding in u into a much larger error in
+f &minus; A&middot;u. r knows nothing of it.</p>`,
     `<p>When r says done, measure f &minus; A&middot;u with one more test. If that is not done,
 start the directions again from what you measured: put the measured residual in r, set p = r, and
-carry on until r says done again. This is residual replacement (van der Vorst and Ye, 2000); the gap
+carry on until r says done again. The measured residual cannot fall far below a floor set by rounding,
+so aim a little below the Office's 10<sup>&minus;5</sup>, not far below it. This is residual replacement (van der Vorst and Ye, 2000); the gap
 between the updated and the true residual was studied by Greenbaum (1997).</p>`,
   ],
   precision: P, features: ['vector', 'acc'], library: [], exports: [], dims: ['n'],
@@ -1279,7 +1328,8 @@ while j < 100 and abs(y[j]) > 0.4e-4 * beta:
         H[i, j] = dot(Q[:, i], Q[:, j + 1])
         Q[:, j + 1] = Q[:, j + 1] - H[i, j] * Q[:, i]
     h = sqrt(dot(Q[:, j + 1], Q[:, j + 1]))
-    Q[:, j + 1] = Q[:, j + 1] / h
+    if h > 0:
+        Q[:, j + 1] = Q[:, j + 1] / h
     for i in range(j):
         a = z[i] * H[i, j] + t[i] * H[i + 1, j]
         H[i + 1, j] = z[i] * H[i + 1, j] - t[i] * H[i, j]
@@ -1387,15 +1437,16 @@ while rr > goal:
 
 const flowGiven = (extra) => PLATE_GIVEN(`The edge of the plate is held at zero and every cell
 conducts heat with conductance 1. The plate sits in a stream that carries heat downstream: each cell
-also receives heat from its upstream neighbour, at the speed of the stream there (at most 4 for a
-steady stream, at most ${extra.eddy} at the rim of an eddy). So A is not symmetric. The plate still
+also receives heat from its upstream neighbours, across and down the drawing, at the stream's speed in
+each of those two directions (each at most 4 in a steady stream, at most ${extra.eddy} at the rim of an
+eddy). So A is not symmetric. The plate still
 loses heat at its edge in every pattern: x&middot;A&middot;x &gt; 0 for every x that is not zero.`);
 
 const flowPlot = (max, label) => ({
   kind: 'plot', title: 'True residual by tests',
-  about: `Before each test and at the end: the length of f − A·u for your u, as a fraction of the length of f. The faint line is ${label}: the smallest residual of any u made from f, A·f, …, A^(j−1)·f with j tests, without rounding (cut off where it falls below 10⁻¹²).`,
+  about: `Before each test and at the end: the length of f − A·u for u as it stands in memory, as a fraction of the length of f (a program that writes u only at the end has a flat line until then). The faint line is ${label}: the smallest residual of any u made from f, A·f, …, A^(j−1)·f with j tests, without rounding (cut off where it falls below 10⁻¹²).`,
   data(test, mem, info) {
-    const ref0 = krylovOf(test, max);
+    const ref0 = krylovOf(test, info.loaded.f, max);
     const pts = ((info.samples && info.samples.points) || []).filter((p) => p.y[0] !== null);
     const last = Math.max(ref0.length - 1, ...pts.map((p) => p.calls.apply));
     const x = Array.from({ length: last + 1 }, (_, j) => j);
@@ -1441,8 +1492,8 @@ give A&middot;Q<sub>j</sub> = Q<sub>j+1</sub>&middot;H, with H a matrix one row 
 (a staircase). For u = Q<sub>j</sub>&middot;y the residual is |f|&middot;e<sub>0</sub> &minus; H&middot;y
 in the basis, so choose y to make that smallest. Turn the staircase into a triangle one column at a
 time with 2 by 2 rotations, as in STAIRCASE, applying each rotation to the right-hand side too: the
-last entry of the turned right-hand side is then the residual, so you know when to stop before you
-form u. Then solve the triangle and add up u = &Sigma; y<sub>i</sub>&middot;q<sub>i</sub>. (Or keep
+size of the last entry of the turned right-hand side is then, in exact arithmetic, the length of the
+residual of the best u, so you know when to stop before you form u. Then solve the triangle and add up u = &Sigma; y<sub>i</sub>&middot;q<sub>i</sub>. (Or keep
 each A&middot;p at right angles to the earlier ones, so that each step's best weight does not depend
 on the others.) This is GMRES (Saad and Schultz, 1986); the other is GCR.</p>`,
   ],
@@ -1454,7 +1505,7 @@ on the others.) This is GMRES (Saad and Schultz, 1986); the other is GCR.</p>`,
     return [
       plateDeck('stream 3, edge', { kind: 'stream', vx: 3, vy: 1.5 }, 'edge'),
       plateDeck('eddy 4, rivet', eddy(4), 'rivet'),
-      plateDeck('eddy 6, corners', eddy(6), 'corners', undefined, { inputs: { u: new Array(CELLS).fill(9) } }),
+      plateDeck('eddy 6, corners', eddy(6), 'corners', undefined, { inputs: { u: new Array(CELLS).fill(9), Q: Array.from({ length: CELLS }, () => new Array(101).fill(9)), H: Array.from({ length: 101 }, () => new Array(100).fill(9)), y: new Array(101).fill(9), z: new Array(101).fill(9), t: new Array(101).fill(9) } }),
     ];
   },
   check(test, mem, info) {
@@ -1463,7 +1514,7 @@ on the others.) This is GMRES (Saad and Schultz, 1986); the other is GCR.</p>`,
   samples: trueResidualSamples,
   views: [flowPlot(100, 'smallest possible')],
   limits: { cyclesPerTest: 3000000, calls: { apply: 100 } },
-  par: { cycles: 2787638, size: 31, error: 0.3579 },
+  par: { cycles: 2787786, size: 32, error: 0.3579 },
   solutions: {
     intended: { sources: { flow: FLOW_SRC.intended }, expect: 'pass' },
     naive: { sources: { flow: FLOW_SRC.previous }, expect: 'fail', failsOn: 'stream 3, edge' },
@@ -1492,7 +1543,8 @@ while beta > 0.4e-4 * nf:
             H[i, j] = dot(F[:, i], F[:, j + 1])
             F[:, j + 1] = F[:, j + 1] - H[i, j] * F[:, i]
         h = sqrt(dot(F[:, j + 1], F[:, j + 1]))
-        F[:, j + 1] = F[:, j + 1] / h
+        if h > 0:
+            F[:, j + 1] = F[:, j + 1] / h
         for i in range(j):
             a = H[6, i] * H[i, j] + H[7, i] * H[i + 1, j]
             H[i + 1, j] = H[6, i] * H[i + 1, j] - H[7, i] * H[i, j]
@@ -1526,7 +1578,8 @@ export const shortMemory = {
     ret: `Solve A&middot;u = f for <code>u</code> so that |f &minus; A&middot;u| is at most
 10<sup>&minus;4</sup>&middot;|f|, using at most 200 tests of the rig and no vectors of n numbers but
 u and the six columns of F.`,
-    budget: `At most 200 calls of <code>apply</code> on each deck, and at most 1,200,000 cycles.`,
+    budget: `At most 200 calls of <code>apply</code> on each deck, and at most 1,200,000 cycles. Room for
+u and the six columns of F, and at most 16 names for single numbers (every scalar and loop counter you assign, and the dimensions, count).`,
     given: flowGiven({ eddy: 2 }) + ` <code>F</code> (n by 6) and <code>H</code> (8 by 8) are yours to
 use. u, F and H may hold old numbers when your routine starts.`,
     accept: `|f &minus; A&middot;u| / |f| &le; 10<sup>&minus;4</sup>, computed by the Bureau in float64
@@ -1540,11 +1593,12 @@ readings and a small table of 8 by 8 numbers. It may make up to 200 tests on eac
   hints: [
     `<p>ONE-WAY FLOW's program keeps 101 readings, and here there is room for six. On
 <em>eddy 2, rivet</em> (a slow eddy, heat put into one cell), the smallest residual along r alone
-needs about 300 tests.</p>`,
+uses up all 200 tests with its line still near 10<sup>&minus;3</sup> of f (it would need about 300),
+while the faint line is below 10<sup>&minus;4</sup> after 44.</p>`,
     `<p>Five clean readings and their small staircase give the best u over a five-dimensional span.
-That u is better than any you can get from one direction, and once you have it you no longer need
+That u is at least as good as any you can get from one direction, and once you have it you no longer need
 the readings: the residual f &minus; A&middot;u says everything about what is left to do.</p>`,
-    `<p>Keep five. Build the clean basis from r = f &minus; A&middot;u, take the best u in its span as
+    `<p>Keep five. Build the clean basis from r = f &minus; A&middot;u, take the best correction in its span as
 in ONE-WAY FLOW, add it to u, measure the new r = f &minus; A&middot;u with one test, and start again
 from there. On these plates (x&middot;A&middot;x &gt; 0 for every x) each restart reduces the
 residual (Elman, 1982). This is restarted GMRES; keeping only the last direction or two of GCR also
@@ -1560,7 +1614,7 @@ works.</p>`,
       d('stream 3, edge', { kind: 'stream', vx: 3, vy: 1.5 }, 'edge'),
       d('eddy 2, rivet', eddy, 'rivet'),
       d('eddy 2, edge', eddy, 'edge'),
-      d('eddy 2, random', eddy, { seed: 'fceddy 2' }, { inputs: { u: new Array(CELLS).fill(9), H: Array.from({ length: 8 }, () => new Array(8).fill(9)) } }),
+      d('eddy 2, random', eddy, { seed: 'fceddy 2' }, { inputs: { u: new Array(CELLS).fill(9), F: Array.from({ length: CELLS }, () => new Array(6).fill(9)), H: Array.from({ length: 8 }, () => new Array(8).fill(9)) } }),
     ];
   },
   check(test, mem, info) {
@@ -1569,8 +1623,8 @@ works.</p>`,
   samples: trueResidualSamples,
   views: [flowPlot(200, 'smallest possible without restarting')],
   rejects: [{ label: 'ONE-WAY FLOW\'s program', sources: { short: FLOW_SRC.intended }, error: "unknown array 'Q'" }],
-  limits: { cyclesPerTest: 1200000, calls: { apply: 200 } },
-  par: { cycles: 1752286, size: 36, error: 0.399 },
+  limits: { cyclesPerTest: 1200000, calls: { apply: 200 }, registers: 16 },
+  par: { cycles: 1752660, size: 37, error: 0.399 },
   solutions: {
     intended: { sources: { short: SHORT_SRC.intended }, expect: 'pass' },
     naive: { sources: { short: SHORT_SRC.alongR }, expect: 'fail', failsOn: 'eddy 2, rivet' },
@@ -1605,7 +1659,8 @@ while est > 0.4e-4 * beta and j < 65:
     T[j, 0] = dot(Q[:, j], Q[:, j + 1])
     Q[:, j + 1] = Q[:, j + 1] - T[j, 0] * Q[:, j]
     T[j, 1] = sqrt(dot(Q[:, j + 1], Q[:, j + 1]))
-    Q[:, j + 1] = Q[:, j + 1] / T[j, 1]
+    if T[j, 1] > 0:
+        Q[:, j + 1] = Q[:, j + 1] / T[j, 1]
 ${solveTri('s[0]', 'beta')}    est = T[j, 1] * abs(T[j, 3])
     j += 1
 j -= 1
@@ -1658,7 +1713,7 @@ export const manyShifts = {
     ret: `Solve (A + s[k]&middot;I)&middot;u = f for each of the six numbers s[k], writing each u
 into the column U[:, k], so that |f &minus; (A + s[k]&middot;I)&middot;U[:, k]| is at most
 10<sup>&minus;4</sup>&middot;|f| for every k, using at most 65 tests of the rig in all.`,
-    budget: `At most 65 calls of <code>apply</code> on each deck.`,
+    budget: `At most 65 calls of <code>apply</code> on each deck, and at most 2,000,000 cycles.`,
     given: PLATE_GIVEN(`The edge of the plate is held at zero; every cell has a conductance between
 1 and 4, and between two cells the conductance is the mean of theirs. A is symmetric and positive
 definite. The rig applies A alone: the cooling term s[k]&middot;u is yours to add.`) + ` <code>s</code>
@@ -1675,17 +1730,18 @@ every cell. We want the temperatures at each rate, and the rig is booked for 65 
 this job the Office grants a table of 66 readings.</p>`,
   }),
   hints: [
-    `<p>Six separate runs of CLAIMED AND TRUE's steps, one for each rate, need 176 tests on
-<em>halves 1/3, rivet</em> (two halves of conductance 1 and 3, heat put into one cell); starting each
-from the answer for the rate before it saves only about 30.</p>`,
+    `<p>Six separate runs of CLAIMED AND TRUE's steps, one for each rate, use up the 65 tests with
+columns of U still unfinished. On <em>halves 1/3, rivet</em> (two halves of conductance 1 and 3, heat
+put into one cell) they would need about 175 tests, and starting each from the answer for the rate
+before it saves only about 30.</p>`,
     `<p>The vectors f, (A + s&middot;I)&middot;f, (A + s&middot;I)<sup>2</sup>&middot;f, &hellip; span
 the same space for every s, because each is a combination of f, A&middot;f, A&middot;A&middot;f,
 &hellip;. So one set of clean vectors serves all six rates. On those vectors A + s&middot;I has the
 same small matrix as A, with s added to its diagonal.</p>`,
     `<p>Run THREE VECTORS' process once, keeping every clean vector in Q and the chain (d, e) in T.
 For each rate solve the small system (chain + s&middot;I)&middot;y = |f|&middot;e<sub>0</sub> by
-BAND's elimination, and form U[:, k] = &Sigma; y<sub>i</sub>&middot;q<sub>i</sub>. The residual of that
-u is e[j]&middot;|y[j]| (the last spring times the last entry of y), so you can stop as soon as it is
+BAND's elimination, and form U[:, k] = &Sigma; y<sub>i</sub>&middot;q<sub>i</sub>. In exact arithmetic the residual of that u has length e[j]&middot;|y[j]| (the last spring times the
+last entry of y), so you can stop as soon as it is
 small for the hardest rate, s = 0. This is the Lanczos method for shifted systems.</p>`,
   ],
   precision: P, features: ['vector', 'acc'], library: [], exports: [], dims: ['n'],
@@ -1700,7 +1756,7 @@ small for the hardest rate, s = 0. This is the Lanczos method for shifted system
     return [
       d('uniform, rivet', { kind: 'plain' }, 'rivet'),
       d('copper x4, random', { kind: 'copper4' }, { seed: 'shcopper x4' }),
-      d('halves 1/3, rivet', { kind: 'halves13' }, 'rivet', { inputs: { U: Array.from({ length: CELLS }, () => new Array(6).fill(9)), T: Array.from({ length: 66 }, () => new Array(4).fill(9)) } }),
+      d('halves 1/3, rivet', { kind: 'halves13' }, 'rivet', { inputs: { U: Array.from({ length: CELLS }, () => new Array(6).fill(9)), Q: Array.from({ length: CELLS }, () => new Array(66).fill(9)), T: Array.from({ length: 66 }, () => new Array(4).fill(9)) } }),
     ];
   },
   check(test, mem, info) {
@@ -1718,8 +1774,8 @@ small for the hardest rate, s = 0. This is the Lanczos method for shifted system
           logy: true, floor: 1e-9, points: true, lines: [{ y: FLOW_TOL, label: 'allowed' }], xlabel: 'cooling rate s' };
       } },
   ],
-  limits: { cyclesPerTest: 1000000, calls: { apply: 65 } },
-  par: { cycles: 558173, size: 39, error: 0.3193 },
+  limits: { cyclesPerTest: 2000000, calls: { apply: 65 } },
+  par: { cycles: 558282, size: 40, error: 0.3193 },
   solutions: {
     intended: { sources: { shifts: SHIFT_SRC.intended }, expect: 'pass' },
     naive: { sources: { shifts: SHIFT_SRC.separate }, expect: 'fail', failsOn: 'halves 1/3, rivet' },

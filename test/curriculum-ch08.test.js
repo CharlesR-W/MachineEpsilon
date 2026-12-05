@@ -105,7 +105,9 @@ test('SPAN: every deck lies in its card', () => {
     const k = d.dims.k;
     assert.ok(n >= 3 && n <= 60 && k >= 2 && k <= 10 && k <= n, `'${d.name}': n ${n}, k ${k}`);
     for (const l of lam) assert.ok(Math.abs(l) <= 1e-12 * l1 || l >= 1e-6 * l1, `'${d.name}': eigenvalue ${l / l1} of the largest`);
-    for (const [j, s] of steps(A, d.inputs.b, k - 1).entries()) assert.ok(s <= 1e-12 || s >= 0.05, `'${d.name}': step ${j} adds ${s}`);
+    for (const [j, s] of steps(A, d.inputs.b, k - 1).entries()) assert.ok(s < 1e-9 || s >= 0.05, `'${d.name}': step ${j} adds ${s}`);
+    const Ab = A.map((row) => dot(row, d.inputs.b));
+    assert.ok(norm(Ab) >= 1e-6 * l1 * norm(d.inputs.b), `'${d.name}': |A·b| is ${norm(Ab) / (l1 * norm(d.inputs.b))} of λmax·|b|`);
   }
 });
 
@@ -245,7 +247,7 @@ test('COPIES memo 1: THREE VECTORS\' program finds the top note four times on co
   const ticks = r.viewData(0);
   const top = operatorOf(d).lam.slice(-2).reverse();
   const marks = ticks.data.marks.slice().sort((a, b) => b - a);
-  for (let i = 0; i < 4; i++) assert.ok(Math.abs(marks[i] / top[0] - 1) < 1e-5, `note ${i + 1}: ${marks[i] / top[0]}`);
+  for (let i = 0; i < 4; i++) assert.ok(Math.abs(marks[i] - 1) < 1e-5, `note ${i + 1}: ${marks[i]} of the largest`);
   assert.equal(Number((top[1] / top[0]).toFixed(2)), 0.66);
 });
 
@@ -308,5 +310,46 @@ test('chapter 8: every picture draws on every deck of the intended run, and hist
         assert.ok(out.data !== null, `${j.id} '${d.name}' view ${v.title} is empty`);
       });
     });
+  }
+});
+
+// ---------------------------------------------------------------------------- checks at their edges (review round 1)
+
+/** Whether a check's verdict accepts (the engine's rule: ok unless false, and quantity within tolerance). */
+const accepts = (v) => v.ok !== false && v.quantity <= v.tolerance;
+
+test('chain checks: a huge entry in another block neither hides a wrong note nor spoils a right one', () => {
+  for (const j of [job['three-vectors'], job.copies]) {
+    const d = decksOf(j)[0], k = d.dims.k, top = operatorOf(d).lam.slice(-4).reverse();
+    const want = j === job.copies ? top : top.slice(0, 1);
+    const chain = (wrong) => {
+      const dd = new Array(k).fill(0), ee = new Array(k - 1).fill(0);
+      dd[k - 1] = -1e25;
+      want.forEach((v, i) => { dd[2 * i] = wrong ? v : 0; ee[2 * i] = wrong ? 2 * v : v; });
+      return { d: dd, e: ee };
+    };
+    assert.equal(accepts(j.check(d, chain(true), { loaded: d.inputs })), false, `${j.id}: a wrong chain passes`);
+    assert.equal(accepts(j.check(d, chain(false), { loaded: d.inputs })), true, `${j.id}: a right chain fails`);
+  }
+});
+
+test('BEST IN SPAN: the tolerance is inclusive on the hand deck', () => {
+  const j = job['best-in-span'], d = decksOf(j)[0];
+  for (const lam of [3.00003, 2.99997]) assert.equal(accepts(j.check(d, { lam }, { loaded: d.inputs })), true, `${lam}`);
+  for (const lam of [3.0000302, 2.9999698]) assert.equal(accepts(j.check(d, { lam }, { loaded: d.inputs })), false, `${lam}`);
+});
+
+test('plate jobs: the intended programs stop cleanly when one test already gives the answer', () => {
+  for (const id of ['one-way-flow', 'short-memory', 'many-shifts']) {
+    const j = job[id], d0 = decksOf(j)[0], shifts = id === 'many-shifts';
+    const spec = shifts ? d0.spec : { ...d0.spec, plate: { kind: 'stream', vx: 0.1, vy: 0.1 } };
+    const f = plateOf({ spec }).p.map((k) => {
+      const i = Math.floor(k / 12), c = k % 12;
+      return (i % 2 ? -1 : 1) * ((i + c === 11 ? (shifts ? 0.6 : 0.5) : 0) + (shifts && i === c ? 0.7 : 0));
+    });
+    const deck = { ...d0, name: 'one test', spec, inputs: { ...d0.inputs, f } };
+    const r = runJob({ ...j, tests: () => [deck] }, j.solutions.intended.sources, { library: referenceLibrary });
+    const dr = r.decks[0];
+    assert.ok(dr.ok && !dr.fault && dr.calls.apply <= 2, `${id}: ${dr.fault ? dr.fault.message : dr.message} after ${dr.calls.apply} tests`);
   }
 });
