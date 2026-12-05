@@ -338,7 +338,7 @@ Validates the job, collects library routines, parses and checks all sources, and
 | `session.size` | SIZE of the current sources |
 | `session.libraryUsed` | reachable library routine names |
 | `session.p` | precision |
-| `session.startDeck(i, { tracing = true })` | a new `DeckRun` on deck i (fresh memory); throws if `!ok` |
+| `session.startDeck(i, { tracing = true })` | a new `DeckRun` on deck i (fresh memory); throws if `!ok`. (Also `storeSink`, test-only, §10.7. `new DeckRun(session, i, { deadline })`, which Verify uses, ends the driver's first run at a clock time; `startDeck` gives none.) |
 | `session.verify(opts?)` | a new `Verify` (fresh, untraced). `opts`: `order` (deck indices to run, in that order; default all), `stopAtFail` (finish at the first deck not accepted), `keep` (a deck index whose finished `DeckRun` is kept) |
 
 Make a new session whenever a source changes (editing stops the run, §7.3).
@@ -1295,9 +1295,11 @@ identical counts.
 | `limits.stepsStated`, `limits.cyclesStated` | §10.9 | caps stated as rules of the job |
 | `rejects` | §10.10 | programs that must not compile (curriculum suite) |
 
-Natives gain `io.job` (the job's id), `io.state`, `io.overlaps(a, b)` and a `kind` argument to
+Natives gain `io.job` (the job's id), `io.name` (the name the native was called by), `io.state`, `io.overlaps(a, b)` and a `kind` argument to
 `io.fault` (§10.9). Shared job helpers (`src/jobs/util.js`): §10.11. `ref.svd` and the
-serialisable generator: §10.12. Decisions on the platform review's findings: §11.
+serialisable generator: §10.12. Decisions on the platform review's findings: §11. Three complete
+jobs that use most of this, run as written: `docs/JOB-AUTHORING.md` §4.1 (kept honest by
+`test/platform-examples.test.js`).
 
 ### 10.1 Run state, kept rows, published values, results from the driver
 
@@ -1556,7 +1558,15 @@ first statement of its first routine call, as before, so Step mode starts where 
 `run({ ms })` and `advance(ms)` overrun their slice by at most: the polling interval (about 1000
 units of work, as before), plus one statement, one native call or one `measure` call in progress,
 plus the job's own synchronous JS that the engine cannot interrupt (the driver's code between two
-calls, `check`, and building the deck). Counts are unaffected. Keep
+calls, `check`, and building the deck). Counts are unaffected.
+
+**Paused between driver calls.** A slice that ends between two driver calls leaves the run with
+`status: 'paused'`, an empty call stack, `state().position === null` and `state().stack` empty:
+the driver is between calls and memory is as the last call left it. This state is new (before,
+a paused run always had a next statement). `checkLive()` then returns `checkNow()`, the check on
+memory as it stands; `previews()` is empty; `step()` resumes the driver and executes the next
+call's first statement; `run()` goes on as usual. The UI should show such a run as running
+("between calls"), not as finished: `status` and `finished` say which. Keep
 one `measure` call cheap (a few operator applications at most), and a check that must be slow
 (Track 12's EVEN ERROR, ~30 ms) is the author's to accept; the engine does not time them.
 
@@ -1800,7 +1810,8 @@ allowance: ({ m, n }, test) => m * n + 150 * (m * Math.ceil(n / 8) + Math.ceil(n
   kinds `'divide-by-zero'`, `'sqrt-negative'`, `'overflow'`, `'shape'`, `'index'`, `'type'`, so a
   numerical native fails as the player's own code would (Track 9: a zero pivot in `helper` is
   `divide-by-zero`). Any other kind throws an `Error`.
-- `io.job` is the running job's id.
+- `io.job` is the running job's id; `io.name` the name the native was called by (for messages:
+  a helper built once may be installed under any name, §10.11).
 
 ### 10.10 Programs that must not compile
 
@@ -1850,7 +1861,7 @@ representability, which needs the job's precision.
   - `index`: an int, uniform in **[0, m)** for an `in` int argument `m` with 1 ≤ m ≤ 10⁹, without
     modulo bias: with L = ⌊2³²/m⌋·m, a 32-bit word w ≥ L is drawn again, else the index is
     w mod m (fewer than half the words are ever rejected); `m < 1` faults
-    `native`: `pick needs m ≥ 1, got 0`.
+    `native`: `pick needs m ≥ 1, got 0` (and m > 2³², which no machine int reaches, faults too).
   - Vector shape: entries drawn in index order, `v[0]` first. Cost `cost × length`, charged after
     the draws, as for any native.
 

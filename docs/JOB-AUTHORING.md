@@ -282,8 +282,105 @@ routine names; `exports: []` for none), `test/curriculum-bureau.test.js` checks:
 
 Chapter agents do not edit `src/engine/`, `src/ui/`, `src/jobs/card.js`, `util.js` or
 `docs/rework/`. Most chapters need none of them: int arrays, array-valued indices, `//` and `%`,
-the vector unit, `acc`, results returned by routines and costed `natives` exist. If you need more, report it to the owner with
+the vector unit, `acc`, results returned by routines and costed `natives` exist, and so does the
+track platform (§4.1). If you need more, report it to the owner with
 a minimal reproduction; do not work round it with a private copy.
+
+### 4.1 The track platform (API.md §10)
+
+Track chapters (8 onwards) have opt-in job fields and helpers; a job that sets none of them runs
+exactly as before. The reference is `src/engine/API.md` §10 (every field, message and result);
+the tests `test/platform*.test.js` and `test/store.test.js` show each one working. In brief:
+
+| you want | use | API.md |
+|---|---|---|
+| state shared by natives and the driver for one deck run (a random stream) | `io.state`, `ctx.state` | §10.1 |
+| a sweep: one row per input value, kept in the result | `ctx.keep(row)`, `table`, `tableDriver` | §10.1, §10.5, §10.11 |
+| a routine called from the driver with values, returning results | `yield* ctx.call('f', [a, b])` | §10.1 |
+| "at most 8 calls of apply" | `limits.calls`, `test.calls` (fault `call-quota`) | §10.2 |
+| no divider, no `sqrt` | `disabled: ['/', 'sqrt']` | §10.3 |
+| a series over the run (an estimate after each call) | `samples` | §10.4 |
+| panels: spy, heat, trace, plot, ticks, field, store | `views` | §10.6 |
+| a memory hierarchy; few registers | `store`, `limits.registers` | §10.7 |
+| a TIME allowance per deck, with a runaway ceiling | `allowance(dims, test)`, `test.allowance` | §10.8 |
+| a step or cycle cap stated as a rule | `limits.stepsStated`, `limits.cyclesStated` | §10.9 |
+| programs that must not compile | `rejects` | §10.10 |
+| random numbers, a sealed operator, machine arithmetic in JS | `drawNative`, `operatorNative`, `machineOps` | §10.11 |
+| a float64 SVD for decks and checks | `ref.svd`, `ref.singularValues` | §10.12 |
+
+Chapter objects of a track carry `track: '<id>'` and may list `after: [chapter numbers]`; jobs may
+list `after` too. `validateChapters` (run by the curriculum suite) checks them.
+
+Three small jobs that run as written (each passes; the comments give what the engine reports):
+
+```js
+import { vector, scalar, verdict, drawNative, operatorNative, tableDriver } from './util.js';
+
+// A sealed operator, a quota, random sign vectors, a series and a trace view.
+export const probe = {
+  id: 'probe-demo', precision: 4, features: ['vector'], dims: ['n'],
+  routines: [{ name: 'estimate', params: [vector('v', 'scratch'), vector('y', 'scratch'), scalar('s', 'out')] }],
+  natives: {
+    apply: operatorNative({ matrix: (t) => t.A, cost: ({ n }) => 2 * n * n, x: 'v', y: 'y' }),
+    signs: drawNative({ kind: 'sign', shape: 'vector' }),
+  },
+  limits: { calls: { apply: 8 } },        // a 9th call faults: call quota: apply may be called 8 times on this deck; this was call 9
+  samples: {
+    at: ['apply'], args: ['v'], channels: ['estimate'],
+    measure(test, mem, info, e) {
+      if (e.kind === 'end') return info.diag.sum / info.returns.apply;   // the end has no args
+      const v = e.args.v, y = test.A.map((row) => row.reduce((s, a, j) => s + a * v[j], 0));
+      info.diag.sum = (info.diag.sum || 0) + v.reduce((s, x, i) => s + x * y[i], 0);
+      return info.diag.sum / e.n;          // the running mean of vᵀAv
+    },
+  },
+  views: [{ kind: 'trace', title: 'running estimate',
+    data: () => ({ series: [{ label: 'vᵀAv', from: 'samples' }], x: { calls: 'apply' } }) }],
+  tests: () => [{ name: 'diagonal', dims: { n: 3 }, A: [[1, 0, 0], [0, 2, 0], [0, 0, 3]] }],
+  check: (test, mem) => verdict(Math.abs(mem.s - 6) / 6, 0.05, 'relative error'),
+};
+// estimate: t = 0 / for k in range(8): signs(v); apply(v, y); t = t + dot(v, y) / return t / 8
+// DeckResult: calls { apply: 8 }, quotas { apply: 8 }; run.viewData(0) gives y = [6, 6, …, 6]
+
+// A table job without a divider: one positional call and one kept row per value.
+export const table = {
+  id: 'table-demo', precision: 4, features: [], dims: [],
+  routines: [{ name: 'half', params: [scalar('a', 'in'), scalar('h', 'out')] }],
+  disabled: ['/'],
+  driver: tableDriver({ routine: 'half', values: (t) => t.values,
+    row: (a, [h]) => ({ at: a, value: h, error: Math.abs(h - a / 2) }), cycles: 3 }),
+  table: { by: 'error', limit: 100 },
+  tests: () => [{ name: 'a few', values: [1, 3, 7.5, 100] }],
+  check: (test, mem, info) => verdict(Math.max(...info.table.map((r) => r.error)), 1e-3, 'largest error'),
+  rejects: [{ label: 'divides', sources: { half: 'return a / 2\n' }, error: "'/' is disabled" }],
+};
+// half: return a * 0.5 → DeckResult.table.rows: { at: 1, value: 0.5, error: 0, cycles: 1, steps: 2 }, …
+
+// The drum, an allowance and a register limit.
+export const drum = {
+  id: 'drum-demo', precision: 4, features: ['vector'], dims: ['n'],
+  routines: [{ name: 'total', params: [vector('x', 'in'), scalar('s', 'out')] }],
+  store: { lines: 4, words: 8, miss: 50 },
+  limits: { registers: 3 },               // n, s and i; a fourth name is a compile error
+  allowance: ({ n }) => 2 * n + 100,
+  tests: () => [{ name: 'sixteen', dims: { n: 16 }, inputs: { x: Array.from({ length: 16 }, (_, i) => i) } }],
+  check: (test, mem) => verdict(Math.abs(mem.s - 120), 0.5, 'error'),
+  views: [{ kind: 'store', title: 'the drum' }],
+};
+// total: s = 0 / for i in range(n): s = s + x[i] / return s
+// DeckResult: cycles 116 (16 adds + 2 misses × 50), allowance 132, overAllowance false,
+// store { touches 16, hits 14, misses 2, … }
+```
+
+Rules that come with it:
+- Draw random numbers in a deck run only through `drawNative` (or your own native on
+  `io.state`), never `Math.random` or a generator held in a closure: the stream must restart for
+  every run and must not move when the player types on the immediate line.
+- `samples.measure`, view `data` and `check` get copies; they cannot change the run. Keep a
+  `measure` call cheap (a few operator applications at most): it runs inside the time slice.
+- A hard quota, a stated cap and an allowance are rules of the job: put them on the card.
+- Make sure a failing solution fails by a fault, by being over its allowance, or by an ERROR at
+  least 3× the tolerance (the curriculum suite checks `failsOn` decks this way).
 
 **A new control (unlock id)**, by the owner or a designated UI agent, one change at a time: add
 `{ id, at: '<first job using it>', note: '<one sentence>' }` to `UNLOCKS` in `src/ui/unlocks.js`
@@ -299,13 +396,14 @@ against `src/ui/manual.js` by `test/interfaces.test.js`. New material goes into 
 section (`builtins`, `arrays`, `timing`, …), written by the owner or a manual agent from your
 draft. A new id needs the owner and goes into both files, same order, `{ id, title, html, feature? }`.
 
-**Engine changes (the memory-hierarchy chapter).** The cache chapter changes the cost model
-(PLAN.md "Later"). Exactly one designated agent owns `src/engine/` for it, in its own worktree,
-and lands the engine change separately from its jobs:
-- the new cost model is opt-in per job (a job or chapter field); without it every cycle count is
+**Engine changes.** The memory-hierarchy cost model now exists as the opt-in `store` field
+(§4.1, API.md §10.7). Any further engine change follows the same rules it did. Exactly one
+designated agent owns `src/engine/` for it, in its own worktree, and lands the engine change
+separately from its jobs:
+- a change to the cost model is opt-in per job (a job or chapter field); without it every cycle count is
   unchanged, so all existing tests and every `par` stay identical;
 - engine tests in `test/vm.test.js` or a new test file; the field and its costs documented in
-  `src/engine/API.md` §2 and §6;
+  `src/engine/API.md` (§10 for the track platform);
 - the store's panel sits behind the reserved unlock id `memory-hierarchy`; un-reserving it
   changes `src/ui/unlocks.js` and `test/unlocks.test.js` (owner approves);
 - the manual's `timing` section gets a paragraph on the new costs.
