@@ -1703,6 +1703,9 @@ x[n - 1] = b[n - 1] / A[n - 1, n - 1]
 for j in range(n - 2, -1, -1):
     x[j] = (b[j] - dot(A[j, j + 1:n], x[j + 1:n])) / A[j, j]
 `;
+/** The intended rule, but no exchange after the first one. */
+const WL_FIRST_EXCHANGE_ONLY = WL_LINKSOLVE.replace('k[:] = 0\n', 'k[:] = 0\ne = 0\n')
+  .replace('    if abs(A[j, j]) < 0.1 * abs(A[n - 1, j]):\n', '    if e == 0 and abs(A[j, j]) < 0.1 * abs(A[n - 1, j]):\n        e = 1\n');
 /** The review's passing alternative: move the weakest station to the front, then SMALL PIVOT's rule. */
 const WL_WEAKEST_FIRST = `q = 0
 for j in range(1, n - 1):
@@ -1750,8 +1753,8 @@ largest |x[j]|, plus |b[i]|.`,
     body: `<p>A rural exchange is wired to up to 49 stations, and no station is wired to another. Some
 stations hang on a line much weaker than their link to the exchange, down to a millionth of it. The
 Department pays for machine time by the line, ${WL_PER} cycles a line.</p>`,
-    acceptedNote: `Exchanging rows only when the pivot (the number you divide by) is less than a
-fixed fraction of the entry it eliminates is called threshold pivoting; sparse solvers use it to keep
+    acceptedNote: `Exchanging rows only when the pivot (the number you divide by) is smaller in
+magnitude than a fixed fraction of the entry it eliminates is called threshold pivoting; sparse solvers use it to keep
 an order that creates few new nonzero entries.`,
   }),
   hints: [
@@ -1764,17 +1767,18 @@ stored as &minus;6,000,000. <em>one cut off, n = 40</em> has one station like th
 the warning colour are entries that were zero when the deck was sent.</p>`,
     `<p>On <em>one cut off, n = 40</em> the multiplier at station 2 is 1,000,000, and A[39, 39]
 goes from &minus;180.039 to 4,967,300. A 6-digit number of that size is kept to the nearest 10, so
-the &minus;180.039 is lost, and from station 3 on A[39, 39] does not change at all: each later
-station's share is a few units and rounds away. x[2] comes out 4.18 where the exact value is
-0.104. An exchange of rows 2 and 39 avoids the large multiplier.</p>
+the &minus;180.039 survives only as &minus;180, and from station 3 on A[39, 39] does not change at
+all: each later station's share is a few units and rounds away. x[2] comes out 4.18 where the exact
+value is 0.104. An exchange of rows 2 and 39 avoids the large multiplier.</p>
 <p>An exchange also costs cycles. Row n &minus; 1 has an entry in every column. Exchanged into row
 j, it keeps them, and eliminating x[j] with it fills the new row n &minus; 1 from column j + 1 on;
 going back up, row j then needs all of its entries. Without an exchange, station j's row changes
 only A[n &minus; 1, n &minus; 1] and b[n &minus; 1]. On <em>weaker down the line</em>
 |A[j, j]| / |A[n &minus; 1, j]| falls from 0.9 at station 0 to 0.2 at station 38, so every station
-is smaller than the entry below it: 39 exchanges, 3,553 cycles. Without any exchange the deck takes
-550 cycles and passes: its worst equation is out by 0.0007 % of its size. A multiplier of at most 5
-does not do the damage that 1,000,000 does.</p>`,
+is smaller than the entry below it. Exchanging whenever that is so would take 39 exchanges and 3,553
+cycles with no limit; on the deck it stops at 1,622 cycles, after 28 exchanges. Without any exchange
+the deck takes 550 cycles and passes: its worst equation is out by 0.0007 % of its size. A
+multiplier of at most 5 does not do the damage that 1,000,000 does.</p>`,
     `<p>Exchange rows j and n &minus; 1 (and b[j] and b[n &minus; 1]) only when |A[j, j]| &lt; 0.1
 &times; |A[n &minus; 1, j]|, that is, when the multiplier would be larger than 10. Otherwise
 eliminate x[j] with station j's own row, which changes only A[n &minus; 1, n &minus; 1] and
@@ -1784,8 +1788,9 @@ with a row whose k is 1, update all of A[n &minus; 1, j + 1] to A[n &minus; 1, n
 k[n &minus; 1] = 1. Going back up, x[n &minus; 1] = b[n &minus; 1] / A[n &minus; 1, n &minus; 1];
 then for j from n &minus; 2 down to 0, a row with k[j] = 1 subtracts the dot product of
 A[j, j + 1:n] with x[j + 1:n] from b[j], and any other row subtracts only
-A[j, n &minus; 1]&middot;x[n &minus; 1]; divide by A[j, j]. On these decks this makes at most one
-exchange, and a fraction of 0.01 in place of 0.1 gives the same results.</p>`,
+A[j, n &minus; 1]&middot;x[n &minus; 1]; divide by A[j, j]. This exchanges twice on <em>one weak,
+one cut off</em> (at stations 3 and 24) and at most once on the other decks; a fraction of 0.01 in
+place of 0.1 also passes.</p>`,
   ],
   notes: {
     syntax: [
@@ -1820,6 +1825,9 @@ warning colour are entries that were zero when the deck was sent.` },
       deck('large everywhere', weakLinksDeck(rng, 20, (j) => (j === 3 ? 1e-6 : rng.uniform(1.2, 3)), { scale: 1e5 })),
     ];
     for (const n of [30, 40, 50]) decks.push(deck(`random, n = ${n}`, weakLinksDeck(rng, n, () => (rng.next() < 0.05 ? tie() : rng.uniform(0.2, 3)))));
+    // station 3 is exchanged (|d/a| = 0.05); the exchange row it leaves behind meets station 24 (|d/a| = 10⁻⁶)
+    decks.push(deck('one weak, one cut off', weakLinksDeck(rng, 40, (j) => (j === 3 ? 0.05 : j === 24 ? 1e-6 : rng.uniform(1.2, 3)),
+      { edgeLo: (j) => (j === 24 ? 4.5 : 0.5) })));
     return decks;
   },
   check(test, mem, info) {
@@ -1832,7 +1840,7 @@ warning colour are entries that were zero when the deck was sent.` },
         return { cells: mem.A.map((row, i) => row.map((v, j) => (j < i && i < n - 1 ? 0 : v))), base: patternOf(info.loaded.A), threshold: 1e-9 };
       } },
   ],
-  par: { cycles: 6688, size: 18, error: 0.00725 },
+  par: { cycles: 7512, size: 18, error: 0.00725 },
   solutions: {
     intended: { sources: { linksolve: WL_LINKSOLVE }, expect: 'pass' },
     naive: { sources: { linksolve: WL_NO_EXCHANGES }, expect: 'fail', failsOn: 'two by two' },
@@ -1842,6 +1850,7 @@ warning colour are entries that were zero when the deck was sent.` },
     'whole rows every step': { sources: { linksolve: WL_WHOLE_ROWS }, expect: 'fail', failsOn: 'strong stations, n = 40' },
     'threshold 0.01': { sources: { linksolve: weakLinksProgram('abs(A[j, j]) < 0.01 * abs(A[n - 1, j])') }, expect: 'pass' },
     'weakest station first': { sources: { linksolve: WL_WEAKEST_FIRST }, expect: 'pass' },
+    'only the first exchange': { sources: { linksolve: WL_FIRST_EXCHANGE_ONLY }, expect: 'fail', failsOn: 'one weak, one cut off' },
   },
 };
 
@@ -2003,8 +2012,10 @@ one, and nowhere else.`;
 // ============================================================================ 9.7 HELPER
 
 const HELP_TOL = 1e-3;
+/** The rounding allowance: 10⁻⁵·||A|·|x||, twice what rounding the exact x to 6 digits can leave. */
+const HELP_ROUND = 1e-5;
 const HELP_PER = 1200;
-const HELP_LABEL = 'the length of b − A·x, in % of the length of b,';
+const HELP_LABEL = 'the length of b − A·x, in % of the length of b plus 1/100 of the length of u (the card\'s u[i] = sum of |A[i, j]·x[j]|),';
 
 /** Conjugate directions steered by the helper (design §2.7, 0-based). */
 const HELPSOLVE_SECD = `x[:] = 0
@@ -2025,6 +2036,8 @@ for it in range(2000):
     p[:] = z + (rn / rz) * p
     rz = rn
 `;
+/** The intended loop with no stopping test: exactly `k` steps. */
+const HELPER_FIXED_STEPS_SECD = (k) => HELPSOLVE_SECD.replace('for it in range(2000):\n    if dot(r, r) <= 1e-8 * bb:\n        return\n', `for it in range(${k}):\n`);
 /** Chapter 6's conjugate directions, written with listmul (no helper). */
 const PLAIN_CD_SECD = (stop = '1e-8') => `x[:] = 0
 r[:] = b
@@ -2072,19 +2085,31 @@ function helperDecks(rng) {
   };
   const patch = Array.from({ length: 16 }, () => Array.from({ length: 16 }, () => r6(10 ** rng.uniform(-1, 1))));
   return [
-    deck('plate 3 × 3, old x', conductionPlateSecD(3, 3, () => 1), { x: new Array(9).fill(9) }),
+    deck('plate 3 × 3, old x', conductionPlateSecD(3, 3, () => 1), { x: [0, 9, 9, 9, 9, 9, 9, 9, 9] }),
     deck('even plate 12 × 12', conductionPlateSecD(12, 12, () => 1)),
     deck('copper inlay 16 × 16', conductionPlateSecD(16, 16, (i, j) => (i >= 5 && i < 11 && j >= 5 && j < 11 ? 100 : 1))),
     deck('patchwork 16 × 16', conductionPlateSecD(16, 16, (i, j) => patch[i][j])),
     deck('long strip 8 × 40', conductionPlateSecD(8, 40, () => 1)),
     deck('layers 20 × 20', conductionPlateSecD(20, 20, (i) => (i % 4 < 2 ? 1 : 30))),
+    // nine 3 × 3 copper squares: the helper leaves a few slow directions, so a fixed 16 or 18 steps is too few
+    deck('copper squares 18 × 18', conductionPlateSecD(18, 18, (i, j) => (i % 6 < 3 && j % 6 < 3 ? 100 : 1))),
   ];
 }
 
+/** |A|·|x| from the lists: entry i is |A[i, 0]·x[0]| + … + |A[i, n − 1]·x[n − 1]|, in float64. */
+export function absProductSecD(rowstart, col, val, x) {
+  return x.map((_, i) => { let s = 0; for (let k = rowstart[i]; k < rowstart[i + 1]; k++) s += Math.abs(val[k] * x[col[k]]); return s; });
+}
+
+/** HELPER's measure: |b − A·x| / (|b| + (10⁻⁵/10⁻³)·||A|·|x||), against 10⁻³. */
+export function helperMeasureSecD({ rowstart, col, val, b }, x) {
+  const scale = norm2SecD(b) + (HELP_ROUND / HELP_TOL) * norm2SecD(absProductSecD(rowstart, col, val, x));
+  return norm2SecD(listResidualSecD(rowstart, col, val, x, b)) / scale;
+}
+
 function helperCheck(test, mem, info) {
-  const { rowstart, col, val, b } = info.loaded;
   if (!mem.x.every(Number.isFinite)) return { ok: false, label: HELP_LABEL, message: 'x holds a number that is not finite' };
-  return verdict(norm2SecD(listResidualSecD(rowstart, col, val, mem.x, b)) / norm2SecD(b), HELP_TOL, HELP_LABEL, '', { percent: true });
+  return verdict(helperMeasureSecD(info.loaded, mem.x), HELP_TOL, HELP_LABEL, '', { percent: true });
 }
 
 export const helperSolve = {
@@ -2096,16 +2121,20 @@ the only room you have is four spare vectors.`,
 (${n0(HELP_PER * 144)} on <em>even plate 12 × 12</em>, where n = 144).`,
     given: `${LISTS_GIVEN} A is the matrix of a plate of cells numbered row by row: A[i, i] is the sum
 of the conductances from cell i to its neighbours and to the edge, and A[i, j] = &minus;(the
-conductance between cells i and j) for neighbouring cells. Conductances are between 0.1 and 100,
+conductance between cells i and j) for neighbouring cells, each entry rounded to 6 digits. Conductances are between 0.1 and 100,
 n &le; 400, and a row of A has at most 5 entries. A is symmetric and positive definite, and its largest
 eigenvalue is at most 11,000 times its smallest. ${L_GIVEN_SECD} L is the Bureau's partial factor of A: its
-diagonal is positive, and (L&middot;L<sup>T</sup>)[i, j] = A[i, j] wherever L has an entry (to 6 digits).
+diagonal is positive, and wherever L has an entry, (L&middot;L<sup>T</sup>)[i, j] is within
+2&middot;10<sup>&minus;5</sup> &times; &radic;(A[i, i]&middot;A[j, j]) of A[i, j].
 <code>b</code> has n numbers, each between 0.01 and 9 in size. <code>x</code> may hold old numbers
 when your routine starts: write every entry. <code>r</code>, <code>p</code>, <code>w</code> and
 <code>z</code> are spare vectors of n entries, and there is no other room.`,
-    accept: `|b &minus; A&middot;x| &le; 10<sup>&minus;3</sup> &times; |b|, where |v| is the square
-root of the sum of the squares of the entries of v`,
-    acceptPlain: `The residual b &minus; A&middot;x must be no longer than 0.1 % of b.`,
+    accept: `|b &minus; A&middot;x| &le; 10<sup>&minus;3</sup> &times; |b| + 10<sup>&minus;5</sup>
+&times; |u|, where |v| is the square root of the sum of the squares of the entries of v, and
+u[i] = |A[i, 0]&middot;x[0]| + &hellip; + |A[i, n&minus;1]&middot;x[n&minus;1]|`,
+    acceptPlain: `The residual b &minus; A&middot;x must be no longer than 0.1 % of b, plus an
+allowance for x being kept to 6 digits: 0.001 % of the length of u, whose entry i is the sum of
+|A[i, j]&middot;x[j]| along row i.`,
     note: `You may call <code>listmul(rowstart, col, val, x, y)</code> (LISTS: y = A&middot;x) and the
 Bureau's <code>helper(lstart, lcol, lval, r, z)</code>, which sets z to the solution of
 L&middot;L<sup>T</sup>&middot;z = r. ${HELPER_COST_TEXT} r and z must be different vectors. Once
@@ -2125,17 +2154,19 @@ IC(0), and the method is the preconditioned conjugate gradient method.`,
 <em>even plate 12 × 12</em> but stop over the cycle limit on <em>copper inlay 16 × 16</em> (a plate
 of 16 by 16 cells with conductance 1, and a 6 by 6 patch of conductance 100 in the middle). In the 61
 steps that fit in its ${n0(307200)} cycles, b &minus; A&middot;x only falls to 24 % of b: the picture
-"Residual of x" shows it falling slowly. Now try a routine that does nothing but
+"Residual of x" shows it falling slowly. (These counts are for a <code>listmul</code> that costs 2
+cycles for each entry of A, as LISTS's par does; a slower one fits fewer steps.) Now try a routine that does nothing but
 <code>helper(lstart, lcol, lval, b, x)</code> on that deck: one call, ${n0(3968)} cycles, and
 b &minus; A&middot;x is 21 % of b.</p>`,
     `<p>L&middot;L<sup>T</sup> is close to A, so the z that <code>helper</code> gives for a residual r
 is close to the correction A<sup>&minus;1</sup>r that would make b &minus; A&middot;x zero. Adding
 that correction again and again (x &larr; x + z, with r = b &minus; A&middot;x each time) gains less and
-less: on the inlay, the 41 rounds that fit in the limit leave b &minus; A&middot;x at 6.8 % of b.
-Conjugate directions keep what each step gains, because every new direction is chosen so that it does
-not undo the earlier ones. But they search along the residuals, and on the inlay they need 201 steps
-to get r down to 10<sup>&minus;4</sup> of b. The two can be combined: search along the helper's z
-where conjugate directions search along r.</p>`,
+less: on the inlay, the 41 rounds that fit in the limit (with that 2-cycle <code>listmul</code>) leave
+b &minus; A&middot;x at 6.8 % of b. Conjugate directions keep what each step gains, because every new
+direction is chosen so that it does not undo the earlier ones. But each new direction is built from the
+residual r, and on the inlay they need 201 steps to get r down to 10<sup>&minus;4</sup> of b. The two
+can be combined: build each direction from the helper's z where conjugate directions build it from
+r.</p>`,
     `<p>Run CONJUGATE's method with z in place of r wherever a direction is chosen. Start with x = 0,
 r = b, z from <code>helper</code> applied to r, and p = z. In each step: w = A&middot;p with
 <code>listmul</code>; t = (r&middot;z) / (p&middot;w); x &larr; x + t&middot;p; r &larr; r &minus;
@@ -2156,7 +2187,8 @@ It sets z to the solution of L&middot;L<sup>T</sup>&middot;z = r and costs 4&mid
     tips: [
       { id: 'cycle-cap', on: 'fault', kind: 'cycle-cap',
         html: `This deck allows ${n0(HELP_PER)} cycles for each unknown. One <code>listmul</code> costs
-2 cycles for each entry of A, and one <code>helper</code> about 16 cycles for each unknown.` },
+2 cycles for each entry of A if yours is as fast as LISTS's par (the Bureau's costs 3), and one
+<code>helper</code> about 16 cycles for each unknown.` },
     ],
   },
   precision: P, features: ['vector'], library: ['listmul'], dims: [],
@@ -2177,7 +2209,7 @@ It sets z to the solution of L&middot;L<sup>T</sup>&middot;z = r and costs 4&mid
   views: [{ kind: 'trace', title: 'Residual of x',
     about: '|b − A·x| / |b| for the x in memory each time a call of listmul finished, against the number of calls. A diagnostic: the check measures the x you leave.',
     data: () => ({ series: [{ label: 'x when listmul was called', from: 'samples' }], x: { calls: 'listmul' }, logy: true }) }],
-  par: { cycles: 774392, size: 17, error: 0.393 },
+  par: { cycles: 1034026, size: 17, error: 0.279 },
   reference: {
     helpsolve: `# Bureau standard routine: preconditioned conjugate gradients, steps on until |r| <= 10^-5 |b|, where 10^-4 is enough
 ${HELPSOLVE_SECD.replace('1e-8 * bb', '1e-10 * bb')}`,
@@ -2187,6 +2219,7 @@ ${HELPSOLVE_SECD.replace('1e-8 * bb', '1e-10 * bb')}`,
     naive: { sources: { helpsolve: PLAIN_CD_SECD() }, expect: 'fail', failsOn: 'copper inlay 16 × 16' },
     'helper corrections only': { sources: { helpsolve: CORRECTIONS_SECD() }, expect: 'fail', failsOn: 'copper inlay 16 × 16' },
     'diagonal helper': { sources: { helpsolve: DIAGONAL_CD_SECD() }, expect: 'fail', failsOn: 'layers 20 × 20' },
+    'a fixed 16 steps': { sources: { helpsolve: HELPER_FIXED_STEPS_SECD(16) }, expect: 'fail', failsOn: 'copper squares 18 × 18' },
   },
 };
 
@@ -2242,6 +2275,16 @@ const PARTIAL_SRC_SECD = `for i in range(n):
         else:
             lval[t] = s / lval[lstart[j + 1] - 1]
 `;
+/** Only the first common column is taken off an entry below the diagonal (a break after the first match). */
+const FIRST_MATCH_SECD = PARTIAL_SRC_SECD.replace(`                s -= lval[u] * lval[v]
+                u += 1
+                v += 1
+`, `                s -= lval[u] * lval[v]
+                u += 1
+                v += 1
+                if j != i:
+                    break
+`);
 /** The lower half of A scaled: L[i, j] = A[i, j] / √A[j, j], L[i, i] = √A[i, i] (no products at all). */
 const SCALED_LOWER_SECD = `for i in range(n):
     for t in range(lstart[i], lstart[i + 1]):
@@ -2260,8 +2303,8 @@ const SCALED_LOWER_SECD = `for i in range(n):
 const DIAGONAL_ONLY_SECD = PARTIAL_SRC_SECD.replace('        u = lstart[i]\n', '        u = lstart[i]\n        if j != i:\n            u = t\n');
 
 function partialDecks(rng) {
-  const deck = (name, A, extra = {}) => {
-    const n = A.length, c = toCSR(A, { rng }), { lstart, lcol } = lowerListsSecD(A);
+  const deck = (name, A, extra = {}, g = rng) => {
+    const n = A.length, c = toCSR(A, { rng: g }), { lstart, lcol } = lowerListsSecD(A);
     return { name, dims: { n, nz: c.col.length, nl: lcol.length }, inputs: { ...c, lstart, lcol, ...extra } };
   };
   const plate = (rows, cols, cell) => secdLeak(conductionPlateSecD(rows, cols, cell));
@@ -2269,6 +2312,8 @@ function partialDecks(rng) {
   return [
     deck('three by three plate', plate(3, 3, () => 1)),
     deck('three in a ring', ring, { lval: [9, 9, 9, 9, 9, 9] }),
+    // L[3, 2] needs the products of two earlier columns (0 and 1); its own rng keeps the later decks as they were
+    deck('four, all tied', [[4, -1, -1, -1], [-1, 4, -1, -1], [-1, -1, 4, -1], [-1, -1, -1, 4]], {}, makeRngSecD('partial four')),
     deck('one unknown', [[2.5]], { lval: [9] }),
     deck('copper inlay 16 × 16', plate(16, 16, (i, j) => (i >= 5 && i < 11 && j >= 5 && j < 11 ? 100 : 1))),
     deck('survey net 12 × 12', surveyNetSecD(rng, 12)),
@@ -2288,6 +2333,10 @@ function partialMisfit(A, lstart, lcol, lval) {
 function partialCheck(test, mem, info) {
   const { rowstart, col, val, lstart, lcol } = info.loaded, n = rowstart.length - 1;
   if (!mem.lval.every(Number.isFinite)) return { ok: false, label: PART_LABEL, message: 'lval holds a number that is not finite' };
+  for (let i = 0; i < n; i++) {
+    const d = mem.lval[lstart[i + 1] - 1];
+    if (!(d > 0)) return { ok: false, label: PART_LABEL, message: `L[${i}, ${i}] is ${fmtMeasure(d)}; every diagonal entry of L must be positive` };
+  }
   return verdict(patternErrorSecD(fromCSR(rowstart, col, val, n), lstart, lcol, mem.lval), PART_TOL, PART_LABEL);
 }
 
@@ -2296,7 +2345,7 @@ export const partialFactor = {
   brief: card({
     ret: `Set <code>lval</code> so that the lower triangular L it lists, on the pattern given by
 <code>lstart</code> and <code>lcol</code>, has (L&middot;L<sup>T</sup>)[i, j] = A[i, j] for every
-entry (i, j) of that pattern.`,
+entry (i, j) of that pattern, and a positive diagonal.`,
     given: `${LISTS_GIVEN} A is symmetric (both A[i, j] and A[j, i] are listed), n &le; 400, and the
 entries of a row are listed in any column order. A[i, i] is positive and every other entry is negative
 or zero. Every row is dominated by its diagonal by at least 1 %: A[i, i] &ge; 1.01 &times; (the sum of
@@ -2310,9 +2359,10 @@ n + 1 entries, and <code>lcol</code> and <code>lval</code> have nl. <code>lval</
 numbers when your routine starts: write every entry. For every A of this kind such an L exists, with a
 positive diagonal.`,
     accept: `|(L&middot;L<sup>T</sup> &minus; A)[i, j]| / &radic;(A[i, i]&middot;A[j, j]) &le;
-10<sup>&minus;4</sup> for every entry (i, j) of the pattern`,
+10<sup>&minus;4</sup> for every entry (i, j) of the pattern, and L[i, i] &gt; 0 for every i`,
     acceptPlain: `On every entry of the pattern, L&middot;L<sup>T</sup> must equal A to within
-10<sup>&minus;4</sup> of &radic;(A[i, i]&middot;A[j, j]).`,
+10<sup>&minus;4</sup> of &radic;(A[i, i]&middot;A[j, j]), and every diagonal entry of L must be
+positive.`,
     note: `Once accepted, this routine is filed in the library as
 <code>partial(rowstart, col, val, lstart, lcol, lval)</code>.`,
     from: 'Survey Office, triangulation nets',
@@ -2332,8 +2382,9 @@ diagonal entry after the first, where at most 0.0001 is allowed. Row 4 of L (the
 entries in columns 1, 3 and 4. Work out (L&middot;L<sup>T</sup>)[4, 4] by hand from them.</p>`,
     `<p>(L&middot;L<sup>T</sup>)[i, j] is the dot product of rows i and j of L: the sum of
 L[i, k]&middot;L[j, k] over the columns k where both rows have an entry. On the diagonal that is
-L[i, i]<sup>2</sup> plus the squares of the other entries of row i, so L[i, i] = &radic;A[i, i] is too
-large by those squares: in row 4, 2 &times; 1/4.04 = 0.495, which is 0.12 of 4.04. Off the diagonal,
+L[i, i]<sup>2</sup> plus the squares of the other entries of row i, so with L[i, i] = &radic;A[i, i]
+it comes out too large by those squares: in row 4, by 2 &times; 1/4.04 = 0.495, which is 0.12 of
+4.04. Off the diagonal,
 L[i, j]&middot;L[j, j] is only the last term of the sum. Where rows i and j both have entries in an
 earlier column, their products must be taken off too. The deck <em>three in a ring</em> (three unknowns,
 each tied to both others) is the smallest case of that.</p>`,
@@ -2353,11 +2404,14 @@ both have an entry in column 0: (L&middot;L<sup>T</sup>)[2, 1] = L[2, 0]&middot;
 L[2, 1]&middot;L[1, 1].` },
       { id: 'negative-root', on: 'fault', kind: 'sqrt-negative',
         html: `For every A in this job, A[i, i] minus the sum of the squares of the other entries of row i
-of L comes out positive. A negative number under the root means an entry of L to its left is wrong.` },
+of L comes out positive when those entries are right. A negative number under the root means that this
+number, or an entry of row i to its left, was worked out wrongly.` },
     ],
   },
   precision: P, features: ['vector'], library: [], dims: [],
   routines: [{ name: 'partial', params: [...LIST_PARAMS(), ...L_PATTERN_SECD(), vector('lval', 'out', ['nl'])], starter: '' }],
+  // room for memo 2's dot products done column by column (5.86 M steps on layers 20 × 20)
+  limits: { stepsPerTest: 2e7 },
   tests: partialDecks,
   check: partialCheck,
   views: [
@@ -2372,7 +2426,7 @@ of L comes out positive. A negative number under the root means an entry of L to
         return { cells: M, log: true, caption: `largest on the pattern ${fmtMeasure(on)}; off it ${fmtMeasure(off)}` };
       } },
   ],
-  par: { cycles: 22942, size: 20, error: 0.0991 },
+  par: { cycles: 23018, size: 20, error: 0.0991 },
   reference: {
     partial: `# Bureau standard routine: multiplies across row i's whole span left of column j, zeros included
 for i in range(n):
@@ -2405,6 +2459,7 @@ for i in range(n):
     intended: { sources: { partial: PARTIAL_SRC_SECD }, expect: 'pass' },
     naive: { sources: { partial: SCALED_LOWER_SECD }, expect: 'fail', failsOn: 'three by three plate' },
     'products on the diagonal only': { sources: { partial: DIAGONAL_ONLY_SECD }, expect: 'fail', failsOn: 'three in a ring' },
+    'one common column only': { sources: { partial: FIRST_MATCH_SECD }, expect: 'fail', failsOn: 'four, all tied' },
   },
 };
 
@@ -2528,16 +2583,19 @@ const DIAG_LOOP = (stop) => HELPER_LOOP(stop).replace('helper(lstart, lcol, lval
 `);
 
 const TWO_JOINTS_SECD = [[4.7, 4, 1, -1], [4, 4.7, 0, -3], [1, 0, 4.7, 2], [-1, -3, 2, 4.7]];
+/** The second check case: its partial factor exists only once each A[i, i] is made at least 19.3 % larger. */
+const CHECK_TWO_SECD = [[6, 3, 4, -1], [3, 3.5, 0, -3], [4, 0, 5, 2], [-1, -3, 2, 3.5]];
 /** Per-deck cycle limits, from the intended run composed with the Bureau's listmul (see the job's comment). */
-const BREAK_CAPS = { 'two joints': 1700, 'truss 1': 309000, 'truss 2': 294200, 'truss 3': 450700, 'truss 4': 227700, 'truss 5': 364700, 'wide truss 6 × 14': 1176500 };
+const BREAK_CAPS = { 'check case 1': 1700, 'check case 2': 2300, 'truss 1': 309000, 'truss 2': 294200, 'truss 3': 450700, 'truss 4': 227700, 'truss 5': 364700, 'wide truss 6 × 14': 1176500 };
 
 function breakdownDecks(rng) {
-  const deck = (name, A) => {
-    const n = A.length, c = toCSR(A, { rng }), { lstart, lcol } = lowerListsSecD(A);
-    return { name, dims: { n, nz: c.col.length, nl: lcol.length }, inputs: { ...c, lstart, lcol, b: rhs(rng, n), x: new Array(n).fill(9) }, cycleCap: BREAK_CAPS[name] };
+  const deck = (name, A, h = rng) => {
+    const n = A.length, c = toCSR(A, { rng: h }), { lstart, lcol } = lowerListsSecD(A);
+    return { name, dims: { n, nz: c.col.length, nl: lcol.length }, inputs: { ...c, lstart, lcol, b: rhs(h, n), x: new Array(n).fill(9) }, cycleCap: BREAK_CAPS[name] };
   };
   const g = makeRngSecD('breakdown trusses');
-  const decks = [deck('two joints', TWO_JOINTS_SECD)];
+  // check case 2 draws from its own rng, so the trusses' b and list order are as before it was added
+  const decks = [deck('check case 1', TWO_JOINTS_SECD), deck('check case 2', CHECK_TWO_SECD, makeRngSecD('breakdown check case 2'))];
   const want = [true, true, true, false, true];
   for (let k = 0; k < want.length; k++) {
     for (;;) {
@@ -2561,15 +2619,18 @@ function breakdownCheck(test, mem, info) {
 // E8d. The caps are ⌈(intended composed with the Bureau's listmul) / 0.7⌉ per deck, rounded up to a hundred,
 // not 1.15 × intended / 0.7. "Original diagonal at a failed pivot" passes every deck here at stops from
 // 10⁻⁶ to 10⁻⁸ (E8d had it failing truss 5); it is a sound repair and is not listed. "Four joints" is named
-// "two joints": its 4 unknowns are two joints moving across and up. The player writes the attempt inline
+// "check case 1": its cross-joint block [[1, −1], [0, −3]] is not symmetric, so no pin-jointed truss gives
+// it, and the card calls it a check case. "Check case 2" (round 4) needs each A[i, i] at least 19.3 %
+// heavier: every fixed c of 0.195 or more takes truss 4 over its cap (105–121 % at stops 10⁻⁴ to 10⁻⁶) or
+// fails another deck's check, so only a retry passes every deck. The player writes the attempt inline
 // (a second routine with a result must always be written, so it is not declared).
 export const breakdown = {
   id: 'breakdown', chapter: 9, order: 9, title: 'BREAKDOWN', after: [6],
   brief: card({
     ret: `Solve A&middot;x = b for <code>x</code>, where A is given as lists of its nonzero entries, with
 room for one lower triangular L on the pattern of A's lower half and four spare vectors.`,
-    budget: `Each deck has its own cycle limit, shown with the deck: ${n0(BREAK_CAPS['two joints'])} on
-<em>two joints</em>, and from ${n0(BREAK_CAPS['truss 4'])} to ${n0(BREAK_CAPS['wide truss 6 × 14'])} on
+    budget: `Each deck has its own cycle limit, shown with the deck: ${n0(BREAK_CAPS['check case 1'])} on
+<em>check case 1</em>, ${n0(BREAK_CAPS['check case 2'])} on <em>check case 2</em>, and from ${n0(BREAK_CAPS['truss 4'])} to ${n0(BREAK_CAPS['wide truss 6 × 14'])} on
 the trusses.`,
     given: `${LISTS_GIVEN} A is symmetric and positive definite, n &le; 400, the entries of a row are
 listed in any column order, no row or column of A has more than 20 entries, and every nonzero number is
@@ -2595,42 +2656,50 @@ which sets z to the solution of L&middot;L<sup>T</sup>&middot;z = r for any L on
 entries are not zero. ${HELPER_COST_TEXT} r and z must be different vectors.`,
     from: 'Bridge Office, steel trusses',
     body: `<p>The Office's trusses are frames of bars pinned together at joints. Each joint can move across
-and up, so it has two unknowns, and the joints at the left end are held fast. In each truss a few braces
-are 30 times stiffer than the other bars. The Office keeps the lists, one partial factor and four
-working vectors on the drum.</p>`,
+and up, so it has two unknowns, and the joints at the left end are held fast. A bar's stiffness is that
+of its section divided by its length: in trusses 1 to 5 a few braces have sections 30 times stiffer than
+the other bars, and in the wide truss the sections range from 0.03 to 30. The Office also sends two
+small check cases, which are not trusses. It keeps the lists, one partial factor and four working
+vectors on the drum.</p>`,
     acceptedNote: `Making the diagonal heavier until the incomplete factor exists is called a diagonal
 shift (Manteuffel, 1980). The factor is of a nearby matrix, which is all a helper needs.`,
   }),
   hints: [
-    `<p>Call <code>partial</code> and then HELPER's loop, and the deck <em>two joints</em> stops in
-<code>partial</code> with "square root of a negative number: sqrt(-0.167830)". Its A is
-[[4.7, 4, 1, &minus;1], [4, 4.7, 0, &minus;3], [1, 0, 4.7, 2], [&minus;1, &minus;3, 2, 4.7]] (two
-joints, each moving across and up), and it is positive definite: its smallest eigenvalue is 0.14. Work
-out PARTIAL FACTOR's L for it by hand. The numbers under the square roots (the pivots) are 4.7,
+    `<p>Call <code>partial</code> and then HELPER's loop. If your <code>partial</code> works out each
+entry as PARTIAL FACTOR's last memo does, the deck <em>check case 1</em> stops in <code>partial</code>
+with "square root of a negative number: sqrt(-0.167830)". Its A is
+[[4.7, 4, 1, &minus;1], [4, 4.7, 0, &minus;3], [1, 0, 4.7, 2], [&minus;1, &minus;3, 2, 4.7]]: not a
+truss, but symmetric and positive definite (its smallest eigenvalue is 0.14). Work out PARTIAL
+FACTOR's L for it by hand. The numbers under the square roots (the pivots) are 4.7,
 1.29574, 4.48723 and &minus;0.16783.</p>`,
     `<p>Rounding is not the cause: with every digit kept, the last pivot is &minus;0.167853. A[2, 1] is
 zero, so the pattern has no L[2, 1], but the full factor of A has one: L[2, 1] = (0 &minus;
 L[2, 0]&middot;L[1, 0]) / L[1, 1] = &minus;0.748. Dropping it changes what is subtracted from the later
-pivots, and the full factor's last pivot, 0.760, becomes &minus;0.168. A positive definite A does not
-make L&middot;L<sup>T</sup> on a smaller pattern positive definite. Adding to the diagonal of A before
-the factor makes every pivot larger. The L is then the factor of a slightly different matrix, but
-HELPER's loop still solves A&middot;x = b with <code>listmul</code>: the helper only has to be close.</p>`,
+pivots, and the full factor's last pivot, 0.760, becomes &minus;0.168. So no real L on this pattern
+has L&middot;L<sup>T</sup> = A there, although A is positive definite. Making each A[i, i] heavier
+before the factor helps: the heavier the diagonal, the smaller what is subtracted from each pivot is
+next to that pivot's own A[i, i], so a large enough addition always lets the factor finish. On
+<em>check case 1</em>, 0.4 % more on each A[i, i] still leaves the last pivot negative (&minus;0.067),
+and 0.8 % more makes it 0.030. The L is then the factor of a slightly different matrix, but HELPER's loop
+still solves A&middot;x = b with <code>listmul</code>: the helper only has to be close.</p>`,
     `<p>Factor A + c&middot;D, where D holds A's diagonal: compute as <code>partial</code> does, but with
 each A[i, i] taken as (1 + c)&middot;A[i, i]. Start with c = 0. When a pivot comes out &le; 0, stop that
 attempt, set c to 0.001 (or double it if it is already above 0) and factor again from row 0. Then run
 HELPER's loop with <code>helper</code> on that L, stopping when r&middot;r &le; 10<sup>&minus;8</sup>
-b&middot;b. <em>two joints</em> needs c = 0.008, and the trusses that break need 0.008 to 0.032. This
-is the diagonally shifted incomplete factor (Manteuffel's shift).</p>`,
+b&middot;b. <em>check case 1</em> needs c = 0.008, <em>check case 2</em> needs 0.256, and the trusses
+that break need 0.008 to 0.032. This is the diagonally shifted incomplete factor (Manteuffel's
+shift).</p>`,
   ],
   notes: {
     tips: [
       { id: 'not-rounding', on: 'fault', kind: 'sqrt-negative',
-        html: `Every A in this job is positive definite, and on <em>two joints</em> the same pivot comes out
+        html: `Every A in this job is positive definite, and on <em>check case 1</em> the same pivot comes out
 negative with every digit kept. Work out its pivots by hand, keeping only the entries of the
 pattern.` },
       { id: 'limit', on: 'fault', kind: 'cycle-cap',
         html: `Each deck's limit is shown with the deck. One <code>listmul</code> costs 2 cycles for each
-entry of A, and one <code>helper</code> about 30 cycles for each unknown on a truss.` },
+entry of A if yours is as fast as LISTS's par (the Bureau's costs 3), and one <code>helper</code> about
+30 cycles for each unknown on a truss.` },
     ],
   },
   precision: P, features: ['vector'], library: ['listmul', 'partial'], dims: [], exports: [],
@@ -2640,13 +2709,14 @@ entry of A, and one <code>helper</code> about 30 cycles for each unknown on a tr
   limits: { cyclesStated: true },
   tests: breakdownDecks,
   check: breakdownCheck,
-  par: { cycles: 1701687, size: 52, error: 0.0878 },
+  par: { cycles: 1703162, size: 52, error: 0.0878 },
   solutions: {
     intended: { sources: { trusssolve: TRUSSSOLVE('1e-8') }, expect: 'pass' },
-    naive: { sources: { trusssolve: `partial(rowstart, col, val, lstart, lcol, lval)\n${HELPER_LOOP('1e-8')}` }, expect: 'fail', failsOn: 'two joints' },
+    naive: { sources: { trusssolve: `partial(rowstart, col, val, lstart, lcol, lval)\n${HELPER_LOOP('1e-8')}` }, expect: 'fail', failsOn: 'check case 1' },
     'a tiny pivot where one fails': { sources: { trusssolve: TINY_PIVOT('1e-8') }, expect: 'fail', failsOn: 'truss 1' },
     'always c = 0.01': { sources: { trusssolve: FIXED_SHIFT('0.01', '1e-8') }, expect: 'fail', failsOn: 'truss 5' },
-    'always c = 0.03': { sources: { trusssolve: FIXED_SHIFT('0.03', '1e-8') }, expect: 'pass' },
+    'always c = 0.03': { sources: { trusssolve: FIXED_SHIFT('0.03', '1e-8') }, expect: 'fail', failsOn: 'check case 2' },
+    'always c = 0.2': { sources: { trusssolve: FIXED_SHIFT('0.2', '1e-8') }, expect: 'fail', failsOn: 'truss 4' },
     'no helper': { sources: { trusssolve: PLAIN_LOOP('1e-8') }, expect: 'fail', failsOn: 'truss 1' },
     'diagonal helper': { sources: { trusssolve: DIAG_LOOP('1e-8') }, expect: 'fail', failsOn: 'truss 1' },
   },

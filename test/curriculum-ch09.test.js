@@ -431,20 +431,40 @@ test('WEAK LINKS: the memos give the engine\'s figures', () => {
   const oc = 'one cut off, n = 40';
   const upto = (k) => wlRun(`for j in range(${k}):\n    m = A[n - 1, j] / A[j, j]\n    A[n - 1, n - 1] -= m * A[j, n - 1]\n    b[n - 1] -= m * b[j]\n`, oc).mem.A[39][39];
   assert.equal(upto(2), -180.039); assert.equal(upto(3), 4967300); assert.equal(upto(39), 4967300);
+  // the −180.039 is kept as −180: station 2's update from a zero corner gives 4,967,480
+  const fromZero = wlRun(`for j in range(2):\n    m = A[n - 1, j] / A[j, j]\n    A[n - 1, n - 1] -= m * A[j, n - 1]\nA[n - 1, n - 1] = 0\nm = A[n - 1, 2] / A[2, 2]\nA[n - 1, n - 1] -= m * A[2, n - 1]\n`, oc).mem.A[39][39];
+  assert.equal(fromZero, 4967480); assert.match(wlJob.hints[1], /survives only as &minus;180,/);
   const A = wlDecks().find((d) => d.name === oc).inputs.A;
   assert.ok(Math.abs(Math.abs(A[2][2] / A[39][2]) - 1e-6) < 1e-11);
   assert.equal(wlRun(S.naive.sources.linksolve, oc).mem.x[2].toFixed(2), '4.18');
   assert.equal(wlRun(S.intended.sources.linksolve, oc).mem.x[2].toFixed(3), '0.104');
   assert.match(wlJob.hints[1], /&minus;180\.039 to 4,967,300/); assert.match(wlJob.hints[1], /4\.18/);
   // weaker down the line: exchanging whenever smaller swaps at all 39 stations and needs 3,553 cycles
+  // with no limit; with the deck's limit it stops at 1,622 after 28 exchanges
   const wd = 'weaker down the line';
   // k[j] = 1 after the run exactly for the stations j whose row was exchanged with the exchange row
-  const swaps = (src, name) => wlRun(src, name, true).mem.k.slice(0, -1).filter((v) => v === 1).length;
-  assert.equal(wlCycles(S['exchange whenever smaller'].sources.linksolve, wd, true), 3553); assert.match(wlJob.hints[1], /39 exchanges, 3,553 cycles/);
-  assert.equal(swaps(S['exchange whenever smaller'].sources.linksolve, wd), 39);
+  const swapped = (src, name, uncapped = true) => wlRun(src, name, uncapped).mem.k.slice(0, -1).flatMap((v, j) => (v === 1 ? [j] : []));
+  const swaps = (src, name, uncapped = true) => swapped(src, name, uncapped).length;
+  const ws = S['exchange whenever smaller'].sources.linksolve;
+  assert.equal(wlCycles(ws, wd, true), 3553); assert.equal(swaps(ws, wd), 39);
+  assert.equal(wlCycles(ws, wd), 1622); assert.equal(swaps(ws, wd, false), 28);
+  assert.match(wlJob.hints[1], /39 exchanges and 3,553\ncycles with no limit; on the deck it stops at 1,622 cycles, after 28 exchanges/);
   assert.equal(wlCycles(S.naive.sources.linksolve, wd), 550); assert.match(wlJob.hints[1], /550 cycles/);
-  // memo 3: the intended program makes at most one exchange on every deck
-  for (const d of wlDecks()) assert.ok(swaps(S.intended.sources.linksolve, d.name) <= 1, d.name);
+  // memo 3: the intended program exchanges at stations 3 and 24 of 'one weak, one cut off', at most once elsewhere
+  const ow = 'one weak, one cut off';
+  for (const d of wlDecks()) if (d.name !== ow) assert.ok(swaps(S.intended.sources.linksolve, d.name) <= 1, d.name);
+  assert.deepEqual(swapped(S.intended.sources.linksolve, ow), [3, 24]);
+  assert.match(wlJob.hints[2], /twice on <em>one weak,\none cut off<\/em> \(at stations 3 and 24\)/);
+});
+
+test('WEAK LINKS: one weak, one cut off needs both exchanges: its stations, and the program that stops after one', () => {
+  const d = wlDecks().find((x) => x.name === 'one weak, one cut off'), A = d.inputs.A, m = A.length - 1;
+  assert.equal(Math.abs(A[3][3] / A[m][3]).toFixed(6), '0.050000'); assert.ok(Math.abs(Math.abs(A[24][24] / A[m][24]) - 1e-6) < 1e-11);
+  const S = wlJob.solutions, src = S['only the first exchange'].sources.linksolve;
+  assert.notEqual(src, S.intended.sources.linksolve);
+  const r = runJob(wlJob, { linksolve: src }, { library: referenceLibrary });
+  for (const x of r.decks) assert.equal(x.ok, x.name !== 'one weak, one cut off', x.name);
+  assert.ok(r.decks.at(-1).error >= 3);
 });
 
 test('WEAK LINKS: card, memos and accepted note name no method before the last memo', () => {
@@ -522,7 +542,33 @@ test('HELPER: every deck is a plate inside the card (5-point, conductances 0.1 t
     assert.ok(ch9.patternErrorSecD(A, d.inputs.lstart, d.inputs.lcol, d.inputs.lval) <= 2e-5, `'${d.name}': L is not the partial factor`);
     for (const v of d.inputs.b) assert.ok(Math.abs(v) >= 0.01 && Math.abs(v) <= 9, `'${d.name}': b ${v}`);
   }
-  assert.ok(decksOf(job).some((d) => d.inputs.x?.every((v) => v === 9)), 'a deck whose x holds old numbers');
+  const old = decksOf(job).find((d) => d.inputs.x);
+  assert.ok(old.inputs.x[0] === 0 && old.inputs.x.slice(1).every((v) => v === 9), 'a deck whose x holds old numbers after a 0');
+});
+
+test('HELPER: the acceptance can be met for every b: the exact x kept to 6 digits passes, and so does the intended on b = 1.005 everywhere', () => {
+  const job = byId['helper-solve'];
+  const r6 = (v) => Number(v.toPrecision(6));
+  for (const d of decksOf(job)) {
+    const A = listDeck(d), x = refSecD.solve(A, d.inputs.b).map(r6);
+    assert.ok(ch9.helperMeasureSecD(d.inputs, x) <= 0.5e-3, `'${d.name}': the exact x rounded does not pass`);
+  }
+  // the review's case: on the inlay, b = 1.005 everywhere leaves at least 0.020 in |b − A·x| for any 6-digit x
+  const inlay = structuredClone(decksOf(job).find((d) => d.name === 'copper inlay 16 × 16'));
+  inlay.inputs.b = inlay.inputs.b.map(() => 1.005);
+  const r = runJob({ ...job, tests: () => [inlay] }, job.solutions.intended.sources, { library: referenceLibrary });
+  assert.ok(r.passed, r.failures?.join('; '));
+  assert.ok(r.decks[0].error <= 0.5, `ERROR ${r.decks[0].error}`);
+});
+
+test('HELPER: a fixed number of steps that passes the other decks is too few on copper squares', () => {
+  const job = byId['helper-solve'];
+  const fixed = (k) => job.solutions['a fixed 16 steps'].sources.helpsolve.replace('range(16)', `range(${k})`);
+  assert.ok(!/dot\(r, r\)/.test(fixed(16)));
+  for (const k of [16, 17]) {
+    const r = runJob(job, { helpsolve: fixed(k) }, { library: referenceLibrary });
+    for (const d of r.decks) assert.equal(d.ok, d.name !== 'copper squares 18 × 18', `${k} steps, '${d.name}'`);
+  }
 });
 
 test('HELPER: the native helper is HELPER_PROGRAM, to the cycle and the digit, and faults as the card says', () => {
@@ -555,13 +601,21 @@ test('HELPER: the memos\' figures are the engine\'s', () => {
   assert.equal(corr.fault?.kind, 'cycle-cap'); assert.equal(last(corr).calls.listmul, 41);
   assert.equal(Math.round(1000 * last(corr).y[0]) / 10, 6.8);
   const once = inlay({ helpsolve: 'helper(lstart, lcol, lval, b, x)\n' });
-  assert.equal(once.cycles, 3968); assert.equal(Math.round(once.error / 10), 21);
+  assert.equal(once.cycles, 3968);
+  const s1 = new JobSession(job, { helpsolve: 'helper(lstart, lcol, lval, b, x)\n' }, { library: referenceLibrary });
+  const k1 = s1.decks.findIndex((d) => d.name === 'copper inlay 16 × 16'), run1 = s1.startDeck(k1, { tracing: false }); run1.run({});
+  const D1 = s1.decks[k1], A1 = listDeck(D1), x1 = run1.snapshot().x, b1 = D1.inputs.b;
+  assert.equal(Math.round(100 * Math.hypot(...b1.map((v, i) => v - A1[i].reduce((t, a, j) => t + a * x1[j], 0))) / Math.hypot(...b1)), 21);
   const ok = inlay(job.solutions.intended.sources);
   assert.equal(last(ok).calls.listmul, 14);
   const free = { ...job, tests: (rng) => job.tests(rng).map((d) => ({ ...d, cycleCap: 1e9 })) };
   const long = runJob(free, job.solutions.naive.sources, { library: referenceLibrary }).decks.find((d) => d.name === 'copper inlay 16 × 16');
   assert.equal(long.samples.points[long.samples.points.length - 1].calls.listmul, 201);
   for (const [text, n] of [[job.hints[0], '307,200'], [job.hints[0], '3,968'], [job.hints[1], '6.8 %'], [job.hints[1], '201 steps'], [job.hints[2], '14\nsteps'], [cardText(job.brief), '172,800']]) assert.ok(text.includes(n), n);
+  // the step counts assume a listmul at 2 cycles an entry (LISTS's par); the memos and the tip say so
+  const lm = runJob({ ...job, tests: (rng) => job.tests(rng).filter((d) => d.name === 'copper inlay 16 × 16') }, { helpsolve: 'listmul(rowstart, col, val, b, x)\n' }, { library: referenceLibrary });
+  assert.equal(lm.decks[0].cycles, 2 * decksOf(job).find((d) => d.name === 'copper inlay 16 × 16').dims.nz);
+  assert.match(job.hints[0], /costs 2\ncycles for each entry of A, as LISTS's par does/); assert.match(job.notes.tips[0].html, /as fast as LISTS's par \(the Bureau's costs 3\)/);
 });
 
 /** The view `k` of a job after a full run of deck `d` with `sources`. */
@@ -603,8 +657,20 @@ test('PARTIAL FACTOR: the memos\' figures and the picture are the engine\'s; the
   const ok = secdView(job, job.solutions.intended.sources, 0);
   assert.match(ok.data.caption, /largest on the pattern \d(\.\d)? × 10⁻⁶; off it 0\.07/);
   const short = runJob(job, job.solutions['products on the diagonal only'].sources, { library: referenceLibrary });
-  for (const d of short.decks) assert.equal(d.ok, !['three in a ring', 'survey net 12 × 12'].includes(d.name), d.name);
+  for (const d of short.decks) assert.equal(d.ok, !['three in a ring', 'four, all tied', 'survey net 12 × 12'].includes(d.name), d.name);
   for (const s of ['0.061', '0.12', '4.04', '0.495', 'columns 1, 3 and 4']) assert.ok(job.hints.join(' ').includes(s), s);
+});
+
+test('PARTIAL FACTOR: four, all tied needs two common columns; a negative diagonal is refused; room for the slow dot products', () => {
+  const job = byId['partial-factor'];
+  const four = decksOf(job).find((d) => d.name === 'four, all tied');
+  assert.deepEqual(listDeck(four), [[4, -1, -1, -1], [-1, 4, -1, -1], [-1, -1, 4, -1], [-1, -1, -1, 4]]);
+  const first = runJob(job, job.solutions['one common column only'].sources, { library: referenceLibrary });
+  for (const d of first.decks) assert.equal(d.ok, d.name !== 'four, all tied', d.name);
+  const neg = runJob(job, { partial: `${job.solutions.intended.sources.partial}lval[:] = -lval\n` }, { library: referenceLibrary });
+  assert.ok(neg.decks.every((d) => !d.ok && /must be positive/.test(d.message)));
+  assert.ok(job.limits.stepsPerTest >= 2e7, 'memo 2 done column by column took 5.86 M steps on layers 20 × 20 in the review');
+  assert.match(job.hints[1], /with L\[i, i\] = &radic;A\[i, i\]\nit comes out too large by those squares: in row 4, by 2 &times; 1\/4\.04 = 0\.495/);
 });
 
 test('BREAKDOWN: every deck is inside the card (symmetric, positive definite, ≤ 20 a row and a column, 10⁻⁶ to 10³) with L\'s pattern sorted', () => {
@@ -637,14 +703,42 @@ test('BREAKDOWN: the partial factor breaks down where the memos say, the shifts 
   const naive = runJob(job, job.solutions.naive.sources, { library: referenceLibrary });
   assert.match(naive.decks[0].fault?.message ?? '', /sqrt\(-0\.167830\)/);
   const shifts = decks.map((d) => ch9.neededShiftSecD(listDeck(d)));
-  assert.deepEqual(shifts, [0.008, 0.016, 0.008, 0.008, 0, 0.032, 0]);
+  assert.deepEqual(shifts, [0.008, 0.256, 0.016, 0.008, 0.008, 0, 0.032, 0]);
+  assert.match(naive.decks[1].fault?.message ?? '', /sqrt\(-/);
+  // memo 2: 0.4 % more on the diagonal leaves the last pivot at −0.067, 0.8 % makes it 0.030 (float64 and the machine)
+  const shifted = (c) => { const B = A4.map((r, i) => r.map((v, j) => (i === j ? v * (1 + c) : v))), L = ch9.zeros(4), piv = [];
+    for (let i = 0; i < 4; i++) for (let j = 0; j <= i; j++) { if (B[i][j] === 0) continue; let t = B[i][j]; for (let k = 0; k < j; k++) t -= L[i][k] * L[j][k];
+      if (i === j) { piv.push(t); L[i][i] = Math.sqrt(Math.max(t, 0)); } else L[i][j] = t / L[j][j]; } return piv[3]; };
+  assert.equal(shifted(0.004).toFixed(3), '-0.067'); assert.equal(shifted(0.008).toFixed(3), '0.030');
+  const pat = ch9.lowerListsSecD(A4);
+  assert.equal(ch9.machinePartialSecD(A4, pat.lstart, pat.lcol, 0.004), null);
+  const l8 = ch9.machinePartialSecD(A4, pat.lstart, pat.lcol, 0.008); assert.equal((l8[pat.lstart[4] - 1] ** 2).toFixed(3), '0.030');
+  assert.ok(job.hints[1].includes('negative (&minus;0.067),\nand 0.8 % more makes it 0.030'));
   for (const [name, broke] of [['truss 1', true], ['truss 2', true], ['truss 3', true], ['truss 4', false], ['truss 5', true], ['wide truss 6 × 14', false]]) {
     assert.equal(naive.decks.find((d) => d.name === name).fault?.kind === 'sqrt-negative', broke, name);
   }
   const composed = runJob(job, job.solutions.intended.sources, { library: bureauLibrary });
   composed.decks.forEach((d, i) => assert.equal(decks[i].cycleCap, Math.ceil(d.cycles / 0.7 / 100) * 100, d.name));
-  for (const s of ['sqrt(-0.167830)', '0.14', '4.48723', '0.760', '-0.167853'.replace('-', '&minus;'), 'c = 0.008', '0.008 to 0.032']) assert.ok(job.hints.join(' ').includes(s), s);
-  assert.ok(cardText(job.brief).includes('1,700') && cardText(job.brief).includes('227,700') && cardText(job.brief).includes('1,176,500'));
+  for (const s of ['sqrt(-0.167830)', '0.14', '4.48723', '0.760', '-0.167853'.replace('-', '&minus;'), 'c = 0.008', 'needs 0.256', '0.008 to 0.032']) assert.ok(job.hints.join(' ').includes(s), s);
+  for (const s of ['1,700', '2,300', '227,700', '1,176,500']) assert.ok(cardText(job.brief).includes(s), s);
+});
+
+test('BREAKDOWN: check case 1 is no truss; check case 2 defeats every fixed c; the card describes the generator\'s bars', () => {
+  const job = byId.breakdown, decks = decksOf(job);
+  // a pin-jointed bar between joints p and q adds −k·u·uᵀ to their (symmetric) cross block; check case 1's is not symmetric
+  const A4 = listDeck(decks[0]), cross = [[A4[0][2], A4[0][3]], [A4[1][2], A4[1][3]]];
+  assert.notEqual(cross[0][1], cross[1][0]);
+  assert.match(cardText(job.brief), /two\nsmall check cases, which are not trusses|two small check cases, which are not trusses/);
+  assert.deepEqual(listDeck(decks[1]), [[6, 3, 4, -1], [3, 3.5, 0, -3], [4, 0, 5, 2], [-1, -3, 2, 3.5]]);
+  // check case 2 needs each A[i, i] at least 19.3 % heavier (to 6 digits)
+  const A2 = listDeck(decks[1]), p2 = ch9.lowerListsSecD(A2);
+  assert.equal(ch9.machinePartialSecD(A2, p2.lstart, p2.lcol, 0.192), null); assert.ok(ch9.machinePartialSecD(A2, p2.lstart, p2.lcol, 0.194));
+  // a fixed c large enough for check case 2 takes truss 4 over its limit
+  const fixed = runJob(job, job.solutions['always c = 0.2'].sources, { library: referenceLibrary });
+  assert.ok(fixed.decks[1].ok); assert.equal(fixed.decks.find((d) => d.name === 'truss 4').fault?.kind, 'cycle-cap');
+  // the generator's sections (trussSecD's stiff()): 1 or 30 on trusses 1 to 5, 10^(−1.5…1.5) on the wide truss; a bar's stiffness is section / length
+  assert.match(cardText(job.brief), /sections 30 times stiffer than\nthe other bars|sections 30 times stiffer than the other bars/);
+  assert.match(cardText(job.brief), /sections range from 0\.03 to 30/);
 });
 
 // ============================================================================ end of SECTION D tests
