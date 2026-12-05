@@ -1600,7 +1600,7 @@ const FAMILY_B = { renumber: [20000, 1e-3, 1e5], fewest: [4000, 1e-3, 1e4] };
 // station 2 with |A[2, 39]|, |A[39, 2]| near 5; A may be scaled by any number from 1e-4 to 1e5.
 import { rowScaledError as weakLinksBalance } from './ch02-structure.js';
 
-const WL_TOL = 1e-3;
+const WL_TOL = 3e-3;   // design: 1e-3; raised in round 5 (coherent arrows of identical stations reach 1.44e-3 with the intended)
 const WL_PER = 40;
 const WL_LABEL = 'in the worst equation, the difference between the two sides, in % of that equation\'s size,';
 
@@ -1747,11 +1747,11 @@ bounds: its |A[0, 0]| is 1/3,000,000 of |A[1, 0]|, and its A[1, 1] is 1 instead 
 between 10<sup>&minus;8</sup> and 10<sup>8</sup> in size. You may write over <code>A</code> and
 <code>b</code>. <code>k</code> is a vector of n whole numbers for your own use, and starts at 0.
 <code>x</code> may hold old numbers when your routine starts: write every entry.`,
-    accept: `|b[i] &minus; (A[i, 0]x[0] + &hellip; + A[i, n&minus;1]x[n&minus;1])| &le; 10<sup>&minus;3</sup>
+    accept: `|b[i] &minus; (A[i, 0]x[0] + &hellip; + A[i, n&minus;1]x[n&minus;1])| &le; 3&middot;10<sup>&minus;3</sup>
 &times; ((|A[i, 0]| + &hellip; + |A[i, n&minus;1]|) &times; (largest |x[j]|) + |b[i]|) for every i,
 with A and b as sent`,
     acceptPlain: `Put <code>x</code> into each equation of the A and b that were sent: the two sides
-must agree to within 0.1 % of that equation's size, which is the sum of its |A[i, j]| times the
+must agree to within 0.3 % of that equation's size, which is the sum of its |A[i, j]| times the
 largest |x[j]|, plus |b[i]|.`,
     from: 'Post Office Engineering Department, rural exchanges',
     body: `<p>A rural exchange is wired to up to 49 stations, and no station is wired to another. Some
@@ -1843,7 +1843,7 @@ warning colour are entries that were zero when the deck was sent.` },
         return { cells: mem.A.map((row, i) => row.map((v, j) => (j < i && i < n - 1 ? 0 : v))), base: patternOf(info.loaded.A), threshold: 1e-9 };
       } },
   ],
-  par: { cycles: 7512, size: 18, error: 0.00725 },
+  par: { cycles: 7512, size: 18, error: 0.00242 },
   solutions: {
     intended: { sources: { linksolve: WL_LINKSOLVE }, expect: 'pass' },
     naive: { sources: { linksolve: WL_NO_EXCHANGES }, expect: 'fail', failsOn: 'two by two' },

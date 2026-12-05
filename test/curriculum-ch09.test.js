@@ -474,6 +474,14 @@ test('WEAK LINKS: card, memos and accepted note name no method before the last m
   }
   assert.ok(!/partial pivot|gauss/i.test(cardText(wlJob.brief)));
 });
+test('WEAK LINKS: a coherent arrow of 49 identical stations (inside the card) passes at 3·10⁻³; it reaches 1.33·10⁻³', () => {
+  const n = 50, A = ch9.weakLinksArrow(Array(49).fill(-0.10004), Array(49).fill(4.999), Array(49).fill(0.5), 36.75);
+  const b = [...Array(49).fill(5.0091), 34.2755], f = ch9.weakLinksFamily(A);
+  assert.ok(f.weak === 0 && f.rho >= 0.01 && f.cond <= 1e7);
+  const job = { ...wlJob, tests: () => [{ name: 'coherent', dims: { n }, inputs: { A, b }, cycleCap: 40 * n }] };
+  const r = runJob(job, wlJob.solutions.intended.sources, { library: referenceLibrary });
+  assert.ok(r.passed && r.decks[0].error > 0.4 && r.decks[0].error < 0.5, `ERROR ${r.decks[0].error}`);
+});
 // ============================================================================ end of SECTION C tests
 
 // ============================================================================ SECTION D tests (9.7–9.9)
