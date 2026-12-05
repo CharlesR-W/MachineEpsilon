@@ -8,7 +8,7 @@ import { referenceLibrary } from '../src/jobs/library.js';
 import { MANUAL_SECTION_IDS } from '../src/ui/manual-sections.js';
 import { checkPlayerText, calls } from './helpers-ch04.js';
 import {
-  jobs as CH10, chapter, growth, bureauEliminationError, bureauSweepError,
+  jobs as CH10, chapter, growth, bureauEliminationError, bureauSweepError, backwardError,
 } from '../src/jobs/ch10-drum.js';
 
 const byId = Object.fromEntries(CH10.map((j) => [j.id, j]));
@@ -190,6 +190,16 @@ test('THE FRAME: panels applied in the same order give the same digits as one st
   assert.notDeepEqual(finals('panels of 8, product formed first'), base, 'regrouping changes the digits');
 });
 
+test('THE FRAME: the check forms each residual exactly (huge factors that cancel)', () => {
+  const run = (A, F) => backwardError(A, F, A.map((_, i) => i));
+  // L·U's bottom-right entry is exactly 1e16 + 1 − 1e16 = 1, against 0.001: wrong, ERROR about 50
+  assert.ok(Math.abs(run([[0.001, 0, 1], [0, 0.001, 1], [0, 0, 0.001]], [[1e-20, 0, 1], [0, 1e-20, 1], [1e16, 1, -1e16]]) / 0.02 - 49.95) < 1e-9);
+  // terms of 1e398 that cancel exactly: L·U is within 0.01 of A
+  assert.ok(Math.abs(run([[0.001, 0, 1, 1], [0, 0.001, 0, 0], [0, 0, 0.001, 0], [0, 0, 0, 0.001]],
+    [[1e-300, 0, 1, 1], [1e298, 0, -1e298, -1e298], [0, 1, 1e298, 1e298], [0, 1e100, 1e100, 0]]) - 0.01) < 1e-12);
+  assert.equal(run([[1, 2], [3, 4]], [[1, 2], [3, -2]]), 0);
+});
+
 test('PRODUCT OF TABLES: strips keep each sum in the same order, so the digits are the same', () => {
   const job = byId['product-of-tables'];
   const finals = (label) => session(job, job.solutions[label].sources).decks.map((d, i) => {
@@ -212,7 +222,7 @@ test('CHANNEL BY CHANNEL: the heat picture draws the published QᵀQ − I, and 
   const r = s.startDeck(s.decks.findIndex((d) => d.name === 'well apart'), { tracing: false });
   r.run();
   assert.equal(r.result.ok, false);
-  assert.match(r.result.message, /after call 0 the columns so far hold a number that is not finite/);
+  assert.match(r.result.message, /after call 0 the columns so far are too large to measure/);
   assert.equal(r.store().calls.length, 1, 'no call after the failure');
   const fresh = session(job).startDeck(3, { tracing: false });
   assert.ok(!fresh.viewData(job.views.findIndex((v) => v.kind === 'heat')).data, 'nothing to draw before the first return');

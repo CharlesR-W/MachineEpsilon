@@ -25,8 +25,8 @@ has gone longest without use goes back to the drum, at no cost.</p>
 numbers, counters and sizes are not on the drum, but a routine may use at most 16 names. The
 picture beside memory shows the lines now in the store, newest first, and counts how many times
 each array's lines have been fetched. Each deck has an allowance of cycles. A deck that goes over
-its allowance still runs to its end, so that you can see the whole bill, and then fails. A run that
-reaches five times its allowance is stopped there.</p>`,
+its allowance still runs to its end, so that you can see the whole bill, and then fails. A runaway is
+stopped after the first statement that takes it over five times its allowance.</p>`,
 };
 
 /** The rule every card of the track states (design §2.8), at the end of `given`. */
@@ -37,7 +37,8 @@ that line from the drum: 100 cycles. When the store is full, the line that has g
 use goes back to the drum, free. The store is empty when each deck starts.`;
 /** The limits every card of the track states, after the deck's allowance. */
 const RUNS_ON = `A deck that goes over its allowance still runs to its end, so that you can see the
-whole bill, and then fails; a run that reaches five times its allowance is stopped there. A routine may use at most ${REGISTERS} names (named
+whole bill, and then fails; a runaway is stopped after the first statement that takes it over five
+times its allowance. A routine may use at most ${REGISTERS} names (named
 numbers, counters and sizes together).`;
 
 const r4 = (x) => round(x, P);
@@ -162,7 +163,7 @@ and A comes from the drum once.</p>`,
 matrix starts a new line. The first touch of a line costs 100 cycles; touching it again while it is
 still in the store costs nothing. The picture beside memory (<code>The drum</code>) lists the lines
 in the store and counts the fetches.`,
-        code: `s = A[0, 0]      # fetches the line holding A[0, 0] to A[0, 7]: 100 cycles
+        code: `s = A[0, 0]      # fetches the first line of row 0 (up to 8 numbers): 100 cycles
 s = s + A[0, 0]  # that line is still in the store: no fetch` },
     ],
   },
@@ -862,14 +863,42 @@ export function growth(A0) {
   return big0 === 0 ? 1 : Math.max(1, big / big0);
 }
 
-/** The backward error of a factorisation held in F with row order p, against A0 (float64). */
+/** A finite float64 as an exact binary fraction [m, e] with x = m·2^e (m a BigInt). */
+function exactOf(x) {
+  if (x === 0) return [0n, 0];
+  const dv = new DataView(new ArrayBuffer(8));
+  dv.setFloat64(0, x);
+  const hi = dv.getUint32(0), lo = dv.getUint32(4), ex = (hi >>> 20) & 0x7ff;
+  let m = (BigInt(hi & 0xfffff) << 32n) | BigInt(lo);
+  if (ex) m |= 1n << 52n;
+  return [x < 0 ? -m : m, (ex || 1) - 1075];
+}
+/** The float64 nearest to the exact sum of the binary fractions `terms`. */
+function exactSum(terms) {
+  const live = terms.filter(([m]) => m !== 0n);
+  if (!live.length) return 0;
+  const e0 = Math.min(...live.map(([, e]) => e));
+  let M = 0n;
+  for (const [m, e] of live) M += m << BigInt(e - e0);
+  if (M === 0n) return 0;
+  const bits = (M < 0n ? -M : M).toString(2).length, shift = Math.max(0, bits - 64);
+  return Number(M >> BigInt(shift)) * 2 ** (e0 + shift);
+}
+/**
+ * The backward error of a factorisation held in F with row order p, against A0. Each residual
+ * A0[p[i], j] − (L·U)[i, j] is formed exactly (no cancellation or overflow inside the sum), then
+ * rounded once to float64, so huge factors that cancel are judged by what L·U really is.
+ */
 export function backwardError(A0, F, p) {
   const n = A0.length;
   let worst = 0, an = 0;
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-    let s = 0;
-    for (let t = 0; t <= Math.min(i, j); t++) s += (t === i ? 1 : F[i][t]) * F[t][j];
-    worst = Math.max(worst, Math.abs(A0[p[i]][j] - s));
+    const [ma, ea] = exactOf(A0[p[i]][j]), terms = [[-ma, ea]];
+    for (let t = 0; t <= Math.min(i, j); t++) {
+      const [ml, el] = t === i ? [1n, 0] : exactOf(F[i][t]), [mu, eu] = exactOf(F[t][j]);
+      terms.push([ml * mu, el + eu]);
+    }
+    worst = Math.max(worst, Math.abs(exactSum(terms)));
     an = Math.max(an, Math.abs(A0[p[i]][j]));
   }
   return an === 0 ? (worst === 0 ? 0 : Infinity) : worst / an;
@@ -1466,7 +1495,7 @@ measurements into c. On these records, twice is enough.</p>`,
       for (let i = 0; i <= j; i++) R[i][j] = c[i];
       const { error, gram } = prefixError(A, Q, R, j + 1);
       ctx.publish('gram', { calls: j + 1, cells: gram.map((row) => row.map((x) => (Number.isFinite(x) ? x : null))) });
-      if (!Number.isFinite(error)) ctx.fail(`after call ${j} the columns so far hold a number that is not finite`);
+      if (!Number.isFinite(error)) ctx.fail(`after call ${j} the columns so far are too large to measure`);
       if (error > worst) { worst = error; worstCall = j; }
     }
     return { worst, worstCall };
