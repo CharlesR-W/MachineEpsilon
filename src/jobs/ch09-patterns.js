@@ -1038,11 +1038,17 @@ const netIdentity = (n) => Array.from({ length: n }, (_, i) => i);
 //   (304 of the 325 starts fit; only those near the centre fail.)
 // - The exchange's hub is drawn into the first half of the given numbering, so A as given needs 782
 //   places against 135. A as given fails every deck with an index out of range for w.
+// - Round 4 (Codex accuracy review): the step limit is stated, 100,000,000 a deck (it was an unstated
+//   20,000,000 that stopped a local search by swaps on the centre leaf); p arrives holding 9s, so a
+//   routine must write every entry; the card promises some numbering fits in ns / 1.7.
 
 const RN_TOL = 1e-2;
 const RN_PER_PLACE = 30;      // the cycle limit: 30 cycles per place of w
 const RN_NS = 1.7;            // w holds 1.7 × the larger envelope of two good numberings (the author's; not on the card)
 const RN_LABEL = 'the residual as a fraction of |A|·|x| + |b|,';
+const RN_STEPS = 1e8;         // the step limit, stated: the intended takes at most 123,878 steps a deck; a search that tries
+                              // swaps up to 15 apart and works the whole envelope out afresh for each takes 64,431,049 on the
+                              // centre leaf (notes-b/r4/rn_full.mjs; one that works out only the rows a swap touches, 2,802,825)
 
 /** The far start of the intended program, in order code. */
 const RN_FARSTART = `s0 = 0
@@ -1163,19 +1169,23 @@ export const renumber = {
     ret: `Set <code>x</code> so that A&middot;x = b, and set <code>p</code> to a numbering of the
 unknowns (p[r] is the old number of the unknown you number r) whose envelope fits in <code>w</code>.`,
     budget: `At most ${RN_PER_PLACE} cycles for each place of w on each deck: ${RN_PER_PLACE}&middot;ns cycles
-(${n0(RN_PER_PLACE * 40)} on <em>a chain</em>, where w has 40 places), shown with the deck.`,
+(${n0(RN_PER_PLACE * 40)} on <em>a chain</em>, where w has 40 places), shown with the deck. At most
+${n0(RN_STEPS)} steps on each deck, counting those inside envfactor and envsolve. A step is one
+statement carried out, one loop test or one call; a slice assignment takes one more step for each entry
+it stores, and <code>dot</code> one more for each entry it uses.`,
     given: `${LISTS_GIVEN} A is symmetric (both A[i, j] and A[j, i] are listed), the entries of a row are
-listed in any column order, n &le; 400, and every row is dominated by its diagonal by at least 1 %:
-A[i, i] &ge; 1.01 &times; (the sum of the other |A[i, j]| in row i). Every unknown is joined to every
-other through a chain of nonzero entries (A[i, j] &ne; 0 joins i and j). Every nonzero number in A
-and b is between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size. <code>b</code> has n numbers and is
+listed in any column order, n &le; 400, every diagonal entry is positive, and every row is dominated
+by its diagonal by at least 1 %: A[i, i] &ge; 1.01 &times; (the sum of the other |A[i, j]| in row i).
+Every unknown is joined to every other through a chain of nonzero entries (A[i, j] &ne; 0 joins i and
+j). Every nonzero number in A and b is between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size. <code>b</code> has n numbers and is
 read only; <code>x</code> and <code>p</code> may hold old numbers when your routine starts: write
 every entry.
 A renumbered by p is the matrix B with B[r, s] = A[p[r], p[s]]. The envelope of a symmetric matrix is
 the sum over its rows r of (r &minus; f<sub>r</sub> + 1), where f<sub>r</sub> is the first column of
 row r holding a nonzero entry: <code>envfactor</code> stores row r of the factor from column
 f<sub>r</sub> to the diagonal, so it needs that many places of w. <code>w</code> has ns places, at
-most 20,000 (40 on <em>a chain</em>, ${n0(7480)} on <em>the centre leaf, n = 325</em>). The other
+most 20,000 (40 on <em>a chain</em>, ${n0(7480)} on <em>the centre leaf, n = 325</em>), and some
+numbering of A has an envelope of at most ns / 1.7 places. The other
 arrays are scratch and start at zero: <code>iw</code>, <code>jw</code>, <code>ka</code> and
 <code>kb</code> (whole numbers, n each), <code>ia</code> (whole numbers, n + 1), <code>ja</code>
 (whole numbers, nz), <code>va</code> (nz numbers), <code>u</code> and <code>v</code> (n numbers
@@ -1183,8 +1193,9 @@ each).`,
     accept: `p lists each of the numbers 0 to n &minus; 1 once; the envelope of A renumbered by p is at
 most ns; and |b &minus; A&middot;x|<sub>max</sub> / (|A|<sub>&infin;</sub>&middot;|x|<sub>max</sub> +
 |b|<sub>max</sub>) &le; 10<sup>&minus;2</sup>`,
-    acceptPlain: `p must be a numbering whose envelope fits in w, and the residual must be within 1 % of
-the size of A&middot;x plus b.`,
+    acceptPlain: `p must be a numbering whose envelope fits in w. The largest entry of
+b &minus; A&middot;x must be within 1 % of (the largest row sum of |A| times the largest |x|, plus the
+largest |b|).`,
     note: `You may call <code>envfactor(rowstart, col, val, w, iw, jw)</code> and
 <code>envsolve(w, iw, jw, b, x)</code> from ENVELOPE: envfactor stores in w, iw and jw the factor of
 the matrix whose lists it is given, and envsolve then solves that matrix's system for one b.`,
@@ -1205,10 +1216,10 @@ unknown in a chain has at most two neighbours.</p>`,
     `<p>Numbering the unknowns again does not change the solution. Row r of A renumbered by p is old
 row p[r], with each column written as its new number. Solve that system with b renumbered the same
 way, then put each answer back under its old number. Row r of the factor needs r &minus;
-f<sub>r</sub> + 1 places, where f<sub>r</sub> is the smallest new number among unknown r's
+f<sub>r</sub> + 1 places, where f<sub>r</sub> is the smallest of r and the new numbers of unknown r's
 neighbours (the unknowns joined to it). So each unknown needs a number close to its neighbours'
-numbers. An unknown with many neighbours should come after them, because every row numbered after it
-reaches back to it (the exchange in ARROW's matrices is such an unknown). If you number outward step
+numbers. An unknown with many neighbours should come after them, because each neighbour numbered after
+it has a row that reaches back to it (the exchange in ARROW's matrices is such an unknown). If you number outward step
 by step from one unknown, each row reaches back about as far as the largest group of unknowns at the
 same distance from that start. A start in the middle of a network makes those groups large.</p>`,
     `<p>Find a start at the edge of the network: list the unknowns breadth-first from any unknown
@@ -1231,8 +1242,8 @@ row and column in the picture "Your numbering".` },
 the unknowns beside it, and one more unknown is joined only to the unknown at the centre of the
 grid. It is the only unknown with one neighbour.` },
       { id: 'hidden-numbering', on: 'checked', accepted: false, failedDeck: 'a chain', source: 'p\\s*\\[\\s*r\\s*\\]\\s*=\\s*r\\b',
-        html: `p must be the numbering your solve used: the check works out the envelope of A
-renumbered by p and compares it with ns.` },
+        html: `The check reads p on its own: it works out the envelope of A renumbered by p and
+compares it with ns. p[r] = r is the numbering as given.` },
     ],
   },
   precision: P, features: ['vector'], library: ['envfactor', 'envsolve'], dims: [], exports: [],
@@ -1240,12 +1251,13 @@ renumbered by p and compares it with ns.` },
     vector('w', 'scratch', ['ns']), vector('iw', 'scratch', ['n'], 'int'), vector('jw', 'scratch', ['n'], 'int'),
     vector('ia', 'scratch', ['n+1'], 'int'), vector('ja', 'scratch', ['nz'], 'int'), vector('va', 'scratch', ['nz']),
     vector('ka', 'scratch', ['n'], 'int'), vector('kb', 'scratch', ['n'], 'int'), vector('u', 'scratch'), vector('v', 'scratch')] }],
-  limits: { cyclesStated: true, stepsPerTest: 2e7 },
+  limits: { cyclesStated: true, stepsStated: true, stepsPerTest: RN_STEPS },
   tests(rng) {
     const deck = (name, A0, keep) => {
       const A = netScramble(rng, A0, keep), n = A.length, lists = toCSR(A, { rng });
       const ns = Math.ceil(RN_NS * Math.max(envelopeOf(lists, netNumbering(lists, 'far')), envelopeOf(lists, netNumbering(lists, 'farFewest'))));
-      return { name, dims: { n, nz: lists.col.length, ns }, inputs: { ...lists, b: rhs(rng, n), x: new Array(n).fill(9) }, cycleCap: RN_PER_PLACE * ns };
+      // x and p arrive holding old numbers (p all 9s, not a numbering): a routine must write every entry
+      return { name, dims: { n, nz: lists.col.length, ns }, inputs: { ...lists, b: rhs(rng, n), x: new Array(n).fill(9), p: new Array(n).fill(9) }, cycleCap: RN_PER_PLACE * ns, stepCap: RN_STEPS };
     };
     const fe = netFeeders(rng, 4, 3, 3), leaf = netGrid(18);
     leaf.push([9 * 18 + 9, 324]);
@@ -1284,6 +1296,7 @@ renumbered by p and compares it with ns.` },
     'reversed, from unknown 0': { sources: { rsolve: 's0 = 0\n' + RN_BREADTH + RN_SOLVE() }, expect: 'fail', failsOn: 'the centre leaf, n = 325' },
     'hides its numbering': { sources: { rsolve: RN_FEWESTSTART + RN_BREADTH + RN_SOLVE({ hide: true }) }, expect: 'fail', failsOn: 'a chain' },
     'links taken fewest first': { sources: { rsolve: RN_FARSTART + RN_BREADTH_FEWEST + RN_SOLVE() }, expect: 'pass' },
+    'leaves p alone where the old number is 0': { sources: { rsolve: RSOLVE.replace('    p[r] = i\n', '    if i != 0:\n        p[r] = i\n') }, expect: 'fail', failsOn: 'a chain' },
   },
 };
 

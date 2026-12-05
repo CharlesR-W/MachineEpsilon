@@ -246,7 +246,16 @@ test('RENUMBER: every deck is inside the card, and ns follows the 1.7 × rule an
     assert.equal(d.cycleCap, 30 * ns, `'${d.name}': the card states 30·ns`);
     assert.equal(d.inputs.x.length, d.dims.n);
     assert.ok(d.inputs.x.every((v) => v === 9), `'${d.name}': x arrives holding old numbers`);
+    assert.ok(d.inputs.p.length === d.dims.n && d.inputs.p.every((v) => v === 9), `'${d.name}': p arrives holding old numbers`);
+    assert.equal(d.stepCap, 1e8, `'${d.name}': the card states 100,000,000 steps`);
+    // the card's promise: some numbering's envelope is at most ns / 1.7 (the far numbering's is)
+    assert.ok(ch9.envelopeOf(L, ch9.netNumbering(L, 'far')) <= ns / 1.7, `'${d.name}'`);
   }
+  const job = byId.renumber, text = cardText(job.brief).replace(/\s+/g, ' ');
+  assert.ok(job.limits.stepsStated && job.limits.stepsPerTest === 1e8);
+  assert.match(text, /At most 100,000,000 steps on each deck, counting those inside envfactor and envsolve/);
+  assert.match(text, /some numbering of A has an envelope of at most ns \/ 1\.7 places/);
+  assert.match(text, /every diagonal entry is positive/);
 });
 
 test('RENUMBER: the card, memos and tips give the decks\' figures', () => {
@@ -260,6 +269,10 @@ test('RENUMBER: the card, memos and tips give the decks\' figures', () => {
   const reach = ch9.firstCols(ch9.fromCSR(L.rowstart, L.col, L.val)).map((f, i) => i - f);
   assert.equal(Math.max(...reach), 8); assert.ok(reach.includes(7));
   assert.match(job.hints[0], /48 places,\s+and w has 40/); assert.match(job.hints[0], /7 or 8 columns/);
+  // memo 2: f_r is the smallest of r and its neighbours' new numbers (envelopeOf counts the diagonal too)
+  assert.match(job.hints[1].replace(/\s+/g, ' '), /the smallest of r and the new numbers of unknown r's neighbours/);
+  assert.match(job.hints[1].replace(/\s+/g, ' '), /each neighbour numbered after it has a row that reaches back to it/);
+  assert.match(job.notes.tips.find((t) => t.id === 'hidden-numbering').html, /The check reads p on its own/);
   const leaf = decks.find((d) => d.name === 'the centre leaf, n = 325');
   assert.equal(leaf.dims.ns, 7480); assert.match(text, /7,480 on <em>the centre leaf, n = 325<\/em>/);
   // tip: the exchange is joined to all 39 others and no two others are joined
