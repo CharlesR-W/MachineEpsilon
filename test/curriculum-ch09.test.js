@@ -578,8 +578,20 @@ test('PARTIAL FACTOR: the memos\' figures and the picture are the engine\'s; the
   const ok = secdView(job, job.solutions.intended.sources, 0);
   assert.match(ok.data.caption, /largest on the pattern \d(\.\d)? × 10⁻⁶; off it 0\.07/);
   const short = runJob(job, job.solutions['products on the diagonal only'].sources, { library: referenceLibrary });
-  for (const d of short.decks) assert.equal(d.ok, !['three in a ring', 'survey net 12 × 12'].includes(d.name), d.name);
+  for (const d of short.decks) assert.equal(d.ok, !['three in a ring', 'four, all tied', 'survey net 12 × 12'].includes(d.name), d.name);
   for (const s of ['0.061', '0.12', '4.04', '0.495', 'columns 1, 3 and 4']) assert.ok(job.hints.join(' ').includes(s), s);
+});
+
+test('PARTIAL FACTOR: four, all tied needs two common columns; a negative diagonal is refused; room for the slow dot products', () => {
+  const job = byId['partial-factor'];
+  const four = decksOf(job).find((d) => d.name === 'four, all tied');
+  assert.deepEqual(listDeck(four), [[4, -1, -1, -1], [-1, 4, -1, -1], [-1, -1, 4, -1], [-1, -1, -1, 4]]);
+  const first = runJob(job, job.solutions['one common column only'].sources, { library: referenceLibrary });
+  for (const d of first.decks) assert.equal(d.ok, d.name !== 'four, all tied', d.name);
+  const neg = runJob(job, { partial: `${job.solutions.intended.sources.partial}lval[:] = -lval\n` }, { library: referenceLibrary });
+  assert.ok(neg.decks.every((d) => !d.ok && /must be positive/.test(d.message)));
+  assert.ok(job.limits.stepsPerTest >= 2e7, 'memo 2 done column by column took 5.86 M steps on layers 20 × 20 in the review');
+  assert.match(job.hints[1], /with L\[i, i\] = &radic;A\[i, i\]\nit comes out too large by those squares: in row 4, by 2 &times; 1\/4\.04 = 0\.495/);
 });
 
 test('BREAKDOWN: every deck is inside the card (symmetric, positive definite, ≤ 20 a row and a column, 10⁻⁶ to 10³) with L\'s pattern sorted', () => {

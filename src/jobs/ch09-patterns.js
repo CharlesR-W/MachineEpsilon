@@ -2152,6 +2152,16 @@ const PARTIAL_SRC_SECD = `for i in range(n):
         else:
             lval[t] = s / lval[lstart[j + 1] - 1]
 `;
+/** Only the first common column is taken off an entry below the diagonal (a break after the first match). */
+const FIRST_MATCH_SECD = PARTIAL_SRC_SECD.replace(`                s -= lval[u] * lval[v]
+                u += 1
+                v += 1
+`, `                s -= lval[u] * lval[v]
+                u += 1
+                v += 1
+                if j != i:
+                    break
+`);
 /** The lower half of A scaled: L[i, j] = A[i, j] / √A[j, j], L[i, i] = √A[i, i] (no products at all). */
 const SCALED_LOWER_SECD = `for i in range(n):
     for t in range(lstart[i], lstart[i + 1]):
@@ -2170,8 +2180,8 @@ const SCALED_LOWER_SECD = `for i in range(n):
 const DIAGONAL_ONLY_SECD = PARTIAL_SRC_SECD.replace('        u = lstart[i]\n', '        u = lstart[i]\n        if j != i:\n            u = t\n');
 
 function partialDecks(rng) {
-  const deck = (name, A, extra = {}) => {
-    const n = A.length, c = toCSR(A, { rng }), { lstart, lcol } = lowerListsSecD(A);
+  const deck = (name, A, extra = {}, g = rng) => {
+    const n = A.length, c = toCSR(A, { rng: g }), { lstart, lcol } = lowerListsSecD(A);
     return { name, dims: { n, nz: c.col.length, nl: lcol.length }, inputs: { ...c, lstart, lcol, ...extra } };
   };
   const plate = (rows, cols, cell) => secdLeak(conductionPlateSecD(rows, cols, cell));
@@ -2179,6 +2189,8 @@ function partialDecks(rng) {
   return [
     deck('three by three plate', plate(3, 3, () => 1)),
     deck('three in a ring', ring, { lval: [9, 9, 9, 9, 9, 9] }),
+    // L[3, 2] needs the products of two earlier columns (0 and 1); its own rng keeps the later decks as they were
+    deck('four, all tied', [[4, -1, -1, -1], [-1, 4, -1, -1], [-1, -1, 4, -1], [-1, -1, -1, 4]], {}, makeRngSecD('partial four')),
     deck('one unknown', [[2.5]], { lval: [9] }),
     deck('copper inlay 16 × 16', plate(16, 16, (i, j) => (i >= 5 && i < 11 && j >= 5 && j < 11 ? 100 : 1))),
     deck('survey net 12 × 12', surveyNetSecD(rng, 12)),
@@ -2198,6 +2210,10 @@ function partialMisfit(A, lstart, lcol, lval) {
 function partialCheck(test, mem, info) {
   const { rowstart, col, val, lstart, lcol } = info.loaded, n = rowstart.length - 1;
   if (!mem.lval.every(Number.isFinite)) return { ok: false, label: PART_LABEL, message: 'lval holds a number that is not finite' };
+  for (let i = 0; i < n; i++) {
+    const d = mem.lval[lstart[i + 1] - 1];
+    if (!(d > 0)) return { ok: false, label: PART_LABEL, message: `L[${i}, ${i}] is ${fmtMeasure(d)}; every diagonal entry of L must be positive` };
+  }
   return verdict(patternErrorSecD(fromCSR(rowstart, col, val, n), lstart, lcol, mem.lval), PART_TOL, PART_LABEL);
 }
 
@@ -2206,7 +2222,7 @@ export const partialFactor = {
   brief: card({
     ret: `Set <code>lval</code> so that the lower triangular L it lists, on the pattern given by
 <code>lstart</code> and <code>lcol</code>, has (L&middot;L<sup>T</sup>)[i, j] = A[i, j] for every
-entry (i, j) of that pattern.`,
+entry (i, j) of that pattern, and a positive diagonal.`,
     given: `${LISTS_GIVEN} A is symmetric (both A[i, j] and A[j, i] are listed), n &le; 400, and the
 entries of a row are listed in any column order. A[i, i] is positive and every other entry is negative
 or zero. Every row is dominated by its diagonal by at least 1 %: A[i, i] &ge; 1.01 &times; (the sum of
@@ -2220,9 +2236,10 @@ n + 1 entries, and <code>lcol</code> and <code>lval</code> have nl. <code>lval</
 numbers when your routine starts: write every entry. For every A of this kind such an L exists, with a
 positive diagonal.`,
     accept: `|(L&middot;L<sup>T</sup> &minus; A)[i, j]| / &radic;(A[i, i]&middot;A[j, j]) &le;
-10<sup>&minus;4</sup> for every entry (i, j) of the pattern`,
+10<sup>&minus;4</sup> for every entry (i, j) of the pattern, and L[i, i] &gt; 0 for every i`,
     acceptPlain: `On every entry of the pattern, L&middot;L<sup>T</sup> must equal A to within
-10<sup>&minus;4</sup> of &radic;(A[i, i]&middot;A[j, j]).`,
+10<sup>&minus;4</sup> of &radic;(A[i, i]&middot;A[j, j]), and every diagonal entry of L must be
+positive.`,
     note: `Once accepted, this routine is filed in the library as
 <code>partial(rowstart, col, val, lstart, lcol, lval)</code>.`,
     from: 'Survey Office, triangulation nets',
@@ -2242,8 +2259,9 @@ diagonal entry after the first, where at most 0.0001 is allowed. Row 4 of L (the
 entries in columns 1, 3 and 4. Work out (L&middot;L<sup>T</sup>)[4, 4] by hand from them.</p>`,
     `<p>(L&middot;L<sup>T</sup>)[i, j] is the dot product of rows i and j of L: the sum of
 L[i, k]&middot;L[j, k] over the columns k where both rows have an entry. On the diagonal that is
-L[i, i]<sup>2</sup> plus the squares of the other entries of row i, so L[i, i] = &radic;A[i, i] is too
-large by those squares: in row 4, 2 &times; 1/4.04 = 0.495, which is 0.12 of 4.04. Off the diagonal,
+L[i, i]<sup>2</sup> plus the squares of the other entries of row i, so with L[i, i] = &radic;A[i, i]
+it comes out too large by those squares: in row 4, by 2 &times; 1/4.04 = 0.495, which is 0.12 of
+4.04. Off the diagonal,
 L[i, j]&middot;L[j, j] is only the last term of the sum. Where rows i and j both have entries in an
 earlier column, their products must be taken off too. The deck <em>three in a ring</em> (three unknowns,
 each tied to both others) is the smallest case of that.</p>`,
@@ -2263,11 +2281,14 @@ both have an entry in column 0: (L&middot;L<sup>T</sup>)[2, 1] = L[2, 0]&middot;
 L[2, 1]&middot;L[1, 1].` },
       { id: 'negative-root', on: 'fault', kind: 'sqrt-negative',
         html: `For every A in this job, A[i, i] minus the sum of the squares of the other entries of row i
-of L comes out positive. A negative number under the root means an entry of L to its left is wrong.` },
+of L comes out positive when those entries are right. A negative number under the root means that this
+number, or an entry of row i to its left, was worked out wrongly.` },
     ],
   },
   precision: P, features: ['vector'], library: [], dims: [],
   routines: [{ name: 'partial', params: [...LIST_PARAMS(), ...L_PATTERN_SECD(), vector('lval', 'out', ['nl'])], starter: '' }],
+  // room for memo 2's dot products done column by column (5.86 M steps on layers 20 × 20)
+  limits: { stepsPerTest: 2e7 },
   tests: partialDecks,
   check: partialCheck,
   views: [
@@ -2282,7 +2303,7 @@ of L comes out positive. A negative number under the root means an entry of L to
         return { cells: M, log: true, caption: `largest on the pattern ${fmtMeasure(on)}; off it ${fmtMeasure(off)}` };
       } },
   ],
-  par: { cycles: 22942, size: 20, error: 0.0991 },
+  par: { cycles: 23018, size: 20, error: 0.0991 },
   reference: {
     partial: `# Bureau standard routine: multiplies across row i's whole span left of column j, zeros included
 for i in range(n):
@@ -2315,6 +2336,7 @@ for i in range(n):
     intended: { sources: { partial: PARTIAL_SRC_SECD }, expect: 'pass' },
     naive: { sources: { partial: SCALED_LOWER_SECD }, expect: 'fail', failsOn: 'three by three plate' },
     'products on the diagonal only': { sources: { partial: DIAGONAL_ONLY_SECD }, expect: 'fail', failsOn: 'three in a ring' },
+    'one common column only': { sources: { partial: FIRST_MATCH_SECD }, expect: 'fail', failsOn: 'four, all tied' },
   },
 };
 
