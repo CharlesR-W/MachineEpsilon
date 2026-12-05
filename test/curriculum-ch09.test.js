@@ -683,15 +683,29 @@ test('HELPER: the memos\' figures are the engine\'s', () => {
   const D1 = s1.decks[k1], A1 = listDeck(D1), x1 = run1.snapshot().x, b1 = D1.inputs.b;
   assert.equal(Math.round(100 * Math.hypot(...b1.map((v, i) => v - A1[i].reduce((t, a, j) => t + a * x1[j], 0))) / Math.hypot(...b1)), 21);
   const ok = inlay(job.solutions.intended.sources);
-  assert.equal(last(ok).calls.listmul, 14);
+  assert.equal(last(ok).calls.listmul, 13);
   const free = { ...job, tests: (rng) => job.tests(rng).map((d) => ({ ...d, cycleCap: 1e9 })) };
   const long = runJob(free, job.solutions.naive.sources, { library: referenceLibrary }).decks.find((d) => d.name === 'copper inlay 16 × 16');
-  assert.equal(long.samples.points[long.samples.points.length - 1].calls.listmul, 201);
-  for (const [text, n] of [[job.hints[0], '307,200'], [job.hints[0], '3,968'], [job.hints[1], '6.8 %'], [job.hints[1], '201 steps'], [job.hints[2], '14\nsteps'], [cardText(job.brief), '172,800']]) assert.ok(text.includes(n), n);
+  assert.equal(long.samples.points[long.samples.points.length - 1].calls.listmul, 170);
+  assert.match(job.solutions.naive.sources.helpsolve, /rr <= 2\.5e-7 \* bb/); assert.match(job.solutions.intended.sources.helpsolve, /dot\(r, r\) <= 2\.5e-7 \* bb/);
+  for (const [text, n] of [[job.hints[0], '307,200'], [job.hints[0], '3,968'], [job.hints[1], '21 % of r'], [job.hints[1], '6.8 %'], [job.hints[1], '170 steps'], [job.hints[1], '5&middot;10<sup>&minus;4</sup> of b'],
+    [job.hints[2], '2.5&middot;10<sup>&minus;7</sup>\nb&middot;b'], [job.hints[2], 'needs 13 steps'], [cardText(job.brief), '172,800']]) assert.ok(text.includes(n), n);
   // the step counts assume a listmul at 2 cycles an entry (LISTS's par); the memos and the tip say so
   const lm = runJob({ ...job, tests: (rng) => job.tests(rng).filter((d) => d.name === 'copper inlay 16 × 16') }, { helpsolve: 'listmul(rowstart, col, val, b, x)\n' }, { library: referenceLibrary });
   assert.equal(lm.decks[0].cycles, 2 * decksOf(job).find((d) => d.name === 'copper inlay 16 × 16').dims.nz);
   assert.match(job.hints[0], /costs 2\ncycles for each entry of A, as LISTS's par does/); assert.match(job.notes.tips[0].html, /as fast as LISTS's par \(the Bureau's costs 3\)/);
+});
+
+test('HELPER: the last memo\'s stop passes the review\'s checkerboard plate (κ 825) inside its limit', () => {
+  const job = byId['helper-solve'];
+  // 20 × 20 cells, high where (row + col) % 4 < 2; 60 between two high cells and from a high cell to the edge, 1 elsewhere; b = 1
+  const hi = (i, j) => (i + j) % 4 < 2, r6 = (v) => Number(v.toPrecision(6));
+  const A = ch9.gridLaplacian(20, 20, (i, j, a, b) => (a === i && b === j ? (hi(i, j) ? 60 : 1) : (hi(i, j) && hi(a, b) ? 60 : 1))).map((r) => r.map(r6));
+  const c = ch9.toCSR(A), { lstart, lcol } = ch9.lowerListsSecD(A), lval = ch9.machinePartialSecD(A, lstart, lcol);
+  assert.ok(ch9.patternErrorSecD(A, lstart, lcol, lval) <= 2e-5);
+  const deck = { name: 'checkerboard', dims: { n: 400, nz: c.col.length, nl: lcol.length }, inputs: { ...c, lstart, lcol, lval, b: new Array(400).fill(1) }, cycleCap: 1200 * 400 };
+  const r = runJob({ ...job, tests: () => [deck] }, job.solutions.intended.sources, { library: referenceLibrary });
+  assert.ok(r.passed, r.failures?.join('; ')); assert.ok(r.decks[0].cycles <= 0.97 * deck.cycleCap && r.decks[0].error <= 0.5, `${r.decks[0].cycles} cycles, ERROR ${r.decks[0].error}`);
 });
 
 /** The view `k` of a job after a full run of deck `d` with `sources`. */
@@ -733,7 +747,7 @@ test('PARTIAL FACTOR: the memos\' figures and the picture are the engine\'s; the
   const ok = secdView(job, job.solutions.intended.sources, 0);
   assert.match(ok.data.caption, /largest on the pattern \d(\.\d)? × 10⁻⁶; off it 0\.07/);
   const short = runJob(job, job.solutions['products on the diagonal only'].sources, { library: referenceLibrary });
-  for (const d of short.decks) assert.equal(d.ok, !['three in a ring', 'four, all tied', 'survey net 12 × 12'].includes(d.name), d.name);
+  for (const d of short.decks) assert.equal(d.ok, !['three in a ring', 'four, all tied', 'survey net 12 × 12', 'survey net, evens first'].includes(d.name), d.name);
   for (const s of ['0.061', '0.12', '4.04', '0.495', 'columns 1, 3 and 4']) assert.ok(job.hints.join(' ').includes(s), s);
 });
 
@@ -742,7 +756,13 @@ test('PARTIAL FACTOR: four, all tied needs two common columns; a negative diagon
   const four = decksOf(job).find((d) => d.name === 'four, all tied');
   assert.deepEqual(listDeck(four), [[4, -1, -1, -1], [-1, 4, -1, -1], [-1, -1, 4, -1], [-1, -1, -1, 4]]);
   const first = runJob(job, job.solutions['one common column only'].sources, { library: referenceLibrary });
-  for (const d of first.decks) assert.equal(d.ok, d.name !== 'four, all tied', d.name);
+  for (const d of first.decks) assert.equal(d.ok, !['four, all tied', 'survey net, evens first'].includes(d.name), d.name);
+  // the review's shortcut: give up the walk at the first column that does not match, once one has; only the renumbered net catches it
+  const run = runJob(job, job.solutions['common columns side by side only'].sources, { library: referenceLibrary });
+  for (const d of run.decks) assert.equal(d.ok, d.name !== 'survey net, evens first', d.name);
+  const names = decksOf(job).map((d) => d.name), net = listDeck(decksOf(job)[names.indexOf('survey net 12 × 12')]);
+  const evens = [...Array(144).keys()].sort((a, b) => (a % 2) - (b % 2) || a - b);
+  assert.deepEqual(listDeck(decksOf(job)[names.indexOf('survey net, evens first')]), ch9.permute(net, evens), 'the same net, even-numbered stations first');
   const neg = runJob(job, { partial: `${job.solutions.intended.sources.partial}lval[:] = -lval\n` }, { library: referenceLibrary });
   assert.ok(neg.decks.every((d) => !d.ok && /must be positive/.test(d.message)));
   assert.ok(job.limits.stepsPerTest >= 2e7, 'memo 2 done column by column took 5.86 M steps on layers 20 × 20 in the review');
@@ -815,6 +835,22 @@ test('BREAKDOWN: check case 1 is no truss; check case 2 defeats every fixed c; t
   // the generator's sections (trussSecD's stiff()): 1 or 30 on trusses 1 to 5, 10^(−1.5…1.5) on the wide truss; a bar's stiffness is section / length
   assert.match(cardText(job.brief), /sections 30 times stiffer than\nthe other bars|sections 30 times stiffer than the other bars/);
   assert.match(cardText(job.brief), /sections range from 0\.03 to 30/);
+});
+
+test('BREAKDOWN: memo 2 claims only what is true of a heavier diagonal; room for the factor done column by column', () => {
+  const job = byId.breakdown;
+  // the review's case: a small addition lowers the last pivot of the partial factor; a large one makes every pivot most of its diagonal
+  const B = [[2, 2, 0, 2, 1], [-2, -1, 1, 0, 1]], d = [0.1, 0.1, 0.1, 0.1, 1];
+  const A = d.map((di, i) => d.map((_, j) => B[0][i] * B[0][j] + B[1][i] * B[1][j] + (i === j ? di : 0)));
+  const pivots = (c) => { const L = ch9.zeros(5), piv = [];
+    for (let i = 0; i < 5; i++) for (let j = 0; j <= i; j++) { if (A[i][j] === 0 && i !== j) continue; let t = i === j ? (1 + c) * A[i][i] : A[i][j];
+      for (let k = 0; k < j; k++) t -= L[i][k] * L[j][k]; if (i === j) { piv.push(t / ((1 + c) * A[i][i])); L[i][i] = Math.sqrt(t); } else L[i][j] = t / L[j][j]; } return piv; };
+  assert.equal(A[2][3], 0);
+  assert.ok(pivots(0.01)[4] < pivots(0)[4], 'a 1 % addition leaves a smaller share of the last diagonal');
+  assert.ok(pivots(10).every((p) => p > 0.9), 'c = 10 leaves every pivot above 90 % of its diagonal');
+  assert.doesNotMatch(job.hints[1], /the heavier the diagonal/);
+  assert.ok(job.hints[1].includes('A small addition\nneed not raise every pivot'));
+  assert.ok(job.limits.stepsPerTest >= 2e7, 'the factor done column by column took 7.2 M steps on truss 5');
 });
 
 // ============================================================================ end of SECTION D tests

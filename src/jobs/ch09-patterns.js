@@ -2070,6 +2070,10 @@ const HELP_TOL = 1e-3;
 /** The rounding allowance: 10⁻⁵·||A|·|x||, twice what rounding the exact x to 6 digits can leave. */
 const HELP_ROUND = 1e-5;
 const HELP_PER = 1200;
+/** The intended stop on the updated r: r·r ≤ 2.5·10⁻⁷ b·b, i.e. |r| ≤ 5·10⁻⁴|b|, half of what the acceptance allows (the
+ * updated r drifts from b − A·x: on copper squares |r| is 4.3·10⁻⁴|b| at the stop and b − A·x is 1.3·10⁻³|b|). A stricter
+ * 10⁻⁸ ran Codex's 20 × 20 checkerboard plate (κ 825) to 101 % of its cap; 2.5·10⁻⁷ passes it at 95 % (ERROR 0.30). */
+const HELP_STOP = '2.5e-7';
 const HELP_LABEL = 'the length of b − A·x, in % of the length of b plus 1/100 of the length of u (the card\'s u[i] = sum of |A[i, j]·x[j]|),';
 
 /** Conjugate directions steered by the helper (design §2.7, 0-based). */
@@ -2080,7 +2084,7 @@ helper(lstart, lcol, lval, r, z)
 p[:] = z
 rz = dot(r, z)
 for it in range(2000):
-    if dot(r, r) <= 1e-8 * bb:
+    if dot(r, r) <= ${HELP_STOP} * bb:
         return
     listmul(rowstart, col, val, p, w)
     alpha = rz / dot(p, w)
@@ -2092,9 +2096,9 @@ for it in range(2000):
     rz = rn
 `;
 /** The intended loop with no stopping test: exactly `k` steps. */
-const HELPER_FIXED_STEPS_SECD = (k) => HELPSOLVE_SECD.replace('for it in range(2000):\n    if dot(r, r) <= 1e-8 * bb:\n        return\n', `for it in range(${k}):\n`);
+const HELPER_FIXED_STEPS_SECD = (k) => HELPSOLVE_SECD.replace(`for it in range(2000):\n    if dot(r, r) <= ${HELP_STOP} * bb:\n        return\n`, `for it in range(${k}):\n`);
 /** Chapter 6's conjugate directions, written with listmul (no helper). */
-const PLAIN_CD_SECD = (stop = '1e-8') => `x[:] = 0
+const PLAIN_CD_SECD = (stop = HELP_STOP) => `x[:] = 0
 r[:] = b
 bb = dot(b, b)
 p[:] = r
@@ -2122,7 +2126,7 @@ for it in range(4000):
     x[:] = x + z
 `;
 /** Conjugate directions steered by the diagonal of A (each z[i] = r[i] / A[i, i]). */
-const DIAGONAL_CD_SECD = (stop = '1e-8') => HELPSOLVE_SECD.replace('1e-8', stop).replaceAll('helper(lstart, lcol, lval, r, z)', 'XX')
+const DIAGONAL_CD_SECD = (stop = HELP_STOP) => HELPSOLVE_SECD.replace(`${HELP_STOP} * bb`, `${stop} * bb`).replaceAll('helper(lstart, lcol, lval, r, z)', 'XX')
   .replace('\nXX\n', `\nfor i in range(n):
     for k in range(rowstart[i], rowstart[i + 1]):
         if col[k] == i:
@@ -2213,23 +2217,25 @@ steps that fit in its ${n0(307200)} cycles, b &minus; A&middot;x only falls to 2
 cycles for each entry of A, as LISTS's par does; a slower one fits fewer steps.) Now try a routine that does nothing but
 <code>helper(lstart, lcol, lval, b, x)</code> on that deck: one call, ${n0(3968)} cycles, and
 b &minus; A&middot;x is 21 % of b.</p>`,
-    `<p>L&middot;L<sup>T</sup> is close to A, so the z that <code>helper</code> gives for a residual r
-is close to the correction A<sup>&minus;1</sup>r that would make b &minus; A&middot;x zero. Adding
-that correction again and again (x &larr; x + z, with r = b &minus; A&middot;x each time) gains less and
+    `<p>L&middot;L<sup>T</sup> is close to A, so adding the z that <code>helper</code> gives for the
+residual r (x &larr; x + z) leaves b &minus; A&middot;x much shorter than r: on the inlay, 21 % of r the
+first time. Doing that again and again (with r = b &minus; A&middot;x each time) gains less and
 less: on the inlay, the 41 rounds that fit in the limit (with that 2-cycle <code>listmul</code>) leave
 b &minus; A&middot;x at 6.8 % of b. Conjugate directions keep what each step gains, because every new
 direction is chosen so that it does not undo the earlier ones. But each new direction is built from the
-residual r, and on the inlay they need 201 steps to get r down to 10<sup>&minus;4</sup> of b. The two
+residual r, and on the inlay they need 170 steps to get r down to 5&middot;10<sup>&minus;4</sup> of b. The two
 can be combined: build each direction from the helper's z where conjugate directions build it from
 r.</p>`,
     `<p>Run CONJUGATE's method with z in place of r wherever a direction is chosen. Start with x = 0,
 r = b, z from <code>helper</code> applied to r, and p = z. In each step: w = A&middot;p with
 <code>listmul</code>; t = (r&middot;z) / (p&middot;w); x &larr; x + t&middot;p; r &larr; r &minus;
 t&middot;w; then z from <code>helper</code> applied to the new r; &beta; = (new r&middot;z) / (old
-r&middot;z); p &larr; z + &beta;&middot;p. Stop when r&middot;r &le; 10<sup>&minus;8</sup>
-b&middot;b. Each step costs one <code>listmul</code> and one <code>helper</code>, and the inlay needs 14
-steps. This is the preconditioned conjugate gradient method, with <code>helper</code> as the
-preconditioner.</p>`,
+r&middot;z); p &larr; z + &beta;&middot;p. Stop when r&middot;r &le; 2.5&middot;10<sup>&minus;7</sup>
+b&middot;b, that is |r| &le; 5&middot;10<sup>&minus;4</sup>&middot;|b|: half the
+10<sup>&minus;3</sup>&middot;|b| the acceptance allows, because the r you update step by step drifts
+from b &minus; A&middot;x. Each step costs one <code>listmul</code> and one <code>helper</code>, and the
+inlay needs 13 steps. This is the preconditioned conjugate gradient method, with <code>helper</code> as
+the preconditioner.</p>`,
   ],
   notes: {
     syntax: [
@@ -2264,10 +2270,10 @@ It sets z to the solution of L&middot;L<sup>T</sup>&middot;z = r and costs 4&mid
   views: [{ kind: 'trace', title: 'Residual of x',
     about: '|b − A·x| / |b| for the x in memory each time a call of listmul finished, against the number of calls. A diagnostic: the check measures the x you leave.',
     data: () => ({ series: [{ label: 'x when listmul was called', from: 'samples' }], x: { calls: 'listmul' }, logy: true }) }],
-  par: { cycles: 1034026, size: 17, error: 0.279 },
+  par: { cycles: 914087, size: 17, error: 0.369 },
   reference: {
-    helpsolve: `# Bureau standard routine: preconditioned conjugate gradients, steps on until |r| <= 10^-5 |b|, where 10^-4 is enough
-${HELPSOLVE_SECD.replace('1e-8 * bb', '1e-10 * bb')}`,
+    helpsolve: `# Bureau standard routine: preconditioned conjugate gradients, steps on until |r| <= 10^-5 |b|, where 5 x 10^-4 is enough
+${HELPSOLVE_SECD.replace(`${HELP_STOP} * bb`, '1e-10 * bb')}`,
   },
   solutions: {
     intended: { sources: { helpsolve: HELPSOLVE_SECD }, expect: 'pass' },
@@ -2340,6 +2346,9 @@ const FIRST_MATCH_SECD = PARTIAL_SRC_SECD.replace(`                s -= lval[u] 
                 if j != i:
                     break
 `);
+/** The walk along the two rows given up at the first column that does not match, once one has (consecutive matches only). */
+const MATCHED_RUN_SECD = PARTIAL_SRC_SECD.replace('        u = lstart[i]\n', '        matched = 0\n        u = lstart[i]\n')
+  .replace('                v += 1\n            elif lcol[u] < lcol[v]:', '                v += 1\n                matched = 1\n            elif matched == 1:\n                break\n            elif lcol[u] < lcol[v]:');
 /** The lower half of A scaled: L[i, j] = A[i, j] / √A[j, j], L[i, i] = √A[i, i] (no products at all). */
 const SCALED_LOWER_SECD = `for i in range(n):
     for t in range(lstart[i], lstart[i + 1]):
@@ -2364,6 +2373,9 @@ function partialDecks(rng) {
   };
   const plate = (rows, cols, cell) => secdLeak(conductionPlateSecD(rows, cols, cell));
   const ring = [[4, -1, -1], [-1, 4, -1], [-1, -1, 4]];
+  // the survey net again with its even-numbered stations first: rows of L then share columns with others between them
+  const evensFirst = (n) => [...Array(n).keys()].sort((a, b) => (a % 2) - (b % 2) || a - b);
+  let net;
   return [
     deck('three by three plate', plate(3, 3, () => 1)),
     deck('three in a ring', ring, { lval: [9, 9, 9, 9, 9, 9] }),
@@ -2371,7 +2383,8 @@ function partialDecks(rng) {
     deck('four, all tied', [[4, -1, -1, -1], [-1, 4, -1, -1], [-1, -1, 4, -1], [-1, -1, -1, 4]], {}, makeRngSecD('partial four')),
     deck('one unknown', [[2.5]], { lval: [9] }),
     deck('copper inlay 16 × 16', plate(16, 16, (i, j) => (i >= 5 && i < 11 && j >= 5 && j < 11 ? 100 : 1))),
-    deck('survey net 12 × 12', surveyNetSecD(rng, 12)),
+    deck('survey net 12 × 12', net = surveyNetSecD(rng, 12)),
+    deck('survey net, evens first', permute(net, evensFirst(144)), {}, makeRngSecD('partial evens first')),
     deck('long strip 8 × 40', plate(8, 40, () => 1)),
     deck('layers 20 × 20', plate(20, 20, (i) => (i % 4 < 2 ? 1 : 30))),
   ];
@@ -2457,6 +2470,10 @@ incomplete factor with no fill, IC(0).</p>`,
         html: `In <em>three in a ring</em> every unknown is tied to both others, so rows 1 and 2 of L
 both have an entry in column 0: (L&middot;L<sup>T</sup>)[2, 1] = L[2, 0]&middot;L[1, 0] +
 L[2, 1]&middot;L[1, 1].` },
+      { id: 'evens-first', on: 'checked', accepted: false, failedDeck: 'survey net, evens first',
+        html: `<em>survey net, evens first</em> is <em>survey net 12 × 12</em> with its stations numbered
+again, the even-numbered ones first. Two rows of L can now share columns that are not next to each other
+in either row.` },
       { id: 'negative-root', on: 'fault', kind: 'sqrt-negative',
         html: `For every A in this job, A[i, i] minus the sum of the squares of the other entries of row i
 of L comes out positive when those entries are right. A negative number under the root means that this
@@ -2481,7 +2498,7 @@ number, or an entry of row i to its left, was worked out wrongly.` },
         return { cells: M, log: true, caption: `largest on the pattern ${fmtMeasure(on)}; off it ${fmtMeasure(off)}` };
       } },
   ],
-  par: { cycles: 23018, size: 20, error: 0.0991 },
+  par: { cycles: 26964, size: 20, error: 0.0991 },
   reference: {
     partial: `# Bureau standard routine: multiplies across row i's whole span left of column j, zeros included
 for i in range(n):
@@ -2515,6 +2532,7 @@ for i in range(n):
     naive: { sources: { partial: SCALED_LOWER_SECD }, expect: 'fail', failsOn: 'three by three plate' },
     'products on the diagonal only': { sources: { partial: DIAGONAL_ONLY_SECD }, expect: 'fail', failsOn: 'three in a ring' },
     'one common column only': { sources: { partial: FIRST_MATCH_SECD }, expect: 'fail', failsOn: 'four, all tied' },
+    'common columns side by side only': { sources: { partial: MATCHED_RUN_SECD }, expect: 'fail', failsOn: 'survey net, evens first' },
   },
 };
 
@@ -2732,9 +2750,10 @@ zero, so the pattern has no L[2, 1], but the full factor of A has one: L[2, 1] =
 L[2, 0]&middot;L[1, 0]) / L[1, 1] = &minus;0.748. Dropping it changes what is subtracted from the later
 pivots, and the full factor's last pivot, 0.760, becomes &minus;0.168. So no real L on this pattern
 has L&middot;L<sup>T</sup> = A there, although A is positive definite. Making each A[i, i] heavier
-before the factor helps: the heavier the diagonal, the smaller what is subtracted from each pivot is
-next to that pivot's own A[i, i], so a large enough addition always lets the factor finish. On
-<em>check case 1</em>, 0.4 % more on each A[i, i] still leaves the last pivot negative (&minus;0.067),
+before the factor helps once the addition is large enough. With each A[i, i] taken as (1 + c)&middot;A[i, i]
+and c large, each entry of L off the diagonal is divided by a large L[j, j], so what is subtracted
+from each pivot is a small part of its (1 + c)&middot;A[i, i], and the factor finishes. A small addition
+need not raise every pivot. On <em>check case 1</em>, 0.4 % more on each A[i, i] still leaves the last pivot negative (&minus;0.067),
 and 0.8 % more makes it 0.030. The L is then the factor of a slightly different matrix, but HELPER's loop
 still solves A&middot;x = b with <code>listmul</code>: the helper only has to be close.</p>`,
     `<p>Factor A + c&middot;D, where D holds A's diagonal: compute as <code>partial</code> does, but with
@@ -2761,7 +2780,8 @@ entry of A if yours is as fast as LISTS's par (the Bureau's costs 3), and one <c
   routines: [{ name: 'trusssolve', params: [...LIST_PARAMS(), ...L_PATTERN_SECD(), vector('b', 'in'), vector('x', 'out'), vector('lval', 'scratch', ['nl']),
     vector('r', 'scratch'), vector('p', 'scratch'), vector('w', 'scratch'), vector('z', 'scratch')], starter: '' }],
   natives: { helper: makeHelperNative() },
-  limits: { cyclesStated: true },
+  // room for the factor's dot products done column by column, `for k in range(j)` over both rows (7.2 M steps on truss 5)
+  limits: { cyclesStated: true, stepsPerTest: 2e7 },
   tests: breakdownDecks,
   check: breakdownCheck,
   par: { cycles: 1703162, size: 52, error: 0.0878 },
