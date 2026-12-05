@@ -1,4 +1,4 @@
-// Track 9 · Patterns (Mark III, 6 digits, vector unit). Matrices arrive as lists of their nonzero
+// Track 9 · Patterns (Mark III, 6 digits, vector unit). Most matrices arrive as lists of their nonzero
 // entries. Design: docs/expansion/track-09.md; departures from it are listed in the chapter's report
 // and in the comments at each job.
 import { ref } from '../engine/index.js';
@@ -10,10 +10,11 @@ const n0 = (x) => x.toLocaleString('en-US');
 
 export const chapter = {
   id: 'ch9', number: 9, title: 'Patterns', machine: 'Mark III', precision: P, track: 'patterns', after: [2],
-  intro: `<p>Every matrix in this track arrives as lists of its nonzero entries. For each row the
+  intro: `<p>Most matrices in this track arrive as lists of their nonzero entries. For each row the
 lists give the column and the number of every entry that is not zero; the zeros are not sent at all.
-A matrix with 400 rows and 5 nonzero entries in a row is sent as about 2,000 numbers, where the whole
-matrix would be 160,000.</p>
+A matrix with 400 rows and 5 nonzero entries in a row is sent as 2,000 numbers, their 2,000 columns
+and 401 row starts: 4,401 numbers in all, where the whole matrix would be 160,000. A job whose matrix
+comes another way says so on its card.</p>
 <p>Work on the integer lists (indices, counts, comparisons of whole numbers) costs no cycles. Only
 arithmetic on real numbers does. Some jobs limit what is free in other ways: steps, or the room you
 are given to store results.</p>
@@ -353,8 +354,9 @@ export const otherWay = {
 y[j] = A[0, j]x[0] + &hellip; + A[n&minus;1, j]x[n&minus;1] for every j, where A is given as lists of
 its nonzero entries row by row.`,
     budget: `At most ${STEPS_PER}&middot;(n + nz) steps per deck (1,900 on <em>random, n = 20</em>, which
-lists 75 entries). A step is one statement carried out or one loop test (a loop that runs k times
-makes k + 1 tests). A slice assignment takes one more step for each entry it stores, and
+lists 75 entries). A step is one statement carried out or one loop test. A loop tests once before
+each pass, and once more if it ends by its test rather than by <code>break</code>: a loop that runs
+k times to its end makes k + 1 tests. A slice assignment takes one more step for each entry it stores, and
 <code>dot</code> one more for each entry it uses. The machine's call of your routine takes one.`,
     given: `${LISTS_GIVEN} The entries of a row may be listed in any column order, and a row or a
 column may have no entries. A need not be symmetric: A[i, j] may be listed where A[j, i] is zero, and
@@ -422,13 +424,16 @@ Here y[j] needs column j of A, which is spread over many rows.` },
       { y: [7, 7, 7, 7, 7] });
     // row 5 and column 7 hold 20 entries each, the card's largest count
     const crowded = deck('twenty in a row', crowdedLists(rng, 40, 5, 7));
-    decks.splice(2, 0, emptyColumn);
+    // Round 5, drawn last: x[1] = 0 while row 3, whose x[3] is not 0, has an entry in column 1. A
+    // routine that skips an entry when x[col[k]] is 0 (the x of the wrong side) loses y[1] here.
+    const zeroInX = deck('a zero in x', [[2, 0, 1, 0], [0, 3, 0, 0], [1, 0, 0, 4], [0, 5, 0, 1]], { x: [1.5, 0, -2, 2.5] });
+    decks.splice(2, 0, emptyColumn, zeroInX);
     decks.splice(decks.findIndex((d) => d.name === 'random, n = 60') + 1, 0, crowded);
     return decks;
   },
   check: productCheck(true),
   views: [spyOfA()],
-  par: { cycles: 7828, size: 4, error: 0.00742 },
+  par: { cycles: 7842, size: 4, error: 0.00742 },
   reference: {
     othermul: `# Bureau standard routine: tests each entry for zero before multiplying
 y[:] = 0
@@ -457,6 +462,14 @@ for i in range(n):
     'first eight entries of a row': {
       sources: { othermul: `y[:] = 0\nfor i in range(n):\n    for k in range(rowstart[i], min(rowstart[i + 1], rowstart[i] + 8)):\n        y[col[k]] += val[k] * x[i]\n` },
       expect: 'fail', failsOn: 'twenty in a row',
+    },
+    'skips an entry when x[col[k]] is 0': {
+      sources: { othermul: `y[:] = 0\nfor i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        if x[col[k]] != 0:\n            y[col[k]] += val[k] * x[i]\n` },
+      expect: 'fail', failsOn: 'a zero in x',
+    },
+    'skips row i when x[i] is 0': {
+      sources: { othermul: `y[:] = 0\nfor i in range(n):\n    if x[i] != 0:\n        for k in range(rowstart[i], rowstart[i + 1]):\n            y[col[k]] += val[k] * x[i]\n` },
+      expect: 'pass',
     },
   },
 };
@@ -670,21 +683,22 @@ in row i). Every nonzero number is between 10<sup>&minus;3</sup> and 10<sup>3</s
 The layout of L in <code>w</code>: <code>iw[i]</code> is the first column of row i that you store and
 <code>jw[i]</code> is where it starts in w, so row i occupies w[jw[i]] to w[jw[i] + i &minus; iw[i]]:
 L[i, iw[i]] first, L[i, i] last. Entries of row i left of column iw[i] count as zero.
-<code>w</code> has ns places, at most 20,000, and at least the sum over the rows i of
+<code>w</code> has ns places, at most 20,000 and at least the sum over the rows i of
 (i &minus; f<sub>i</sub> + 1), where f<sub>i</sub> is the first column of row i holding a nonzero
-entry. On the decks with n &le; 10, ns = n(n + 1)/2, room for the whole lower triangle; on the larger
-decks ns is smaller than that (${n0(1547)} on <em>plate 10 × 12</em>, where the triangle has
-${n0(7260)}).
+entry. Your routines must work with no more room than that sum: on <em>no room to spare</em> ns is
+exactly the sum, and a later job that calls them may give no more. On the other decks with
+n &le; 10, ns = n(n + 1)/2, room for the whole lower triangle; on the larger decks ns is smaller than
+that (${n0(1547)} on <em>plate 10 × 12</em>, where the triangle has ${n0(7260)}).
 <code>w</code>, <code>iw</code> and <code>jw</code> start at zero. <code>envsolve</code> may read
 <code>w</code>, <code>iw</code>, <code>jw</code> and <code>b</code> but change none of them; it is
-called three times after one <code>envfactor</code>, with three different b, and x may hold the
-previous answer when it starts.`,
+called three times after one <code>envfactor</code>, with three different b (b may hold zeros), and
+x may hold the previous answer when it starts.`,
     accept: `max |(L&middot;L<sup>T</sup> &minus; A)[i, j]| / &radic;(A[i, i]&middot;A[j, j]) &le; 10<sup>&minus;2</sup>
 over the stored rows and A's entries, with L read from w as laid out above; and for each of the
 three solves |b &minus; A&middot;x|<sub>max</sub> / (|A|<sub>&infin;</sub>&middot;|x|<sub>max</sub> + |b|<sub>max</sub>) &le; 10<sup>&minus;2</sup>`,
     acceptPlain: `w must hold L, with a positive diagonal and L&middot;L<sup>T</sup> equal to A to
-within 1 % of the diagonal. In each solve, the largest entry of b &minus; A&middot;x must be within
-1 % of (the largest row sum of |A| times the largest |x|, plus the largest |b|).`,
+within 1 % of the diagonal. In each solve, every entry of b &minus; A&middot;x must be, in size,
+within 1 % of (the largest row sum of |A| times the largest |x|, plus the largest |b|).`,
     note: `Once accepted, these routines are filed in the library as
 <code>envfactor(rowstart, col, val, w, iw, jw)</code> and <code>envsolve(w, iw, jw, b, x)</code>.`,
     from: 'Gas Board, heated floor slabs',
@@ -718,7 +732,8 @@ x[i]&middot;L[i, k] from the right-hand side of each earlier unknown k in row i'
   notes: {
     tips: [
       { id: 'w-range', on: 'fault', kind: 'index',
-        html: `w is shorter than the whole lower triangle on the larger decks. The length of w is
+        html: `w is shorter than the whole lower triangle on the larger decks, and on <em>no room to
+spare</em> it has exactly the room the card promises, not one place more. The length of w is
 <code>ns</code> in the line above the program.` },
       { id: 'negative-root', on: 'fault', kind: 'sqrt-negative',
         html: `Every A in this job is positive definite, so each L[i, i]<sup>2</sup> comes out
@@ -764,6 +779,15 @@ positive when the products are summed over the right range of k.` },
     // the packed triangle still fails first on the plate, as memo 1 says): row 29 reaches back to
     // column 0, so a factor that drops entries far below the diagonal fails here.
     decks.splice(5, 0, deck('a ring, n = 30', ringSPD(rng, 30), { cap: ENV_RING_CAP }));
+    // Round 5, drawn last. "no room to spare": w has exactly the envelope's places, so a routine that
+    // stores the whole triangle when n is small, or pads its rows, runs out of w (shown after the plate,
+    // where memo 1's packed triangle still fails first). "a zero in b": the third loading has a 0 in a
+    // row that reaches back, so a solve that sets x[i] = 0 where b[i] = 0 fails.
+    const tight = raggedSPD(rng, 10, 5);
+    const zeroB = deck('a zero in b', [[5, 1, 0, 2], [1, 4, 1, 0], [0, 1, 3, 1], [2, 0, 1, 6]], { ns: packed(4) });
+    zeroB.B[2][3] = 0;
+    decks.splice(3, 0, zeroB);
+    decks.splice(decks.findIndex((d) => d.name === 'plate 10 × 12') + 1, 0, deck('no room to spare', tight, { ns: profile(tight) }));
     return decks;
   },
   check: envCheck,
@@ -779,7 +803,7 @@ positive when the products are summed over the right range of k.` },
         return { cells, base: A.map((r, i) => r.map((v, j) => j <= i && v !== 0)), caption: `w has ${n0(mem.w.length)} places` };
       } },
   ],
-  par: { cycles: 118936, size: 36, error: 0.000267 },
+  par: { cycles: 119958, size: 36, error: 0.000267 },
   reference: {
     envfactor: `# Bureau standard routine: tests each product for zero before subtracting it
 pos = 0
@@ -828,6 +852,20 @@ for i in range(n - 1, -1, -1):
     'copy A, sweep in the solve': { sources: { envfactor: COPY_ONLY, envsolve: GS_SOLVE('0.03') }, expect: 'fail', failsOn: 'three by three' },
     'solve with Lt as a search': { sources: { envfactor: ENVFACTOR, envsolve: ENVSOLVE_GATHER }, expect: 'pass' },
     'drops entries far below the diagonal': { sources: { envfactor: ENVFACTOR_NEAR25, envsolve: ENVSOLVE }, expect: 'fail', failsOn: 'a ring, n = 30' },
+    'whole triangle when n ≤ 10': { sources: { envfactor: 'if n <= 10:\n' + PACKFACTOR.replace(/^/gm, '    ').trimEnd() + '\n    return\n' + ENVFACTOR, envsolve: ENVSOLVE }, expect: 'fail', failsOn: 'no room to spare' },
+    'rows started at even places': { sources: { envfactor: ENVFACTOR.replace('    jw[i] = pos\n', '    pos += pos % 2\n    jw[i] = pos\n'), envsolve: ENVSOLVE }, expect: 'fail', failsOn: 'no room to spare' },
+    'x[i] = 0 where b[i] is 0': { sources: { envfactor: ENVFACTOR, envsolve: ENVSOLVE.replace(`    s = b[i]
+    if fi < i:
+        s -= dot(w[jw[i]:jw[i] + i - fi], x[fi:i])
+    x[i] = s / w[jw[i] + i - fi]
+for i in range(n - 1`, `    if b[i] == 0:
+        x[i] = 0
+        continue
+    s = b[i]
+    if fi < i:
+        s -= dot(w[jw[i]:jw[i] + i - fi], x[fi:i])
+    x[i] = s / w[jw[i] + i - fi]
+for i in range(n - 1`) }, expect: 'fail', failsOn: 'a zero in b' },
     'negative diagonal': { sources: { envfactor: ENVFACTOR.replace('w[jw[i] + i - fi] = sqrt(s)', 'w[jw[i] + i - fi] = -sqrt(s)'), envsolve: ENVSOLVE }, expect: 'fail', failsOn: 'three by three' },
   },
 };
@@ -1042,6 +1080,11 @@ const netIdentity = (n) => Array.from({ length: n }, (_, i) => i);
 //   unstated 20,000,000); a local search that recomputes the whole envelope per swap (64 M) is over it,
 //   one that recomputes only the rows a swap touches (2.8 M) fits; p arrives holding 9s, so a
 //   routine must write every entry; the card promises some numbering fits in ns / 1.7.
+// - Round 5 (second review): a seventh deck, survey net n = 36 (drawn last, shown third), has about a
+//   quarter of its links positive, so copying each link as −|A[i, j]| fails (ERROR 27.9; intended 3,466
+//   / 11,550 cycles, composed with the Bureau 4,303). Memo 3 says the numbering is shown to fit these
+//   decks only: on a 127-unknown binary tree in heap order it needs 1,239 places, a depth-first
+//   postorder 511 (with ns = 869 the intended faults in envfactor; notes-b/r5/rn_tree.mjs).
 
 const RN_TOL = 1e-2;
 const RN_PER_PLACE = 30;      // the cycle limit: 30 cycles per place of w
@@ -1194,9 +1237,9 @@ each).`,
     accept: `p lists each of the numbers 0 to n &minus; 1 once; the envelope of A renumbered by p is at
 most ns; and |b &minus; A&middot;x|<sub>max</sub> / (|A|<sub>&infin;</sub>&middot;|x|<sub>max</sub> +
 |b|<sub>max</sub>) &le; 10<sup>&minus;2</sup>`,
-    acceptPlain: `p must be a numbering whose envelope fits in w. The largest entry of
-b &minus; A&middot;x must be within 1 % of (the largest row sum of |A| times the largest |x|, plus the
-largest |b|).`,
+    acceptPlain: `p must be a numbering whose envelope fits in w. Every entry of b &minus; A&middot;x
+must be, in size, within 1 % of (the largest row sum of |A| times the largest |x|, plus the largest
+|b|).`,
     note: `You may call <code>envfactor(rowstart, col, val, w, iw, jw)</code> and
 <code>envsolve(w, iw, jw, b, x)</code> from ENVELOPE: envfactor stores in w, iw and jw the factor of
 the matrix whose lists it is given, and envsolve then solves that matrix's system for one b.`,
@@ -1230,7 +1273,9 @@ repeat while the greatest distance keeps growing. From that start list the unkno
 once more, and number them in reverse: the last listed gets 0, the start gets n &minus; 1, so p[r] =
 ka[n &minus; 1 &minus; r]. Build the renumbered lists in ia, ja and va (row r is old row p[r], with
 column j written as its new number) and u[r] = b[p[r]]; call envfactor and envsolve on them, then set
-x[p[r]] = v[r].</p>`,
+x[p[r]] = v[r]. On this job's decks that numbering uses under 60 % of w. It is not the smallest on
+every network: on a tree of 127 unknowns, each joined to two below it, it needs ${n0(1239)} places,
+and numbering every unknown after all those below it needs 511.</p>`,
   ],
   notes: {
     tips: [
@@ -1265,7 +1310,7 @@ numbering you gave them. The picture "Your numbering" shows that envelope's size
     };
     const fe = netFeeders(rng, 4, 3, 3), leaf = netGrid(18);
     leaf.push([9 * 18 + 9, 324]);
-    return [
+    const decks = [
       deck('a chain', netMatrix(12, netChain(12), rng)),
       // the exchange (unknown 0 before the scramble) lands in the first half, so A as given does not fit
       deck('the exchange again', netMatrix(40, netStar(40), rng), (q) => q.indexOf(0) < 20),
@@ -1276,6 +1321,10 @@ numbering you gave them. The picture "Your numbering" shows that envelope's size
       // starts from unknown 0 fails here as v1 does, by 7 % (the far start passes from any start)
       deck('the centre leaf, n = 325', netMatrix(325, leaf, null), (q) => q[0] === 8 * 18 + 8),
     ];
+    // Round 5, drawn last and shown third: about a quarter of the links are positive (FEWEST's fixed
+    // hash), so a routine that copies each link as −|A[i, j]| solves the wrong system here.
+    decks.splice(2, 0, deck('survey net, n = 36', fwSomePositive(netMatrix(36, netTriangles(rng, 6), rng))));
+    return decks;
   },
   check: rnCheck,
   views: [
@@ -1291,7 +1340,7 @@ numbering you gave them. The picture "Your numbering" shows that envelope's size
         return { cells: s.cells, base: s.base, caption: `envelope ${n0(s.envelope)} places; w has ${n0(test.dims.ns)}` };
       } },
   ],
-  par: { cycles: 297824, size: 58, error: 0.000378 },
+  par: { cycles: 301290, size: 58, error: 0.000378 },
   solutions: {
     intended: { sources: { rsolve: RSOLVE }, expect: 'pass' },
     naive: { sources: { rsolve: RSOLVE_AS_GIVEN }, expect: 'fail', failsOn: 'a chain' },
@@ -1300,6 +1349,7 @@ numbering you gave them. The picture "Your numbering" shows that envelope's size
     'reversed, from unknown 0': { sources: { rsolve: 's0 = 0\n' + RN_BREADTH + RN_SOLVE() }, expect: 'fail', failsOn: 'the centre leaf, n = 325' },
     'hides its numbering': { sources: { rsolve: RN_FEWESTSTART + RN_BREADTH + RN_SOLVE({ hide: true }) }, expect: 'fail', failsOn: 'a chain' },
     'links taken fewest first': { sources: { rsolve: RN_FARSTART + RN_BREADTH_FEWEST + RN_SOLVE() }, expect: 'pass' },
+    'copies each link as minus its size': { sources: { rsolve: RSOLVE.replace('        va[pos] = val[k]\n', '        if col[k] == i:\n            va[pos] = val[k]\n        else:\n            va[pos] = -abs(val[k])\n') }, expect: 'fail', failsOn: 'survey net, n = 36' },
     'leaves p alone where the old number is 0': { sources: { rsolve: RSOLVE.replace('    p[r] = i\n', '    if i != 0:\n        p[r] = i\n') }, expect: 'fail', failsOn: 'a chain' },
   },
 };
@@ -1514,8 +1564,10 @@ subtract 1 from the deg of each of its remaining neighbours.</p>`,
   notes: {
     tips: [
       { id: 'charge', on: 'fault', kind: 'cycle-cap',
-        html: `The cycles are the Bureau's charge for your order, and the picture "Your factor" shows
-the entries it charges for. The caption under it gives the charge and this deck's limit.` },
+        html: `The cycles are the Bureau's charge for your order plus any arithmetic on real numbers
+that <code>order</code> itself does. The caption under the picture "Your factor" gives the Bureau's
+charge and this deck's limit. If that charge is within the limit, or the run stopped inside
+<code>order</code>, the cycles over the limit are your routine's own.` },
       { id: 'steps', on: 'fault', kind: 'step-cap',
         html: `Counting every unknown's remaining neighbours afresh at each step of the order takes
 about n<sup>3</sup> steps: 35 million on <em>survey net 18 × 18</em> (n = 324), which fits. A program

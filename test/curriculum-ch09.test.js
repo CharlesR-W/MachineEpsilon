@@ -123,6 +123,9 @@ test('LISTS, OTHER WAY: the hand decks catch the shortcuts (zeros and a tiny ent
   const e = decksOf(byId['other-way']).find((d) => d.name === 'an empty column'), B = listDeck(e);
   assert.ok(B.every((r) => r[3] === 0), 'column 3 has no entries');
   assert.ok(e.inputs.y.every((v) => v === 7));
+  // a zero in x[j] while another row, whose x is not 0, has an entry in column j
+  const zx = decksOf(byId['other-way']).find((d) => d.name === 'a zero in x'), C = listDeck(zx), x2 = zx.inputs.x;
+  assert.ok(x2.some((v, j) => v === 0 && C.some((r, i) => r[j] !== 0 && x2[i] !== 0)));
 });
 
 test('OTHER WAY: the larger decks are far from symmetric, so the product with A cannot pass', () => {
@@ -157,7 +160,9 @@ test('OTHER WAY: steps count as the card says (a statement, a loop test, an entr
   assert.equal(steps('y[:] = 0\nfor t in range(3):\n    q = t\n') - base, 4 + 3, 'a loop of 3 makes 4 tests');
   assert.equal(steps('y[:] = 0\nq = dot(x, x)\n') - base, 1 + 3);
   assert.equal(steps('y[:] = 0\nq = len(x[:])\n') - base, 1, 'reading a slice adds nothing');
-  assert.match(cardText(job.brief), /loop that runs k times\s+makes k \+ 1 tests/);
+  assert.equal(steps('y[:] = 0\nfor t in range(3):\n    break\n') - base, 1 + 1, 'a break: one test and the break, no final test');
+  assert.equal(steps('y[:] = 0\nfor t in range(3):\n    q = t\n    if t == 1:\n        break\n') - base, 2 + 2 * 2 + 1, 'two tests, two passes of two statements, the break');
+  assert.match(cardText(job.brief).replace(/\s+/g, ' '), /A loop tests once before each pass, and once more if it ends by its test rather than by <code>break<\/code>: a loop that runs k times to its end makes k \+ 1 tests/);
   assert.match(cardText(job.brief), /The machine's call of your routine takes one/);
 });
 
@@ -166,6 +171,15 @@ test('LISTS: the empty row and old numbers in y catch both half-repairs', () => 
   const d = decksOf(job).find((x) => x.name === 'old numbers in y');
   assert.deepEqual(d.inputs.y, [7, 7, 7, 7]);
   assert.equal(d.inputs.rowstart[2], d.inputs.rowstart[3], 'row 2 has no entries');
+});
+
+test('chapter note: 400 rows of 5 entries are 4,401 numbers as lists, and not every matrix comes as lists', () => {
+  const A = ch9.zeros(400).map((r, i) => { for (let t = 0; t < 5; t++) r[(i + 37 * t) % 400] = 1 + t; return r; });
+  const c = ch9.toCSR(A), count = c.rowstart.length + c.col.length + c.val.length;
+  assert.equal(count, 4401);
+  assert.match(ch9.chapter.intro, /4,401 numbers in all/); assert.match(ch9.chapter.intro, /160,000/);
+  assert.match(ch9.chapter.intro, /^<p>Most matrices/);
+  if (byId['three-probes']) assert.ok(!('rowstart' in decksOf(byId['three-probes'])[0].inputs), 'THREE PROBES sends no lists');
 });
 
 // ----------------------------------------------------------------------------- 9.3 ENVELOPE
@@ -178,7 +192,8 @@ test('ENVELOPE: every deck is symmetric, 1 % dominant, inside the stated sizes, 
     assert.ok(ch9.dominance(A) >= 1.01, `'${d.name}': dominance ${ch9.dominance(A)}`);
     for (const v of d.inputs.val) assert.ok(Math.abs(v) >= 1e-3 && Math.abs(v) <= 1e3, `'${d.name}': ${v}`);
     assert.ok(d.dims.ns <= 20000 && d.dims.ns >= ch9.profile(A), `'${d.name}': ns ${d.dims.ns}`);
-    if (n <= 10) assert.equal(d.dims.ns, (n * (n + 1)) / 2, `'${d.name}'`);
+    if (d.name === 'no room to spare') assert.ok(d.dims.ns === ch9.profile(A) && d.dims.ns < (n * (n + 1)) / 2 && n <= 10);
+    else if (n <= 10) assert.equal(d.dims.ns, (n * (n + 1)) / 2, `'${d.name}'`);
     else assert.ok(d.dims.ns < (n * (n + 1)) / 2, `'${d.name}'`);
   }
   const plate = decksOf(job).find((d) => d.name === 'plate 10 × 12');
@@ -191,7 +206,8 @@ test('ENVELOPE: the packed triangle runs out of w on the plate, and a factor-fre
   const packed = runJob(job, job.solutions.naive.sources, { library: referenceLibrary });
   const f = packed.decks.find((d) => d.name === 'plate 10 × 12').fault;
   assert.equal(f?.kind, 'index'); assert.match(f.message, /w has 1547 entries/);
-  assert.ok(packed.decks.slice(0, 4).every((d) => d.ok), 'the packed triangle passes the decks with n ≤ 10');
+  assert.ok(packed.decks.filter((d, k) => decksOf(job)[k].dims.n <= 10 && d.name !== 'no room to spare').every((d) => d.ok), 'the packed triangle passes the other decks with n ≤ 10');
+  assert.equal(packed.decks.findIndex((d) => !d.ok), packed.decks.findIndex((d) => d.name === 'plate 10 × 12'), 'the plate is the first deck it fails');
   const sweep = runJob(job, job.solutions['copy A, sweep in the solve'].sources, { library: referenceLibrary });
   assert.match(sweep.decks[0].message, /w does not hold the factor/);
 });
@@ -203,6 +219,21 @@ test('ENVELOPE: the card promises a positive diagonal and room for the envelope;
   const ring = decksOf(job).find((d) => d.name === 'a ring, n = 30'), A = listDeck(ring);
   assert.ok(A[29][0] !== 0 && A[0][29] !== 0, 'row 29 reaches back to column 0');
   assert.ok(ch9.firstCols(A).some((f, i) => i - f > 25));
+});
+
+test('ENVELOPE: no room to spare gives w exactly the envelope (the triangle when small, or padded rows, run out); a zero in b reaches back', () => {
+  const job = byId.envelope, text = cardText(job.brief).replace(/\s+/g, ' ');
+  assert.match(text, /Your routines must work with no more room than that sum: on <em>no room to spare<\/em> ns is exactly the sum/);
+  for (const label of ['whole triangle when n ≤ 10', 'rows started at even places']) {
+    const r = runJob(job, job.solutions[label].sources, { library: referenceLibrary });
+    const bad = r.decks.filter((d) => !d.ok);
+    assert.deepEqual(bad.map((d) => d.name), ['no room to spare'], label);
+    assert.equal(bad[0].fault?.kind, 'index', label);
+  }
+  const z = decksOf(job).find((d) => d.name === 'a zero in b'), A = listDeck(z), firsts = ch9.firstCols(A);
+  assert.ok(z.B.some((b) => b.some((v, i) => v === 0 && firsts[i] < i)), 'a b with a 0 in a row that reaches back');
+  assert.match(text, /b may hold zeros/);
+  assert.match(text, /every entry of b &minus; A&middot;x must be, in size, within 1 %/);
 });
 
 test('ENVELOPE: the Bureau stand-ins fit every deck\'s cycle limit', () => {
@@ -235,6 +266,7 @@ function secBNetDeck(d, nMax) {
   return A;
 }
 const secBIdentity = (n) => Array.from({ length: n }, (_, i) => i);
+const secBRowOf = (L, k) => { let i = 0; while (L.rowstart[i + 1] <= k) i++; return i; };
 
 test('RENUMBER: every deck is inside the card, and ns follows the 1.7 × rule and stays within 20,000', () => {
   for (const d of decksOf(byId.renumber)) {
@@ -288,7 +320,7 @@ test('RENUMBER: the card, memos and tips give the decks\' figures', () => {
 });
 
 test('RENUMBER: the numberings the design names fit w where it says and fail where it says', () => {
-  const fits = { far: [1, 1, 1, 1, 1, 1], farFewest: [1, 1, 1, 1, 1, 1], fewestStart: [1, 1, 1, 1, 1, 0], forward: [1, 0, 1, 1, 0, 0] };
+  const fits = { far: [1, 1, 1, 1, 1, 1, 1], farFewest: [1, 1, 1, 1, 1, 1, 1], fewestStart: [1, 1, 1, 1, 1, 1, 0], forward: [1, 0, 1, 1, 1, 0, 0] };
   decksOf(byId.renumber).forEach((d, k) => {
     const L = d.inputs, ns = d.dims.ns;
     assert.ok(ch9.envelopeOf(L, secBIdentity(d.dims.n)) > ns, `'${d.name}': A as given fits`);
@@ -298,6 +330,27 @@ test('RENUMBER: the numberings the design names fit w where it says and fail whe
       if (kind === 'far' || kind === 'farFewest') assert.ok(e <= 0.6 * ns, `'${d.name}': ${kind} uses ${e} of ${ns}`);
     }
   });
+});
+
+test('RENUMBER: memo 3 promises only what is true (under 60 % of w here; a tree where it is not the smallest)', () => {
+  for (const d of decksOf(byId.renumber)) assert.ok(ch9.envelopeOf(d.inputs, ch9.netNumbering(d.inputs, 'far')) < 0.6 * d.dims.ns, `'${d.name}'`);
+  const n = 127, edges = Array.from({ length: n - 1 }, (_, k) => [k >> 1, k + 1]);
+  const L = ch9.toCSR(ch9.netMatrix(n, edges, null)), post = [];
+  const walk = (i) => { for (const c of [2 * i + 1, 2 * i + 2]) if (c < n) walk(c); post.push(i); };
+  walk(0);
+  assert.equal(ch9.envelopeOf(L, ch9.netNumbering(L, 'far')), 1239); assert.equal(ch9.envelopeOf(L, post), 511);
+  const memo = byId.renumber.hints[2].replace(/\s+/g, ' ');
+  assert.match(memo, /uses under 60 % of w/); assert.match(memo, /it needs 1,239 places, and numbering every unknown after all those below it needs 511/);
+});
+
+test('RENUMBER: survey net, n = 36 has positive links, so copying each link as −|A[i, j]| fails; the residual is read in size', () => {
+  const job = byId.renumber, d = decksOf(job).find((x) => x.name === 'survey net, n = 36'), L = d.inputs;
+  const links = L.val.filter((v, k) => L.col[k] !== secBRowOf(L, k)), pos = links.filter((v) => v > 0).length;
+  assert.ok(pos >= 0.2 * links.length && pos <= 0.3 * links.length, `${pos} of ${links.length}`);
+  const r = runJob(job, job.solutions['copies each link as minus its size'].sources, { library: referenceLibrary });
+  assert.deepEqual(r.decks.filter((x) => !x.ok).map((x) => x.name), ['survey net, n = 36']);
+  assert.ok(r.decks.find((x) => x.name === 'survey net, n = 36').error >= 3);
+  assert.match(cardText(job.brief).replace(/\s+/g, ' '), /Every entry of b &minus; A&middot;x must be, in size, within 1 %/);
 });
 
 test('RENUMBER: as given stops in envfactor with w out of range; a hidden numbering fails the check', () => {
@@ -365,6 +418,21 @@ test('FEWEST NEW ENTRIES: the memos\' figures are the engine\'s and the Bureau\'
   assert.equal(nb.slice(1).reduce((s, a) => s + a.filter((j) => j !== 0).length, 0) / 2, 8, '8 of the 28 pairs are joined already');
   assert.match(job.hints[1], /creates 20 new entries \(8&middot;7\/2 = 28 pairs, 8 of them joined\s+already\)/);
   assert.ok(ch9.tariffOf(wheel, secBIdentity(9)) > 588, 'the wheel as given (hub first) is over its limit');
+});
+
+test('FEWEST NEW ENTRIES: the cycle-cap tip counts order\'s own arithmetic (real comparisons: over on net 6 × 6 with a charge of 2,544)', () => {
+  const job = byId.fewest, decks = decksOf(job);
+  const src = { order: job.solutions.intended.sources.order.replace('deg[i] < deg[v]', 'deg[i] * 1.0 < deg[v] * 1.0') };
+  const k = decks.findIndex((d) => d.name === 'net 6 × 6');
+  const run = new JobSession(job, src, { library: referenceLibrary }).startDeck(k, { tracing: false });
+  run.run({});
+  const r = runJob(job, src, { library: referenceLibrary }), d6 = r.decks[k];
+  assert.equal(d6.fault?.kind, 'cycle-cap'); assert.equal(d6.cycles, 4434);
+  assert.match(run.viewData(0).data.caption, /the Bureau charges 2,544 cycles for this order; this deck allows 3,816/);
+  assert.equal(r.decks.find((d) => d.name === 'survey net 14 × 14').fault?.routine, 'order');
+  const tip = job.notes.tips.find((t) => t.id === 'charge').html.replace(/\s+/g, ' ');
+  assert.match(tip, /plus any arithmetic on real numbers that <code>order<\/code> itself does/);
+  assert.match(tip, /the cycles over the limit are your routine's own/);
 });
 
 test('FEWEST NEW ENTRIES: a p that is not a numbering stops bureausolve before any charge', () => {
