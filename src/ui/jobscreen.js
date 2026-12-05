@@ -783,8 +783,12 @@ export class JobScreen {
       if (n > TRACE_EACH_MAX) {
         // untraced bulk, then a short traced burst so the panel still shows activity
         run.setTracing(false);
-        if (this.resumeKey && bps.has(this.resumeKey)) { run.run({ maxSteps: 1 }); this.resumeKey = null; }
-        run.run({ maxSteps: n - 24, ms: FRAME_MS - 2, breakpoints: bps.size ? bps : null });
+        // one engine call: it passes the breakpoint it resumes from and stops at every later one,
+        // including the first line of a later driver call
+        const k0 = run.vm.active ? posKey(run.vm.position()) : null;
+        if (k0 !== null && bps.has(k0) && k0 !== this.resumeKey) hitBp = true;
+        else run.run({ maxSteps: n - 24, ms: FRAME_MS - 2, breakpoints: bps.size ? bps : null });
+        this.resumeKey = null;
         run.setTracing(true);
         if (!run.finished && bps.has(posKey(run.vm.position()))) hitBp = true;
         n = 24;
