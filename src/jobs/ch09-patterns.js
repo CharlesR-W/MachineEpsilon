@@ -1,0 +1,779 @@
+// Track 9 · Patterns (Mark III, 6 digits, vector unit). Matrices arrive as lists of their nonzero
+// entries. Design: docs/expansion/track-09.md; departures from it are listed in the chapter's report
+// and in the comments at each job.
+import { ref } from '../engine/index.js';
+import { card, round, verdict, vector, scalar, matrix, fmtMeasure } from './util.js';
+
+const P = 6;
+export const r6 = (x) => round(x, P);
+const n0 = (x) => x.toLocaleString('en-US');
+
+export const chapter = {
+  id: 'ch9', number: 9, title: 'Patterns', machine: 'Mark III', precision: P, track: 'patterns', after: [2],
+  intro: `<p>Every matrix in this track arrives as lists of its nonzero entries. For each row the
+lists give the column and the number of every entry that is not zero; the zeros are not sent at all.
+A matrix with 400 rows and 5 nonzero entries in a row is sent as about 2,000 numbers, where the whole
+matrix would be 160,000.</p>
+<p>Work on the integer lists (indices, counts, comparisons of whole numbers) costs no cycles. Only
+arithmetic on real numbers does. Some jobs limit what is free in other ways: steps, or the room you
+are given to store results.</p>
+<p>The machine is the Mark III: 6 significant digits and the vector unit.</p>`,
+};
+
+// ============================================================================ shared helpers
+// Exported for the chapter's tests. Dense matrices are number[][] (rows); lists are 0-based.
+
+export const zeros = (n, m = n) => Array.from({ length: n }, () => new Array(m).fill(0));
+
+/** Row lists of a dense matrix: { rowstart, col, val }. `lower`: only j <= i. `rng`: shuffle each row's order. */
+export function toCSR(A, { lower = false, rng = null } = {}) {
+  const rowstart = [0], col = [], val = [];
+  A.forEach((row, i) => {
+    const ks = [];
+    row.forEach((v, j) => { if (v !== 0 && (!lower || j <= i)) ks.push(j); });
+    if (rng) rng.shuffle(ks);
+    for (const j of ks) { col.push(j); val.push(row[j]); }
+    rowstart.push(col.length);
+  });
+  return { rowstart, col, val };
+}
+
+/** Dense n×n matrix from row lists (as loaded: numbers). */
+export function fromCSR(rowstart, col, val, n = rowstart.length - 1) {
+  const A = zeros(n);
+  for (let i = 0; i < n; i++) for (let k = rowstart[i]; k < rowstart[i + 1]; k++) A[i][col[k]] += val[k];
+  return A;
+}
+
+/** The nonzero pattern of a dense matrix as booleans. */
+export const patternOf = (A) => A.map((row) => row.map((v) => v !== 0));
+
+/** First column of each row with a nonzero entry at or left of the diagonal (i if none). */
+export const firstCols = (A) => A.map((row, i) => { for (let j = 0; j < i; j++) if (row[j] !== 0) return j; return i; });
+/** The envelope size: the sum over rows of (i − first column + 1). */
+export const profile = (A) => firstCols(A).reduce((s, f, i) => s + i - f + 1, 0);
+
+/** Neighbour lists of a symmetric pattern (off-diagonal entries). */
+export const adjacency = (A) => A.map((row, i) => row.reduce((s, v, j) => { if (j !== i && v !== 0) s.push(j); return s; }, []));
+
+/**
+ * Symbolic elimination of a symmetric pattern in its own numbering: the pattern of the factor L
+ * (lower, diagonal included) as booleans, and the number of off-diagonal entries per column.
+ */
+export function symbolicFactor(A) {
+  const n = A.length, adj = adjacency(A).map((s) => new Set(s));
+  const L = zeros(n).map((r) => r.map(() => false)), counts = new Array(n).fill(0);
+  for (let k = 0; k < n; k++) {
+    L[k][k] = true;
+    const later = [...adj[k]].filter((j) => j > k);
+    counts[k] = later.length;
+    for (const a of later) L[a][k] = true;
+    for (const a of later) for (const b of later) if (a !== b) adj[a].add(b);
+  }
+  return { L, counts };
+}
+
+/** P·A·Pᵀ for a numbering p (p[r] = old index of the unknown numbered r). */
+export const permute = (A, p) => p.map((oi) => p.map((oj) => A[oi][oj]));
+
+/** A 5-point plate of `rows` × `cols` cells numbered row by row; cond(i, j, a, b) is the conductance between cells (i, j) and (a, b), and (i, j, i, j) to the edge. */
+export function gridLaplacian(rows, cols, cond = () => 1) {
+  const n = rows * cols, A = zeros(n), id = (i, j) => i * cols + j;
+  for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) {
+    const k = id(i, j);
+    for (const [di, dj] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      const a = i + di, b = j + dj, out = a < 0 || b < 0 || a >= rows || b >= cols;
+      const c = out ? cond(i, j, i, j) : cond(i, j, a, b);
+      A[k][k] += c;
+      if (!out) A[k][id(a, b)] = -c;
+    }
+  }
+  return A;
+}
+
+/** Row by row: the largest |A[i, j]| / A[i, i] summed off the diagonal, inverted (≥ 1.01 means 1 % dominant). */
+export function dominance(A) {
+  let worst = Infinity;
+  A.forEach((row, i) => {
+    const off = row.reduce((s, v, j) => (j === i ? s : s + Math.abs(v)), 0);
+    worst = Math.min(worst, off === 0 ? Infinity : row[i] / off);
+  });
+  return worst;
+}
+
+/** Most nonzero entries in any row and in any column. */
+export function degrees(A) {
+  const n = A.length;
+  let row = 0, colMax = 0;
+  for (let i = 0; i < n; i++) row = Math.max(row, A[i].filter((v) => v !== 0).length);
+  for (let j = 0; j < n; j++) { let c = 0; for (let i = 0; i < n; i++) if (A[i][j] !== 0) c++; colMax = Math.max(colMax, c); }
+  return { row, col: colMax };
+}
+
+/** A random vector of 6-digit numbers in [−9, 9], none closer to zero than 0.01. */
+export function rhs(rng, n, lo = -9, hi = 9) {
+  return Array.from({ length: n }, () => { for (;;) { const v = r6(rng.uniform(lo, hi)); if (Math.abs(v) >= 0.01) return v; } });
+}
+
+/** A spy view of the deck's A, read from the loaded lists. */
+const spyOfA = (title = 'Pattern of A', about = 'One dot for each entry of A that is listed.') => ({
+  kind: 'spy', title, about,
+  data(test, mem, info) {
+    const { rowstart, col, val } = info.loaded;
+    return { cells: fromCSR(rowstart, col, val) };
+  },
+});
+
+/** Declarations shared by the list jobs. */
+const LIST_PARAMS = () => [vector('rowstart', 'in', ['n+1'], 'int'), vector('col', 'in', ['nz'], 'int'), vector('val', 'in', ['nz'])];
+
+/** The row lists of A in words, for the cards (no "as in LISTS": every card stands alone). */
+const LISTS_GIVEN = `<code>rowstart</code>, <code>col</code> and <code>val</code> list the nonzero
+entries of an <code>n</code> by <code>n</code> matrix A row by row. Row i's entries are val[k] for k
+from rowstart[i] to rowstart[i + 1] &minus; 1, and val[k] is in column col[k]: A[i, col[k]] = val[k].
+<code>rowstart</code> has n + 1 entries, with rowstart[0] = 0 and rowstart[n] = nz, the number of
+entries listed (the length of <code>col</code> and <code>val</code>). Every other entry of A is
+zero.`;
+
+// ============================================================================ 9.1 LISTS
+
+const LIST_TOL = 1e-3;
+const LIST_LABEL = 'in the worst row, the difference from the exact product, as a fraction of the sum of the sizes of that row\'s products,';
+
+/**
+ * The LISTS / OTHER WAY check: each y[i] against row i of op(A) times x, relative to the sum of the
+ * sizes of that row's products. A row whose products are all zero must give exactly 0.
+ */
+function productCheck(transpose) {
+  return (test, mem, info) => {
+    const { rowstart, col, val, x } = info.loaded, n = x.length;
+    const exact = new Array(n).fill(0), scale = new Array(n).fill(0);
+    for (let i = 0; i < n; i++) for (let k = rowstart[i]; k < rowstart[i + 1]; k++) {
+      const [r, c] = transpose ? [col[k], i] : [i, col[k]];
+      const p = val[k] * x[c];
+      exact[r] += p; scale[r] += Math.abs(p);
+    }
+    let worst = 0;
+    for (let i = 0; i < n; i++) {
+      const y = mem.y[i];
+      if (scale[i] === 0) {
+        if (y !== 0) {
+          const what = transpose ? `column ${i} of A has no entries, or only products that are zero` : `row ${i} of A has no entries, or only products that are zero`;
+          return { ok: false, label: LIST_LABEL, message: `${what}, so y[${i}] must be 0; it holds ${fmtMeasure(y, 6)}` };
+        }
+        continue;
+      }
+      const e = Math.abs(y - exact[i]) / scale[i];
+      if (!(e <= worst)) worst = Number.isFinite(e) ? e : Infinity;
+    }
+    if (!Number.isFinite(worst)) return { ok: false, label: LIST_LABEL, message: 'y holds a number that is not finite' };
+    return verdict(worst, LIST_TOL, LIST_LABEL);
+  };
+}
+
+/** A random unsymmetric pattern: `per` entries a row on average, at most `cap` in any row and column. */
+function randomLists(rng, n, per, { cap = 20, lo = 0.01, hi = 5, wide = false } = {}) {
+  const A = zeros(n), rowCount = new Array(n).fill(0), colCount = new Array(n).fill(0);
+  const value = () => {
+    if (wide) return r6((rng.next() < 0.5 ? -1 : 1) * 10 ** rng.uniform(-6, 6));
+    for (;;) { const v = r6(rng.uniform(-hi, hi)); if (Math.abs(v) >= lo) return v; }
+  };
+  const put = (i, j) => {
+    if (A[i][j] !== 0 || rowCount[i] >= cap || colCount[j] >= cap) return;
+    A[i][j] = value(); rowCount[i]++; colCount[j]++;
+  };
+  for (let i = 0; i < n; i++) {
+    if (rng.next() < 0.8) put(i, i);
+    if (i > 0 && rng.next() < 0.6) put(i, i - 1);          // a one-sided coupling: never mirrored
+    const m = rng.int(Math.max(0, per - 2), per + 1);
+    for (let t = 0; t < m; t++) put(i, rng.int(0, n - 1));
+  }
+  return A;
+}
+
+const LISTMUL = `for i in range(n):
+    s = 0.0
+    for k in range(rowstart[i], rowstart[i + 1]):
+        s += val[k] * x[col[k]]
+    y[i] = s
+`;
+
+export const lists = {
+  id: 'lists', chapter: 9, order: 1, title: 'LISTS',
+  brief: card({
+    ret: `Set <code>y</code> = A&middot;x, where the matrix A is given as lists of its nonzero
+entries.`,
+    given: `${LISTS_GIVEN} The entries of a row may be listed in any column order, a row may have no
+entries at all, and A need not be symmetric. n &le; 400, nz &le; 4,000, and no row and no column of A
+has more than 20 nonzero entries. <code>x</code> has n numbers and is read only. Every nonzero number
+in <code>val</code> and <code>x</code> is between 10<sup>&minus;6</sup> and 10<sup>6</sup> in size.
+<code>y</code> has n entries and may hold old numbers when your routine starts: write every entry.`,
+    accept: `|y[i] &minus; (A[i, 0]x[0] + &hellip; + A[i, n&minus;1]x[n&minus;1])| &le; 10<sup>&minus;3</sup>
+&times; (|A[i, 0]x[0]| + &hellip; + |A[i, n&minus;1]x[n&minus;1]|) for every i; where that sum is 0,
+y[i] must be 0`,
+    acceptPlain: `Each y[i] must agree with row i of A times x to within 0.1 % of the sum of the sizes
+of that row's products, and be exactly 0 for a row with no entries.`,
+    note: `Once accepted, this routine is filed in the library as
+<code>listmul(rowstart, col, val, x, y)</code>.`,
+    from: 'Water Board, distribution mains',
+    body: `<p>The Board's network has up to 400 junctions, and each junction is joined by a main to
+only a few others, so most entries of A are zero. The Board punches one card for each nonzero entry,
+with its row and column. It wants A&middot;x for many different x.</p>`,
+    acceptedNote: `Filed in the library as <code>listmul(rowstart, col, val, x, y)</code>. Lists of
+this kind are still the usual way to store a sparse matrix: compressed sparse rows.`,
+  }),
+  hints: [
+    `<p>Run the deck <em>old numbers in y</em> (a 4 by 4 matrix whose row 2 has no entries, with
+y holding 7 in every entry when your routine starts) and look at y in memory afterwards. Work out
+row i of A times x by hand from the lists and compare it with y[i], row by row.</p>`,
+    `<p>y is not cleared before your routine starts. A row with no entries has
+rowstart[i] = rowstart[i + 1], so a loop over its entries runs zero times, but y[i] must still be set
+(to 0). Adding products into y[i] keeps whatever y[i] held before.</p>`,
+    `<p>For each row i, start a sum at 0, add val[k]&middot;x[col[k]] for k from rowstart[i] to
+rowstart[i + 1] &minus; 1, then store the sum in y[i]. That costs 2 cycles for each listed
+entry.</p>`,
+  ],
+  notes: {
+    tips: [
+      { id: 'old-y', on: 'checked', accepted: false, failedDeck: 'old numbers in y',
+        html: `In <em>old numbers in y</em>, y holds 7 in every entry before your routine runs, and row
+2 of A has no entries.` },
+    ],
+  },
+  precision: P, features: ['vector'], library: [], dims: [],
+  routines: [{ name: 'listmul', params: [...LIST_PARAMS(), vector('x', 'in'), vector('y', 'out')], starter: '' }],
+  tests(rng) {
+    const deck = (name, A, extra = {}) => {
+      const c = toCSR(A, { rng }), n = A.length;
+      return { name, dims: { n, nz: c.col.length }, inputs: { ...c, x: rhs(rng, n), ...extra } };
+    };
+    const decks = [
+      deck('three by three', [[2, 0, 1], [0, 0, 0], [4, 5, 0]]),
+      deck('old numbers in y', [[1.5, 0, -2, 0], [0, 3, 0, 0], [0, 0, 0, 0], [4, 0, 0, 1]], { y: [7, 7, 7, 7] }),
+      deck('one entry', [[2.5]]),
+      deck('random, n = 20', randomLists(rng, 20, 3)),
+      deck('random, n = 60', randomLists(rng, 60, 3)),
+      deck('sizes far apart', randomLists(rng, 30, 4, { wide: true })),
+      deck('random, n = 200', randomLists(rng, 200, 4)),
+      deck('random, n = 400', randomLists(rng, 400, 5)),
+    ];
+    // the widest x the card allows, on the deck whose entries are spread widest
+    const wideDeck = decks.find((d) => d.name === 'sizes far apart');
+    wideDeck.inputs.x = wideDeck.inputs.x.map((v) => r6(Math.sign(v) * 10 ** (Math.abs(v) / 9 * 12 - 6)));
+    return decks;
+  },
+  check: productCheck(false),
+  views: [spyOfA()],
+  par: { cycles: 7592, size: 5, error: 0.00685 },
+  reference: {
+    listmul: `# Bureau standard routine: tests each entry for zero before multiplying
+for i in range(n):
+    s = 0.0
+    for k in range(rowstart[i], rowstart[i + 1]):
+        if val[k] != 0:
+            s += val[k] * x[col[k]]
+    y[i] = s
+`,
+  },
+  solutions: {
+    intended: { sources: { listmul: LISTMUL }, expect: 'pass' },
+    naive: {
+      sources: { listmul: `for i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[i] += val[k] * x[col[k]]\n` },
+      expect: 'fail', failsOn: 'old numbers in y',
+    },
+    'skips empty rows': {
+      sources: { listmul: `for i in range(n):\n    if rowstart[i + 1] > rowstart[i]:\n        s = 0.0\n        for k in range(rowstart[i], rowstart[i + 1]):\n            s += val[k] * x[col[k]]\n        y[i] = s\n` },
+      expect: 'fail', failsOn: 'old numbers in y',
+    },
+    'clears y first': {
+      sources: { listmul: `y[:] = 0\nfor i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[i] += val[k] * x[col[k]]\n` },
+      expect: 'pass',
+    },
+  },
+};
+
+// ============================================================================ 9.2 OTHER WAY
+
+const STEPS_PER = 20;
+const OTHERMUL = `y[:] = 0
+for i in range(n):
+    for k in range(rowstart[i], rowstart[i + 1]):
+        y[col[k]] += val[k] * x[i]
+`;
+const GATHER_SEARCH = `for j in range(n):
+    s = 0.0
+    for i in range(n):
+        for k in range(rowstart[i], rowstart[i + 1]):
+            if col[k] == j:
+                s += val[k] * x[i]
+    y[j] = s
+`;
+
+export const otherWay = {
+  id: 'other-way', chapter: 9, order: 2, title: 'OTHER WAY',
+  brief: card({
+    ret: `Set <code>y</code> = A<sup>T</sup>&middot;x, that is
+y[j] = A[0, j]x[0] + &hellip; + A[n&minus;1, j]x[n&minus;1] for every j, where A is given as lists of
+its nonzero entries row by row.`,
+    budget: `At most ${STEPS_PER}&middot;(n + nz) steps per deck (1,900 on <em>random, n = 20</em>, which
+lists 75 entries). A step
+is one statement executed; each loop test counts as one, and a slice or <code>dot</code> of k entries
+as k more.`,
+    given: `${LISTS_GIVEN} The entries of a row may be listed in any column order, and a row or a
+column may have no entries. A is not symmetric: where A[i, j] is listed, A[j, i] is usually zero.
+n &le; 400, nz &le; 4,000, and no row and no column of A has more than 20 nonzero entries.
+<code>x</code> has n numbers and is read only. Every nonzero number in <code>val</code> and
+<code>x</code> is between 10<sup>&minus;6</sup> and 10<sup>6</sup> in size. <code>y</code> has n
+entries and may hold old numbers when your routine starts: write every entry.`,
+    accept: `|y[j] &minus; (A[0, j]x[0] + &hellip; + A[n&minus;1, j]x[n&minus;1])| &le; 10<sup>&minus;3</sup>
+&times; (|A[0, j]x[0]| + &hellip; + |A[n&minus;1, j]x[n&minus;1]|) for every j; where that sum is 0,
+y[j] must be 0`,
+    acceptPlain: `Each y[j] must agree with column j of A times x to within 0.1 % of the sum of the
+sizes of that column's products, and be exactly 0 for a column with no entries.`,
+    note: `Once accepted, this routine is filed in the library as
+<code>othermul(rowstart, col, val, x, y)</code>.`,
+    from: 'Water Board, distribution mains',
+    body: `<p>The Board also needs the flows the other way round the network, which is the product
+with A turned over (rows read as columns). Its cards are punched row by row and it will not punch a
+second set. The machine is booked by the step for this work.</p>`,
+    acceptedNote: `Filed in the library as <code>othermul(rowstart, col, val, x, y)</code>. Each
+entry is sent to where it belongs (a scatter), so one pass over the lists does it.`,
+  }),
+  hints: [
+    `<p>A routine that searches every list for the entries of column j, once for each j, passes the
+small decks. On <em>random, n = 20</em> (20 rows, 75 entries) it stops at its limit of 1,900 steps.
+Look at y in memory: only the first few entries were reached.</p>`,
+    `<p>The search reads all nz listed entries once for every one of the n columns: n&middot;nz
+reads, each taking two or three steps. That is 1,500 reads on <em>random, n = 20</em> and over
+900,000 on <em>random, n = 400</em>. Yet each listed entry, when you read
+it, already says which y it belongs to: entry k in row i is A[i, col[k]], so its product with x[i] is
+part of y[col[k]].</p>`,
+    `<p>Set every y[j] to 0. Then read the lists once, row by row: for each entry k of row i, add
+val[k]&middot;x[i] into y[col[k]]. Each listed entry is read once, for about 2.5 steps.</p>`,
+  ],
+  notes: {
+    tips: [
+      { id: 'over-steps', on: 'fault', kind: 'step-cap',
+        html: `This job allows ${STEPS_PER} steps for each row and each listed entry of A. A loop
+that runs through all the lists once for every j uses about n&middot;nz.` },
+      { id: 'product-not-turned', on: 'checked', accepted: false, failedDeck: 'three by three',
+        source: 'x\\s*\\[\\s*col', html: `x[col[k]] is the product with A itself: row i of A times x.
+Here y[j] needs column j of A, which is spread over many rows.` },
+    ],
+  },
+  precision: P, features: ['vector'], library: [], dims: [],
+  routines: [{ name: 'othermul', params: [...LIST_PARAMS(), vector('x', 'in'), vector('y', 'out')], starter: '' }],
+  limits: { stepsStated: true },
+  tests(rng) {
+    const deck = (name, A, extra = {}) => {
+      const c = toCSR(A, { rng }), n = A.length;
+      return { name, dims: { n, nz: c.col.length }, inputs: { ...c, x: rhs(rng, n), ...extra }, stepCap: STEPS_PER * (n + c.col.length) };
+    };
+    const decks = [
+      deck('three by three', [[2, 0, 1], [0, 0, 0], [4, 5, 0]]),
+      deck('old numbers in y', [[1.5, 0, -2, 0], [0, 3, 0, 0], [0, 0, 0, 0], [4, 0, 0, 1]], { y: [7, 7, 7, 7] }),
+      deck('random, n = 20', randomLists(rng, 20, 3)),
+      deck('random, n = 60', randomLists(rng, 60, 3)),
+      deck('sizes far apart', randomLists(rng, 30, 4, { wide: true })),
+      deck('random, n = 200', randomLists(rng, 200, 4)),
+      deck('random, n = 400', randomLists(rng, 400, 5)),
+    ];
+    return decks;
+  },
+  check: productCheck(true),
+  views: [spyOfA()],
+  par: { cycles: 7524, size: 4, error: 0.00742 },
+  reference: {
+    othermul: `# Bureau standard routine: tests each entry for zero before multiplying
+y[:] = 0
+for i in range(n):
+    for k in range(rowstart[i], rowstart[i + 1]):
+        if val[k] != 0:
+            y[col[k]] += val[k] * x[i]
+`,
+  },
+  solutions: {
+    intended: { sources: { othermul: OTHERMUL }, expect: 'pass' },
+    naive: { sources: { othermul: GATHER_SEARCH }, expect: 'fail', failsOn: 'random, n = 20' },
+    'the product with A': { sources: { othermul: LISTMUL }, expect: 'fail', failsOn: 'three by three' },
+    'does not clear y': {
+      sources: { othermul: `for i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[col[k]] += val[k] * x[i]\n` },
+      expect: 'fail', failsOn: 'old numbers in y',
+    },
+    'clears y in a loop': {
+      sources: { othermul: `for j in range(n):\n    y[j] = 0\nfor i in range(n):\n    xi = x[i]\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[col[k]] += val[k] * xi\n` },
+      expect: 'pass',
+    },
+  },
+};
+
+// ============================================================================ 9.3 ENVELOPE
+
+const ENV_TOL = 1e-2;
+const ENV_FACTOR_TOL = 1e-2;
+const ENV_LABEL = 'in the worst of the three solves, the residual as a fraction of |A|·|x| + |b|,';
+const SMALL_CAP = 2000;
+
+/**
+ * Read row i of L through the card's layout: L[i, j] for iw[i] ≤ j ≤ i is w[jw[i] + j − iw[i]].
+ * Returns null and a reason when iw, jw do not describe rows inside w.
+ */
+export function readLayout(w, iw, jw, n) {
+  const rows = [];
+  for (let i = 0; i < n; i++) {
+    const f = iw[i], s = jw[i];
+    if (!Number.isInteger(f) || f < 0 || f > i) return { reason: `iw[${i}] is ${f}; it must be a column from 0 to ${i}` };
+    if (!Number.isInteger(s) || s < 0 || s + i - f + 1 > w.length) return { reason: `row ${i} of L would run from w[${s}] to w[${s + i - f}], outside w (w[0] to w[${w.length - 1}])` };
+    rows.push({ f, s });
+  }
+  return { L: (i, j) => (j < rows[i].f || j > i ? 0 : w[rows[i].s + j - rows[i].f]), rows };
+}
+
+/**
+ * The ENVELOPE factor check: max over j ≤ i in row i's stored span or A's pattern of
+ * |(L·Lᵀ − A)[i, j]| / √(A[i, i]·A[j, j]).
+ */
+export function envFactorError(A, w, iw, jw) {
+  const n = A.length, lay = readLayout(w, iw, jw, n);
+  if (!lay.L) return { error: Infinity, reason: lay.reason };
+  const { L, rows } = lay, firsts = firstCols(A);
+  let worst = 0;
+  for (let i = 0; i < n; i++) {
+    for (let j = Math.min(rows[i].f, firsts[i]); j <= i; j++) {
+      let t = 0;
+      for (let k = Math.max(rows[i].f, rows[j].f); k <= j; k++) t += L(i, k) * L(j, k);
+      const e = Math.abs(t - A[i][j]) / Math.sqrt(A[i][i] * A[j][j]);
+      if (!(e <= worst)) worst = Number.isFinite(e) ? e : Infinity;
+    }
+  }
+  return { error: worst };
+}
+
+const ENVFACTOR = `pos = 0
+for i in range(n):
+    f = i
+    for k in range(rowstart[i], rowstart[i + 1]):
+        if col[k] < f:
+            f = col[k]
+    iw[i] = f
+    jw[i] = pos
+    w[pos:pos + i - f + 1] = 0
+    pos = pos + i - f + 1
+    for k in range(rowstart[i], rowstart[i + 1]):
+        if col[k] <= i:
+            w[jw[i] + col[k] - f] = val[k]
+for i in range(n):
+    fi = iw[i]
+    for j in range(fi, i):
+        lo = max(fi, iw[j])
+        s = w[jw[i] + j - fi]
+        if lo < j:
+            s -= dot(w[jw[i] + lo - fi:jw[i] + j - fi], w[jw[j] + lo - iw[j]:jw[j] + j - iw[j]])
+        w[jw[i] + j - fi] = s / w[jw[j] + j - iw[j]]
+    s = w[jw[i] + i - fi]
+    if fi < i:
+        s -= dot(w[jw[i]:jw[i] + i - fi], w[jw[i]:jw[i] + i - fi])
+    w[jw[i] + i - fi] = sqrt(s)
+`;
+const ENVSOLVE = `for i in range(n):
+    fi = iw[i]
+    s = b[i]
+    if fi < i:
+        s -= dot(w[jw[i]:jw[i] + i - fi], x[fi:i])
+    x[i] = s / w[jw[i] + i - fi]
+for i in range(n - 1, -1, -1):
+    fi = iw[i]
+    x[i] = x[i] / w[jw[i] + i - fi]
+    if fi < i:
+        x[fi:i] = x[fi:i] - x[i] * w[jw[i]:jw[i] + i - fi]
+`;
+/** The whole lower triangle, packed row after row: iw[i] = 0. Fits the small decks only. */
+const PACKFACTOR = `for i in range(n):
+    iw[i] = 0
+    jw[i] = i * (i + 1) // 2
+w[0:n * (n + 1) // 2] = 0
+for i in range(n):
+    for k in range(rowstart[i], rowstart[i + 1]):
+        if col[k] <= i:
+            w[jw[i] + col[k]] = val[k]
+for i in range(n):
+    for j in range(i):
+        s = w[jw[i] + j]
+        if j > 0:
+            s -= dot(w[jw[i]:jw[i] + j], w[jw[j]:jw[j] + j])
+        w[jw[i] + j] = s / w[jw[j] + j]
+    s = w[jw[i] + i]
+    if i > 0:
+        s -= dot(w[jw[i]:jw[i] + i], w[jw[i]:jw[i] + i])
+    w[jw[i] + i] = sqrt(s)
+`;
+/** The dot product starts at row i's first column for both rows (a bug that "a long reach" catches). */
+const ENVFACTOR_BADSTART = ENVFACTOR.replace('lo = max(fi, iw[j])', 'lo = fi');
+/** Copy A's envelope into w and sweep (Gauss–Seidel) in envsolve: no factor. */
+const COPY_ONLY = ENVFACTOR.split('for i in range(n):\n    fi = iw[i]')[0];
+const GS_SOLVE = (stop) => `x[:] = 0
+for sweep in range(500):
+    e = 0.0
+    big = 0.0
+    for i in range(n):
+        fi = iw[i]
+        s = b[i]
+        if fi < i:
+            s -= dot(w[jw[i]:jw[i] + i - fi], x[fi:i])
+        for k in range(i + 1, n):
+            if iw[k] <= i:
+                s -= w[jw[k] + i - iw[k]] * x[k]
+        t = s / w[jw[i] + i - fi]
+        e = max(e, abs(t - x[i]))
+        big = max(big, abs(t))
+        x[i] = t
+    if e <= ${stop} * big:
+        return
+`;
+/** The solve with Lᵀ as a gather: for x[i], search the later rows for column i. Passes (it is a storage job). */
+const ENVSOLVE_GATHER = `for i in range(n):
+    fi = iw[i]
+    s = b[i]
+    if fi < i:
+        s -= dot(w[jw[i]:jw[i] + i - fi], x[fi:i])
+    x[i] = s / w[jw[i] + i - fi]
+for i in range(n - 1, -1, -1):
+    s = x[i]
+    for k in range(i + 1, n):
+        if iw[k] <= i:
+            s -= w[jw[k] + i - iw[k]] * x[k]
+    x[i] = s / w[jw[i] + i - iw[i]]
+`;
+
+/** A symmetric matrix with a ragged envelope: row i reaches back up to `maxReach` columns; 5–50 % dominant. */
+function raggedSPD(rng, n, maxReach, zeroInside = 0.3) {
+  const A = zeros(n);
+  for (let i = 1; i < n; i++) {
+    const f = Math.max(0, i - rng.int(0, maxReach));
+    for (let j = f; j < i; j++) {
+      if (j === f || rng.next() > zeroInside) {
+        let v; do { v = r6(rng.uniform(-2, 2)); } while (Math.abs(v) < 0.01);
+        A[i][j] = A[j][i] = v;
+      }
+    }
+  }
+  for (let i = 0; i < n; i++) A[i][i] = r6(A[i].reduce((s, v, j) => (j === i ? s : s + Math.abs(v)), 0) * rng.uniform(1.05, 1.5) + 0.1);
+  return A;
+}
+
+/** A leaking plate: conductances 1 and 4, every diagonal entry raised by 1 %. */
+export function leakingPlate(rows, cols) {
+  return gridLaplacian(rows, cols, (i, j, a, b) => 1 + 3 * ((i + j + a + b) % 3 === 0))
+    .map((r, i) => r.map((v, j) => r6(i === j ? 1.01 * v : v)));
+}
+
+function envCheck(test, mem, info) {
+  const { rowstart, col, val } = info.loaded, n = rowstart.length - 1;
+  const A = fromCSR(rowstart, col, val, n);
+  const fe = envFactorError(A, mem.w, mem.iw, mem.jw);
+  if (fe.reason) return { ok: false, label: ENV_LABEL, message: `w does not hold L as the card lays it out: ${fe.reason}` };
+  if (!(fe.error <= ENV_FACTOR_TOL)) {
+    return { ok: false, label: ENV_LABEL, message: `w does not hold the factor: an entry of L·Lᵀ − A reaches ${fmtMeasure(fe.error)} of the diagonal (at most 0.01 is allowed)` };
+  }
+  const xs = info.result || [];
+  if (xs.length !== test.B.length) return { ok: false, label: ENV_LABEL, message: 'envsolve did not finish all three solves' };
+  let worst = 0;
+  test.B.forEach((b, k) => { worst = Math.max(worst, ref.scaledResidual(A, xs[k], b)); });
+  return verdict(worst, ENV_TOL, ENV_LABEL);
+}
+
+export const envelope = {
+  id: 'envelope', chapter: 9, order: 3, title: 'ENVELOPE',
+  brief: card({
+    ret: `Write <code>envfactor</code> to store in <code>w</code>, as laid out below, the lower
+triangular L with positive diagonal and L&middot;L<sup>T</sup> = A; and <code>envsolve</code> to set
+<code>x</code> so that A&middot;x = b, using only what <code>envfactor</code> stored.`,
+    budget: `Each deck has its own cycle limit, shown with the deck: 2,000 on the decks with
+n &le; 10, and ${n0(68700)} on <em>plate 10 × 12</em>. The limit covers one
+<code>envfactor</code> and three <code>envsolve</code>.`,
+    given: `${LISTS_GIVEN} A is symmetric (both A[i, j] and A[j, i] are listed), n &le; 400, the
+entries of a row are listed in any column order, and every row is dominated by its diagonal by at
+least 1 %: A[i, i] &ge; 1.01 &times; (the sum of the other |A[i, j]| in row i). Every nonzero number
+is between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size.
+The layout of L in <code>w</code>: <code>iw[i]</code> is the first column of row i that you store and
+<code>jw[i]</code> is where it starts in w, so row i occupies w[jw[i]] to w[jw[i] + i &minus; iw[i]]:
+L[i, iw[i]] first, L[i, i] last. Entries of row i left of column iw[i] count as zero.
+<code>w</code> has ns places, at most 20,000. On the decks with n &le; 10, ns = n(n + 1)/2, room for
+the whole lower triangle; on the larger decks ns is smaller than that (${n0(1547)} on
+<em>plate 10 × 12</em>, where the triangle has ${n0(7260)}).
+<code>w</code>, <code>iw</code> and <code>jw</code> start at zero. <code>envsolve</code> may read
+<code>w</code>, <code>iw</code>, <code>jw</code> and <code>b</code> but change none of them; it is
+called three times after one <code>envfactor</code>, with three different b, and x may hold the
+previous answer when it starts.`,
+    accept: `max |(L&middot;L<sup>T</sup> &minus; A)[i, j]| / &radic;(A[i, i]&middot;A[j, j]) &le; 10<sup>&minus;2</sup>
+over the stored rows and A's entries, with L read from w as laid out above; and for each of the
+three solves |b &minus; A&middot;x|<sub>max</sub> / (|A|<sub>&infin;</sub>&middot;|x|<sub>max</sub> + |b|<sub>max</sub>) &le; 10<sup>&minus;2</sup>`,
+    acceptPlain: `w must hold L with L&middot;L<sup>T</sup> equal to A to within 1 % of the diagonal,
+and each solve's residual must be within 1 % of the size of A&middot;x plus b.`,
+    note: `Once accepted, these routines are filed in the library as
+<code>envfactor(rowstart, col, val, w, iw, jw)</code> and <code>envsolve(w, iw, jw, b, x)</code>.`,
+    from: 'Gas Board, heated floor slabs',
+    body: `<p>Each slab is divided into cells, and each cell's temperature depends on its neighbours',
+so A is symmetric and most of its entries are zero. The Board solves the same slab for three loadings
+at a time and has only a short stretch of drum for the factor.</p>`,
+    acceptedNote: `Filed in the library as <code>envfactor(rowstart, col, val, w, iw, jw)</code> and
+<code>envsolve(w, iw, jw, b, x)</code>. Keeping each row of the factor from its first nonzero entry
+is called envelope, profile or skyline storage.`,
+  }),
+  hints: [
+    `<p>Store the whole lower triangle (iw[i] = 0 for every row) and <em>plate 10 × 12</em>
+stops with an index out of range for w: w has ${n0(1547)} places and the triangle needs
+${n0(7260)}. Look at the picture "Pattern of A": in every row, the nonzero entries lie within
+12 columns of the diagonal. After a run that finishes, the picture "Your factor L" shows where L is
+not zero.</p>`,
+    `<p>Row i of L is worked out from the left: L[i, j] = (A[i, j] &minus; the sum of
+L[i, k]&middot;L[j, k] for k &lt; j) / L[j, j]. Where A[i, j] is zero and every L[i, k] to its left is
+zero, L[i, j] comes out zero. So in each row, L is zero to the left of A's first nonzero entry, and
+only the span from there to the diagonal needs room.</p>`,
+    `<p>In <code>envfactor</code>: set iw[i] to the first column with a nonzero entry in row i of A,
+put the rows end to end in w (jw[0] = 0 and jw[i + 1] = jw[i] + i &minus; iw[i] + 1), copy row i's
+entries at or left of the diagonal into place and set the rest of its span to 0. Then for each row i,
+for j from iw[i] to i &minus; 1, set L[i, j] = (A[i, j] &minus; the sum of L[i, k]&middot;L[j, k] over
+k from max(iw[i], iw[j]) to j &minus; 1) / L[j, j], and then L[i, i] = sqrt(A[i, i] &minus; the sum of
+L[i, k]<sup>2</sup>). The products start at max(iw[i], iw[j]) because row j is not stored to the left of
+iw[j]. In <code>envsolve</code>: go down solving L&middot;y = b, then go up solving
+L<sup>T</sup>&middot;x = y. Row i of L is column i of L<sup>T</sup>: once x[i] is known, subtract
+x[i]&middot;L[i, k] from the right-hand side of each earlier unknown k in row i's span.</p>`,
+  ],
+  notes: {
+    tips: [
+      { id: 'w-range', on: 'fault', kind: 'index',
+        html: `w is shorter than the whole lower triangle on the larger decks. The length of w is
+<code>ns</code> in the line above the program.` },
+      { id: 'negative-root', on: 'fault', kind: 'sqrt-negative',
+        html: `Every A in this job is positive definite, so each L[i, i]<sup>2</sup> comes out
+positive when the products are summed over the right range of k.` },
+    ],
+  },
+  precision: P, features: ['vector'], library: [], dims: [],
+  routines: [
+    { name: 'envfactor', params: [...LIST_PARAMS(), vector('w', 'scratch', ['ns']), vector('iw', 'scratch', ['n'], 'int'), vector('jw', 'scratch', ['n'], 'int')], starter: '' },
+    { name: 'envsolve', params: [vector('w', 'in', ['ns']), vector('iw', 'in', ['n'], 'int'), vector('jw', 'in', ['n'], 'int'), vector('b', 'in'), vector('x', 'out')], starter: '' },
+  ],
+  memory: [
+    ...LIST_PARAMS(), vector('w', 'scratch', ['ns']), vector('iw', 'scratch', ['n'], 'int'), vector('jw', 'scratch', ['n'], 'int'),
+    vector('b', 'inout'), vector('x', 'inout'),
+  ],
+  *driver(ctx, test) {
+    yield* ctx.call('envfactor');
+    const xs = [];
+    for (const b of test.B) {
+      ctx.load('b', b);
+      yield* ctx.call('envsolve');
+      xs.push(ctx.read('x'));
+    }
+    return xs;
+  },
+  limits: { cyclesStated: true, stepsPerTest: 2e7 },
+  tests(rng) {
+    const deck = (name, A, { ns = null, cap = SMALL_CAP } = {}) => {
+      const c = toCSR(A, { rng }), n = A.length, B = [0, 1, 2].map(() => rhs(rng, n));
+      return { name, dims: { n, nz: c.col.length, ns: ns ?? (profile(A) + n) }, inputs: { ...c, x: new Array(n).fill(9) }, B, cycleCap: cap };
+    };
+    const packed = (n) => (n * (n + 1)) / 2;
+    return [
+      deck('three by three', [[4, 2, 0], [2, 5, 1], [0, 1, 3]], { ns: packed(3) }),
+      deck('a long reach', [[4, 0, 0, 1], [0, 4, 0, 0], [0, 0, 4, 1], [1, 0, 1, 4]], { ns: packed(4) }),
+      deck('one unknown', [[2.5]], { ns: 1 }),
+      deck('ragged, n = 10', raggedSPD(rng, 10, 6), { ns: packed(10) }),
+      deck('plate 10 × 12', leakingPlate(10, 12), { cap: 68700 }),
+      deck('ragged, n = 60', raggedSPD(rng, 60, 12), { cap: 16100 }),
+      deck('ragged, n = 150', raggedSPD(rng, 150, 25), { cap: 108400 }),
+    ];
+  },
+  check: envCheck,
+  views: [
+    spyOfA(),
+    { kind: 'spy', title: 'Your factor L', about: 'L as read from w through iw and jw. Entries where A is zero are drawn in the warning colour; cells outside the stored rows are hatched.',
+      data(test, mem, info) {
+        const { rowstart, col, val } = info.loaded, n = rowstart.length - 1;
+        const lay = readLayout(mem.w, mem.iw, mem.jw, n);
+        if (!lay.L) return null;
+        const A = fromCSR(rowstart, col, val, n);
+        const cells = zeros(n).map((r, i) => r.map((_, j) => (j > i ? 0 : j < lay.rows[i].f ? null : lay.L(i, j))));
+        return { cells, base: A.map((r, i) => r.map((v, j) => j <= i && v !== 0)), caption: `w has ${n0(mem.w.length)} places` };
+      } },
+  ],
+  par: { cycles: 116894, size: 36, error: 0.000267 },
+  reference: {
+    envfactor: `# Bureau standard routine: tests each product for zero before subtracting it
+pos = 0
+for i in range(n):
+    f = i
+    for k in range(rowstart[i], rowstart[i + 1]):
+        if col[k] < f:
+            f = col[k]
+    iw[i] = f
+    jw[i] = pos
+    w[pos:pos + i - f + 1] = 0
+    pos = pos + i - f + 1
+    for k in range(rowstart[i], rowstart[i + 1]):
+        if col[k] <= i:
+            w[jw[i] + col[k] - f] = val[k]
+for i in range(n):
+    fi = iw[i]
+    for j in range(fi, i + 1):
+        s = w[jw[i] + j - fi]
+        for k in range(max(fi, iw[j]), j):
+            if w[jw[i] + k - fi] != 0:
+                s -= w[jw[i] + k - fi] * w[jw[j] + k - iw[j]]
+        if j < i:
+            w[jw[i] + j - fi] = s / w[jw[j] + j - iw[j]]
+        else:
+            w[jw[i] + i - fi] = sqrt(s)
+`,
+    envsolve: `# Bureau standard routine: tests each entry of L for zero before using it
+for i in range(n):
+    s = b[i]
+    for k in range(iw[i], i):
+        if w[jw[i] + k - iw[i]] != 0:
+            s -= w[jw[i] + k - iw[i]] * x[k]
+    x[i] = s / w[jw[i] + i - iw[i]]
+for i in range(n - 1, -1, -1):
+    x[i] = x[i] / w[jw[i] + i - iw[i]]
+    for k in range(iw[i], i):
+        if w[jw[i] + k - iw[i]] != 0:
+            x[k] -= x[i] * w[jw[i] + k - iw[i]]
+`,
+  },
+  solutions: {
+    intended: { sources: { envfactor: ENVFACTOR, envsolve: ENVSOLVE }, expect: 'pass' },
+    naive: { sources: { envfactor: PACKFACTOR, envsolve: ENVSOLVE }, expect: 'fail', failsOn: 'plate 10 × 12' },
+    'products from row i\'s first column': { sources: { envfactor: ENVFACTOR_BADSTART, envsolve: ENVSOLVE }, expect: 'fail', failsOn: 'a long reach' },
+    'copy A, sweep in the solve': { sources: { envfactor: COPY_ONLY, envsolve: GS_SOLVE('0.03') }, expect: 'fail', failsOn: 'three by three' },
+    'solve with Lt as a search': { sources: { envfactor: ENVFACTOR, envsolve: ENVSOLVE_GATHER }, expect: 'pass' },
+  },
+};
+
+// ============================================================================ SECTION B: 9.4 RENUMBER, 9.5 FEWEST NEW ENTRIES
+const SECTION_B = [];
+const FAMILY_B = {};
+// ============================================================================ end of SECTION B
+
+// ============================================================================ SECTION C: 9.6 WEAK LINKS
+const SECTION_C = [];
+const FAMILY_C = {};
+// ============================================================================ end of SECTION C
+
+// ============================================================================ SECTION D: 9.7 HELPER, 9.8 PARTIAL FACTOR, 9.9 BREAKDOWN
+const SECTION_D = [];
+const FAMILY_D = {};
+// ============================================================================ end of SECTION D
+
+// ============================================================================ SECTION E: 9.10 THREE PROBES, 9.11 PROBES BY PATTERN, 9.12 RANKING
+const SECTION_E = [];
+const FAMILY_E = {};
+// ============================================================================ end of SECTION E
+
+export const jobs = [lists, otherWay, envelope, ...SECTION_B, ...SECTION_C, ...SECTION_D, ...SECTION_E];
+
+export const family = {
+  // [largest dimension (n, nz or ns), smallest nonzero size, largest size]; index lists count as numbers here
+  lists: [4000, 1e-6, 1e6], 'other-way': [4000, 1e-6, 1e6], envelope: [20000, 1e-3, 1e5],
+  ...FAMILY_B, ...FAMILY_C, ...FAMILY_D, ...FAMILY_E,
+};

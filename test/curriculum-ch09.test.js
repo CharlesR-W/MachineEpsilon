@@ -1,0 +1,179 @@
+// Track 9 · Patterns: the claims its cards and memos make, every deck inside the family its card
+// states, and the player-facing text rules (docs/JOB-AUTHORING.md §6.2, INTERFACES §2).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { JobSession, runJob } from '../src/engine/index.js';
+import { jobs as allJobs } from '../src/jobs/index.js';
+import { referenceLibrary, bureauLibrary } from '../src/jobs/library.js';
+import { cardText } from '../src/jobs/card.js';
+import { checkPlayerText } from './helpers-ch04.js';
+import * as ch9 from '../src/jobs/ch09-patterns.js';
+
+const CH9 = ch9.jobs;
+const byId = Object.fromEntries(CH9.map((j) => [j.id, j]));
+/** Method names that may appear only in a job's last memo and its accepted-panel note. */
+const METHOD_NAMES = [/compressed/i, /\bCSR\b/, /scatter/i, /skyline/i, /profile storage/i, /envelope storage/i,
+  /cholesky/i, /cuthill/i, /mckee/i, /\bRCM\b/, /minimum degree/i, /markowitz/i, /nested dissection/i,
+  /incomplete/i, /\bIC\(0\)/i, /precondition/i, /conjugate gradient/i, /threshold pivot/i,
+  /manteuffel/i, /curtis/i, /powell/i, /\breid\b/i, /colou?ring/i, /pagerank/i, /google/i];
+
+/** The card's text a player reads before acceptance (everything but the accepted-panel note). */
+const cardBefore = (brief) => cardText({ ...brief, acceptedNote: undefined });
+const session = (job, sources = job.solutions.intended.sources) => new JobSession(job, sources, { library: referenceLibrary });
+const decksOf = (job) => session(job).decks;
+
+test('track 9: no method named in a title, card or early memo', () => {
+  for (const job of CH9) for (const re of METHOD_NAMES) {
+    assert.ok(!re.test(job.title) && !re.test(cardBefore(job.brief)), `${job.id}: title or card names ${re}`);
+    job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${job.id}: memo ${i + 1} names ${re}`));
+  }
+});
+
+test('track 9: player text (deck names, acceptPlain, notes, syntax compiles, tips)', () => checkPlayerText(CH9, METHOD_NAMES));
+
+// INTERFACES §2.2: the events a tip may name and their fields (call-quota is the track platform's fault kind).
+const EVENTS = {
+  edit: ['source'], step: ['line', 'count', 'rounded', 'source'], run: ['deck', 'passed', 'fault'],
+  checked: ['accepted', 'failedDeck', 'source'], fault: ['kind', 'line'], 'compile-error': ['message'],
+  deck: ['deck', 'index'], restart: ['deck'], view: ['view'], pause: ['line', 'reason'],
+  immediate: ['text', 'ok'], hint: ['k'], next: [], 'after-accept': [],
+};
+const FAULT_KINDS = ['unassigned', 'divide-by-zero', 'sqrt-negative', 'overflow', 'integer-overflow', 'index', 'shape',
+  'type', 'read-only', 'call-depth', 'native', 'cycle-cap', 'step-cap', 'call-quota'];
+
+test('track 9: tips use real events, fields, decks and fault kinds; syntax ids are unique in the campaign', () => {
+  const others = new Set(allJobs.filter((j) => j.chapter !== 9).flatMap((j) => (j.notes?.syntax || []).map((s) => s.id)));
+  const mine = new Set();
+  for (const job of CH9) {
+    const names = decksOf(job).map((d) => d.name);
+    for (const item of job.notes?.syntax || []) {
+      assert.ok(!others.has(item.id) && !mine.has(item.id), `${job.id}: syntax id ${item.id} is not unique`);
+      assert.ok(item.id.startsWith(`${job.id}:`), `${job.id}: syntax id ${item.id}`);
+      mine.add(item.id);
+    }
+    for (const tip of job.notes?.tips || []) {
+      const where = `${job.id} tip ${tip.id}`;
+      assert.ok(Object.hasOwn(EVENTS, tip.on), `${where}: event ${tip.on}`);
+      for (const k of Object.keys(tip)) {
+        if (['on', 'id', 'html'].includes(k)) continue;
+        assert.ok(k === 'source' || EVENTS[tip.on].includes(k), `${where}: ${tip.on} has no field ${k}`);
+      }
+      if (tip.source !== undefined) new RegExp(tip.source); // eslint-disable-line no-new
+      if (tip.on === 'fault' && tip.kind !== undefined) assert.ok(FAULT_KINDS.includes(tip.kind), `${where}: fault kind ${tip.kind}`);
+      for (const k of ['failedDeck', 'deck']) if (tip[k] != null) assert.ok(names.includes(tip[k]), `${where}: deck ${tip[k]}`);
+      for (const [, name] of tip.html.matchAll(/\{(\w+)\}/g)) assert.equal(name, 'failedDeck', `${where}: placeholder {${name}}`);
+    }
+  }
+});
+
+test('track 9: chapter and job fields', () => {
+  assert.equal(ch9.chapter.track, 'patterns');
+  assert.deepEqual(ch9.chapter.after, [2]);
+  CH9.forEach((j, k) => { assert.equal(j.chapter, 9); assert.equal(j.order, k + 1); assert.equal(j.precision, 6); });
+});
+
+// ----------------------------------------------------------------------------- 9.1 LISTS, 9.2 OTHER WAY
+
+/** Dense A of a list deck, and checks on its lists. */
+function listDeck(d) {
+  const { rowstart, col, val } = d.inputs, n = d.dims.n;
+  assert.equal(rowstart.length, n + 1); assert.equal(rowstart[0], 0); assert.equal(rowstart[n], col.length);
+  assert.equal(col.length, d.dims.nz); assert.equal(val.length, d.dims.nz);
+  for (let i = 0; i < n; i++) {
+    assert.ok(rowstart[i] <= rowstart[i + 1]);
+    const cols = col.slice(rowstart[i], rowstart[i + 1]);
+    assert.equal(new Set(cols).size, cols.length, `${d.name}: row ${i} lists a column twice`);
+    for (const c of cols) assert.ok(Number.isInteger(c) && c >= 0 && c < n);
+  }
+  return ch9.fromCSR(rowstart, col, val, n);
+}
+
+test('LISTS, OTHER WAY: every deck is inside the card (n ≤ 400, nz ≤ 4000, ≤ 20 a row and a column, sizes 1e-6 to 1e6)', () => {
+  for (const id of ['lists', 'other-way']) {
+    for (const d of decksOf(byId[id])) {
+      const A = listDeck(d), n = d.dims.n;
+      assert.ok(n <= 400 && d.dims.nz <= 4000, `${id} '${d.name}'`);
+      const { row, col } = ch9.degrees(A);
+      assert.ok(row <= 20 && col <= 20, `${id} '${d.name}': ${row} a row, ${col} a column`);
+      for (const v of [...d.inputs.val, ...d.inputs.x]) assert.ok(v === 0 || (Math.abs(v) >= 1e-6 && Math.abs(v) <= 1e6), `${id} '${d.name}': ${v}`);
+      assert.ok(d.inputs.val.every((v) => v !== 0), `${id} '${d.name}': a listed zero`);
+    }
+  }
+});
+
+test('OTHER WAY: the larger decks are far from symmetric, so the product with A cannot pass', () => {
+  for (const d of decksOf(byId['other-way']).filter((x) => x.dims.n >= 20)) {
+    const A = listDeck(d);
+    let off = 0, mirrored = 0;
+    A.forEach((r, i) => r.forEach((v, j) => { if (i !== j && v !== 0) { off++; if (A[j][i] !== 0) mirrored++; } }));
+    assert.ok(mirrored <= 0.2 * off, `'${d.name}': ${mirrored} of ${off} mirrored`);
+  }
+});
+
+test('OTHER WAY: the card and memos give the engine\'s step figures', () => {
+  const job = byId['other-way'];
+  const d20 = decksOf(job).find((d) => d.name === 'random, n = 20');
+  assert.equal(d20.dims.nz, 75); assert.equal(d20.stepCap, 1900);
+  assert.match(cardText(job.brief), /1,900/); assert.match(job.hints[0], /1,900/); assert.match(job.hints[0], /75 entries/);
+  const r = runJob(job, job.solutions.naive.sources, { library: referenceLibrary });
+  const f = r.decks.find((d) => d.name === 'random, n = 20').fault;
+  assert.equal(f?.kind, 'step-cap'); assert.match(f.message, /over the step limit for this job: at most 1900 steps/);
+  const ok = runJob(job, job.solutions.intended.sources, { library: referenceLibrary });
+  const d400 = decksOf(job).find((d) => d.name === 'random, n = 400');
+  assert.ok(d400.dims.n * d400.dims.nz > 900000);
+  const caps = decksOf(job).map((d) => d.stepCap);
+  ok.decks.forEach((d, i) => assert.ok(d.steps <= 0.2 * caps[i], `'${d.name}': ${d.steps} steps`));
+});
+
+test('LISTS: the empty row and old numbers in y catch both half-repairs', () => {
+  const job = byId.lists;
+  const d = decksOf(job).find((x) => x.name === 'old numbers in y');
+  assert.deepEqual(d.inputs.y, [7, 7, 7, 7]);
+  assert.equal(d.inputs.rowstart[2], d.inputs.rowstart[3], 'row 2 has no entries');
+});
+
+// ----------------------------------------------------------------------------- 9.3 ENVELOPE
+
+test('ENVELOPE: every deck is symmetric, 1 % dominant, inside the stated sizes, with w as the card says', () => {
+  const job = byId.envelope;
+  for (const d of decksOf(job)) {
+    const A = listDeck(d), n = d.dims.n;
+    A.forEach((r, i) => r.forEach((v, j) => assert.equal(v, A[j][i], `'${d.name}': not symmetric at ${i}, ${j}`)));
+    assert.ok(ch9.dominance(A) >= 1.01, `'${d.name}': dominance ${ch9.dominance(A)}`);
+    for (const v of d.inputs.val) assert.ok(Math.abs(v) >= 1e-3 && Math.abs(v) <= 1e3, `'${d.name}': ${v}`);
+    assert.ok(d.dims.ns <= 20000 && d.dims.ns >= ch9.profile(A), `'${d.name}': ns ${d.dims.ns}`);
+    if (n <= 10) assert.equal(d.dims.ns, (n * (n + 1)) / 2, `'${d.name}'`);
+    else assert.ok(d.dims.ns < (n * (n + 1)) / 2, `'${d.name}'`);
+  }
+  const plate = decksOf(job).find((d) => d.name === 'plate 10 × 12');
+  assert.equal(plate.dims.ns, 1547);
+  assert.match(cardText(job.brief), /1,547/); assert.match(cardText(job.brief), /7,260/);
+});
+
+test('ENVELOPE: the packed triangle runs out of w on the plate, and a factor-free solve fails the factor check', () => {
+  const job = byId.envelope;
+  const packed = runJob(job, job.solutions.naive.sources, { library: referenceLibrary });
+  const f = packed.decks.find((d) => d.name === 'plate 10 × 12').fault;
+  assert.equal(f?.kind, 'index'); assert.match(f.message, /w has 1547 entries/);
+  assert.ok(packed.decks.slice(0, 4).every((d) => d.ok), 'the packed triangle passes the decks with n ≤ 10');
+  const sweep = runJob(job, job.solutions['copy A, sweep in the solve'].sources, { library: referenceLibrary });
+  assert.match(sweep.decks[0].message, /w does not hold the factor/);
+});
+
+test('ENVELOPE: the Bureau stand-ins fit every deck\'s cycle limit', () => {
+  const job = byId.envelope;
+  const r = runJob(job, job.reference, { library: bureauLibrary });
+  assert.ok(r.passed, r.failures.join('; '));
+});
+
+// ============================================================================ SECTION B tests (9.4, 9.5)
+// ============================================================================ end of SECTION B tests
+
+// ============================================================================ SECTION C tests (9.6)
+// ============================================================================ end of SECTION C tests
+
+// ============================================================================ SECTION D tests (9.7–9.9)
+// ============================================================================ end of SECTION D tests
+
+// ============================================================================ SECTION E tests (9.10–9.12)
+// ============================================================================ end of SECTION E tests
