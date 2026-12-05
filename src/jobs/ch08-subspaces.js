@@ -13,7 +13,7 @@ const P = 7;
 const PER_ENTRY = 9;                                   // apply: cycles per entry of x
 
 export const chapter = {
-  id: 'ch8', number: 8, title: 'Subspaces', machine: 'Mark IV', precision: P, track: 'subspaces', after: [4, 5, 6],
+  id: 'ch8', number: 8, title: 'Subspaces', machine: 'Mark IV', precision: P, track: 'subspaces', after: [4, 5],
   intro: `<p>Every job in this track works on a matrix A that you cannot read. The Bureau keeps it
 sealed in a rig: <code>apply(x, y)</code> puts the vector x on the rig and writes the response
 A&middot;x into y. Each call is one <b>test</b> of the rig and costs 9 cycles for each entry of x
@@ -321,6 +321,7 @@ return k
 export const span = {
   id: 'span', chapter: 8, order: 1, title: 'SPAN',
   brief: card({
+    budget: `At most 70,000 cycles on each deck.`,
     ret: `Write into the first m columns of <code>Q</code> vectors of length 1 at right angles to
 one another, with Q[:, 0] along b and each response A&middot;Q[:, j] a combination of columns 0 to
 j + 1, and return <code>m</code>: k, or fewer where the rig has nothing new to give.`,
@@ -580,7 +581,7 @@ export const bestInSpan = {
   brief: card({
     ret: `Return <code>lam</code>, the largest eigenvalue of A, using at most k tests of the rig.`,
     budget: `At most k calls of <code>apply</code> on each deck: 2 on <em>in the plane</em>, 10 on every
-other deck.`,
+other deck. At most 140,000 cycles on each deck.`,
     given: `A, n by n, which you cannot read: <code>apply(x, y)</code> sets y to A&middot;x
 (${PER_ENTRY} cycles for each entry of x). A is symmetric and its eigenvalues lie between 0 and
 &lambda;<sub>1</sub>, the largest. k is the number of columns of <code>Q</code>. The deck <em>in the
@@ -776,7 +777,7 @@ export const threeVectors = {
     ret: `Write into <code>d</code> and <code>e</code> a chain of k weights whose highest note is
 the largest eigenvalue of A, using at most k tests of the rig and no vectors but u, v and w.`,
     budget: `At most k = 30 calls of <code>apply</code> on each deck. Room for n numbers: <code>u</code>,
-<code>v</code> and <code>w</code> only. <code>b</code> may be read, not written.`,
+<code>v</code> and <code>w</code> only. <code>b</code> may be read, not written. At most 200,000 cycles on each deck.`,
     given: `${CHAIN_DEF} A, n by n with n = 150, which you cannot read: <code>apply(x, y)</code> sets
 y to A&middot;x (${PER_ENTRY * 150} cycles). A is symmetric with eigenvalues between 0 and
 &lambda;<sub>1</sub>, the largest, which is between 10<sup>&minus;2</sup> and 10<sup>2</sup>; the next
@@ -893,7 +894,7 @@ export const copies = {
   brief: card({
     ret: `Write into <code>d</code> and <code>e</code> a chain of k weights whose four highest
 notes are the four largest eigenvalues of A, using at most k tests of the rig.`,
-    budget: `At most k = 40 calls of <code>apply</code> on each deck.`,
+    budget: `At most k = 40 calls of <code>apply</code> on each deck, and at most 900,000 cycles.`,
     given: `${CHAIN_DEF} A, n by n with n = 100, which you cannot read: <code>apply(x, y)</code> sets
 y to A&middot;x (${PER_ENTRY * 100} cycles). A is symmetric with eigenvalues between 0 and
 &lambda;<sub>1</sub>, the largest, which is between 10<sup>&minus;2</sup> and 10<sup>2</sup>. No two
@@ -1189,7 +1190,7 @@ while rr > goal:
 SETTLE_SRC.aimLower = SETTLE_SRC.naive.replace('1.6e-11', '1.6e-15');
 
 export const claimedAndTrue = {
-  id: 'claimed-and-true', chapter: 8, order: 5, title: 'CLAIMED AND TRUE',
+  id: 'claimed-and-true', chapter: 8, order: 5, title: 'CLAIMED AND TRUE', after: [6],
   brief: card({
     ret: `Solve A&middot;u = f for <code>u</code>, the temperature of every cell, so that
 |f &minus; A&middot;u| is at most 10<sup>&minus;5</sup>&middot;|f|.`,
@@ -1407,11 +1408,11 @@ const flowPlot = (max, label) => ({
 const trueResidualSamples = residualSamples(['true'], (test, mem, info) => plateResidual(test, info.loaded.f, mem.u));
 
 export const oneWayFlow = {
-  id: 'one-way-flow', chapter: 8, order: 6, title: 'ONE-WAY FLOW',
+  id: 'one-way-flow', chapter: 8, order: 6, title: 'ONE-WAY FLOW', after: [6],
   brief: card({
     ret: `Solve A&middot;u = f for <code>u</code> so that |f &minus; A&middot;u| is at most
 10<sup>&minus;4</sup>&middot;|f|, using at most 100 tests of the rig.`,
-    budget: `At most 100 calls of <code>apply</code> on each deck.`,
+    budget: `At most 100 calls of <code>apply</code> on each deck, and at most 3,000,000 cycles.`,
     given: flowGiven({ eddy: 6 }) + ` <code>Q</code> (n by 101), <code>H</code> (101 by 100),
 <code>y</code>, <code>z</code> and <code>t</code> (101 numbers each) are yours to use. u, Q, H, y, z
 and t may hold old numbers when your routine starts.`,
@@ -1426,8 +1427,9 @@ each plate. For this job the Board grants a table of 101 readings.</p>`,
   hints: [
     `<p>On <em>stream 3, edge</em> (a steady stream, heat put into the top row of the drawing) the
 picture's faint line shows what 26 tests could give without rounding, from f and its first 25
-products: 3&middot;10<sup>&minus;5</sup> of f. After 25 tests your u is 6 times as far from the
-answer as u = 0, and climbing.</p>`,
+products: 3&middot;10<sup>&minus;5</sup> of f. Your program's line climbs instead: after 25 tests
+the residual of your u is 6 times the length of f (the residual of u = 0 is f itself), and the run
+uses up its 100 tests.</p>`,
     `<p>CLAIMED AND TRUE's directions choose each step's weight as if A were symmetric. In a
 stream, A pushes heat one way, and those weights no longer bring u closer. Two things go wrong at
 once: the directions you test drift away from a clean basis of the vectors f, A&middot;f,
@@ -1519,12 +1521,12 @@ SHORT_SRC.gcr1 = FLOW_SRC.gcr(2).replaceAll('Q[', 'F[');
 SHORT_SRC.bicgstab = FLOW_SRC.bicgstab.replaceAll('Q[', 'F[');
 
 export const shortMemory = {
-  id: 'short-memory', chapter: 8, order: 7, title: 'SHORT MEMORY', optional: true,
+  id: 'short-memory', chapter: 8, order: 7, title: 'SHORT MEMORY', optional: true, after: [6],
   brief: card({
     ret: `Solve A&middot;u = f for <code>u</code> so that |f &minus; A&middot;u| is at most
 10<sup>&minus;4</sup>&middot;|f|, using at most 200 tests of the rig and no vectors of n numbers but
 u and the six columns of F.`,
-    budget: `At most 200 calls of <code>apply</code> on each deck.`,
+    budget: `At most 200 calls of <code>apply</code> on each deck, and at most 1,200,000 cycles.`,
     given: flowGiven({ eddy: 2 }) + ` <code>F</code> (n by 6) and <code>H</code> (8 by 8) are yours to
 use. u, F and H may hold old numbers when your routine starts.`,
     accept: `|f &minus; A&middot;u| / |f| &le; 10<sup>&minus;4</sup>, computed by the Bureau in float64
@@ -1651,7 +1653,7 @@ for kk in range(6):
 };
 
 export const manyShifts = {
-  id: 'many-shifts', chapter: 8, order: 8, title: 'MANY SHIFTS', optional: true,
+  id: 'many-shifts', chapter: 8, order: 8, title: 'MANY SHIFTS', optional: true, after: [6],
   brief: card({
     ret: `Solve (A + s[k]&middot;I)&middot;u = f for each of the six numbers s[k], writing each u
 into the column U[:, k], so that |f &minus; (A + s[k]&middot;I)&middot;U[:, k]| is at most
