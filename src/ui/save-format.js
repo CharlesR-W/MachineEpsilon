@@ -1,7 +1,7 @@
 // save-format.js — the shape of the save, its validation, and migrations from older versions
 // (ONBOARDING §3.5, PLAN "Save migration"). No DOM and no storage: store.js calls this for the
 // local save and for imported files, and node tests import it directly.
-import { UNLOCKS, unlocksThrough } from './unlocks.js';
+import { LEGACY_EVENT_UNLOCKS, unlocksThrough } from './unlocks.js';
 
 export const VERSION = 3;
 export const SLOTS = 3;
@@ -147,7 +147,7 @@ function migrateV1(save, info) {
   }
   if (order.length) reached = Math.max(reached, Math.min(order.indexOf('add') + 1, order.length - 1), 0);
   const through = reached >= 0 ? unlocksThrough(order[reached], order) : [];
-  const events = UNLOCKS.filter((u) => u.on && !u.reserved).map((u) => u.id);
+  const events = [...LEGACY_EVENT_UNLOCKS];      // not the event unlocks added since: those are new to every player
   save.ui = {
     unlocked: [...through, ...events], introduced: [...through, ...events],
     syntaxSeen: [...new Set(order.slice(0, reached + 1).flatMap((id) => (info.syntax && info.syntax[id]) || []))],

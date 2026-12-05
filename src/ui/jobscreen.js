@@ -13,6 +13,9 @@ import { Tutorial, fillPlaceholders, stepHtml, placeholdersFilled } from './tuto
 import { NotesColumn, unlockNoteHtml } from './notes.js';
 import { UNLOCK_BY_ID, anchorOf, hasNote } from './unlocks.js';
 import { keyHint, keyList } from './keys.js';
+import { ViewPanel } from './views.js';
+import { viewProblems } from './view-model.js';
+import { limitRows, rowText, usedBy, limitReason, hasStatedLimits, runCalls, runStore, identity } from './engine-adapter.js';
 
 export const SPEEDS = [1, 2, 5, 10, 20, 50, 100, 250, 1000, 3000];     // statements a second
 const TAPE_MAX = 400;
@@ -49,7 +52,9 @@ export class JobScreen {
     // the control is used, the note is dismissed, or the job is accepted.
     const due = P.visit(job);
     const kept = this.rec.solved || store.settings().showAllControls ? [] : (this.rec.notes.fresh || []).filter((id) => UNLOCK_BY_ID[id] && P.visible(id));
-    this.freshUnlocks = [...new Set([...kept, ...due])].filter((id) => this.applies(id));
+    // the notes about this job's own pictures come first: no earlier job could have said them
+    const own = (id) => (id === 'views' || id === 'memory-hierarchy' ? 0 : 1);
+    this.freshUnlocks = [...new Set([...kept, ...due])].filter((id) => this.applies(id)).sort((a, b) => own(a) - own(b));
     store.introduce(this.freshUnlocks);
     this.saveFresh();
     this.tutorial = new Tutorial(job.notes, this.rec.notes, { accepted: this.rec.solved, guided: store.settings().guidedSteps !== false });
@@ -82,7 +87,9 @@ export class JobScreen {
     this.notesEl = h('section', { class: 'notes', 'data-ui': 'notes' });
     this.deckHead = h('span', { class: 'meta' });
     this.deckList = h('ol', { class: 'decklist' });
-    const decks = h('section', { class: 'panel decks', 'data-ui': 'decks' }, h('header', {}, h('h3', {}, 'Test decks'), this.deckHead), this.deckList);
+    // the limits a job states for each deck (cycles, steps, calls), live for the deck in memory (INTERFACES §9.7)
+    this.metersEl = h('div', { class: 'meters', hidden: true });
+    const decks = h('section', { class: 'panel decks', 'data-ui': 'decks' }, h('header', {}, h('h3', {}, 'Test decks'), this.deckHead), this.deckList, this.metersEl);
     // one scroll region for the card and the notes; the decks stay in view under it
     this.leftScroll = h('div', { class: 'left-scroll' }, this.cardEl, this.notesEl);
     // fade the bottom edge while there is more below
@@ -97,8 +104,12 @@ export class JobScreen {
     // opened from a strip that always shows the task; in the lowest ones memory and the tape share a place.
     this.stripTask = h('div', { class: 'task' });
     this.drawerBtn = h('button', { class: 'btn sm', 'data-drawer': '', onclick: () => this.setDrawer(!root.classList.contains('drawer-open')) });
-    this.paneBtns = { mem: h('button', { onclick: () => this.setPane('mem') }, 'Memory'), tape: h('button', { onclick: () => this.setPane('tape') }, 'Tape') };
-    this.paneSeg = h('div', { class: 'seg paneseg' }, this.paneBtns.mem, this.paneBtns.tape);
+    // the pictures a job declares (INTERFACES §9.4): a panel under memory, or in memory's place in a low window
+    this.views = this.applies('views') ? new ViewPanel(this, document.getElementById('tooltip')) : null;
+    root.classList.toggle('has-views', !!this.views);
+    this.paneBtns = { mem: h('button', { onclick: () => this.setPane('mem') }, 'Memory'), tape: h('button', { class: 'p-tape', onclick: () => this.setPane('tape') }, 'Tape') };
+    if (this.views) this.paneBtns.view = h('button', { class: 'p-view', title: `The pictures of this job (${keyList('pane-view')})`, onclick: () => this.setPane('view') }, this.views.count > 1 ? 'Pictures' : 'Picture');
+    this.paneSeg = h('div', { class: 'seg paneseg' }, ...Object.values(this.paneBtns));
     root.append(h('div', { class: 'strip' }, this.drawerBtn, this.stripTask, this.paneSeg), h('div', { class: 'scrim', onclick: () => this.setDrawer(false) }));
     root.classList.toggle('drawer-open', !this.rec.ran);       // a job not yet run opens with its card showing
 
@@ -140,7 +151,7 @@ export class JobScreen {
       this.legendEl, this.callEl, this.memWrap, this.varsEl,
       h('div', { class: 'mem-foot' }, this.digitsEl, h('span', { class: 'sp' }), this.zoomEl));
     this.panelEl = h('section', { class: 'result-panel', hidden: true });
-    root.append(h('div', { class: 'col-mem' }, memPanel, this.panelEl));
+    root.append(h('div', { class: 'col-mem' }, memPanel, this.views ? this.views.el : null, this.panelEl));
 
     // ---- console: transport and the status line
     const B = (id, label, cls, fn) => h('button', { class: `btn ${cls}`, 'data-ui': id, onclick: fn }, label, h('kbd', {}, keyHint(id)));
@@ -159,7 +170,8 @@ export class JobScreen {
     const fig = (attr, id, label) => { const b = h('b', {}, '—'), s = h('small', {}); return { el: h('span', { class: 'tfig', [attr]: id }, label, b, s), b, s }; };
     this.fCycles = fig('data-ui', 'cycles', 'Cycles'); this.fTime = fig('data-ui', 'figures', 'Time');
     this.fSize = fig('data-ui-gate', 'figures', 'Size'); this.fErr = fig('data-ui', 'error', 'Error');
-    this.figsEl = h('div', { class: 'tfigs' }, this.fCycles.el, this.fTime.el, this.fSize.el, this.fErr.el);
+    this.fLimits = h('span', { class: 'tfigs-more' });         // Steps and call counts, when the job limits them
+    this.figsEl = h('div', { class: 'tfigs' }, this.fCycles.el, this.fLimits, this.fTime.el, this.fSize.el, this.fErr.el);
 
     this.coachEl = h('div', { class: 'coach', hidden: true }, h('div', { class: 'ring' }), this.coachTag = h('div', { class: 'tagc' }));
     document.body.append(this.coachEl);
@@ -184,7 +196,7 @@ export class JobScreen {
     this.renderCard();
     this.applyGates();
     this.editor.refresh();
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (this.mem) { this.mem.retheme(); this.editor.refresh(); } });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (this.mem) { this.mem.retheme(); if (this.views) this.views.retheme(); this.editor.refresh(); } });
   }
 
   destroy() {
@@ -194,6 +206,7 @@ export class JobScreen {
     clearTimeout(this.compileTimer); clearTimeout(this.errTimer); clearTimeout(this.editTimer);
     this.coachEl.remove();
     this.leftObserver.disconnect();
+    if (this.views) this.views.destroy();
     this.mem.destroy(); this.mem = null;
     store.flush();
   }
@@ -211,9 +224,11 @@ export class JobScreen {
     this.root.classList.toggle('bp-on', P.visible('breakpoints'));
     const tapeOn = P.visible('tape');
     this.root.querySelector('.tape-panel').hidden = !tapeOn && !P.visible('immediate');
-    this.paneSeg.hidden = this.root.querySelector('.tape-panel').hidden;
-    if (this.paneSeg.hidden) this.root.classList.remove('pane-tape');
-    this.setPane(this.root.classList.contains('pane-tape') ? 'tape' : 'mem');
+    const noTape = this.root.querySelector('.tape-panel').hidden;
+    this.paneBtns.tape.hidden = noTape;
+    this.paneSeg.hidden = noTape && !this.views;
+    if (noTape) this.root.classList.remove('pane-tape');
+    this.setPane(this.root.classList.contains('pane-tape') ? 'tape' : this.root.classList.contains('pane-view') ? 'view' : 'mem');
     this.tapeScroll.hidden = !tapeOn;
     if (this.mem) { this.mem.layoutDirty = true; this.mem.request(); }
   }
@@ -224,11 +239,39 @@ export class JobScreen {
     if (open) this.drawerBtn.classList.remove('attn');
     this.renderStrip();
   }
+  /** In a low window memory, the tape and the pictures share one place: show one of 'mem', 'tape', 'view'. */
   setPane(which) {
+    if (which === 'view' && !this.views) which = 'mem';
     this.root.classList.toggle('pane-tape', which === 'tape');
-    for (const [k, b] of Object.entries(this.paneBtns)) b.classList.toggle('on', k === which);
+    this.root.classList.toggle('pane-view', which === 'view');
+    for (const [k, b] of Object.entries(this.paneBtns)) { b.classList.toggle('on', k === which); b.setAttribute('aria-pressed', String(k === which)); }
+    if (this.mem) { this.mem.layoutDirty = true; this.mem.request(); }
+    if (this.views && which === 'view') { this.use('views'); this.views.refresh(true); }
+  }
+  /** Do memory and the pictures share one place (a low window)? */
+  get paneShared() { return getComputedStyle(this.paneSeg).display !== 'none'; }
+  /** Alt+P: the pictures; pressed again, the next picture. */
+  showPicture() {
+    if (!this.views) return;
+    this.use('views');
+    if (this.paneShared && !this.root.classList.contains('pane-view')) { this.setPane('view'); return; }
+    if (this.views.size === 'fold') this.views.setSize('half'); else this.views.next();
+  }
+  onViewSize(size) {
+    this.root.dataset.views = size;
     if (this.mem) { this.mem.layoutDirty = true; this.mem.request(); }
   }
+  onViewTab() { this.use('views'); this.renderMemory(); }
+  /** What tells one state of the run in memory from another (memory and the pictures redraw when it changes). */
+  stateKey() {
+    const run = this.run;
+    if (!run) return 'none';
+    if (!this.runIds) this.runIds = new WeakMap();
+    if (!this.runIds.has(run)) this.runIds.set(run, (this.runSeq = (this.runSeq || 0) + 1));
+    return `${this.runIds.get(run)}:${run.vm.steps}:${run.vm.cycles}:${this.immCount || 0}:${run.status}`;
+  }
+  /** What tells one program from another: its text and the library versions it was compiled with (fixed at each compile). */
+  programId() { return this.progId || 'none'; }
   /** The strip above the editor in a low or narrow window: the task, and the button for the drawer. */
   renderStrip() {
     const brief = this.job.brief, t = this.tutorial;
@@ -250,6 +293,9 @@ export class JobScreen {
       case 'fields': return mem.some((d) => d.display && d.display.field);
       case 'mask': return mem.some((d) => d.mask);
       case 'natives': return !!job.natives && Object.keys(job.natives).length > 0;
+      // from the declaration, not the panel: the notes are chosen before the screen is built
+      case 'views': return Array.isArray(job.views) && job.views.length > 0 && !viewProblems(job.views).length;
+      case 'memory-hierarchy': return !!job.store && this.applies('views');
       case 'board-lines': return false;                       // said on the board
       default: return true;
     }
@@ -275,6 +321,8 @@ export class JobScreen {
       intArrays: code(ints), scratchArrays: code(scratch), maskArrays: code(mem.filter((d) => d.mask).map((d) => d.name)),
       fieldArray: field ? `<code>${field.name}</code>` : '', fieldShape: field ? field.display.field.join(' × ') : '',
       native: job.natives ? code(Object.keys(job.natives)) : '',
+      viewTitles: this.applies('views') ? job.views.map((v) => `<em>${esc(v.title)}</em>`).join(', ') : '',
+      storeLines: job.store ? String(job.store.lines) : '', storeWords: job.store ? String(job.store.words) : '', storeMiss: job.store ? String(job.store.miss) : '',
     }, ownerSkipped);
   }
 
@@ -529,6 +577,7 @@ export class JobScreen {
     for (const r of this.job.routines) this.editor.setText(r.name, this.sources[r.name]);
     this.marks = []; this.last = null; this.hidePanel();
     this.editor.clearErrors(); this.errorsShown = false; this.status = null;
+    if (this.views) this.views.forget();
     this.compile();
     this.saveView(false);
     this.emit('restart', { deck: this.deckName });
@@ -562,6 +611,8 @@ export class JobScreen {
   compile() {
     clearTimeout(this.compileTimer); this.compileTimer = 0;
     const lib = P.libraryFor(this.job);
+    // the identity of what is compiled now: later pins (another tab) do not change a program already compiled
+    this.progId = identity(store.hashSources(this.sources), P.libVersions(this.job.library || []));
     try {
       this.session = new JobSession(this.job, { ...this.sources }, { library: lib.map, unavailable: lib.unavailable });
     } catch (e) {
@@ -831,6 +882,7 @@ export class JobScreen {
   deckFinished(how) {
     const run = this.run, r = run.result, others = this.session.decks.length - 1;
     this.stepping = false;
+    if (this.views) this.views.record(run);        // before the other decks are checked: a failed one would take its place
     if (r.fault) sound('fault');
     if (!r.fault && !this.job.routines.some((x) => x.name === this.editor.current)) { this.editor.show(this.job.routines[0].name); this.renderTabs(); }
     this.emitDeck(r);
@@ -1002,8 +1054,11 @@ export class JobScreen {
   }
   /** Why a deck failed (or how it passed), in words. */
   reason(r) {
+    const deck = this.session.decks[r.index ?? this.deck];
+    const lim = limitReason(this.job, deck, r, (x) => this.reason(x));
+    if (lim) return lim;
     if (r.fault) {
-      if (r.fault.kind === 'cycle-cap') return 'it went over the cycle limit';
+      if (r.fault.kind === 'cycle-cap') return `it went over the cycle limit${deck && deck.cycleCap != null ? `: at most ${fmtInt(deck.cycleCap)} cycles on this deck` : ''}`;
       const multi = this.job.routines.length > 1 || r.fault.routine !== this.job.routines[0].name;
       // the line first: after the message, "(line 2)" read as part of its advice
       return `${r.fault.line ? `at line ${r.fault.line}${multi ? ` of ${esc(r.fault.routine)}` : ''}, ` : ''}${esc(r.fault.message)}`;
@@ -1075,10 +1130,17 @@ export class JobScreen {
     const nx = P.nextJob(job);
     const optional = P.jobsIn(job.chapter).find((j) => j.optional && !P.isDone(j) && j !== nx && j !== job);
     if (optional && P.visible('jobs')) el.append(h('p', { style: { color: 'var(--ink-2)' } }, `${P.jobNo(optional)} ${optional.title} ★ is optional. It is on the job board.`));
+    if (!nx && !P.campaign.fixture) {               // the last job of the core, or of a track (INTERFACES §9.3)
+      const [req, opt] = P.scopeOpen(job), track = P.isTrack(this.chapter);
+      const what = track ? `the track ${this.chapter.title}` : 'the core chapters';
+      const rest = req ? `${req} of its jobs ${req > 1 ? 'are' : 'is'} still open, on the job board.`
+        : opt ? `Its required jobs are all accepted; ${opt} optional job${opt > 1 ? 's are' : ' is'} still open.` : 'All of its jobs are accepted.';
+      el.append(h('p', { 'data-scope-end': P.scopeOf(job) }, `This is the last job of ${what}. ${rest}${track ? ' The job board lists the other tracks.' : P.scopes().length > 1 ? ' The tracks are on the job board.' : ''}`));
+    }
     el.append(h('div', { class: 'acts' },
       nx ? h('button', { class: 'btn primary', 'data-next-job': nx.id, onclick: () => this.app.openJob(nx.id) }, `Next job: ${P.jobNo(nx)} ${nx.title} ▸`)
-        : P.visible('jobs') ? h('button', { class: 'btn primary', onclick: () => this.app.openBoard() }, 'Job board') : null,
-      h('button', { class: 'btn quiet line', onclick: () => this.hidePanel() }, 'Back to the program')));
+        : P.visible('jobs') ? h('button', { class: 'btn primary', 'data-board': '', onclick: () => this.app.openBoard() }, 'Job board') : null,
+      h('button', { class: 'btn quiet line', onclick: () => this.hidePanel() }, this.views ? 'Back to the program and its pictures' : 'Back to the program')));
     el.hidden = false;
     if (this.status && this.status.kind === 'ok') this.setStatus('ok', this.acceptedText());
     this.applyGates();
@@ -1225,6 +1287,7 @@ export class JobScreen {
     this.renderVars();
     this.paintExec();
     this.renderStatus();
+    if (this.views) this.views.refresh();
   }
 
   /** The last full check of what is in the editor, from this visit or the save. */
@@ -1235,11 +1298,18 @@ export class JobScreen {
   }
   renderFigures() {
     const run = this.run, sess = this.session, lim = this.job.limits || {}, par = this.job.par || {};
-    const cap = sess && sess.decks[this.deck] ? sess.decks[this.deck].cycleCap : null;
+    const rows = this.limitRows();
+    const cyc = rows.find((r) => r.id === 'cycles');
     this.fCycles.b.textContent = run && !this.display ? fmtInt(run.vm.cycles) : '—';
-    this.fCycles.b.className = run && run.fault && run.fault.kind === 'cycle-cap' ? 'over' : '';
-    this.fCycles.s.textContent = cap != null ? `limit ${fmtInt(cap)}` : '';
-    this.fCycles.el.title = 'Cycles used so far by the deck in memory.';
+    this.fCycles.b.className = (run && run.fault && run.fault.kind === 'cycle-cap') || (cyc && cyc.over) ? 'over' : '';
+    this.fCycles.s.textContent = cyc ? `limit ${fmtInt(cyc.limit)}` : '';
+    this.fCycles.el.title = `Cycles used so far by the deck in memory.${cyc ? ` This deck allows ${fmtInt(cyc.limit)}.` : ''}`;
+    this.fLimits.innerHTML = '';
+    if (P.visible('cycles')) for (const r of rows) {
+      if (r.id === 'cycles') continue;
+      this.fLimits.append(h('span', { class: 'tfig', 'data-limit': r.id, title: r.id === 'steps' ? 'Steps (statements run) so far by the deck in memory, and the most this deck allows.' : `Calls of ${r.label} so far by the deck in memory, and the most this deck allows.` },
+        r.id === 'steps' ? 'Steps' : `${r.label} calls`, h('b', { class: r.over ? 'over' : '' }, r.used == null ? '—' : fmtInt(r.used)), h('small', {}, `of ${fmtInt(r.limit)}`)));
+    }
     const f = this.lastFigures();
     const set = (fg, text, ok, over, sub, title) => { fg.b.textContent = text; fg.b.className = over ? 'over' : ok ? 'ok' : ''; fg.s.textContent = sub; fg.el.title = title; };
     set(this.fTime, f ? fmtInt(f.time) : '—', f && f.passed, f && lim.cycles != null && f.time > lim.cycles, lim.cycles != null ? `limit ${fmtInt(lim.cycles)}` : '',
@@ -1251,12 +1321,38 @@ export class JobScreen {
       'ERROR: the worst deck\'s error divided by the error the card allows, at the last check. 1 or less passes.');
   }
 
+  /** The stated limits of the deck in memory with what the run has used: [{ id, label, used, limit, over }]. */
+  limitRows() {
+    const sess = this.session, run = this.run;
+    if (!sess || !sess.decks[this.deck]) return [];
+    const deck = sess.decks[this.deck];
+    const live = run && !this.display ? { cycles: run.vm.cycles, steps: run.vm.steps, calls: runCalls(run, this.job, deck) } : {};
+    return limitRows(this.job, deck, live);
+  }
+
   renderDecks() {
     const el = this.deckList;
     el.innerHTML = '';
+    this.metersEl.hidden = true;
     if (!this.session) return;
     const decks = this.session.decks, can = P.visible('deck-load'), showCyc = P.visible('cycles');
-    el.classList.toggle('two', decks.length > 3);
+    const stated = showCyc && hasStatedLimits(this.job, decks);      // each deck's line carries its own figures
+    el.classList.toggle('two', decks.length > 3 && !stated);
+    el.classList.toggle('figs', stated);
+    // the deck in memory: every stated limit as a row with a bar
+    const rows = stated ? this.limitRows() : [];
+    this.metersEl.hidden = !rows.length;
+    this.metersEl.innerHTML = '';
+    if (rows.length) {
+      this.metersEl.append(h('div', { class: 'mh' }, `Deck in memory: ${decks[this.deck].name}`));
+      for (const r of rows) {
+        const frac = r.used == null ? 0 : Math.min(1, r.used / Math.max(1, r.limit));
+        this.metersEl.append(h('div', { class: `meter${r.over ? ' over' : ''}`, 'data-limit': r.id },
+          h('span', { class: 'k' }, r.id.startsWith('calls:') ? `${r.label} calls` : r.label),
+          h('span', { class: 'bar' }, h('i', { style: { width: `${(frac * 100).toFixed(1)}%` } })),
+          h('span', { class: 'v' }, rowText(r))));
+      }
+    }
     decks.forEach((d, i) => {
       const m = this.marks[i] || {};
       const dims = Object.entries(d.dims || {}).map(([k, v]) => `${k} = ${v}`).join(', ');
@@ -1266,11 +1362,22 @@ export class JobScreen {
         onclick: () => { if (i !== this.deck) this.selectDeck(i); } },
       h('span', { class: 'mark' }, m.state === 'pass' ? '✓' : m.state === 'fail' ? '✕' : m.state === 'unchecked' ? '–' : ''),
       h('span', { class: 'nm' }, d.name),
-      null);
+      stated ? this.deckFigure(d, i, m) : null);
       el.append(li);
     });
     const passed = this.marks.filter((m) => m && m.state === 'pass').length;
     this.deckHead.textContent = this.marks.some((m) => m && m.r) ? `${passed} of ${decks.length} passed` : `${decks.length} set${decks.length > 1 ? 's' : ''} of test inputs`;
+  }
+
+  /** A deck's line in a job with stated limits: what it used of its first limit, red when over. */
+  deckFigure(d, i, m) {
+    const live = i === this.deck && this.run && !this.display && (this.run.statements > 0 || this.run.finished);
+    const used = live ? { cycles: this.run.vm.cycles, steps: this.run.vm.steps, calls: runCalls(this.run, this.job, d) } : usedBy(m.r);
+    const rows = limitRows(this.job, d, used);
+    if (!rows.length) return null;
+    const r = rows.find((x) => x.over) || rows[0];
+    const unit = r.id === 'cycles' ? '' : r.id === 'steps' ? ' steps' : ` ${r.label}`;
+    return h('span', { class: `cyc${r.over ? ' over' : ''}`, title: rows.map((x) => `${x.id.startsWith('calls:') ? `${x.label} calls` : x.label}: ${rowText(x)}`).join('; ') }, r.used == null ? `limit ${fmtInt(r.limit)}${unit}` : `${fmtInt(r.used)} of ${fmtInt(r.limit)}${unit}`);
   }
 
   renderMemory() {
@@ -1284,12 +1391,14 @@ export class JobScreen {
       const fr = run.frame(this.frameDepth ?? st.length - 1);
       if (fr) for (const a of fr.arrays) if (a.name !== a.array) alias.set(a.array, `${a.name} in ${fr.routine}`);
     }
-    if (!this.runIds) this.runIds = new WeakMap();
-    if (!this.runIds.has(run)) this.runIds.set(run, (this.runSeq = (this.runSeq || 0) + 1));
-    const key = `${this.runIds.get(run)}:${run.vm.steps}:${run.vm.cycles}:${this.immCount || 0}:${run.status}`;
+    const key = this.stateKey();
     const arrays = run.memory().arrays;
     this.memWrap.hidden = !arrays.length;
     this.mem.setData(arrays, this.job.precision, alias, { key });
+    // the drum (Track 10): the lines in the fast store, marked on the grid while the machine is not running flat out
+    if (this.job.store && P.visible('memory-hierarchy') && this.mode !== 'fast' && this.mode !== 'check') {
+      if (key !== this.storeKey) { this.storeKey = key; this.mem.setStore(this.display ? null : runStore(run, this.job, this.session.decks[this.deck])); }
+    }
     // the call line: where a called routine was called from
     const call = this.callEl;
     call.hidden = st.length < 2 || !P.visible('call-line');

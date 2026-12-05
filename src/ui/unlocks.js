@@ -32,6 +32,9 @@ export const ALWAYS_VISIBLE = Object.freeze([
  * @property {boolean} [reserved] placeholder for a feature not built yet: never visible, never unlocked
  */
 
+/** Event unlocks that existed when version-1 saves were migrated; later ones are introduced to everyone. */
+export const LEGACY_EVENT_UNLOCKS = Object.freeze(['zoom', 'pin', 'natives']);
+
 /** @type {ReadonlyArray<Unlock>} in campaign order of first appearance */
 export const UNLOCKS = Object.freeze([
   // ---- 0.1 TOTAL
@@ -78,8 +81,9 @@ export const UNLOCKS = Object.freeze([
   { id: 'zoom', on: 'array-too-large', note: 'Large arrays are drawn small; − and + change the size, and hovering a cell shows its number.' },
   { id: 'pin', on: 'pin-offered', anchor: 'result', note: 'This accepted version of {routine} differs from the one in your library; the table shows how their TIME, SIZE and ERROR compare. Pin it to put it in the library. Jobs that call {routine} are then marked for re-checking.' },
   { id: 'natives', on: 'natives-job', anchor: 'card', note: '{native} is a Bureau routine you cannot read. The card gives its cost in cycles.' },
-  // ---- reserved (PLAN.md "Later"): memory-hierarchy / cache chapter. Not scheduled; do not use.
-  { id: 'memory-hierarchy', reserved: true, note: null },
+  { id: 'views', on: 'views-job', note: 'This job draws pictures from memory: {viewTitles}. A picture is redrawn each time the machine stops. It has no part in the check.' },
+  // ---- the drum (Track 10): the fast store's lines, and their marks on the memory grid
+  { id: 'memory-hierarchy', on: 'store-job', anchor: 'views', note: 'Memory is on a drum. The machine keeps {storeLines} lines of {storeWords} cells in its fast store; touching a cell whose line is not there costs {storeMiss} cycles. The Store picture lists the lines held now.' },
 ].map((u) => Object.freeze(u)));
 
 /**
@@ -90,6 +94,8 @@ export const UNLOCK_TRIGGERS = Object.freeze({
   'array-too-large': 'an array in memory cannot be drawn at full size in its panel',
   'pin-offered': 'a version of a library routine is accepted that differs from the pinned one',
   'natives-job': 'a job that declares `natives` is opened',
+  'views-job': 'a job that declares `views` is opened',
+  'store-job': 'a job with a `store` cost model is opened',
 });
 
 export const UNLOCK_BY_ID = Object.freeze(Object.fromEntries(UNLOCKS.map((u) => [u.id, u])));

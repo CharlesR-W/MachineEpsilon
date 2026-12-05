@@ -1,10 +1,15 @@
 // UI check of the job screen's layout and of what the notes column keeps (campaign jobs):
-// - at 1366×768, 1280×720, 960×600, 900×420 and 960×1080, in both themes, the task line and
+// - at 1366×768, 1280×720, 960×600, 915×400, 900×420 and 960×1080, in both themes, the task line and
 //   RUN are fully visible, nothing scrolls sideways, and the left column has one scroll region;
 // - the card keeps its acceptance rule after RUN; unlock notes come two at a time and go when
 //   the job is accepted; tips go when they stop applying;
 // - the wording of a guided step is fixed once shown, and a reload puts back the failed deck,
-//   the deck marks and the Accepted panel with its Next-job button.
+//   the deck marks and the Accepted panel with its Next-job button;
+// - the expansion platform (INTERFACES §9), on the demonstration chapters: the board with twenty
+//   chapters at 1366×768, 915×400 and 900×420 in both themes; entering a track on a new save;
+//   each kind of picture with the values it draws, at four sizes and in both themes; where the
+//   picture goes and how it is switched; redrawing while stepping and during a check; the previous
+//   program's curve; faults and data that cannot be drawn; the limit rows; the end of a track.
 //   node scripts/ui-layout-check.mjs [outDir]      (screenshots; default docs/rework/ui-shots)
 import { start } from './ui-lib.mjs';
 
@@ -13,7 +18,7 @@ const { page, ok, eq, S, wait } = t;
 const text = (sel) => page.evaluate((s) => { const el = document.querySelector(s); return el ? el.textContent : null; }, sel);
 const count = (sel) => page.evaluate((s) => document.querySelectorAll(s).length, sel);
 const run = async () => { await S(() => { window.__app.screen.speed = 9; }); await page.keyboard.press('F5'); await wait(60); await t.idle(); await wait(200); };
-const SIZES = [[1366, 768], [1280, 720], [960, 600], [900, 420], [960, 1080]];
+const SIZES = [[1366, 768], [1280, 720], [960, 600], [915, 400], [900, 420], [960, 1080]];
 
 /** What the layout looks like now: is the task line readable, is RUN whole, what scrolls. */
 const measure = () => S(() => {
@@ -146,5 +151,345 @@ await t.job('product');
 const here = await page.$$eval('.notes [data-unlock]', (els) => els.map((e) => e.dataset.unlock));
 ok(here.every((id) => ['step', 'tape'].includes(id)), `0.2 shows only its own new controls (${here.join(', ')})`);
 ok(/Follow step 1/.test((await t.status()).text) || !(await count('.nbox.steps li.cur')), `0.2: the status line defers to the current step ("${(await t.status()).text}")`);
+
+// ================================================================== the expansion platform (INTERFACES §9)
+// The demonstration chapters (src/jobs/ch99-demo.js, loaded with ?demo) fill the board to twenty
+// chapters and carry one job for each kind of picture and each kind of stated limit.
+const D = { demo: true };
+const LOW = [[915, 400], [900, 420]];
+const setTheme = (theme) => page.emulateMedia({ colorScheme: theme });
+const runSolved = async (id, { solve = true } = {}) => {
+  await t.open(`#job/${id}`, D);
+  if (solve) await t.solve();
+  await run();
+};
+const backToProgram = () => S(() => { const s = window.__app.screen; if (!s.panelEl.hidden) s.hidePanel(); });
+/** What the picture panel shows now. */
+const picture = () => S(() => {
+  const s = window.__app.screen, v = s.views;
+  if (!v) return null;
+  const body = v.bodyEl.getBoundingClientRect(), panel = v.el.getBoundingClientRect();
+  let ink = 0, colours = 0;
+  if (!v.canvas.hidden && v.canvas.width > 1 && body.height > 1) {
+    const d = v.ctx.getImageData(0, 0, v.canvas.width, v.canvas.height).data, seen = new Set(), bg = `${d[0]},${d[1]},${d[2]},${d[3]}`;
+    for (let k = 0; k < d.length; k += 4) { const c = `${d[k]},${d[k + 1]},${d[k + 2]},${d[k + 3]}`; if (c !== bg && d[k + 3] > 0) ink++; if (seen.size < 64) seen.add(c); }
+    colours = seen.size; ink /= d.length / 4;
+  }
+  return {
+    kind: v.view.kind, title: v.view.title, state: v.model ? v.model.state : null, sum: v.sumEl.textContent, msg: v.msgEl.hidden ? '' : v.msgEl.textContent,
+    legend: [...v.legendEl.querySelectorAll('.lg')].map((e) => e.textContent), ink, colours,
+    shown: v.shown(), w: body.width, h: body.height,
+    whole: panel.left >= -0.5 && panel.top >= -0.5 && panel.right <= innerWidth + 0.5 && panel.bottom <= innerHeight + 0.5,
+    sideways: document.documentElement.scrollWidth > innerWidth || document.querySelector('.jobscreen').scrollWidth > innerWidth,
+    tabs: [...v.tabsEl.children].map((b) => b.textContent), label: v.canvas.getAttribute('aria-label') || '',
+    slots: [...v.domEl.querySelectorAll('.slots li span')].map((e) => e.textContent), figs: [...v.domEl.querySelectorAll('.sfig b')].map((e) => e.textContent),
+    paneShared: s.paneShared, memShown: document.querySelector('.mem-panel').getClientRects().length > 0,
+  };
+});
+const tab = async (i) => { await S((k) => window.__app.screen.views.setTab(k), i); await wait(150); };
+const pane = async (which) => { await S((w) => { const s = window.__app.screen; if (s.paneShared) s.setPane(w); }, which); await wait(150); };
+
+await page.setViewportSize({ width: 1366, height: 768 });
+await setTheme('light');
+await t.open('', D);
+await t.clearSave();
+
+// ------------------------------------------------------------------ the board with twenty chapters
+const board = () => S(() => {
+  const body = document.querySelector('.board-body'), box = body.getBoundingClientRect();
+  const heads = [...document.querySelectorAll('.chapter.track .ch-head')];
+  const inView = (el) => { const r = el.getBoundingClientRect(); return r.top >= box.top - 1 && r.bottom <= box.bottom + 1; };
+  return {
+    chapters: document.querySelectorAll('.chapter').length, tracks: heads.length,
+    groups: [...document.querySelectorAll('.grp h2')].map((e) => e.textContent),
+    folded: document.querySelectorAll('.chapter.track.folded').length,
+    after: [...document.querySelectorAll('.chapter.track [data-after]')].map((e) => e.textContent),
+    sideways: document.documentElement.scrollWidth > innerWidth || body.scrollWidth > body.clientWidth + 1,
+    // a track's line: its title is whole, nothing in it runs under its neighbour
+    clipped: heads.filter((hd) => { const b = hd.querySelector('b'), r = b.getBoundingClientRect(), hr = hd.getBoundingClientRect(); const kids = [...hd.children].filter((k) => k.getClientRects().length).map((k) => k.getBoundingClientRect()); return r.right > hr.right + 0.5 || b.scrollWidth > b.clientWidth + 1 || kids.some((a, i) => kids.slice(i + 1).some((c) => a.right > c.left + 0.5 && c.right > a.left + 0.5 && a.bottom > c.top + 0.5 && c.bottom > a.top + 0.5)); }).map((hd) => hd.querySelector('b').textContent),
+    rowHeights: [...new Set(heads.map((hd) => Math.round(hd.getBoundingClientRect().height)))],
+    progress: heads.filter((hd) => hd.querySelector('.prog').getClientRects().length > 0).map((hd) => hd.querySelector('.prog').textContent),
+    drawer: !document.querySelector('.board .drawer').hidden, focus: document.activeElement ? `${document.activeElement.className}` : '', scroll: Math.round(body.scrollTop),
+    bodyHeight: Math.round(box.height),
+    nextInView: !!document.querySelector('.next') && inView(document.querySelector('.next')),
+    locked: document.querySelectorAll('.jc.locked, .tile.locked, [data-job][disabled]').length,
+    jobs: document.querySelectorAll('[data-job]').length, jump: !!document.querySelector('[data-jump="tracks"]'),
+    tracksInView: inView(document.querySelector('.grp[data-group="tracks"]')),
+  };
+});
+for (const theme of ['light', 'dark']) {
+  await setTheme(theme);
+  for (const [w, hgt] of [[1366, 768], ...LOW]) {
+    await page.setViewportSize({ width: w, height: hgt });
+    await page.mouse.move(2, 2);                 // the pointer rests on nothing
+    await t.open('', D);
+    await t.open('#board', D);
+    let b = await board();
+    const at = `board at ${w}×${hgt}, ${theme}`;
+    eq([b.chapters, b.tracks, b.groups], [20, 12, ['Core', 'Tracks']], `${at}: twenty chapters, the eight of the core and twelve tracks under their own heading`);
+    ok(b.folded === 12 && b.rowHeights.length === 1 && b.rowHeights[0] <= 44, `${at}: on a new save each track is one line (${b.rowHeights.join(', ')} px)`);
+    ok(!b.sideways && !b.clipped.length, `${at}: nothing scrolls sideways and no track title is cut or overlapped${b.clipped.length ? ` (${b.clipped.join('; ')})` : ''}`);
+    ok(b.after.length === 11 && b.after.includes('Suggested after Chapters 4 and 5') && b.after.includes('Suggested after Chapter 1') && b.after.includes('Suggested after Chapters 4, 5 and 7'), `${at}: each track says which core chapters it is suggested after`);
+    ok(b.nextInView && b.locked === 0, `${at}: the recommended job is in view and no job is locked`);
+    ok(b.progress.length === 12 && b.progress.includes('0 of 9 done'), `${at}: each track's line says how much of it is done (${b.progress[1]})`);
+    ok(b.bodyHeight >= 150, `${at}: the list of chapters keeps ${b.bodyHeight} px`);
+    if (theme === 'light' || w === 1366) await t.shot(`50-board-${w}x${hgt}-${theme}`);
+    // the link in the head goes to the tracks
+    await page.click('[data-jump="tracks"]');
+    await wait(150);
+    b = await board();
+    ok(b.tracksInView, `${at}: "Go to the 12 tracks" brings the Tracks heading into view`);
+    if (theme === 'light' || w === 1366) await t.shot(`50-board-${w}x${hgt}-${theme}-tracks`);
+    // a track opens in place, with every job a button; its fold state lasts while the board is open
+    const before = b.jobs;
+    await page.click('[data-chapter="9"] .ch-head');
+    await wait(150);
+    b = await board();
+    ok(b.folded === 11 && b.jobs > before && !b.sideways && b.locked === 0, `${at}: a track opens to its jobs (${b.jobs - before} more), all open`);
+    ok(await count('[data-chapter="9"] .tile') >= 9 && /after Ch\. 6/.test(await text('[data-chapter="9"] .tilerow') || ''), `${at}: a job that adds its own chapter says so on its tile`);
+    if (theme === 'light') await t.shot(`50-board-${w}x${hgt}-${theme}-track-open`);
+    // the note about the track opens where the player is
+    const y0 = (await board()).scroll;
+    await page.click('[data-chapter="9"] .ch-about');
+    await wait(120);
+    b = await board();
+    ok(Math.abs(b.scroll - y0) <= 1 && await count('[data-chapter="9"] .ch-intro') === 1 && /ch-about/.test(b.focus), `${at}: "about this track" opens the note without moving the list (scroll ${y0} then ${b.scroll})`);
+    await page.click('[data-chapter="9"] .ch-about');
+    // folding a track whose job is pointed at: the description goes with it
+    await page.hover('[data-chapter="9"] .tile');
+    await wait(80);
+    ok((await board()).drawer, `${at}: pointing at a job of the track describes it`);
+    await page.focus('[data-chapter="9"] .ch-head');
+    await page.keyboard.press('Enter');
+    await wait(120);
+    b = await board();
+    ok(b.folded === 12 && /ch-head/.test(b.focus) && !t.errors.length, `${at}: the track folds again with a job pointed at, and the keyboard stays on its line`);
+    await page.mouse.move(2, 2);
+  }
+}
+await setTheme('light');
+await page.setViewportSize({ width: 1366, height: 768 });
+
+// ------------------------------------------------------------------ entering a track directly, on a new save
+await t.clearSave();
+await t.open('#job/demo-colsums', D);
+for (const id of ['run', 'step', 'decks', 'cycles', 'views']) ok(await t.shown(id), `10.1 opened first on a new save: ${id} is on screen`);
+const vis = await S(async () => {
+  const P = await import('./src/ui/progress.js'), U = await import('./src/ui/unlocks.js');
+  const core = P.scopeJobs('core'), all = U.unlocksThrough(core.at(-1).id, P.campaign.order), mine = P.scheduledFor(window.__app.screen.job);
+  return { need: ['memory-hierarchy', 'deck-load', 'tape', 'figures'].filter((id) => !P.visible(id)), late: all.filter((id) => !mine.includes(id)), lateShown: all.filter((id) => !mine.includes(id) && P.visible(id)) };
+});
+ok(!vis.need.length && vis.late.length > 0 && !vis.lateShown.length, `10.1: the store, the decks, the tape and the figures are unlocked; the ${vis.late.length} controls of later core chapters are not (${vis.lateShown.join(', ') || 'none shown'})`);
+ok(/Track 10 · The drum/.test(await text('.crumb') || ''), '10.1: the top bar names the track');
+const notes = await page.$$eval('.notes [data-unlock]', (els) => els.map((e) => e.dataset.unlock));
+eq(notes, ['views', 'memory-hierarchy'], '10.1: the two notes shown first are about its picture and the drum');
+const noteText = `${await text('.notes [data-unlock="views"]')} ${await text('.notes [data-unlock="memory-hierarchy"]')}`;
+ok(/Store/.test(noteText) && /8 lines of 4 cells/.test(noteText) && /20 cycles/.test(noteText) && !/[{}]/.test(noteText), `10.1: the notes name the picture and the drum's figures ("${noteText.slice(0, 150)}…")`);
+await t.shot('51-track-entry-10-1');
+await t.open('#board', D);
+let b0 = await board();
+ok(await S(() => { const sec = document.querySelector('[data-chapter="10"]'); return !sec.classList.contains('folded') && !!sec.querySelector('.jc.next'); }), 'back on the board, the track in hand is open and its next job is outlined');
+ok(b0.nextInView, 'and that job is in view');
+await t.shot('51-board-track-in-hand');
+await page.reload();
+await page.waitForFunction(() => window.__app && window.__app.screen, null, { timeout: 15000 });
+await t.open('', D);
+await page.click('[data-title="continue"], [data-title="start"]');
+await page.waitForSelector('.jobscreen .CodeMirror'); await wait(200);
+eq(await S(() => window.__app.screen.job.id), 'demo-colsums', 'after a reload the title screen goes on with the track job, not with 0.0');
+
+// ------------------------------------------------------------------ each kind of picture, with the values it draws
+await t.clearSave();
+const KINDS = [
+  ['demo-fill', 0, 'spy', (p) => p.sum === '144 not zero · 110 new' && p.legend.join('|') === 'not zero|new'],
+  ['demo-fill', 1, 'heat', (p) => p.legend.length >= 1 && p.colours > 6],
+  ['demo-fill', 2, 'plot', (p) => p.sum.startsWith('110 new entries in all')],
+  ['demo-power', 0, 'trace', (p) => /values at or below 1 × 10⁻⁹ are drawn hollow on the bottom line/.test(p.sum) && p.legend.length === 2],
+  ['demo-power', 1, 'ticks', (p) => /^6 values of yours · 6 ticks/.test(p.sum) && p.legend.join('|') === 'true value|yours'],
+  ['demo-smooth', 0, 'field', (p) => /^largest size 0\.\d+/.test(p.sum) && p.colours > 6],
+  ['demo-colsums', 0, 'store', (p) => p.slots.length === 8 && p.slots[0] === 'c · 4–7' && p.figs[0] === '130' && p.sum === '130 lines fetched from the drum · 2 600 drum cycles'],
+  ['demo-recip', 0, 'plot', (p) => p.legend.some((x) => /y·x − 1/.test(x))],
+];
+for (const theme of ['light', 'dark']) {
+  await setTheme(theme);
+  let open = null;
+  for (const [id, i, kind, good] of KINDS) {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    if (open !== id) { await runSolved(id); ok(/ACCEPTED/.test(await text('.result-panel:not([hidden]) .stamp') || ''), `${id}, ${theme}: its solution is accepted`); await backToProgram(); open = id; }
+    for (const [w, hgt] of [[1366, 768], ...LOW, [960, 1080]]) {
+      await page.setViewportSize({ width: w, height: hgt });
+      await wait(200);
+      await pane('view');
+      await tab(i);
+      const p = await picture();
+      const at = `${id} '${p.title}' (${kind}) at ${w}×${hgt}, ${theme}`;
+      ok(p.kind === kind && p.state === 'ok' && p.shown && p.whole && !p.sideways && p.h >= 70 && p.w >= 200, `${at}: drawn, whole and inside the window (${Math.round(p.w)}×${Math.round(p.h)} px${p.state === 'ok' ? '' : `, ${p.state} ${p.msg}`})`);
+      ok(kind === 'store' ? p.slots.length > 0 : p.ink > 0.004 && p.colours >= 3, `${at}: the canvas carries the drawing (${(p.ink * 100).toFixed(1)}% of it, ${p.colours} colours)`);
+      ok(good(p), `${at}: it shows this run's values (${p.sum || p.legend.join(', ') || p.slots.slice(0, 2).join(', ')})`);
+      if (kind !== 'store') ok(p.label.startsWith(p.title), `${at}: the canvas is labelled for a screen reader`);
+      const m = await measure();
+      ok(m.run && !m.sideways, `${at}: RUN is whole`);
+      if (theme === 'light' || w === 1366) await t.shot(`52-view-${kind}-${id.replace('demo-', '')}-${w}x${hgt}-${theme}`);
+    }
+  }
+}
+await setTheme('light');
+await page.setViewportSize({ width: 1366, height: 768 });
+
+// ------------------------------------------------------------------ where the picture goes, and switching
+await runSolved('demo-fill'); await backToProgram();
+let p = await picture();
+ok(!p.paneShared && p.memShown && p.shown, 'a tall window: memory and the picture are both on screen');
+eq(p.tabs, ['Pattern of the factors', 'Size of entries', 'New entries by row'], 'one tab for each view the job declares');
+await page.keyboard.press('Alt+p'); await wait(150);
+eq((await picture()).title, 'Size of entries', 'Alt+P goes to the next picture');
+await page.keyboard.press('Alt+p'); await page.keyboard.press('Alt+p'); await wait(150);
+eq((await picture()).title, 'Pattern of the factors', 'and round to the first');
+await page.focus('.vtabs button.on');
+await page.keyboard.press('ArrowRight'); await wait(150);
+ok(await S(() => { const a = document.activeElement; return a.getAttribute('role') === 'tab' && a.getAttribute('aria-selected') === 'true' && a.textContent === 'Size of entries'; }), 'the arrow keys move along the tabs and the keyboard stays on the chosen tab');
+await page.keyboard.press('Enter'); await page.keyboard.press('ArrowLeft'); await wait(150);
+eq(await S(() => document.activeElement.textContent), 'Pattern of the factors', 'and back');
+await page.click('.view-panel .vsize'); await wait(200);
+p = await picture();
+ok(!p.memShown && p.shown && p.h > 300, `Larger gives the picture the column (${Math.round(p.h)} px high)`);
+await t.shot('53-view-larger');
+await page.click('.view-panel .vsize'); await wait(150);
+await page.click('.view-panel .vsize:last-of-type'); await wait(200);
+p = await picture();
+ok(p.memShown && !p.shown && p.tabs.length === 3, 'Fold leaves the tabs and gives memory the column');
+await page.click('.vtabs button:nth-child(2)'); await wait(200);
+ok((await picture()).shown, 'choosing a tab unfolds the picture');
+// a low window: memory, the tape and the picture share one place
+await page.setViewportSize({ width: 915, height: 400 }); await wait(250);
+await S(() => window.__app.screen.setPane('mem')); await wait(150);
+p = await picture();
+ok(p.paneShared && p.memShown && !p.shown, '915×400: memory first; the picture is behind the Picture button on the strip');
+eq(await page.$$eval('.paneseg button:not([hidden])', (els) => els.filter((e) => e.getClientRects().length).map((e) => e.textContent)), ['Memory', 'Tape', 'Pictures'], '915×400: the strip switches between memory, the tape and the pictures');
+await page.keyboard.press('Alt+p'); await wait(200);
+p = await picture();
+ok(p.shown && !p.memShown, '915×400: Alt+P shows the picture in memory\'s place');
+await page.keyboard.press('Alt+m'); await wait(200);
+p = await picture();
+ok(!p.shown && p.memShown, '915×400: Alt+M goes back to memory');
+await tab(0);
+for (let k = 0; k < 30; k++) await page.keyboard.press('F10');
+await wait(150);
+const hiddenSum = (await picture()).sum;
+await page.setViewportSize({ width: 1366, height: 768 }); await wait(300);
+p = await picture();
+ok(p.shown && p.memShown, 'back in a tall window both are on screen again');
+ok(await S(() => { const s = window.__app.screen; return s.views.key.startsWith(`${s.stateKey()}:`); }) && p.sum !== hiddenSum, `the picture that was behind memory while the machine stepped is up to date when it shows again ("${hiddenSum}" then "${p.sum}")`);
+
+// ------------------------------------------------------------------ stepping, fast runs, faults, quiet states
+await t.open('#job/demo-fill', D);
+await t.solve();
+await tab(0);
+await page.keyboard.press('F10'); await wait(150);
+const s1 = (await picture()).sum;
+for (let k = 0; k < 40; k++) await page.keyboard.press('F10');
+await wait(200);
+const s2 = (await picture()).sum;
+ok(s1 !== s2 && /not zero/.test(s2), `STEP redraws the picture from memory as it is ("${s1}" then "${s2}")`);
+// a check runs flat out: no data function is called until it stops
+const calls = await S(async () => {
+  const s = window.__app.screen, v = s.views; let n = 0, busy = false;
+  for (const view of v.views) { const f = view.data; view.data = (...a) => { n++; return f(...a); }; }
+  s.speed = 9; s.runKey();
+  await new Promise((done) => { const tick = () => { if (v.el.classList.contains('busy')) busy = true; if (s.mode === 'idle' && !s.seeker) done(); else setTimeout(tick, 2); }; tick(); });
+  const during = n;
+  await new Promise((r) => setTimeout(r, 300));
+  return { during, after: n, busy };
+});
+ok(calls.after >= 1 && calls.after <= 12, `a check of three decks calls the data functions only when it stops (${calls.during} during, ${calls.after} in all)`);
+await backToProgram();
+// the previous program's curve
+await tab(2);
+ok(!/previous program/.test((await picture()).sum), 'one program so far: no comparison is drawn');
+await t.program(`${(await t.solution()).factors}\n# the same, with a comment\n`, 'factors');
+await run(); await backToProgram(); await tab(2);
+p = await picture();
+ok(/dashed: the previous program on this deck/.test(p.sum) && p.legend.some((x) => /previous program/.test(x)), `after a second, different program the first one's curve is drawn dashed (${p.legend.join(', ')})`);
+await t.shot('54-view-plot-previous');
+await S(() => window.__app.screen.setSlot(1)); await wait(300);
+await S(() => window.__app.screen.setSlot(0)); await wait(300);
+await run(); await backToProgram(); await tab(2);
+ok(!/previous program/.test((await picture()).sum), 'changing slots forgets the comparison');
+// a fault: the picture stays, and says so; the step limit and the deck's line say what was exceeded
+await t.open('#job/demo-wide', D);
+const control = await S(() => Object.values(window.__app.screen.job.solutions).find((x) => x.expect !== 'pass').sources);
+for (const [r, src] of Object.entries(control)) await t.program(src, r);
+await run();
+const st = await t.status();
+ok(st.kind === 'bad' && /over the step limit: at most [\d ]+ steps on this deck/.test(st.text), `a program over the stated step limit is told the limit ("${st.text.slice(0, 110)}")`);
+p = await picture();
+ok(p.state === 'ok' && /Stopped by a fault\./.test(p.sum), `after the fault the picture shows memory as it stopped, and says so ("${p.sum}")`);
+ok(await count('.decklist .cyc.over') >= 1 && await count('.meter.over[data-limit="steps"]') === 1, 'the deck line and the Steps row are marked over');
+ok(/Steps/.test(await text('.tfigs-more') || '') && await count('.tfigs-more b.over') === 1, 'the top bar shows Steps against the limit');
+await t.shot('55-limits-steps-over');
+await t.solve(); await run(); await backToProgram();
+const big = await S(() => window.__app.screen.session.decks.findIndex((d) => d.dims.n === 330));
+await S((k) => window.__app.screen.selectDeck(k), big); await wait(300);
+await tab(0);
+p = await picture();
+ok(p.state === 'ok' && /1 dot = \d+ × \d+ entries/.test(p.sum), `a 330 × 330 matrix is binned and the summary says how (${p.sum})`);
+await t.shot('52-view-spy-wide-330');
+await tab(1);
+p = await picture();
+ok(p.state === 'ok' && /1 cell = \d+ × \d+ entries, the largest shown/.test(p.sum), `and so is its heat map (${p.sum})`);
+await t.shot('52-view-heat-wide-330');
+// calls against a quota, cycles against an allowance
+await runSolved('demo-power'); await backToProgram();
+ok(/40 of 40/.test(await text('.meter[data-limit="calls:apply"] .v') || ''), '8.1: calls of apply against the quota of this deck');
+ok(/apply calls/.test(await text('.tfigs-more') || ''), '8.1: and in the top bar');
+await t.shot('55-limits-calls');
+await runSolved('demo-colsums'); await backToProgram();
+ok(/128 of 384/.test(await text('.meter[data-limit="cycles"] .v') || '') && /384/.test(await text('.tfigs') || ''), '10.1: cycles against this deck\'s allowance');
+ok(await S(() => { const m = window.__app.screen.mem; return !!m.storeTele && m.storeDrawn && m.storeDrawn.resident + m.storeDrawn.hit + m.storeDrawn.miss > 0; }), '10.1: the lines in the fast store are marked on the memory grid');
+await page.click('[data-fetches]'); await wait(150);
+ok(await count('.fgrid i') === 34, '10.1: Fetches shows one cell for each line of each array');
+await t.shot('52-view-store-fetches');
+// data that cannot be drawn: a quiet line, and the run is not touched
+await runSolved('demo-odd');
+ok(/ACCEPTED/.test(await text('.result-panel:not([hidden]) .stamp') || ''), '99.1 is accepted with views that throw, meddle and return nonsense');
+await backToProgram();
+const quiet = { 'Nothing yet': /^Nothing to draw yet\.$/, Throws: /^No picture/, Nonsense: /^No picture/, Meddles: /^No picture/, 'Empty choice': /^Nothing to draw yet\.$/ };
+const titles = (await picture()).tabs;
+for (let i = 0; i < titles.length; i++) {
+  await tab(i);
+  p = await picture();
+  if (quiet[p.title]) ok(quiet[p.title].test(p.msg) && p.state !== 'ok', `'${p.title}': a quiet line ("${p.msg}")`);
+  else ok(p.state === 'ok' && p.ink > 0.002, `'${p.title}': drawn (${p.sum})`);
+  await t.shot(`56-odd-${i}-${p.title.toLowerCase().replace(/[^a-z]+/g, '-')}`);
+}
+ok((await t.status()).kind === 'ok', 'the status line still says Accepted');
+await tab(titles.indexOf('Empty choice'));
+eq(await page.$$eval('.vsel button', (els) => els.map((e) => e.textContent)), ['none yet', 'some <b>'], 'a series with nothing in it keeps the switch, so the other can be chosen; labels are shown as text');
+await page.click('.vsel button:nth-child(2)'); await wait(150);
+p = await picture();
+ok(p.state === 'ok' && p.ink > 0.002 && await count('.view-legend b, .view-legend i:not([class])') === 0, 'the other series is drawn');
+const box = await page.$eval('.view-body canvas', (c) => { const r = c.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+await page.mouse.move(box.x, box.y); await wait(120);
+const tip = await S(() => { const tt = document.getElementById('tooltip'); return { hidden: tt.hidden, text: tt.textContent, tags: tt.querySelectorAll('b, i').length }; });
+ok(!tip.hidden && /k <i> = /.test(tip.text) && /some <b>/.test(tip.text) && tip.tags === 0, `pointing at the chart reads a value, with the labels as plain text ("${tip.text}")`);
+await page.mouse.move(2, 2);
+for (const [w, hgt] of LOW) {
+  await page.setViewportSize({ width: w, height: hgt }); await wait(200);
+  await pane('view'); await tab(0);
+  p = await picture();
+  ok(p.state === 'ok' && p.whole && !p.sideways, `zeros on a log axis at ${w}×${hgt}: drawn and whole`);
+}
+await page.setViewportSize({ width: 1366, height: 768 });
+
+// ------------------------------------------------------------------ the end of a track
+const lastOdd = await S(async () => { const P = await import('./src/ui/progress.js'); return P.scopeJobs('odd-data').at(-1).id; });
+await runSolved(lastOdd);
+ok(/ACCEPTED/.test(await text('.result-panel:not([hidden]) .stamp') || ''), 'the last job of a track is accepted');
+ok(await count('.result-panel [data-next-job]') === 0 && await count('.result-panel [data-board]') === 1, 'it offers the job board, not a job of another track');
+ok(/This is the last job of the track Odd data\./.test(await text('.result-panel [data-scope-end]') || ''), `and says where the player is ("${await text('.result-panel [data-scope-end]')}")`);
+await t.shot('57-track-end');
+await runSolved('demo-odd');
+const nextId = await page.$eval('.result-panel [data-next-job]', (e) => e.dataset.nextJob).catch(() => null);
+ok(nextId && await S(async (id) => { const P = await import('./src/ui/progress.js'); return P.scopeOf(P.campaign.byId.get(id)) === 'odd-data'; }, nextId), 'Next from a track job is a job of the same track');
 
 await t.done();

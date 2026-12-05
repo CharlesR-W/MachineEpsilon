@@ -64,3 +64,107 @@ test('manual: exported section ids match the manual', () => {
   assert.ok(src.includes("id: 'm-bulletins'"));
   assert.deepEqual([...ids, 'bulletins'], [...MANUAL_SECTION_IDS]);
 });
+
+// =================================================================== expansion (INTERFACES §9)
+const demo = await import('../src/jobs/ch99-demo.js');
+const campaign = await import('../src/jobs/index.js');
+const { VIEW_KINDS, viewProblems } = await import('../src/ui/view-model.js');
+const { runJob, validateJob } = await import('../src/engine/index.js');
+const { UNLOCK_BY_ID, UI_IDS, UNLOCK_TRIGGERS, LEGACY_EVENT_UNLOCKS } = await import('../src/ui/unlocks.js');
+
+/** The chapter fields of INTERFACES §9.1, checked for a set of chapters and their jobs: a list of problems. */
+function chapterProblems(chapters, jobList) {
+  const out = [], numbers = new Set(), slugs = new Set();
+  const core = new Set(chapters.filter((c) => c.track === undefined).map((c) => c.number));
+  const afterBad = (v) => {
+    const list = Array.isArray(v) ? v : [v];
+    if (!list.length || list.some((n) => !Number.isInteger(n))) return 'must be a core chapter number or a list of them';
+    const off = list.find((n) => !core.has(n));
+    return off === undefined ? null : `names chapter ${off}, which is not a core chapter`;
+  };
+  for (const c of chapters) {
+    if (numbers.has(c.number)) out.push(`chapter number ${c.number} is used twice`);
+    numbers.add(c.number);
+    if (c.track !== undefined) {
+      if (typeof c.track !== 'string' || !/^[a-z][a-z0-9-]*$/.test(c.track)) out.push(`chapter ${c.number}: track must be a slug`);
+      else if (c.track === 'core') out.push(`chapter ${c.number}: 'core' is reserved`);
+      else if (slugs.has(c.track)) out.push(`chapter ${c.number}: track '${c.track}' is used twice`);
+      slugs.add(c.track);
+    }
+    if (c.after !== undefined) {
+      if (c.track === undefined) out.push(`chapter ${c.number}: a core chapter has no 'after'`);
+      else { const why = afterBad(c.after); if (why) out.push(`chapter ${c.number}: after ${why}`); }
+    }
+  }
+  for (const j of jobList) {
+    const ch = chapters.find((c) => c.number === j.chapter);
+    if (!ch) { out.push(`${j.id}: chapter ${j.chapter} is not declared`); continue; }
+    if (j.after !== undefined) {
+      if (ch.track === undefined) out.push(`${j.id}: a core job has no 'after'`);
+      else { const why = afterBad(j.after); if (why) out.push(`${j.id}: after ${why}`); }
+    }
+  }
+  return out;
+}
+
+test('chapters: track and after are well formed in the campaign and in the demonstration chapters', () => {
+  // the campaign as it ships, whatever tracks it has by now
+  assert.deepEqual(chapterProblems(campaign.chapters, campaign.jobs), []);
+  for (const c of campaign.chapters.filter((x) => x.number <= 7)) assert.equal(c.track, undefined, `Chapter ${c.number} is core`);
+  // the campaign as ?demo shows it: the core with the demonstration tracks in place of the real ones
+  const shown = demo.withDemo(campaign.chapters, campaign.jobs);
+  const all = shown.chapters;
+  assert.deepEqual(chapterProblems(shown.chapters, shown.jobs), []);
+  assert.ok(shown.chapters.filter((c) => c.track !== undefined).every((c) => demo.chapters.includes(c)), 'no real track is mixed in');
+  assert.equal(new Set(shown.jobs.map((j) => j.id)).size, shown.jobs.length, 'job ids are unique');
+  // the demonstration fills the board to twenty chapters, with every form of `after`
+  assert.equal(new Set(all.map((c) => c.number)).size, 8 + demo.chapters.length);
+  assert.equal(demo.chapters.length, 12);
+  assert.ok(demo.chapters.some((c) => typeof c.after === 'number'));
+  assert.ok(demo.chapters.some((c) => Array.isArray(c.after) && c.after.length === 3));
+  assert.ok(demo.chapters.some((c) => c.after === undefined));
+  assert.ok(demo.jobs.some((j) => j.after !== undefined));
+  // the checker itself
+  const core = [{ number: 0 }, { number: 1 }];
+  assert.match(chapterProblems([...core, { number: 8, track: 'core' }], [])[0], /reserved/);
+  assert.match(chapterProblems([...core, { number: 8, track: 'a', after: [3] }], [])[0], /not a core chapter/);
+  assert.match(chapterProblems([...core, { number: 8, track: 'a', after: '1' }], [])[0], /core chapter number/);
+  assert.match(chapterProblems([{ number: 0, after: 0 }], [])[0], /a core chapter has no 'after'/);
+  assert.match(chapterProblems([...core, { number: 8, track: 'a' }, { number: 9, track: 'a' }], [])[0], /used twice/);
+  assert.match(chapterProblems(core, [{ id: 'x', chapter: 1, after: 0 }])[0], /a core job has no 'after'/);
+  assert.match(chapterProblems([...core, { number: 8, track: 'a' }], [{ id: 'x', chapter: 8, after: [8] }])[0], /not a core chapter/);
+});
+
+test('demonstration chapter: its jobs are valid, their solutions behave as declared, and their views are sound', () => {
+  for (const job of demo.jobs) {
+    assert.doesNotThrow(() => validateJob(job), job.id);
+    assert.deepEqual(viewProblems(job.views), [], job.id);
+    for (const [name, s] of Object.entries(job.solutions || {})) {
+      const r = runJob(job, s.sources);
+      assert.equal(r.passed, s.expect === 'pass', `${job.id} / ${name}: expected ${s.expect}`);
+    }
+  }
+  assert.deepEqual([...VIEW_KINDS], ['spy', 'heat', 'trace', 'plot', 'ticks', 'field', 'store']);
+  // the demonstration does not ship: index.html loads it only with ?demo, and the campaign does not import it
+  assert.ok(!readFileSync(new URL('../src/jobs/index.js', import.meta.url), 'utf8').includes('ch99-demo'));
+  assert.match(readFileSync(new URL('../src/ui/main.js', import.meta.url), 'utf8'), /has\('demo'\)[^\n]*\n?[^\n]*ch99-demo|ch99-demo/);
+});
+
+test('unlock ids of the expansion: views and memory-hierarchy are live, by trigger; old saves migrate as before', () => {
+  for (const id of ['views', 'memory-hierarchy']) {
+    assert.ok(UI_IDS.includes(id), id);
+    assert.ok(!UNLOCK_BY_ID[id].reserved, id);
+    assert.ok(Object.hasOwn(UNLOCK_TRIGGERS, UNLOCK_BY_ID[id].on), id);
+    assert.equal(typeof UNLOCK_BY_ID[id].note, 'string');
+  }
+  assert.equal(UNLOCK_BY_ID.views.on, 'views-job');
+  assert.equal(UNLOCK_BY_ID['memory-hierarchy'].on, 'store-job');
+  assert.equal(UNLOCK_BY_ID['memory-hierarchy'].anchor, 'views');
+  // a version-1 save was written before these ids existed: migration gives it the three event unlocks it always did
+  assert.deepEqual([...LEGACY_EVENT_UNLOCKS], ['zoom', 'pin', 'natives']);
+  // §9 is in the interface document, with each view kind and the new chapter fields
+  const doc = readFileSync(new URL('../docs/rework/INTERFACES.md', import.meta.url), 'utf8');
+  assert.match(doc, /^## 9\. /m);
+  for (const k of VIEW_KINDS) assert.ok(doc.includes(`\`${k}\``), `INTERFACES §9 names the view kind ${k}`);
+  for (const word of ['`track`', '`after`', 'memory-hierarchy', 'engine-adapter.js']) assert.ok(doc.includes(word), word);
+});

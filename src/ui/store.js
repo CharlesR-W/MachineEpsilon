@@ -29,12 +29,14 @@ function load() {
 }
 
 /** Load the save. Called once at boot, after the campaign is known. */
-export function init(campaignInfo, { fixture = false } = {}) {
+export function init(campaignInfo, { fixture = false, demo = false } = {}) {
   info = campaignInfo;
-  // the test jobs reuse campaign job ids: they keep their own save and never read the real one
-  KEY = fixture ? 'machine-epsilon.fixture-save.v3' : 'machine-epsilon.save.v3';
-  KEY_V2 = fixture ? 'machine-epsilon.fixture-save.v2' : 'machine-epsilon.save.v2';
-  KEY_V1 = fixture ? null : 'machine-epsilon.save.v1';
+  // the test jobs reuse campaign job ids: they keep their own save and never read the real one.
+  // The demonstration tracks (?demo) keep theirs too, so no toy job is ever written into a player's save.
+  const own = fixture ? 'fixture-save' : demo ? 'demo-save' : 'save';
+  KEY = `machine-epsilon.${own}.v3`;
+  KEY_V2 = `machine-epsilon.${own}.v2`;
+  KEY_V1 = fixture || demo ? null : 'machine-epsilon.save.v1';
   save = load();
   flush();
 }

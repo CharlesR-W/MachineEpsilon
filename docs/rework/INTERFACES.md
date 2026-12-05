@@ -366,7 +366,8 @@ Always visible (valid `point` targets from 0.0): `card`, `editor`, `memory`, `di
 | `zoom` | on `array-too-large` | − / + zoom |
 | `pin` | on `pin-offered` | pin flow, stale marks (anchor `result`). `{routine}` |
 | `natives` | on `natives-job` | black-box routine line on the card (anchor `card`). `{native}` |
-| `memory-hierarchy` | reserved | the later cache / memory-hierarchy chapter (PLAN "Later"). Never visible. |
+| `views` | on `views-job` | the pictures panel of a job that declares `views` (§9.4). `{viewTitles}` |
+| `memory-hierarchy` | on `store-job` | the Store picture and the store marks on the memory grid, for a job with a `store` cost model (§9.6; anchor `views`). `{storeLines}`, `{storeWords}`, `{storeMiss}` |
 
 Not gated (derived from state instead): matrix display, digits label changes, `acc` row (exists
 only when the job has `acc`), LIMIT column (only when a limit exists), board figures, ★ legend,
@@ -518,7 +519,8 @@ not shown yet (unlocks at 0.4), and `acceptedNote` is the panel's sentence.
     original names may be wrong.
 18. **`drift`** gates VALUE, DRIFT and the scale; DRIFT is the anchor. **LOG** is its own id (1.5).
 19. **Cycle readout** `at: 'ledger'` alone: the index rule gives it to 1.1 for players who skip 0.5.
-20. **Reserved id** `memory-hierarchy` for the later cache chapter; never visible, never unlocked.
+20. **Reserved id** `memory-hierarchy` for the later cache chapter: superseded by §9.3. The drum
+    track uses the id, on the trigger `store-job`; no id is reserved now.
 21. **`budget` card field** added (not in PLAN's list): budgets such as LEDGER's per-deck
     `cycleCap` cannot be derived from `job.limits`, and the collapsed card must keep them.
     Some contractual limits are stored in `limits.cyclesPerTest`, so the job author, not the UI,
@@ -533,3 +535,262 @@ not shown yet (unlocks at 0.4), and `acceptedNote` is the panel's sentence.
 Left to the implementing agents (not interfaces): visual design of every element; exact wording
 of unlock notes (keep placeholders); listing of array outputs in the result panel (scalar outputs
 must be listed; the "exact" rule in §5 applies to whatever is listed).
+
+---
+
+## 9. Expansion: tracks, navigation, views, limit rows (step B′ of `docs/EXPANSION.md`)
+
+Status: built and binding for wave 1 chapter agents, 2026-12-04. Owner: the UI agent. Code:
+`src/ui/progress.js` (scopes, unlock rule), `board.js`, `views.js` (the panel), `view-model.js`
+(what each kind draws; pure, tested in `test/ui-logic.test.js`), `engine-adapter.js` (every engine
+field marked **assumed** below is read there and nowhere else; while the engine does not supply
+one, the row or picture that needs it is absent). `src/jobs/ch99-demo.js` is a demonstration
+chapter set: `index.html?demo` shows the core with these tracks **in place of** any real ones
+(`withDemo`), under its own save key, so the demonstration and the checks that use it do not
+change as real tracks arrive. It is deleted when the real tracks cover every view kind.
+
+### 9.1 Chapter and job fields
+
+| Field | On | Type | Meaning |
+|---|---|---|---|
+| `track` | chapter | string, `/^[a-z][a-z0-9-]*$/`, unique, not `core` | Present: the chapter is a **track**. Absent: the chapter is **Core** (today chapters 0–7). `core` is reserved: it is the scope name of the core. |
+| `after` | track chapter, track job | a core chapter number, or a non-empty array of them | Advice only: "Suggested after Chapter 2". A job's `after` **adds to** its chapter's (Subspaces `after: [4, 5]`, a job of it `after: [6]` → that job reads "after Chapters 4, 5 and 6"). Never a lock: every job is open whatever `after` says. Not allowed on a core chapter or a core job; numbers that are not core chapters are an authoring error (`test/interfaces.test.js`, "chapters: track and after are well formed"). |
+| `views` | job | array, §9.4 | Pictures drawn beside memory. |
+
+Nothing else about a chapter changes (`number`, `title`, `machine`, `precision`, `intro`). A track's
+jobs are numbered `9.1`, `9.2`, … like any chapter's. A chapter number is campaign-unique. The top
+bar, the notes column and the board say *Track 9 · Patterns* for a track and *Chapter 3 · Trust*
+for a core chapter.
+
+A design that asks for a lock between jobs of a track (track-12: "ladder B unlocks after 12.2")
+gets advice instead: the board cannot lock a job (ONBOARDING §1.4, EXPANSION §1). Such a job should
+carry the sentence on its card.
+
+### 9.2 Board
+
+Two headed groups, **Core** then **Tracks** (the headings appear only when a track is loaded). The
+head of the board has a link, *Go to the 12 tracks*, because the tracks start below the core. A
+chapter is drawn in one of three forms:
+
+- **cards**: the chapter that holds the recommended job (§9.3), and the one last worked in while its job is unsolved;
+- **tiles**: every other core chapter, and a track the player has opened that is not in hand;
+- **line** (tracks only): one row with the track's name, machine and digits (left out under 1100 px
+  of width), `3 of 9 done` (always shown), the chip *Suggested after Chapter 2*, and one pip per job (square:
+  required; round: optional; filled: accepted; outlined: the recommended job). Clicking the row
+  opens it; clicking again folds it. The track in hand starts open. Which tracks the player opened
+  or folded is kept while the page is open, not saved.
+
+The chip reads *✓ Chapter 2 done* once every required job of the named chapters is accepted. A job
+whose own `after` adds chapters shows `after Ch. 6` on its tile or card and the full sentence in the
+description drawer. Every job is a button in every form; `3 of 9 done` counts required jobs.
+
+### 9.3 Navigation scopes
+
+`scopeOf(job)` is `'core'` for a job of a core chapter, else its chapter's `track`. Core is one
+scope: Next goes from 2.6 to 3.1 as before, and from the last core job nowhere.
+
+| Entry point | Rule |
+|---|---|
+| **Next job** (Accepted panel, `goto: 'next-job'`) | Among the later jobs *of the same scope*: the first required unsolved one, else the first unsolved one, else the next one. At the scope's last job there is no Next: the panel says *This is the last job of the track Patterns.* (or *of the core chapters*), how many jobs of the scope are still open, and offers *Job board*. |
+| **Recommended job** (the board's outline, Start) | The active scope is the scope of the job last opened (`save.last`), or Core when there is none. Scopes are tried in the order active, Core, then tracks by chapter number; the first required unsolved job found is recommended; if every required job everywhere is accepted, the same order is tried for optional jobs; else none. |
+| **Continue** (title) | The job last opened if it is unsolved, else the recommended job. |
+| **Reload** | The URL hash names the job; `save.last` is in the save, so the active scope survives a reload. |
+| Stale or old-code results | Count as solved for navigation, as they do today. |
+
+**Controls on entering a track job.** A track job stands in the unlock schedule just after the last
+job of its latest `after` chapter (chapter's and job's together; a track with no `after` stands
+after Chapter 0). Opening it unlocks every scheduled control up to that point, **plus** the controls
+the job itself needs, derived from its definition (`neededBy` in `progress.js`): `cycles` and
+`figures` when it has `limits.cycles`, `limits.size`, `limits.stepsStated`, `limits.calls`, an
+`allowance`, a `store` or a card `budget`; `library`, `callable`, `call-line` when it has `library`;
+`tabs` for two or more routines; `int-arrays`, `mask`, `fields` for such arrays; `step`, `tape`,
+`decks`, `deck-load`, `jobs`, `hints`, `manual`, `skip`, `drift`, `error` always. Event unlocks
+(`natives`, `views`, `memory-hierarchy`) fire as for any job. Notes arrive two at a time as for any
+job opened out of order; the notes for `views` and `memory-hierarchy` come first on a job that has
+them, since no earlier job could have given them. Core jobs keep the index rule of §3 unchanged, and visibility only grows.
+
+**Syntax notes.** "Earlier jobs" (whose syntax items are not repeated) are, for a core job, the
+core jobs before it; for a track job, the core jobs up to its entry point and the earlier jobs of
+its own track. A track never counts on another track.
+
+New unlock ids: `views` (on `views-job`: a job that declares `views` is opened; anchor: the picture
+panel; placeholder `{viewTitles}`) and `memory-hierarchy`, no longer reserved (on `store-job`: a job
+with a `store` cost model is opened; anchor `views`; placeholders `{storeLines}`, `{storeWords}`,
+`{storeMiss}`; gates the store marks on the memory grid). A version-1 save is migrated with the
+three event unlocks it always got (`LEGACY_EVENT_UNLOCKS`: zoom, pin, natives), not these.
+
+### 9.4 Views
+
+```js
+views: [{ kind: 'spy', title: 'Pattern of L', about: 'One dot for each entry of L that is not zero.',
+          data(test, mem, info) { return { cells: mem.L, base: test.pattern }; } }]
+```
+
+- `kind`: `spy | heat | trace | plot | ticks | field | store`. `title`: plain text, at most 28
+  characters, unique within the job (it is the tab's label). `about`: optional plain text, one or
+  two sentences, shown under the tabs. `data`: a function; required except for `store`, where it is
+  not called. `viewProblems(views)` in `view-model.js` checks exactly this, and a job whose
+  declaration fails it gets no picture panel (a console warning names the problem).
+- `data(test, mem, info)` is called in the browser, in float64, whenever the picture is redrawn
+  (§9.5). It must be a pure function of its arguments and return within a few milliseconds.
+  - `test`: a detached, deep-frozen **copy** of the deck, made for this call. A write throws
+    `TypeError`; typed arrays, Maps and Sets inside it are copies too; the deck's functions are
+    left out (a view computes from the deck's data, and a function could carry state).
+  - `mem`: a fresh plain copy of memory as `check` sees it (API §2.4).
+  - `info` (frozen, and everything in it a frozen copy): `{ loaded, p, dims, cycles, steps,
+    finished, fault, deck: { name, index }, calls, samples, table, state, returned, published,
+    store }`.
+    `finished` is false while paused. `fault` is the Fault or null. The rest is **assumed** engine
+    data, empty when the engine has none: `calls` `{ name: count }`; `samples`
+    `[{ at, call, cycles, values: (number|null)[] }]` in order (whatever shape the engine records,
+    the adapter hands views this one: a scalar measure becomes `values: [v]`); `table` the rows a
+    driver kept with `ctx.keep`; `state` the natives' per-run state (`{}` when none); `returned`
+    the scalars returned so far (`{}`); `published` what a driver handed over with `ctx.publish`
+    (null); `store` the store telemetry of §9.6 (null).
+- Returning `null` or `undefined` means "nothing to draw yet". Every kind's object may also carry
+  `caption` (plain text, put first on the line under the picture, e.g. `'envelope 412 of 500
+  allowed'`).
+- A view never affects a run: every argument is a copy sharing nothing with the deck or the
+  machine, its exceptions are caught, and nothing it returns reaches the engine. A `data` that throws, or returns an object that does not
+  fit its kind, shows *No picture: this view could not be drawn from memory as it is now.* with no
+  fault and no change to the verdict (`test/ui-logic.test.js`, "views cannot touch the run").
+
+| kind | `data` returns | drawn as |
+|---|---|---|
+| `spy` | `{ cells: (number\|null)[][], base?: (boolean\|number)[][], threshold?: number, groups?: number[] }` | One dot per entry with `\|a\| > threshold × max\|a\|` (`threshold` default 0, 0 ≤ threshold < 1). `null` is a cell that is not stored: no dot, hatched ground. With `base` (same shape; truthy = in the pattern as sent): dots outside `base` in the warning colour (**new** entries); cells of `base` that are now zero as hollow rings. `groups[j]` (integers ≥ 0, one per column) tints column `j`'s dots by group. Under the picture: `144 not zero · 110 new`. |
+| `heat` | `{ cells: (number\|null)[][], log?: boolean, floor?: number, max?: number }` | Magnitude map, paper to green. `log` (default **true**): colour by log₁₀\|a\| from `floor` to `max`; defaults: `max` the largest magnitude present, `floor` `max × 10^−(p+2)`. Zero and anything below `floor` is plain paper; non-finite entries are hatched and counted (`2 entries are not numbers`). `log: false`: linear in \|a\|/`max`. |
+| `field` | `{ cells: (number\|null)[][], scale?: number }` | Signed map: positive green, negative ink, depth by \|a\|/`scale` (default the largest magnitude). |
+| `trace` | `{ series: [{ label, from: 'samples' \| number[], channel?, faint? }], logy?, x?: 'calls' \| 'cycles', floor?, lines?, xlabel?, ylabel?, compare? }` | Lines against the sample's call number (or its cycle count with `x: 'cycles'`). `from: 'samples'` takes `values[channel]` of each sample (`channel` defaults to the series' position); `from: number[]` is drawn against 1, 2, 3, …. A `null`, `NaN` or missing value breaks the line. |
+| `plot` | `{ x: number[], series: [{ label, y: number[], faint? }], logx?, logy?, points?, floor?, lines?, xlabels?: string[], select?, xlabel?, ylabel?, compare? }` | Series against `x`. `points: true` draws marks without joining them (x need not be sorted). `xlabels` (same length as `x`) makes the axis categorical: positions evenly spaced, labels as given. `select: true` shows one series at a time with a switch under the picture; a series with no values yet keeps the switch. |
+| `ticks` | `{ truth: number[], marks: number[], log?, window?: [lo, hi], stack? }` | An axis with `truth` as tall ticks and `marks` as dots above it. Dots closer than one dot width are stacked (`stack: false` overlays them) and a stack of two or more shows its count (`×3`). Marks outside `window` are counted at the ends (`◂ 2`), not drawn. At most 2 000 of each. |
+| `store` | nothing (`data` is not called) | §9.6. |
+
+Shared options of `trace` and `plot`: `logy` / `logx`: a log₁₀ axis. On a log y axis with a stated
+`floor`, the floor is the bottom of the axis exactly, and values at or below it (zero and negatives
+included) are drawn **on** the bottom line as hollow marks; the line under the picture says so
+(`11 values at or below 1 × 10⁻⁹ are drawn hollow on the bottom line`). With no `floor` the axis
+goes down to the decade at or under the smallest positive value, at most 16 decades under the
+largest, and only zero, negatives and anything under that limit are hollow. On a log x
+axis, points with x ≤ 0 are left out and counted. A log axis over less than a decade and a half
+(inputs between 0.5 and 2) hugs the data, with ticks at 1, 2 and 5. `lines: [{ y, label? }]`:
+horizontal dashed rules (a tolerance, a band); the y axis always includes them. `faint: true`: a
+reference series, drawn thin and grey. `compare: false` turns off the comparison of §9.5.
+
+Colours: ink, green, brass and grey for series; warm colours only for numerical trouble (new
+entries of a `spy`). Light and dark themes read the same tokens as the memory panel.
+
+Large data. A grid larger than the panel has pixels for is **binned**: `b × b` entries to one cell,
+`b` the smallest integer that fits. A `spy` bin is *new* if any entry in it is new, else *not zero*
+if any is; a `heat` or `field` bin shows the entry of largest magnitude. The line under the picture
+says `1 dot = 4 × 4 entries`; counts are always of entries. A series longer than the panel is wide
+is drawn as the lowest and highest point of each pixel column, so no spike is lost. Limits: grids
+up to 400 × 400 and series (or samples) up to 200 000 points; beyond that the panel shows *No
+picture*.
+
+Empty and odd data: `null`, an empty grid or series, or all `null`: *Nothing to draw yet.* An
+all-zero `spy`: an empty frame and `0 not zero`. An all-zero `heat` or `field`: plain paper and
+`all zero`. Ragged rows, non-arrays, non-numbers (other than `null`), mismatched lengths, a bad
+option (`floor: -1`): *No picture*.
+
+Each canvas carries its title and the line under it as its accessible label; pointing at a cell or
+a point shows its indices and value.
+
+### 9.5 Where pictures live and when they change
+
+- **Place.** Three layouts, the same breakpoints as the job screen:
+  - at least 1100 px wide and 620 px high: the pictures panel is in the memory column under the
+    memory panel, each with half the column. `Larger` gives the picture the whole column (memory
+    hidden; `Smaller` undoes it) and `Fold` reduces it to its tab row (`Show`, or choosing a tab,
+    undoes it). The size is not saved;
+  - under 1100 px wide and at least 760 px high: memory and the picture side by side under the editor;
+  - lower windows (the layouts with the task strip: under 760 px high when under 1100 px wide, and
+    anything under 620 px high; they include 915×400 and 900×420): memory, the tape and the pictures
+    share one place, switched by the strip's `Memory | Tape | Pictures` control (`Tape` is in the
+    switch only under 560 px, where the tape has no place of its own). Memory shows first.
+
+  The Accepted panel covers the column as it covers memory; *Back to the program and its pictures*
+  uncovers both.
+- **Tabs.** One tab per view, in the order declared; a `role="tablist"` of buttons, with the left
+  and right arrow keys moving along it.
+- **Keys.** `Alt+P`: in a low window showing memory or the tape, show the pictures; otherwise the
+  next picture (unfolding a folded panel). `Alt+M`: back to memory in a low window.
+- **Redraw.** A picture is recomputed (its `data` called) when the state of the run in memory
+  changes: another run or deck, another statement or cycle count, an immediate line, a change of
+  status, another program in the editor, another tab.
+
+  | Machine | Redraw |
+  |---|---|
+  | idle or paused (STEP, a breakpoint, an immediate line, a deck loaded, restart) | at once, each time the state changes |
+  | RUN at a watchable speed | at most four times a second |
+  | FAST, the check of the other decks, a seek | none: the last picture stays, dimmed, until the machine stops; then one redraw |
+  | after a fault | memory as it stopped; the line under the picture ends *Stopped by a fault.* |
+  | the program does not compile | the picture is drawn from the deck as loaded (nothing has run); when no deck can be loaded either: *No picture: the program does not compile, so nothing has run.* |
+
+  A `data` call that took more than 30 ms is not repeated during a RUN until the machine stops. A
+  picture that is not on screen (folded, or behind memory in a low window) is not computed. A resize
+  or a change of theme repaints from the data already computed, without calling `data`.
+- **Comparison (`trace`, `plot`, `store`).** The dashed line is *the last finished run of a
+  different program on the same deck, in this visit to the slot*. Precisely: when a run of deck d
+  that executed at least one statement finishes (accepted, rejected or faulted; by STEP, RUN or
+  FAST, or as the deck a check leaves in memory), its series are stored for d with the program's
+  identity (the hash of the sources and the library versions). The last four records per deck are
+  kept; a record of the same program as the newest replaces it. The comparison drawn is the most
+  recent record whose identity differs from the program now in the editor; so editing back to an
+  earlier program compares against the one in between, and re-running the same program keeps the
+  comparison. Only series with a label the current picture also has are drawn, dashed and grey,
+  named *…, previous program* in the legend. A run that was stopped part-way, or changed by an
+  immediate line, stores nothing; runs inside a check other than the one left in memory store
+  nothing. Nothing is saved: leaving the job, reloading, or switching slot forgets it. For `store`
+  the comparison is one column, *Previous program*, of fetches per array.
+
+### 9.6 The `store` view (Track 10) — telemetry **assumed**
+
+The adapter expects, from `run.store()` (or `run.store`) while a run is in memory, and from
+`DeckResult.store` after it:
+`{ lines, words, miss, layout: [{ name, base, rows, perRow, lines }], resident: [lineId…] (least
+recently used first), fetches: number[] (per line id), misses, calls: [{ routine, byArray:
+{ name: misses }, completed }], lastTouches: [{ line, hit, evicted? }] (tracing only) }`. A line id
+is `base + row × perRow + ⌊column / words⌋`. Only `layout`, `resident`, `fetches`, `lines`, `words`
+and `miss` are required.
+
+The panel (DOM, not a canvas) shows: lines fetched, drum cycles (`misses × miss`), arithmetic
+cycles (`cycles − drum`, when the engine's cycle count includes the drum) and cycles against the
+deck's allowance; the fast store's lines, newest first, each labelled `A row 17 · 8–15` with its
+array's colour, the next to leave marked, empty places shown; per array `fetched` and `lines`, with
+the previous program's count (§9.5); *Fetches* switches the list to one cell per line of each array,
+tinted by how often it was fetched (log scale, 1 to the largest count); with more than one
+driver-level call, `Call 2 of 3` steps through them; *Last access* says which line was fetched or
+found and which went back. On the memory grid, whenever the job has a `store` and the machine is
+not running flat out: resident lines are underlined, and the lines the last statement touched are
+outlined, green for a line that was there and red for one that was fetched (only where the array is
+drawn cell by cell).
+
+### 9.7 Limit rows (deck list, top bar, status line)
+
+A row exists only when the job states the limit. `limitRows(job, deck, used)` in the adapter gives
+them; all engine fields but `cycleCap`, `stepCap` and fault kind `step-cap` are **assumed**.
+
+| Row | Exists when | Limit | Used |
+|---|---|---|---|
+| Cycles | the deck has an allowance, else a `cycleCap` | `deck.allowance ?? job.allowance(deck.dims)`, else `deck.cycleCap`. With an allowance the cap behind it (a guard several times larger) is not shown. `limits.cyclesPerTest` is never shown: a contractual budget is on the card (decision 21). | `run.vm.cycles`; `result.cycles` |
+| Steps | `job.limits.stepsStated === true` | `deck.stepCap ?? limits.stepsPerTest` | `run.vm.steps`; `result.steps` |
+| Calls, one row per name | `deck.calls ?? job.limits.calls` (`{ name: limit }`) | that number | `run.calls` / `result.calls` (`{ name: count }`); a name not called yet counts 0 |
+
+Where they are shown, once `cycles` is unlocked:
+
+- **Test decks panel**: under the list, *Deck in memory: …* with each row as `used of limit` and a
+  bar, red when over; live while stepping.
+- **Each deck's line** (when the job states any limit): `1 848 of 2 600`, `51 of 82 steps`,
+  `40 of 40 apply`; the figure of the row that is over, else the first row; before the deck has run,
+  `limit 2 600`.
+- **Top bar**: Cycles with `limit N` as today; from 1100 px of width also `Steps 51 of 82` and
+  `apply calls 40 of 40`.
+- **Status line**, as the reason a deck failed:
+  - over the step limit (fault `step-cap` on a job with `stepsStated`): *it went over the step
+    limit: at most 82 steps on this deck*. Without `stepsStated` the engine's own message stands;
+  - over the cycle limit: *it went over the cycle limit: at most 2 600 cycles on this deck*;
+  - over a call quota (fault `call-quota`, **assumed**): the engine's message;
+  - **over allowance** (`result.overAllowance`, no fault; **assumed**): *TIME 69 032 is over this
+    deck's allowance of 53 529 cycles. The answer itself passed: error 0.25 of the 1 allowed.* or
+    *… The answer did not pass either: …* with the check's own reason. Whether the answer passed is
+    `result.checkOk` when the engine gives it, else `result.error ≤ 1`.

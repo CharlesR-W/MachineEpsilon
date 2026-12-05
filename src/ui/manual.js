@@ -356,8 +356,8 @@ export function showManual(app, at) {
     toc.append(h('div', { class: 'grp' }, 'Chapters'));
     const a = h('a', { href: '#m-bulletins', onclick: jump('bulletins') }, 'Chapter introductions');
     toc.append(a); links.push(['bulletins', a]);
-    doc.append(h('h2', { id: 'm-bulletins' }, 'Chapter introductions'));
-    for (const ch of open) doc.append(h('div', { class: 'bulletin' }, h('h3', {}, [`Chapter ${ch.number} · ${ch.title}`, ch.machine, `${ch.precision} significant digits`].filter(Boolean).join(' · ')), h('div', { html: ch.intro })));
+    doc.append(h('h2', { id: 'm-bulletins' }, P.campaign.chapters.some(P.isTrack) ? 'Chapter and track introductions' : 'Chapter introductions'));
+    for (const ch of open) doc.append(h('div', { class: 'bulletin' }, h('h3', {}, [`${P.isTrack(ch) ? "Track" : "Chapter"} ${ch.number} · ${ch.title}`, ch.machine, `${ch.precision} significant digits`].filter(Boolean).join(' · ')), h('div', { html: ch.intro })));
   }
   doc.addEventListener('scroll', () => {
     let cur = null;
