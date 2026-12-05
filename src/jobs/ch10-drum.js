@@ -153,14 +153,14 @@ ledger</em> (8 rows of 24) A fitted in the store, and each of its lines came onc
 next row. By the time the walk for the next column comes back to that row, it has fetched a line
 from each of the other 63 rows, and the store holds only 32 lines.</p>`,
     `<p>Add the ledger into the totals a whole row at a time: set c to zero, then for each row i add
-A[i, :] into c. Each line of A is then used for every number it holds while it is in the store,
+A[i, :] into c. Every number in each line of A is then used while that line is in the store,
 and A comes from the drum once.</p>`,
   ],
   notes: {
     syntax: [
       { id: 'rows-or-columns:drum', manual: 'timing',
         html: `In this track every array is on the drum, in lines of 8 numbers, and each row of a
-matrix starts a new line. The first touch of a line costs 100 cycles; touching it again while it is
+matrix starts a new line. Touching a line that is not in the store costs 100 cycles; touching it again while it is
 still in the store costs nothing. The picture beside memory (<code>The drum</code>) lists the lines
 in the store and counts the fetches.`,
         code: `s = A[0, 0]      # fetches the first line of row 0 (up to 8 numbers): 100 cycles
@@ -308,14 +308,14 @@ the cache.`,
   hints: [
     `<p>Run <em>square, 64</em> (64 by 64) taking A along its rows. The picture of the drum counts
 every line of A fetched once and every line of B fetched 8 times: 4,096 fetches of B's 512 lines.
-Taken along the rows of B instead, it is the other way round.</p>`,
+Go along the rows of B instead, and it is the other way round.</p>`,
     `<p>Going along a row of A goes down a column of B. Each line of B gets one number and is pushed
-out of the store before its next number comes. Going along B does the same to A. Whichever matrix
+out of the store before its next number comes. Going along a row of B does the same to A. Whichever matrix
 you take along its rows, the other is taken down its columns.</p>`,
     `<p>Work on a band of 8 rows of A at a time (the last band may be shorter). For each column j,
-copy the band's 8 numbers of column j into row j of B, where they sit side by side in one line.
+copy the band's 8 numbers from column j into row j of B, where they sit side by side in one line.
 Only the band's current line in each of its 8 rows and that one line of B need to stay in the store,
-so every line is fetched once. A band of 32 rows is too many:
+so every line is fetched once. A band of 32 rows is too large:
 its lines and the lines of B no longer fit together.</p>`,
   ],
   precision: P, features: ['vector'], library: [], dims: ['m', 'n'], exports: [],
@@ -510,8 +510,7 @@ for n &le; 24 and k &le; 8.`,
     from: 'Board of Trade, input&ndash;output section',
     body: `<p>One matrix of what each industry buys from each other industry, and eight years'
 forecast demand, one column a year. We want the eight columns of requirements.</p>`,
-    acceptedNote: `Filed in the library as <code>eight(A, X, Y, w)</code>. A product with k columns can
-use each number of A k times for each fetch; that is why libraries prefer matrix&ndash;matrix
+    acceptedNote: `Filed in the library as <code>eight(A, X, Y, w)</code>. With k columns, each number of A can be used k times for each fetch; that is why libraries prefer matrix&ndash;matrix
 kernels (BLAS-3) to matrix&ndash;vector ones.`,
   }),
   hints: [
@@ -752,11 +751,10 @@ for an n by n matrix A with n &le; 24 and n by k matrices X and Y with k &le; 8.
     body: `<p>Two matrices in a chain: what the first stage needs from the second, and what the second
 needs from the raw materials. We want the combined matrix.</p>`,
     acceptedNote: `This is a blocked matrix product. Real libraries block at several levels (the
-registers, then each level of cache) by the same argument: keep the block that is used again in the
-fast store, and do enough work with each fetch.`,
+registers, then each level of cache) for the same reason: keep the reused block in the fast store, and do enough work with each fetch.`,
   }),
   hints: [
-    `<p>Run <em>full size, 24</em> with EIGHT FORECASTS' program on all 24 columns, and open the
+    `<p>Run <em>full size, 24</em> with the EIGHT FORECASTS program on all 24 columns, and open the
 picture of the drum. It counts 1,728 fetches of B's 72 lines: 24 each, one for every row of A.</p>`,
     `<p>Each row of A needs all of B, which is 72 lines. With a row of A and a row of C, 3 lines each,
 that is 78, and the store holds 32, so B comes through the store again for every row of A. In EIGHT
@@ -1143,9 +1141,9 @@ ${RUNS_ON}`,
 deck <em>tiny corner</em> has one entry of 0.0001). On return A must hold L below the diagonal (L
 has 1s on its diagonal, which are not stored) and U on and above it. <code>p</code>, a vector of n
 whole numbers, may hold old numbers: write every entry. <code>w</code>, a vector of n numbers, is
-scratch space. Every matrix, the hand-made decks included, is one on which elimination by the book,
-one column at a time with the largest pivot (the number you divide by) in the column, comes out
-within half the acceptance limit at 4 digits. ${DRUM}`,
+scratch space. On every matrix, the hand-made decks included, elimination by the book comes out within half the
+acceptance limit at 4 digits: one column at a time, with the largest pivot (the number you divide by)
+in the column. ${DRUM}`,
     accept: `p lists each of 0, &hellip;, n&minus;1 once, and max over i, j of |A<sub>0</sub>[p[i], j]
 &minus; (L&middot;U)[i, j]| &le; ${TOL5} &times; max |A<sub>0</sub>[i, j]|, where A<sub>0</sub> is the
 A that was sent; and each deck within its allowance.`,
@@ -1156,8 +1154,7 @@ within its allowance of cycles.`,
     body: `<p>The new frame has 32 joints, and its equations no longer fit in the fast store. Factor
 them on the drum, so that each load case can then be solved from the factors.</p>`,
     acceptedNote: `This is blocked (panel) elimination, as in LAPACK's <code>getrf</code>: the update
-of the rows below a panel is a matrix product. Applied in the same order, the delayed steps give
-the same digits as one step at a time; a pivot search that skips rows to save fetches is not
+of the rows below a panel is a matrix product. Applied in the same order, the delayed steps give the same digits as doing one step at a time; a pivot search that skips rows to save fetches is not
 safe.`,
   }),
   hints: [
@@ -1165,13 +1162,11 @@ safe.`,
 the drum. It counts 1,867 fetches of A's 128 lines. Under <code>Fetches</code>, row 0's lines came
 from the drum once each, and the lines of the lower rows up to 28 times: about once for every step
 that changed them.</p>`,
-    `<p>Each step of elimination changes every remaining row. The remaining rows are more than the
-store holds, so each step drags them all through the store. EIGHT FORECASTS had the same trouble
+    `<p>Each step of elimination changes every remaining row. The remaining rows do not fit in the store, so each step drags them all through the store. EIGHT FORECASTS had the same trouble
 with A, and gained by using each fetched number for several columns at once.</p>`,
     `<p>Eliminate 8 columns at a time (a panel). Within the panel, for each column k: choose the
 largest pivot in column k from row k down, exchange rows as before, and change only the panel's own
-columns of each row below. Then finish the panel's own rows to the right of the panel. Then bring
-each row below the panel in once, and apply all 8 of the panel's steps to its remaining columns,
+columns of each row below. Then finish the panel's own rows to the right of the panel. Then bring in each row i below the panel once, and apply all 8 of the panel's steps to its remaining columns,
 in the same order as before: for k from the panel's first column to its last,
 A[i, k1:] &minus;= A[i, k]&middot;A[k, k1:], where k1 is the first column after the panel. Applied in
 the same order, the steps give the same digits.</p>`,
@@ -1411,19 +1406,17 @@ export const channelByChannel = {
 length 1, into <code>v</code>, and set <code>c[0]</code> to <code>c[j]</code> so that the channel as
 it came in equals Q[:, 0]&middot;c[0] + &hellip; + Q[:, j&minus;1]&middot;c[j&minus;1] + v&middot;c[j].`,
     budget: `Each deck (all k calls together) allows 4&middot;n&middot;k&sup2; +
-100&middot;n&middot;k&middot;(k/2 + 3) + 1,000 cycles, so n = 128 with k = 16 is allowed 2,384,872.
+100&middot;n&middot;k&middot;(k/2 + 3) + 1,000 cycles, so n = 128 with k = 16 is allowed 2,384,872 cycles.
 ${RUNS_ON}`,
     given: `A deck is a record of <code>k</code> channels (1 to 16), each a column of <code>n</code>
 numbers (n from k to 128, the length of <code>v</code>; k is the length of <code>c</code>). Your
-routine is called k times, once for each channel, with <code>j</code> = 0, 1, &hellip;, k&minus;1. On
-call j, <code>Q</code> (n by k) holds in its first j columns the columns your routine returned on the
-earlier calls, and zeros in the rest; you may not change Q. <code>v</code> holds channel j: write the
+routine is called k times, once for each channel, with <code>j</code> = 0, 1, &hellip;, k&minus;1. On call j, the first j columns of <code>Q</code> (n by k) hold the columns your routine returned on
+the earlier calls, and the rest are zeros; you may not change Q. <code>v</code> holds channel j: write the
 new column over it. <code>c</code> may hold old numbers: write c[0] to c[j] (the rest is not read).
 <code>h</code> (k numbers) and <code>w</code> (n numbers) are scratch space. The channels are
 mixtures of k independent signals, some nearly parallel. Every number is at most 10 in size, and
-every number other than zero is at least 0.000001 in size. Every record, the small hand-made ones
-included, is one on which the Bureau's own routine, at 4 digits, comes within half the acceptance
-limit after every channel. ${DRUM}`,
+every number other than zero is at least 0.000001 in size. On every record, the small hand-made ones included, the Bureau's own routine comes within half the
+acceptance limit at 4 digits after every channel. ${DRUM}`,
     accept: `after each call j, with Q<sub>j</sub> the first j+1 columns returned and R<sub>j</sub> the
 c's arranged as the columns of an upper triangle: max |Q<sub>j</sub>&#7488;Q<sub>j</sub> &minus; I| &le;
 ${TOL6} and max |A<sub>j</sub> &minus; Q<sub>j</sub>R<sub>j</sub>| &le; ${TOL6} &times; max |A<sub>j</sub>|,
@@ -1438,7 +1431,7 @@ angles to those before it as it arrives; the earlier ones wait on the drum.</p>`
     acceptedNote: `This is classical Gram&ndash;Schmidt done twice (CGS2): when the basis is stored by
 rows it takes four walks over the basis instead of 2j. Twice is enough to keep the right angles
 when the columns are clearly independent, as on these records; nearly dependent columns can need a
-third pass. GMRES and block methods use it.`,
+third pass. GMRES and block methods use CGS2.`,
   }),
   hints: [
     `<p>Run <em>well apart</em> (128 numbers, 16 channels) with Chapter 4's way of taking off one
@@ -1448,11 +1441,11 @@ lines, though Q and v together are only 272. Then run <em>nearly parallel</em> a
 QᵀQ &minus; I: it is dark along the last columns.</p>`,
     `<p>Taking off one earlier column at a time needs two walks down a column of Q for each: one to
 measure how much of that column is in the channel, one to take it off. A walk down a column fetches
-one line in every row and uses one number of it. And each measurement must wait until the column
+one line in every row and uses one number from it. And each measurement must wait until the column
 before has been taken off.</p>`,
     `<p>In one walk along the rows of Q, measure how much of every earlier column is in the new
 channel at once: h[:j] += v[r]&middot;Q[r, :j] for each row r. In a second walk, take all of them
-off: v[r] &minus;= dot(Q[r, :j], h[:j]). Done once, at 4 digits this leaves the new column leaning
+off: v[r] &minus;= dot(Q[r, :j], h[:j]). At 4 digits, one round of the two walks leaves the new column leaning
 when the channels are nearly parallel, so do both walks again on what is left, and add the second
 measurements into c. On these records, twice is enough.</p>`,
   ],
