@@ -463,7 +463,33 @@ test('HELPER: every deck is a plate inside the card (5-point, conductances 0.1 t
     assert.ok(ch9.patternErrorSecD(A, d.inputs.lstart, d.inputs.lcol, d.inputs.lval) <= 2e-5, `'${d.name}': L is not the partial factor`);
     for (const v of d.inputs.b) assert.ok(Math.abs(v) >= 0.01 && Math.abs(v) <= 9, `'${d.name}': b ${v}`);
   }
-  assert.ok(decksOf(job).some((d) => d.inputs.x?.every((v) => v === 9)), 'a deck whose x holds old numbers');
+  const old = decksOf(job).find((d) => d.inputs.x);
+  assert.ok(old.inputs.x[0] === 0 && old.inputs.x.slice(1).every((v) => v === 9), 'a deck whose x holds old numbers after a 0');
+});
+
+test('HELPER: the acceptance can be met for every b: the exact x kept to 6 digits passes, and so does the intended on b = 1.005 everywhere', () => {
+  const job = byId['helper-solve'];
+  const r6 = (v) => Number(v.toPrecision(6));
+  for (const d of decksOf(job)) {
+    const A = listDeck(d), x = refSecD.solve(A, d.inputs.b).map(r6);
+    assert.ok(ch9.helperMeasureSecD(d.inputs, x) <= 0.5e-3, `'${d.name}': the exact x rounded does not pass`);
+  }
+  // the review's case: on the inlay, b = 1.005 everywhere leaves at least 0.020 in |b − A·x| for any 6-digit x
+  const inlay = structuredClone(decksOf(job).find((d) => d.name === 'copper inlay 16 × 16'));
+  inlay.inputs.b = inlay.inputs.b.map(() => 1.005);
+  const r = runJob({ ...job, tests: () => [inlay] }, job.solutions.intended.sources, { library: referenceLibrary });
+  assert.ok(r.passed, r.failures?.join('; '));
+  assert.ok(r.decks[0].error <= 0.5, `ERROR ${r.decks[0].error}`);
+});
+
+test('HELPER: a fixed number of steps that passes the other decks is too few on copper squares', () => {
+  const job = byId['helper-solve'];
+  const fixed = (k) => job.solutions['a fixed 16 steps'].sources.helpsolve.replace('range(16)', `range(${k})`);
+  assert.ok(!/dot\(r, r\)/.test(fixed(16)));
+  for (const k of [16, 17]) {
+    const r = runJob(job, { helpsolve: fixed(k) }, { library: referenceLibrary });
+    for (const d of r.decks) assert.equal(d.ok, d.name !== 'copper squares 18 × 18', `${k} steps, '${d.name}'`);
+  }
 });
 
 test('HELPER: the native helper is HELPER_PROGRAM, to the cycle and the digit, and faults as the card says', () => {
@@ -496,13 +522,21 @@ test('HELPER: the memos\' figures are the engine\'s', () => {
   assert.equal(corr.fault?.kind, 'cycle-cap'); assert.equal(last(corr).calls.listmul, 41);
   assert.equal(Math.round(1000 * last(corr).y[0]) / 10, 6.8);
   const once = inlay({ helpsolve: 'helper(lstart, lcol, lval, b, x)\n' });
-  assert.equal(once.cycles, 3968); assert.equal(Math.round(once.error / 10), 21);
+  assert.equal(once.cycles, 3968);
+  const s1 = new JobSession(job, { helpsolve: 'helper(lstart, lcol, lval, b, x)\n' }, { library: referenceLibrary });
+  const k1 = s1.decks.findIndex((d) => d.name === 'copper inlay 16 × 16'), run1 = s1.startDeck(k1, { tracing: false }); run1.run({});
+  const D1 = s1.decks[k1], A1 = listDeck(D1), x1 = run1.snapshot().x, b1 = D1.inputs.b;
+  assert.equal(Math.round(100 * Math.hypot(...b1.map((v, i) => v - A1[i].reduce((t, a, j) => t + a * x1[j], 0))) / Math.hypot(...b1)), 21);
   const ok = inlay(job.solutions.intended.sources);
   assert.equal(last(ok).calls.listmul, 14);
   const free = { ...job, tests: (rng) => job.tests(rng).map((d) => ({ ...d, cycleCap: 1e9 })) };
   const long = runJob(free, job.solutions.naive.sources, { library: referenceLibrary }).decks.find((d) => d.name === 'copper inlay 16 × 16');
   assert.equal(long.samples.points[long.samples.points.length - 1].calls.listmul, 201);
   for (const [text, n] of [[job.hints[0], '307,200'], [job.hints[0], '3,968'], [job.hints[1], '6.8 %'], [job.hints[1], '201 steps'], [job.hints[2], '14\nsteps'], [cardText(job.brief), '172,800']]) assert.ok(text.includes(n), n);
+  // the step counts assume a listmul at 2 cycles an entry (LISTS's par); the memos and the tip say so
+  const lm = runJob({ ...job, tests: (rng) => job.tests(rng).filter((d) => d.name === 'copper inlay 16 × 16') }, { helpsolve: 'listmul(rowstart, col, val, b, x)\n' }, { library: referenceLibrary });
+  assert.equal(lm.decks[0].cycles, 2 * decksOf(job).find((d) => d.name === 'copper inlay 16 × 16').dims.nz);
+  assert.match(job.hints[0], /costs 2\ncycles for each entry of A, as LISTS's par does/); assert.match(job.notes.tips[0].html, /as fast as LISTS's par \(the Bureau's costs 3\)/);
 });
 
 /** The view `k` of a job after a full run of deck `d` with `sources`. */

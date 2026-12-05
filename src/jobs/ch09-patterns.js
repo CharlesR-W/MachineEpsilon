@@ -1889,8 +1889,10 @@ one, and nowhere else.`;
 // ============================================================================ 9.7 HELPER
 
 const HELP_TOL = 1e-3;
+/** The rounding allowance: 10⁻⁵·||A|·|x||, twice what rounding the exact x to 6 digits can leave. */
+const HELP_ROUND = 1e-5;
 const HELP_PER = 1200;
-const HELP_LABEL = 'the length of b − A·x, in % of the length of b,';
+const HELP_LABEL = 'the length of b − A·x, in % of the length of b plus 1/100 of the length of |A|·|x|,';
 
 /** Conjugate directions steered by the helper (design §2.7, 0-based). */
 const HELPSOLVE_SECD = `x[:] = 0
@@ -1911,6 +1913,8 @@ for it in range(2000):
     p[:] = z + (rn / rz) * p
     rz = rn
 `;
+/** The intended loop with no stopping test: exactly `k` steps. */
+const HELPER_FIXED_STEPS_SECD = (k) => HELPSOLVE_SECD.replace('for it in range(2000):\n    if dot(r, r) <= 1e-8 * bb:\n        return\n', `for it in range(${k}):\n`);
 /** Chapter 6's conjugate directions, written with listmul (no helper). */
 const PLAIN_CD_SECD = (stop = '1e-8') => `x[:] = 0
 r[:] = b
@@ -1958,19 +1962,31 @@ function helperDecks(rng) {
   };
   const patch = Array.from({ length: 16 }, () => Array.from({ length: 16 }, () => r6(10 ** rng.uniform(-1, 1))));
   return [
-    deck('plate 3 × 3, old x', conductionPlateSecD(3, 3, () => 1), { x: new Array(9).fill(9) }),
+    deck('plate 3 × 3, old x', conductionPlateSecD(3, 3, () => 1), { x: [0, 9, 9, 9, 9, 9, 9, 9, 9] }),
     deck('even plate 12 × 12', conductionPlateSecD(12, 12, () => 1)),
     deck('copper inlay 16 × 16', conductionPlateSecD(16, 16, (i, j) => (i >= 5 && i < 11 && j >= 5 && j < 11 ? 100 : 1))),
     deck('patchwork 16 × 16', conductionPlateSecD(16, 16, (i, j) => patch[i][j])),
     deck('long strip 8 × 40', conductionPlateSecD(8, 40, () => 1)),
     deck('layers 20 × 20', conductionPlateSecD(20, 20, (i) => (i % 4 < 2 ? 1 : 30))),
+    // nine 3 × 3 copper squares: the helper leaves a few slow directions, so a fixed 16 or 18 steps is too few
+    deck('copper squares 18 × 18', conductionPlateSecD(18, 18, (i, j) => (i % 6 < 3 && j % 6 < 3 ? 100 : 1))),
   ];
 }
 
+/** |A|·|x| from the lists: entry i is |A[i, 0]·x[0]| + … + |A[i, n − 1]·x[n − 1]|, in float64. */
+export function absProductSecD(rowstart, col, val, x) {
+  return x.map((_, i) => { let s = 0; for (let k = rowstart[i]; k < rowstart[i + 1]; k++) s += Math.abs(val[k] * x[col[k]]); return s; });
+}
+
+/** HELPER's measure: |b − A·x| / (|b| + (10⁻⁵/10⁻³)·||A|·|x||), against 10⁻³. */
+export function helperMeasureSecD({ rowstart, col, val, b }, x) {
+  const scale = norm2SecD(b) + (HELP_ROUND / HELP_TOL) * norm2SecD(absProductSecD(rowstart, col, val, x));
+  return norm2SecD(listResidualSecD(rowstart, col, val, x, b)) / scale;
+}
+
 function helperCheck(test, mem, info) {
-  const { rowstart, col, val, b } = info.loaded;
   if (!mem.x.every(Number.isFinite)) return { ok: false, label: HELP_LABEL, message: 'x holds a number that is not finite' };
-  return verdict(norm2SecD(listResidualSecD(rowstart, col, val, mem.x, b)) / norm2SecD(b), HELP_TOL, HELP_LABEL, '', { percent: true });
+  return verdict(helperMeasureSecD(info.loaded, mem.x), HELP_TOL, HELP_LABEL, '', { percent: true });
 }
 
 export const helperSolve = {
@@ -1982,16 +1998,20 @@ the only room you have is four spare vectors.`,
 (${n0(HELP_PER * 144)} on <em>even plate 12 × 12</em>, where n = 144).`,
     given: `${LISTS_GIVEN} A is the matrix of a plate of cells numbered row by row: A[i, i] is the sum
 of the conductances from cell i to its neighbours and to the edge, and A[i, j] = &minus;(the
-conductance between cells i and j) for neighbouring cells. Conductances are between 0.1 and 100,
+conductance between cells i and j) for neighbouring cells, each entry rounded to 6 digits. Conductances are between 0.1 and 100,
 n &le; 400, and a row of A has at most 5 entries. A is symmetric and positive definite, and its largest
 eigenvalue is at most 11,000 times its smallest. ${L_GIVEN_SECD} L is the Bureau's partial factor of A: its
-diagonal is positive, and (L&middot;L<sup>T</sup>)[i, j] = A[i, j] wherever L has an entry (to 6 digits).
+diagonal is positive, and wherever L has an entry, (L&middot;L<sup>T</sup>)[i, j] is within
+2&middot;10<sup>&minus;5</sup> &times; &radic;(A[i, i]&middot;A[j, j]) of A[i, j].
 <code>b</code> has n numbers, each between 0.01 and 9 in size. <code>x</code> may hold old numbers
 when your routine starts: write every entry. <code>r</code>, <code>p</code>, <code>w</code> and
 <code>z</code> are spare vectors of n entries, and there is no other room.`,
-    accept: `|b &minus; A&middot;x| &le; 10<sup>&minus;3</sup> &times; |b|, where |v| is the square
-root of the sum of the squares of the entries of v`,
-    acceptPlain: `The residual b &minus; A&middot;x must be no longer than 0.1 % of b.`,
+    accept: `|b &minus; A&middot;x| &le; 10<sup>&minus;3</sup> &times; |b| + 10<sup>&minus;5</sup>
+&times; |u|, where |v| is the square root of the sum of the squares of the entries of v, and
+u[i] = |A[i, 0]&middot;x[0]| + &hellip; + |A[i, n&minus;1]&middot;x[n&minus;1]|`,
+    acceptPlain: `The residual b &minus; A&middot;x must be no longer than 0.1 % of b, plus an
+allowance for x being kept to 6 digits: 0.001 % of the length of u, whose entry i is the sum of
+|A[i, j]&middot;x[j]| along row i.`,
     note: `You may call <code>listmul(rowstart, col, val, x, y)</code> (LISTS: y = A&middot;x) and the
 Bureau's <code>helper(lstart, lcol, lval, r, z)</code>, which sets z to the solution of
 L&middot;L<sup>T</sup>&middot;z = r. ${HELPER_COST_TEXT} r and z must be different vectors. Once
@@ -2011,17 +2031,19 @@ IC(0), and the method is the preconditioned conjugate gradient method.`,
 <em>even plate 12 × 12</em> but stop over the cycle limit on <em>copper inlay 16 × 16</em> (a plate
 of 16 by 16 cells with conductance 1, and a 6 by 6 patch of conductance 100 in the middle). In the 61
 steps that fit in its ${n0(307200)} cycles, b &minus; A&middot;x only falls to 24 % of b: the picture
-"Residual of x" shows it falling slowly. Now try a routine that does nothing but
+"Residual of x" shows it falling slowly. (These counts are for a <code>listmul</code> that costs 2
+cycles for each entry of A, as LISTS's par does; a slower one fits fewer steps.) Now try a routine that does nothing but
 <code>helper(lstart, lcol, lval, b, x)</code> on that deck: one call, ${n0(3968)} cycles, and
 b &minus; A&middot;x is 21 % of b.</p>`,
     `<p>L&middot;L<sup>T</sup> is close to A, so the z that <code>helper</code> gives for a residual r
 is close to the correction A<sup>&minus;1</sup>r that would make b &minus; A&middot;x zero. Adding
 that correction again and again (x &larr; x + z, with r = b &minus; A&middot;x each time) gains less and
-less: on the inlay, the 41 rounds that fit in the limit leave b &minus; A&middot;x at 6.8 % of b.
-Conjugate directions keep what each step gains, because every new direction is chosen so that it does
-not undo the earlier ones. But they search along the residuals, and on the inlay they need 201 steps
-to get r down to 10<sup>&minus;4</sup> of b. The two can be combined: search along the helper's z
-where conjugate directions search along r.</p>`,
+less: on the inlay, the 41 rounds that fit in the limit (with that 2-cycle <code>listmul</code>) leave
+b &minus; A&middot;x at 6.8 % of b. Conjugate directions keep what each step gains, because every new
+direction is chosen so that it does not undo the earlier ones. But each new direction is built from the
+residual r, and on the inlay they need 201 steps to get r down to 10<sup>&minus;4</sup> of b. The two
+can be combined: build each direction from the helper's z where conjugate directions build it from
+r.</p>`,
     `<p>Run CONJUGATE's method with z in place of r wherever a direction is chosen. Start with x = 0,
 r = b, z from <code>helper</code> applied to r, and p = z. In each step: w = A&middot;p with
 <code>listmul</code>; t = (r&middot;z) / (p&middot;w); x &larr; x + t&middot;p; r &larr; r &minus;
@@ -2042,7 +2064,8 @@ It sets z to the solution of L&middot;L<sup>T</sup>&middot;z = r and costs 4&mid
     tips: [
       { id: 'cycle-cap', on: 'fault', kind: 'cycle-cap',
         html: `This deck allows ${n0(HELP_PER)} cycles for each unknown. One <code>listmul</code> costs
-2 cycles for each entry of A, and one <code>helper</code> about 16 cycles for each unknown.` },
+2 cycles for each entry of A if yours is as fast as LISTS's par (the Bureau's costs 3), and one
+<code>helper</code> about 16 cycles for each unknown.` },
     ],
   },
   precision: P, features: ['vector'], library: ['listmul'], dims: [],
@@ -2063,7 +2086,7 @@ It sets z to the solution of L&middot;L<sup>T</sup>&middot;z = r and costs 4&mid
   views: [{ kind: 'trace', title: 'Residual of x',
     about: '|b − A·x| / |b| for the x in memory each time a call of listmul finished, against the number of calls. A diagnostic: the check measures the x you leave.',
     data: () => ({ series: [{ label: 'x when listmul was called', from: 'samples' }], x: { calls: 'listmul' }, logy: true }) }],
-  par: { cycles: 774392, size: 17, error: 0.393 },
+  par: { cycles: 1034026, size: 17, error: 0.279 },
   reference: {
     helpsolve: `# Bureau standard routine: preconditioned conjugate gradients, steps on until |r| <= 10^-5 |b|, where 10^-4 is enough
 ${HELPSOLVE_SECD.replace('1e-8 * bb', '1e-10 * bb')}`,
@@ -2073,6 +2096,7 @@ ${HELPSOLVE_SECD.replace('1e-8 * bb', '1e-10 * bb')}`,
     naive: { sources: { helpsolve: PLAIN_CD_SECD() }, expect: 'fail', failsOn: 'copper inlay 16 × 16' },
     'helper corrections only': { sources: { helpsolve: CORRECTIONS_SECD() }, expect: 'fail', failsOn: 'copper inlay 16 × 16' },
     'diagonal helper': { sources: { helpsolve: DIAGONAL_CD_SECD() }, expect: 'fail', failsOn: 'layers 20 × 20' },
+    'a fixed 16 steps': { sources: { helpsolve: HELPER_FIXED_STEPS_SECD(16) }, expect: 'fail', failsOn: 'copper squares 18 × 18' },
   },
 };
 
