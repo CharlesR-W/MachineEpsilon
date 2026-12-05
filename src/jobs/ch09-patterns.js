@@ -2617,8 +2617,8 @@ y = T&middot;v, each entry rounded to 6 digits, and costs 5&middot;n cycles. v a
 vectors.`,
     from: 'Telephone Board, repeater chains',
     body: `<p>A repeater chain is sealed in its cabinet: each station passes signal only to the station
-on either side, and the Board can measure the chain only by feeding test voltages in at every station
-and reading what comes out (one feed is one call of <code>apply</code>). Each feed takes a morning,
+on either side, and the Board can measure the chain only by feeding test voltages in at stations of
+its choosing and reading what comes out at every station (one feed is one call of <code>apply</code>). Each feed takes a morning,
 and we may book three.</p>`,
     acceptedNote: `Recovering a sparse matrix from a few products, with columns that share no row
 added into one vector, is how sparse Jacobians are estimated (Curtis, Powell and Reid, 1974).`,
@@ -2627,8 +2627,9 @@ added into one vector, is how sparse Jacobians are estimated (Curtis, Powell and
     `<p>One vector per column (v = 1 at column j and 0 elsewhere) gives column j of T in y. That
 passes <em>two</em> and <em>three</em>. On <em>four</em> (T[i, j] = i + 1 + (j + 1)/10, so
 T[2, 1] = 3.2) the fourth call stops the machine: call quota: apply may be called 3 times on this deck;
-this was call 4. Step through it and look at y after each call: column 0 of T fills only y[0] and
-y[1], and column 3 only y[2] and y[3].</p>`,
+this was call 4. Step through it and look at y after each call. After the first call (v[0] = 1, every
+other v[j] = 0) only y[0] and y[1] are nonzero, because column 0 of T has entries only in rows 0
+and 1.</p>`,
     `<p>apply gives y = T&middot;v, the sum of the columns of T, each multiplied by its v[j]. Column j
 of T is zero except in rows j &minus; 1, j and j + 1. Columns 0 and 3 have no row in common, so with
 v[0] = v[3] = 1 and every other v[j] = 0, each y[i] is a single entry of T: y[0] = T[0, 0],
@@ -2685,7 +2686,7 @@ read more than one column of T.` },
     }
     return verdict(worst, PROBE_TOL_E, PROBE_LABEL_E, worst > PROBE_TOL_E ? `The worst is ${where}` : '');
   },
-  par: { cycles: 0, size: 0, error: 0 },
+  par: { cycles: 2265, size: 11, error: 0 },
   solutions: {
     intended: { sources: { recover: RECOVER }, expect: 'pass' },
     naive: { sources: { recover: RECOVER_UNIT }, expect: 'fail', failsOn: 'four' },
@@ -2802,7 +2803,8 @@ export const probesByPattern = {
   brief: card({
     ret: `Set val[k] = A[i, col[k]] for every entry k listed in row i of the sealed matrix A, within
 each deck's quota of calls of <code>apply</code>.`,
-    budget: `Each deck has its own quota of calls of <code>apply</code>, shown with the deck:
+    budget: `Each deck has its own quota of calls of <code>apply</code> (each call is one probe), shown
+with the deck:
 ${Object.entries(PBP_QUOTAS).map(([name, q]) => `${q} on <em>${name}</em>`).join(', ')}. One call more
 stops the machine with a call quota fault.`,
     given: `<code>rowstart</code> and <code>col</code> list where the nonzero entries of an
@@ -2813,9 +2815,10 @@ entries of a row are listed in any column order. Every A[i, i] is listed, every 
 and between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size, and every entry not listed is zero.
 A[i, j] is listed exactly when A[j, i] is, but the two numbers differ. n &le; 100, nz &le; 1,000, and
 no row has more than 9 entries. A is not stored anywhere you can read. <code>v</code>, <code>y</code>
-(n reals), <code>group</code> (n integers) and <code>work</code> (nz integers) are spare; the
-picture "Your probes" colours the entries of column j by group[j] when every group[j] is 0 or more.
-<code>val</code> may hold old numbers when your routine starts.`,
+(n reals), <code>group</code> (n integers) and <code>work</code> (nz integers) are spare.
+<code>group</code> starts with &minus;1 in every entry; once every group[j] is 0 or more, the picture
+"Your probes" colours the entries of column j by group[j]. <code>val</code> may hold old numbers when
+your routine starts.`,
     accept: `|val[k] &minus; A[i, col[k]]| &le; 10<sup>&minus;6</sup> &times; |A[i, col[k]]| for every
 listed entry k, where i is its row`,
     acceptPlain: `Every entry you return must agree with the entry of A it stands for to within one
@@ -2837,8 +2840,8 @@ columns either side of the diagonal, pass the first two decks. On <em>plate 10 �
 a 10 by 10 square; each row has the cell and its up to 4 neighbours, 10 columns either side) that
 stride is 21, and the eighth call stops the machine: the quota there is 7. Look at the picture "Your
 probes" for row 11: its entries are in columns 1, 10, 11, 12 and 21.</p>`,
-    `<p>Two columns may share a probe exactly when no row has entries in both. That depends on which
-entries are listed, not on how far apart the column numbers are. On the plate, column 0 shares a row
+    `<p>Two columns may share a probe exactly when no row has entries in both. Whether they do depends
+only on which entries are listed. On the plate, column 0 shares a row
 with columns 1, 2, 10, 11 and 20 only, so column 3 or column 30 could join it in a probe, although a
 stride of 21 keeps them apart. A probe can carry any set of columns no two of which share a
 row.</p>`,
@@ -2860,6 +2863,9 @@ diagonal, so columns 0 and 3 both have entries in rows 1 and 2.` },
     ],
   },
   precision: P, features: ['vector'], library: [], dims: [], exports: [],
+  // A runaway guard, not a rule: the intended grouping takes at most 235,526 steps, but a sound grouping
+  // that tests each pair of columns by scanning every row takes 7.3 million on the nine-point plate.
+  limits: { stepsPerTest: 2e7 },
   routines: [{ name: 'recoverall', params: [vector('rowstart', 'in', ['n+1'], 'int'), vector('col', 'in', ['nz'], 'int'), vector('val', 'out', ['nz']),
     vector('v', 'scratch'), vector('y', 'scratch'), vector('group', 'scratch', ['n'], 'int'), vector('work', 'scratch', ['nz'], 'int')], starter: '' }],
   natives: {
@@ -2881,7 +2887,7 @@ diagonal, so columns 0 and 3 both have entries in rows 1 and 2.` },
         }
         rowstart.push(col.length);
       }
-      const inputs = { rowstart, col, ...(old ? { val: new Array(col.length).fill(9) } : {}) };
+      const inputs = { rowstart, col, group: new Array(n).fill(-1), ...(old ? { val: new Array(col.length).fill(9) } : {}) };
       return { name, dims: { n, nz: col.length }, inputs, sealed, calls: { apply: greedyProbes(rows) } };
     };
     const band = (n, w) => patternRowsE(n, Array.from({ length: n }, (_, i) => Array.from({ length: w }, (__, d) => [i, i + d + 1])).flat().filter(([, b]) => b < n));
@@ -2914,10 +2920,10 @@ diagonal, so columns 0 and 3 both have entries in rows 1 and 2.` },
       for (let i = 0; i < n; i++) for (let k = rowstart[i]; k < rowstart[i + 1]; k++) { cells[i][col[k]] = mem.val[k]; base[i][col[k]] = true; }
       const g = mem.group, ok = g.every((x) => Number.isInteger(x) && x >= 0);
       const used = ok ? new Set(g).size : 0;
-      return { cells, base, ...(ok ? { groups: g } : {}), caption: ok ? `columns in ${used} group${used === 1 ? '' : 's'}` : 'group has a number below 0: no colours' };
+      return { cells, base, ...(ok ? { groups: g } : {}), caption: ok ? `columns in ${used} group${used === 1 ? '' : 's'}` : 'no colours until every group[j] is 0 or more' };
     },
   }],
-  par: { cycles: 0, size: 0, error: 0 },
+  par: { cycles: 18680, size: 28, error: 0 },
   solutions: {
     intended: { sources: { recoverall: RECOVERALL }, expect: 'pass' },
     naive: { sources: { recoverall: strideProbes(null) }, expect: 'fail', failsOn: 'plate 10 × 10' },
@@ -2930,8 +2936,13 @@ diagonal, so columns 0 and 3 both have entries in rows 1 and 2.` },
 
 // ---------------------------------------------------------------------------- 9.12 ★ RANKING
 
-const RANK_TOL_E = 1e-3;
-const RANK_SUM_TOL_E = 1e-3;
+// The design asked for 10⁻³ on each share and on the sum. At 6 digits that is out of reach in the card's
+// family: a sum of about 1,000 equal shares rounds the same way at every addition, and a ring of papers
+// that cite each other keeps the error. Engine runs (round 3): the intended program reaches 3.8·10⁻³ on
+// family members with at most 200 citations of one paper, 1.9·10⁻² with 996. Hence 10⁻² and the cap.
+const RANK_TOL_E = 1e-2;
+const RANK_SUM_TOL_E = 1e-2;
+const RANK_MAX_CITED_E = 200;
 const RANK_LABEL_E = 'for the worst paper, the difference from its true share, as a fraction of that share,';
 
 /**
@@ -2992,9 +3003,9 @@ for it in range(200):
                 t[col[k]] += p
     e = 0.0
     for j in range(n):
-        e = max(e, abs(t[j] - s[j]))
+        e = max(e, abs(t[j] - s[j]) / t[j])
     s[:] = t
-    if e <= 0.00001 / n:
+    if e <= 0.0001:
         return
 `;
 /** Pass 0.85 along the citations and add 0.15/n: the share of papers that cite nothing is lost. */
@@ -3008,7 +3019,10 @@ s[:] = s / tot
 /** A paper that cites nothing keeps 0.85 of its own share: the total stays 1, but the shares are wrong. */
 const SHARES_KEEPS = SHARES_LEAKY.replace('        if c > 0:\n', '        if c == 0:\n            t[i] += 0.85 * s[i]\n        if c > 0:\n');
 /** A fixed number of rounds and no test of the change. */
-const SHARES_FIXED = (rounds) => SHARES.replace('range(200)', `range(${rounds})`).replace('    if e <= 0.00001 / n:\n        return\n', '');
+const SHARES_FIXED = (rounds) => SHARES.replace('range(200)', `range(${rounds})`)
+  .replace('    e = 0.0\n    for j in range(n):\n        e = max(e, abs(t[j] - s[j]) / t[j])\n', '').replace('    if e <= 0.0001:\n        return\n', '');
+/** Pass 0.85 along the citations, add 0.15/n, then divide by the total every round: the total is 1, but the lost share goes to every paper in proportion to its own share. */
+const SHARES_RESCALED = SHARES_LEAKY.replace('    e = 0.0\n', '    tot = 0.0\n    for j in range(n):\n        tot += t[j]\n    t[:] = t / tot\n    e = 0.0\n');
 
 export const ranking = {
   id: 'ranking', chapter: 9, order: 12, title: 'RANKING', optional: true,
@@ -3019,15 +3033,16 @@ s[j] &minus; 0.85 &times; (the share passed to paper j) is the same number for e
 cites the papers col[k] for k from rowstart[i] to rowstart[i + 1] &minus; 1, so it cites
 c[i] = rowstart[i + 1] &minus; rowstart[i] papers. <code>rowstart</code> has n + 1 entries, with
 rowstart[0] = 0 and rowstart[n] = nz, the length of <code>col</code>. A paper may cite nothing
-(c[i] = 0); no paper cites itself or the same paper twice. The share passed to paper j is the sum of
-s[i]/c[i] over the papers i that cite j (0 if none does). <code>n</code> is the length of
-<code>s</code>, n &le; 1,000, and nz &le; 5,000. <code>t</code> is a spare vector of n entries. Both
+(c[i] = 0); no paper cites itself or the same paper twice, and no paper is cited by more than
+${RANK_MAX_CITED_E} papers. The share passed to paper j is the sum of s[i]/c[i] over the papers i that
+cite j (0 if none does). <code>n</code> is the length of <code>s</code>, n &le; 1,000, and
+nz &le; 5,000. <code>t</code> is a spare vector of n entries. Both
 <code>s</code> and <code>t</code> may hold old numbers when your routine starts.`,
-    accept: `|s[j] &minus; s*[j]| &le; 10<sup>&minus;3</sup> &times; s*[j] for every j, where s* is
-the exact solution of the task, and |s[0] + &hellip; + s[n &minus; 1] &minus; 1| &le;
-10<sup>&minus;3</sup>`,
-    acceptPlain: `Every share must be within 0.1 % of the true share, and the shares must sum to 1
-within 0.001.`,
+    accept: `|s[0] + &hellip; + s[n &minus; 1] &minus; 1| &le; 10<sup>&minus;2</sup>, and
+|s[j] &minus; s*[j]| &le; 10<sup>&minus;2</sup> &times; s*[j] for every j, where s* is the exact
+solution of the task`,
+    acceptPlain: `The shares must sum to 1 within 0.01, and every share must be within 1 % of the true
+share.`,
     from: 'Science Abstracts, citation index',
     body: `<p>The index wants one number for each paper: the share of a reader's time spent on it,
 for a reader who picks up a paper, follows one of its citations chosen at random 85 times in 100, and
@@ -3039,8 +3054,10 @@ remedy.`,
   hints: [
     `<p>Starting from s[j] = 1/n and repeating t[j] = 0.15/n + 0.85 &times; (the share passed to
 paper j), then s = t, passes <em>every paper cites</em>. On <em>papers citing nothing</em> (6 papers,
-of which papers 0 and 4 cite nothing) the check reports that the shares sum to SUMLEAK, not 1. Step
-through it and add up s after each round: the total falls every round.</p>`,
+of which papers 0 and 4 cite nothing) the check reports that the shares sum to 0.2818, not 1. Step
+through it and look at the total of s after each round (the picture "Your shares" prints it under the
+plot): it starts at 1 and is 0.7167, 0.4959 and 0.3253 after the first three rounds, then 0.2818 from
+the fourth round on.</p>`,
     `<p>A paper that cites nothing passes its share to no one. In a round, the papers hand on 0.85
 times the shares of the papers that cite something, and 0.15 is added back, so the total drops by
 0.85 times the shares of the papers that cite nothing. The card allows any amount to be added to every
@@ -3048,8 +3065,9 @@ paper, as long as it is the same amount for all of them.</p>`,
     `<p>In each round, first add up L, the shares of the papers that cite nothing. Set every
 t[j] = (0.15 + 0.85&middot;L)/n. Then for each paper i that cites something, add
 0.85&middot;s[i]/c[i] into t[col[k]] for each paper col[k] it cites. Copy t into s. The total of s
-then stays 1 (up to rounding), and the rounds settle, each one shrinking the remaining error by about
-0.85. Stop when no share changes by more than STOPTEXT.</p>`,
+then stays 1 (up to rounding), and the rounds settle: the remaining error falls by about a factor 0.85
+each round. Stop when no share changes by more than 1/10,000 of itself in a round. On these decks
+that takes 10 to 57 rounds.</p>`,
   ],
   notes: {
     tips: [
@@ -3082,7 +3100,7 @@ and rowstart[5] = rowstart[4].` },
     const sum = mem.s.reduce((a, b) => a + b, 0);
     if (!Number.isFinite(sum)) return { ok: false, label: RANK_LABEL_E, message: 's holds a number that is not finite' };
     if (!(Math.abs(sum - 1) <= RANK_SUM_TOL_E)) {
-      return { ok: false, label: RANK_LABEL_E, message: `your shares sum to ${fmtMeasure(sum, 4)}; they must sum to 1, within 0.001` };
+      return { ok: false, label: RANK_LABEL_E, message: `your shares sum to ${fmtMeasure(sum, 4)}; they must sum to 1, within 0.01` };
     }
     let worst = 0, where = 0;
     for (let j = 0; j < n; j++) {
@@ -3102,13 +3120,14 @@ and rowstart[5] = rowstart[4].` },
       };
     },
   }],
-  par: { cycles: 0, size: 0, error: 0 },
+  par: { cycles: 438199, size: 19, error: 0.0081 },
   solutions: {
     intended: { sources: { shares: SHARES }, expect: 'pass' },
     naive: { sources: { shares: SHARES_LEAKY }, expect: 'fail', failsOn: 'papers citing nothing' },
     'a paper citing nothing keeps its share': { sources: { shares: SHARES_KEEPS }, expect: 'fail', failsOn: 'papers citing nothing' },
-    'twenty rounds': { sources: { shares: SHARES_FIXED(20) }, expect: 'fail', failsOn: 'a long chain' },
+    'fifteen rounds': { sources: { shares: SHARES_FIXED(15) }, expect: 'fail', failsOn: 'a long chain' },
     'loses the share, then scales to 1': { sources: { shares: SHARES_SCALED }, expect: 'pass' },
+    'loses the share, rescales every round': { sources: { shares: SHARES_RESCALED }, expect: 'fail', failsOn: 'papers citing nothing' },
   },
 };
 

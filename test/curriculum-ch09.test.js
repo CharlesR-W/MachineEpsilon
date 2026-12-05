@@ -505,4 +505,159 @@ test('BREAKDOWN: the partial factor breaks down where the memos say, the shifts 
 // ============================================================================ end of SECTION D tests
 
 // ============================================================================ SECTION E tests (9.10–9.12)
+
+/** Method names of section E's jobs, beyond METHOD_NAMES: only in the last memo and the accepted-panel note. */
+const METHOD_NAMES_E = [/jacobian/i, /graph/i, /greedy/i, /dangling/i, /power (method|iteration)/i, /brin/i, /\bpage\b/i, /damping/i, /teleport/i];
+
+test('section E: no method named in a title, card, early memo, syntax box or tip', () => {
+  for (const id of ['three-probes', 'probes-by-pattern', 'ranking']) {
+    const job = byId[id];
+    const early = [job.title, cardBefore(job.brief), ...job.hints.slice(0, -1),
+      ...(job.notes?.syntax || []).map((s) => s.html), ...(job.notes?.tips || []).map((t) => t.html)];
+    for (const re of METHOD_NAMES_E) early.forEach((text, k) => assert.ok(!re.test(text), `${id}: text ${k} names ${re}`));
+  }
+});
+
+test('THREE PROBES: every deck is inside the card (2 ≤ n ≤ 90, three nonzero diagonals in 1e-3..1e3, not symmetric)', () => {
+  const job = byId['three-probes'];
+  const decks = decksOf(job);
+  for (const d of decks) {
+    const n = d.dims.n;
+    assert.ok(n >= 2 && n <= 90, `'${d.name}': n ${n}`);
+    assert.ok(d.td.length === n && d.tlo.length === n && d.tup.length === n, `'${d.name}': diagonal lengths`);
+    const entries = [...d.td, ...d.tlo.slice(1), ...d.tup.slice(0, -1)];
+    for (const v of entries) assert.ok(Math.abs(v) >= 1e-3 && Math.abs(v) <= 1e3 && v === ch9.r6(v), `'${d.name}': ${v}`);
+    for (let i = 0; i + 1 < n; i++) assert.notEqual(d.tup[i], d.tlo[i + 1], `'${d.name}': T[${i}, ${i + 1}] = T[${i + 1}, ${i}]`);
+  }
+  assert.ok(decks.some((d) => ['lo', 'd', 'up', 'v', 'y'].every((k) => d.inputs[k]?.every((x) => x === 9))), 'a deck with old numbers everywhere');
+  assert.ok(decks.some((d) => Math.max(...d.td.map(Math.abs)) > 100 && Math.min(...d.td.map(Math.abs)) < 0.01), 'a deck over the whole range');
+});
+
+test('THREE PROBES: the memos give the engine\'s figures', () => {
+  const job = byId['three-probes'];
+  const four = decksOf(job).find((d) => d.name === 'four');
+  // memo 1: T[i, j] = i + 1 + (j + 1)/10 on the three diagonals, so T[2, 1] = 3.2
+  for (let i = 0; i < 4; i++) {
+    assert.equal(four.td[i], ch9.r6(i + 1 + (i + 1) / 10));
+    if (i > 0) assert.equal(four.tlo[i], ch9.r6(i + 1 + i / 10));
+    if (i < 3) assert.equal(four.tup[i], ch9.r6(i + 1 + (i + 2) / 10));
+  }
+  assert.equal(four.tlo[2], 3.2);
+  const naive = runJob(job, job.solutions.naive.sources, { library: referenceLibrary });
+  assert.ok(naive.decks[0].ok && naive.decks[1].ok, 'one vector per column passes two and three');
+  const f = naive.decks.find((d) => d.name === 'four').fault;
+  assert.equal(f?.kind, 'call-quota');
+  assert.ok(job.hints[0].replace(/\s+/g, ' ').includes(f.message), f.message);
+  // memo 1: after the first call only y[0] and y[1] are nonzero; memo 2: v[0] = v[3] = 1 reads both columns
+  const s = session(job, { recover: 'v[:] = 0\nv[0] = 1\napply(v, y)\nv[0] = 1\nv[3] = 1\napply(v, d)\n' });
+  const run = s.startDeck(s.decks.findIndex((d) => d.name === 'four'), { tracing: false }); run.run();
+  const m = run.snapshot();
+  assert.deepEqual(m.y, [1.1, 2.1, 0, 0]);
+  assert.deepEqual(m.d, [four.td[0], four.tlo[1], four.tup[2], four.td[3]]);
+  // the card: apply costs 5·n, three calls on every deck
+  const ok = runJob(job, job.solutions.intended.sources, { library: referenceLibrary });
+  ok.decks.forEach((d, i) => assert.equal(d.cycles, 3 * 5 * decksOf(job)[i].dims.n, `'${d.name}'`));
+  ok.decks.forEach((d) => assert.deepEqual(d.calls, { apply: 3 }));
+});
+
+/** Row lists of a PROBES BY PATTERN deck, sorted. */
+const pbpRowsE = (d) => Array.from({ length: d.dims.n }, (_, i) => d.inputs.col.slice(d.inputs.rowstart[i], d.inputs.rowstart[i + 1]).sort((a, b) => a - b));
+
+test('PROBES BY PATTERN: every deck is inside the card, and its quota is greedy grouping in natural order', () => {
+  const job = byId['probes-by-pattern'];
+  const decks = decksOf(job);
+  assert.deepEqual(decks.map((d) => d.name), Object.keys(ch9.PBP_QUOTAS));
+  for (const d of decks) {
+    const { rowstart, col } = d.inputs, n = d.dims.n;
+    assert.ok(n <= 100 && d.dims.nz <= 1000 && col.length === d.dims.nz && rowstart.length === n + 1 && rowstart[0] === 0 && rowstart[n] === d.dims.nz, `'${d.name}'`);
+    const rows = pbpRowsE(d), at = new Map();
+    rows.forEach((cols, i) => {
+      assert.ok(cols.length <= 9 && cols.includes(i) && new Set(cols).size === cols.length, `'${d.name}': row ${i}`);
+      for (let k = rowstart[i]; k < rowstart[i + 1]; k++) at.set(`${i},${col[k]}`, d.sealed[k]);
+    });
+    for (const [key, a] of at) {
+      const [i, j] = key.split(',').map(Number);
+      assert.ok(Math.abs(a) >= 1e-3 && Math.abs(a) <= 1e3 && a === ch9.r6(a), `'${d.name}': A[${i}, ${j}] = ${a}`);
+      assert.ok(at.has(`${j},${i}`), `'${d.name}': A[${i}, ${j}] listed, A[${j}, ${i}] not`);
+      if (i !== j) assert.notEqual(Math.abs(a), Math.abs(at.get(`${j},${i}`)), `'${d.name}': A[${i}, ${j}] and A[${j}, ${i}]`);
+    }
+    assert.ok(d.inputs.group.every((g) => g === -1), `'${d.name}': group starts at −1`);
+    assert.equal(d.calls.apply, ch9.greedyProbes(rows), `'${d.name}'`);
+    assert.equal(d.calls.apply, ch9.PBP_QUOTAS[d.name], `'${d.name}'`);
+    assert.ok(cardText(job.brief).includes(`${d.calls.apply} on <em>${d.name}</em>`), `'${d.name}': quota on the card`);
+  }
+  assert.ok(decks.some((d) => d.inputs.val?.every((x) => x === 9)), 'a deck with old numbers in val');
+});
+
+test('PROBES BY PATTERN: the memos give the engine\'s figures', () => {
+  const job = byId['probes-by-pattern'];
+  const plate = decksOf(job).find((d) => d.name === 'plate 10 × 10'), rows = pbpRowsE(plate);
+  // memo 1: row 11 lists columns 1, 10, 11, 12 and 21; rows reach 10 columns either side; stride 21; quota 7
+  assert.deepEqual(rows[11], [1, 10, 11, 12, 21]);
+  assert.equal(Math.max(...rows.flatMap((cols, i) => cols.map((c) => Math.abs(c - i)))), 10);
+  const naive = runJob(job, job.solutions.naive.sources, { library: referenceLibrary });
+  assert.ok(naive.decks[0].ok && naive.decks[1].ok, 'the stride passes the first two decks');
+  const f = naive.decks.find((d) => d.name === 'plate 10 × 10').fault;
+  assert.equal(f?.kind, 'call-quota'); assert.match(f.message, /apply may be called 7 times on this deck; this was call 8/);
+  // memo 2: column 0 shares a row with columns 1, 2, 10, 11 and 20 only
+  const partners = new Set(rows.filter((cols) => cols.includes(0)).flat()); partners.delete(0);
+  assert.deepEqual([...partners].sort((a, b) => a - b), [1, 2, 10, 11, 20]);
+  // tip: on five diagonals, columns 0 and 3 both have entries in rows 1 and 2
+  const five = pbpRowsE(decksOf(job).find((d) => d.name === 'five diagonals, n = 20'));
+  assert.deepEqual(five.map((cols, i) => (cols.includes(0) && cols.includes(3) ? i : -1)).filter((i) => i >= 0), [1, 2]);
+  // memo 3: the grouping it describes meets each quota exactly, and the picture shows its groups
+  const ok = runJob(job, job.solutions.intended.sources, { library: referenceLibrary });
+  ok.decks.forEach((d) => assert.equal(d.calls.apply, d.quotas.apply, `'${d.name}'`));
+  const s = session(job), k = s.decks.indexOf(s.decks.find((d) => d.name === 'plate 10 × 10'));
+  const run = s.startDeck(k, { tracing: false }); run.run();
+  const view = run.viewData(0);
+  assert.ok(view.ok && view.data.groups.length === 100 && view.data.caption === 'columns in 7 groups', JSON.stringify(view.data?.caption));
+});
+
+test('RANKING: every deck is inside the card (n ≤ 1,000, nz ≤ 5,000, no self or repeated citation, cited ≤ 200 times)', () => {
+  const job = byId.ranking;
+  const decks = decksOf(job);
+  for (const d of decks) {
+    const { rowstart, col } = d.inputs, n = d.dims.n, cited = new Array(n).fill(0);
+    assert.ok(n <= 1000 && d.dims.nz <= 5000 && col.length === d.dims.nz && rowstart.length === n + 1 && rowstart[0] === 0, `'${d.name}'`);
+    for (let i = 0; i < n; i++) {
+      const cs = col.slice(rowstart[i], rowstart[i + 1]);
+      assert.ok(new Set(cs).size === cs.length && !cs.includes(i) && cs.every((c) => Number.isInteger(c) && c >= 0 && c < n), `'${d.name}': paper ${i}`);
+      for (const c of cs) cited[c]++;
+    }
+    assert.ok(Math.max(...cited) <= 200, `'${d.name}': a paper cited ${Math.max(...cited)} times`);
+    // the true shares solve the task as the card states it: sum 1, s[j] − 0.85 × (share passed to j) the same for every j
+    const truth = ch9.rankingShares(rowstart, col), passed = new Array(n).fill(0);
+    for (let i = 0; i < n; i++) for (let k = rowstart[i]; k < rowstart[i + 1]; k++) passed[col[k]] += truth[i] / (rowstart[i + 1] - rowstart[i]);
+    const left = truth.map((x, j) => x - 0.85 * passed[j]);
+    assert.ok(Math.abs(truth.reduce((a, b) => a + b, 0) - 1) < 1e-12 && Math.max(...left) - Math.min(...left) < 1e-12, `'${d.name}'`);
+  }
+  assert.ok(decks.some((d) => d.inputs.s?.every((x) => x === 9) && d.inputs.t?.every((x) => x === 9)), 'a deck with old numbers in s and t');
+});
+
+test('RANKING: the memos give the engine\'s figures', () => {
+  const job = byId.ranking;
+  const decks = decksOf(job), k = decks.findIndex((d) => d.name === 'papers citing nothing'), d = decks[k];
+  const empty = [0, 1, 2, 3, 4, 5].filter((i) => d.inputs.rowstart[i + 1] === d.inputs.rowstart[i]);
+  assert.deepEqual(empty, [0, 4]);
+  // memo 1: the program that drops the lost share passes the first deck, sums to 0.2818 here, and the total falls every round
+  const naive = runJob(job, job.solutions.naive.sources, { library: referenceLibrary });
+  assert.ok(naive.decks[0].ok);
+  assert.match(naive.decks[k].message, /your shares sum to 0\.2818;/); assert.match(job.hints[0], /sum to 0\.2818, not 1/);
+  const totals = [];
+  for (let rounds = 1; rounds <= 12; rounds++) {
+    const src = job.solutions.naive.sources.shares.replace('range(200)', `range(${rounds})`);
+    const run = session(job, { shares: src }).startDeck(k, { tracing: false }); run.run();
+    totals.push(run.snapshot().s.reduce((a, b) => a + b, 0));
+  }
+  assert.deepEqual(totals.map((t) => t.toFixed(4)), ['0.7167', '0.4959', '0.3253', ...new Array(9).fill('0.2818')]);
+  assert.match(job.hints[0].replace(/\s+/g, ' '), /0\.7167, 0\.4959 and 0\.3253 after the first three rounds, then 0\.2818 from the fourth/);
+  // memo 3: the intended program stops after 10 to 57 rounds (it records the round in t[0] here)
+  const counting = job.solutions.intended.sources.shares.replace('    s[:] = t\n', '    s[:] = t\n    t[0] = it + 1\n');
+  const s = session(job, { shares: counting });
+  const rounds = s.decks.map((_, i) => { const run = s.startDeck(i, { tracing: false }); run.run(); return run.snapshot().t[0]; });
+  assert.equal(Math.min(...rounds), 10); assert.equal(Math.max(...rounds), 57);
+  assert.match(job.hints[2], /10 to 57 rounds/);
+});
+
 // ============================================================================ end of SECTION E tests
