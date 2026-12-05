@@ -68,7 +68,8 @@ test('manual: exported section ids match the manual', () => {
 // =================================================================== expansion (INTERFACES §9)
 const demo = await import('../src/jobs/ch99-demo.js');
 const campaign = await import('../src/jobs/index.js');
-const { VIEW_KINDS, viewProblems } = await import('../src/ui/view-model.js');
+const { VIEW_KINDS } = await import('../src/ui/view-model.js');
+const { validateViews } = await import('../src/engine/index.js');
 const { runJob, validateJob } = await import('../src/engine/index.js');
 const { UNLOCK_BY_ID, UI_IDS, UNLOCK_TRIGGERS, LEGACY_EVENT_UNLOCKS } = await import('../src/ui/unlocks.js');
 
@@ -138,7 +139,7 @@ test('chapters: track and after are well formed in the campaign and in the demon
 test('demonstration chapter: its jobs are valid, their solutions behave as declared, and their views are sound', () => {
   for (const job of demo.jobs) {
     assert.doesNotThrow(() => validateJob(job), job.id);
-    assert.deepEqual(viewProblems(job.views), [], job.id);
+    assert.deepEqual(validateViews(job), [], job.id);
     for (const [name, s] of Object.entries(job.solutions || {})) {
       const r = runJob(job, s.sources);
       assert.equal(r.passed, s.expect === 'pass', `${job.id} / ${name}: expected ${s.expect}`);
@@ -150,7 +151,7 @@ test('demonstration chapter: its jobs are valid, their solutions behave as decla
   assert.match(readFileSync(new URL('../src/ui/main.js', import.meta.url), 'utf8'), /has\('demo'\)[^\n]*\n?[^\n]*ch99-demo|ch99-demo/);
 });
 
-test('unlock ids of the expansion: views and memory-hierarchy are live, by trigger; old saves migrate as before', () => {
+test('unlock ids of the expansion: views and memory-hierarchy are live, by trigger; old saves migrate as before', async () => {
   for (const id of ['views', 'memory-hierarchy']) {
     assert.ok(UI_IDS.includes(id), id);
     assert.ok(!UNLOCK_BY_ID[id].reserved, id);
@@ -165,6 +166,14 @@ test('unlock ids of the expansion: views and memory-hierarchy are live, by trigg
   // §9 is in the interface document, with each view kind and the new chapter fields
   const doc = readFileSync(new URL('../docs/rework/INTERFACES.md', import.meta.url), 'utf8');
   assert.match(doc, /^## 9\. /m);
-  for (const k of VIEW_KINDS) assert.ok(doc.includes(`\`${k}\``), `INTERFACES §9 names the view kind ${k}`);
+  // the schema of views has one reference, API §10.6: it names every kind and every key the validator accepts, and §9.4 points to it
+  const api = readFileSync(new URL('../src/engine/API.md', import.meta.url), 'utf8');
+  const ref = api.slice(api.indexOf('### 10.6 Views'), api.indexOf('### 10.7 '));
+  const { VIEW_KEYS } = await import('../src/engine/views.js');
+  for (const k of VIEW_KINDS) assert.ok(ref.includes(`\`${k}\``), `API §10.6 names the view kind ${k}`);
+  for (const [kind, keys] of Object.entries(VIEW_KEYS)) for (const key of keys) assert.ok(new RegExp(`\`${key}\\??[\`:]|[{ ,]${key}\\??:`).test(ref), `API §10.6 documents '${key}' of ${kind}`);
+  const s94 = doc.slice(doc.indexOf('### 9.4 Views'), doc.indexOf('### 9.5 '));
+  assert.match(s94, /API\.md` §10\.6/);
+  assert.ok(!/\| `spy` \|/.test(doc), 'INTERFACES does not carry a second copy of the schema table');
   for (const word of ['`track`', '`after`', 'memory-hierarchy', 'engine-adapter.js']) assert.ok(doc.includes(word), word);
 });

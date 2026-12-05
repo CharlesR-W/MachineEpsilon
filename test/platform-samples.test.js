@@ -144,7 +144,8 @@ test('views: validateViews and checkViewData accept the schema and name what is 
   assert.deepEqual(checkViewData('spy', { cells: [[1, 0], [0, null]], base: [[true, false], [false, true]], threshold: 0.1 }), []);
   assert.deepEqual(checkViewData('spy', { cells: [] }), []);
   assert.notDeepEqual(checkViewData('spy', { cells: [[1, 0], [0]] }), []);
-  assert.notDeepEqual(checkViewData('heat', { cells: [[NaN]] }), []);
+  assert.deepEqual(checkViewData('heat', { cells: [[NaN, Infinity, null]], log: true, floor: 1e-9, max: 10, caption: 'sizes' }), [], 'a cell that is not a number is drawn hatched');
+  assert.notDeepEqual(checkViewData('heat', { cells: [['1']] }), []);
   assert.deepEqual(checkViewData('plot', { x: [1, 2], series: [{ label: 'a', y: [1, null] }], xlabels: ['p', 'q'], floor: 1e-17 }), []);
   assert.notDeepEqual(checkViewData('plot', { x: [1, 2], series: [{ label: 'a', y: [1] }] }), []);
   assert.notDeepEqual(checkViewData('plot', { x: [1], series: [{ label: 'a', y: [1] }], floor: 0 }), []);
@@ -153,6 +154,32 @@ test('views: validateViews and checkViewData accept the schema and name what is 
   assert.deepEqual(checkViewData('field', { cells: [[-1, 1]] }), []);
   assert.notDeepEqual(checkViewData('trace', { series: [{ label: 'a', y: [1, 2], x: [1] }] }), []);
   assert.notDeepEqual(checkViewData('trace', { series: [{ label: 'a', from: 'samples', channel: 'q' }] }, ok), []);
+  // every option a panel draws is accepted (API §10.6) …
+  assert.deepEqual(validateViews({ ...ok, views: [{ kind: 'spy', title: 'x', about: 'What it shows.', data: () => ({}) }] }), []);
+  assert.deepEqual(checkViewData('spy', { cells: [[1, 0]], groups: [0, 1], threshold: 0.5, caption: 'two groups' }), []);
+  assert.deepEqual(checkViewData('field', { cells: [[-1, 1]], scale: 2 }), []);
+  const chart = { logx: true, logy: true, floor: 1e-9, points: true, select: true, compare: false, xlabel: 'x', ylabel: 'y', caption: 'c', lines: [{ y: 1, label: 'allowed' }, { y: -1 }] };
+  assert.deepEqual(checkViewData('plot', { x: new Float64Array([1, 2]), series: [{ label: 'a', y: [1, NaN], faint: true }], ...chart }), []);
+  assert.deepEqual(checkViewData('trace', { series: [{ label: 'a', from: 'samples', faint: true }, { label: 'b', y: [1, 2], x: [0, 1] }], x: { calls: 'apply' }, ...chart }), []);
+  assert.deepEqual(checkViewData('ticks', { truth: [1], marks: [2, NaN], log: true, stack: false, window: [0.5, 4], caption: 'c' }), []);
+  // … and what a panel cannot draw is named: a misspelt key, a grid or a series too large, an empty series list
+  assert.match(checkViewData('plot', { x: [1], series: [{ label: 'a', y: [1] }], logY: true }).join(';'), /unknown key 'logY'/);
+  assert.match(checkViewData('trace', { series: [{ label: 'a', y: [1], colour: 'red' }] }).join(';'), /series\[0\]: unknown key 'colour'/);
+  assert.match(checkViewData('trace', { series: [{ label: 'a', from: [1, 2] }] }).join(';'), /from must be 'samples'/);
+  assert.match(checkViewData('trace', { series: [{ label: 'a', from: 'samples', channel: 1 }] }).join(';'), /channel must be the name/);
+  assert.match(checkViewData('spy', { cells: Array.from({ length: 401 }, () => [0]) }).join(';'), /at most 400 × 400/);
+  assert.match(checkViewData('heat', { cells: [new Array(401).fill(0)] }).join(';'), /at most 400 × 400/);
+  assert.match(checkViewData('plot', { x: [], series: [] }).join(';'), /at least one series/);
+  assert.match(checkViewData('plot', { x: [1], series: [{ label: '', y: [1] }] }).join(';'), /label must be a non-empty string/);
+  assert.match(checkViewData('ticks', { truth: new Array(2001).fill(1), marks: [] }).join(';'), /at most 2000/);
+  assert.match(checkViewData('ticks', { truth: [1], marks: [1], log: true, window: [0, 1] }).join(';'), /lo > 0/);
+  assert.match(checkViewData('spy', { cells: [[1, 0]], threshold: 1 }).join(';'), /threshold/);
+  assert.match(checkViewData('spy', { cells: [[1, 0]], groups: [0] }).join(';'), /groups has 1 entries and cells 2 columns/);
+  assert.match(checkViewData('plot', { x: [1], series: [{ label: 'a', y: [1] }], lines: [{ y: 1, colour: 'red' }] }).join(';'), /lines\[0\]: unknown key 'colour'/);
+  assert.match(validateViews({ ...ok, views: [{ kind: 'spy', title: 'x'.repeat(29), data: () => ({}) }] }).join(';'), /longer than 28 characters/);
+  assert.match(validateViews({ ...ok, views: [{ kind: 'spy', title: 'x', data: () => ({}) }, { kind: 'heat', title: 'x', data: () => ({}) }] }).join(';'), /used twice/);
+  assert.match(validateViews({ ...ok, views: [{ kind: 'spy', title: 'x', data: () => ({}), abuot: 'typo' }] }).join(';'), /unknown key 'abuot'/);
+  assert.match(validateViews({ ...ok, views: [{ kind: 'spy', title: 'x', about: 7, data: () => ({}) }] }).join(';'), /about must be a string/);
 });
 
 test('views: run.viewData resolves traces against samples, catches errors, and is detached', () => {

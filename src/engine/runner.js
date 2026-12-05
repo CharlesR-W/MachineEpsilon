@@ -911,10 +911,12 @@ export class DeckRun {
     let left = maxSteps;
     const vm = this.vm;
     this.ran = 0;
+    // a call the driver begins inside this pump does not start where the run resumed, so a breakpoint on its first
+    // statement stops; that includes the first call after a slice that ended between two calls (nothing has run yet)
+    let begun = !vm.active;
     for (;;) {
       if (vm.active) {
-        // a later driver call's first statement is not where this run resumed: its breakpoint stops
-        const st = vm.run(left, deadline, breakpoints, this.ran > 0);
+        const st = vm.run(left, deadline, breakpoints, begun || this.ran > 0);
         left -= vm.ran;
         this.ran += vm.ran;
         if (st === 'fault') { this.finishFault(vm.fault); return; }
@@ -933,6 +935,7 @@ export class DeckRun {
         throw e;
       }
       if (r.done) { this.driverResult = r.value; this.finish(); return; }
+      begun = true;
     }
   }
 

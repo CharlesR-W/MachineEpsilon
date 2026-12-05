@@ -143,7 +143,7 @@ export class MemoryPanel {
   }
   clearAccess() { this.reads = new Set(); this.writes = new Set(); this.marks = new Set(); this.request(); }
   /**
-   * The drum (Track 10): store telemetry as in INTERFACES §9.6, or null. Lines held in the fast
+   * The drum (Track 10): run.store() (API §10.7), or null. Lines held in the fast
    * store are underlined; the lines the last statement touched are outlined, green for a line that
    * was there and red for one that had to be fetched.
    */
@@ -152,7 +152,7 @@ export class MemoryPanel {
   lineRect(id) {
     const t = this.storeTele, a = t.layout.find((L) => id >= L.base && id < L.base + L.lines);
     const B = a && this.blocks.find((b) => b.A.name === a.name);
-    if (!B || (B.mode !== 'num' && B.cs < 4)) return null;
+    if (!B || (B.mode !== 'num' && B.cs < 2)) return null;
     const A = B.A, k = id - a.base, row = Math.floor(k / a.perRow), first = (k % a.perRow) * t.words;
     const cols = A.kind === 'matrix' ? A.cols : A.rows;
     if (first >= cols || row >= (A.kind === 'matrix' ? A.rows : 1)) return null;
@@ -169,14 +169,16 @@ export class MemoryPanel {
       const r = this.lineRect(id);
       if (!r) continue;
       this.storeDrawn.resident++;
-      if (r.h > r.w * 1.5) ctx.fillRect(r.x - 4, r.y, 2.5, r.h); else ctx.fillRect(r.x, r.y + r.h + 0.5, r.w, 2.5);
+      // small cells (a matrix drawn as a map): a hairline round the line; larger ones: a rule under it
+      if (r.h < 8) { ctx.strokeStyle = css(T['teal-line']); ctx.lineWidth = 1; ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1); } else if (r.h > r.w * 1.5) ctx.fillRect(r.x - 4, r.y, 2.5, r.h); else ctx.fillRect(r.x, r.y + r.h + 0.5, r.w, 2.5);
     }
-    for (const touch of t.lastTouches || []) {
+    for (const touch of t.last || []) {
       const r = this.lineRect(touch.line);
       if (!r) continue;
       this.storeDrawn[touch.hit ? 'hit' : 'miss']++;
       ctx.strokeStyle = css(touch.hit ? T['teal-line'] : T.fail); ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.roundRect(r.x - 2.5, r.y - 2.5, r.w + 5, r.h + 5, 4); ctx.stroke();
+      const o = r.h < 8 ? 1.5 : 2.5;
+      ctx.beginPath(); ctx.roundRect(r.x - o, r.y - o, r.w + 2 * o, r.h + 2 * o, r.h < 8 ? 2 : 4); ctx.stroke();
     }
   }
 

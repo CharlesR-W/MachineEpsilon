@@ -367,6 +367,13 @@ test('breakpoints and time-sliced running', () => {
   assert.equal(fin.run({ breakpoints: new Set(['f:2']) }), 'paused');
   assert.equal(fin.state().position.line, 2);
   assert.equal(fin.state().steps, 2);   // the driver call and c = 1; the final return takes none
+  // a slice that ends on the clock between two calls: the next call's first line is not where the run resumed
+  const gap = new JobSession(job, { f: 'c = 1\nreturn c', g: 'return' }).startDeck(0);
+  assert.equal(gap.run({ ms: 0 }), 'paused');
+  assert.equal(gap.state().position, null);
+  assert.equal(gap.run({ breakpoints: new Set(['g:1']) }), 'paused');
+  assert.deepEqual([gap.state().position, gap.ran], [{ routine: 'g', line: 1, depth: 0 }, 0]);
+  assert.equal(gap.run({ breakpoints: new Set(['g:1']) }), 'done');      // resumed from it: passed
 });
 
 test('fast and traced runs are observably identical', () => {
