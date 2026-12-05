@@ -1580,6 +1580,9 @@ x[n - 1] = b[n - 1] / A[n - 1, n - 1]
 for j in range(n - 2, -1, -1):
     x[j] = (b[j] - dot(A[j, j + 1:n], x[j + 1:n])) / A[j, j]
 `;
+/** The intended rule, but no exchange after the first one. */
+const WL_FIRST_EXCHANGE_ONLY = WL_LINKSOLVE.replace('k[:] = 0\n', 'k[:] = 0\ne = 0\n')
+  .replace('    if abs(A[j, j]) < 0.1 * abs(A[n - 1, j]):\n', '    if e == 0 and abs(A[j, j]) < 0.1 * abs(A[n - 1, j]):\n        e = 1\n');
 /** The review's passing alternative: move the weakest station to the front, then SMALL PIVOT's rule. */
 const WL_WEAKEST_FIRST = `q = 0
 for j in range(1, n - 1):
@@ -1627,8 +1630,8 @@ largest |x[j]|, plus |b[i]|.`,
     body: `<p>A rural exchange is wired to up to 49 stations, and no station is wired to another. Some
 stations hang on a line much weaker than their link to the exchange, down to a millionth of it. The
 Department pays for machine time by the line, ${WL_PER} cycles a line.</p>`,
-    acceptedNote: `Exchanging rows only when the pivot (the number you divide by) is less than a
-fixed fraction of the entry it eliminates is called threshold pivoting; sparse solvers use it to keep
+    acceptedNote: `Exchanging rows only when the pivot (the number you divide by) is smaller in
+magnitude than a fixed fraction of the entry it eliminates is called threshold pivoting; sparse solvers use it to keep
 an order that creates few new nonzero entries.`,
   }),
   hints: [
@@ -1641,17 +1644,18 @@ stored as &minus;6,000,000. <em>one cut off, n = 40</em> has one station like th
 the warning colour are entries that were zero when the deck was sent.</p>`,
     `<p>On <em>one cut off, n = 40</em> the multiplier at station 2 is 1,000,000, and A[39, 39]
 goes from &minus;180.039 to 4,967,300. A 6-digit number of that size is kept to the nearest 10, so
-the &minus;180.039 is lost, and from station 3 on A[39, 39] does not change at all: each later
-station's share is a few units and rounds away. x[2] comes out 4.18 where the exact value is
-0.104. An exchange of rows 2 and 39 avoids the large multiplier.</p>
+the &minus;180.039 survives only as &minus;180, and from station 3 on A[39, 39] does not change at
+all: each later station's share is a few units and rounds away. x[2] comes out 4.18 where the exact
+value is 0.104. An exchange of rows 2 and 39 avoids the large multiplier.</p>
 <p>An exchange also costs cycles. Row n &minus; 1 has an entry in every column. Exchanged into row
 j, it keeps them, and eliminating x[j] with it fills the new row n &minus; 1 from column j + 1 on;
 going back up, row j then needs all of its entries. Without an exchange, station j's row changes
 only A[n &minus; 1, n &minus; 1] and b[n &minus; 1]. On <em>weaker down the line</em>
 |A[j, j]| / |A[n &minus; 1, j]| falls from 0.9 at station 0 to 0.2 at station 38, so every station
-is smaller than the entry below it: 39 exchanges, 3,553 cycles. Without any exchange the deck takes
-550 cycles and passes: its worst equation is out by 0.0007 % of its size. A multiplier of at most 5
-does not do the damage that 1,000,000 does.</p>`,
+is smaller than the entry below it. Exchanging whenever that is so would take 39 exchanges and 3,553
+cycles with no limit; on the deck it stops at 1,622 cycles, after 28 exchanges. Without any exchange
+the deck takes 550 cycles and passes: its worst equation is out by 0.0007 % of its size. A
+multiplier of at most 5 does not do the damage that 1,000,000 does.</p>`,
     `<p>Exchange rows j and n &minus; 1 (and b[j] and b[n &minus; 1]) only when |A[j, j]| &lt; 0.1
 &times; |A[n &minus; 1, j]|, that is, when the multiplier would be larger than 10. Otherwise
 eliminate x[j] with station j's own row, which changes only A[n &minus; 1, n &minus; 1] and
@@ -1661,8 +1665,9 @@ with a row whose k is 1, update all of A[n &minus; 1, j + 1] to A[n &minus; 1, n
 k[n &minus; 1] = 1. Going back up, x[n &minus; 1] = b[n &minus; 1] / A[n &minus; 1, n &minus; 1];
 then for j from n &minus; 2 down to 0, a row with k[j] = 1 subtracts the dot product of
 A[j, j + 1:n] with x[j + 1:n] from b[j], and any other row subtracts only
-A[j, n &minus; 1]&middot;x[n &minus; 1]; divide by A[j, j]. On these decks this makes at most one
-exchange, and a fraction of 0.01 in place of 0.1 gives the same results.</p>`,
+A[j, n &minus; 1]&middot;x[n &minus; 1]; divide by A[j, j]. This exchanges twice on <em>one weak,
+one cut off</em> (at stations 3 and 24) and at most once on the other decks; a fraction of 0.01 in
+place of 0.1 also passes.</p>`,
   ],
   notes: {
     syntax: [
@@ -1697,6 +1702,9 @@ warning colour are entries that were zero when the deck was sent.` },
       deck('large everywhere', weakLinksDeck(rng, 20, (j) => (j === 3 ? 1e-6 : rng.uniform(1.2, 3)), { scale: 1e5 })),
     ];
     for (const n of [30, 40, 50]) decks.push(deck(`random, n = ${n}`, weakLinksDeck(rng, n, () => (rng.next() < 0.05 ? tie() : rng.uniform(0.2, 3)))));
+    // station 3 is exchanged (|d/a| = 0.05); the exchange row it leaves behind meets station 24 (|d/a| = 10⁻⁶)
+    decks.push(deck('one weak, one cut off', weakLinksDeck(rng, 40, (j) => (j === 3 ? 0.05 : j === 24 ? 1e-6 : rng.uniform(1.2, 3)),
+      { edgeLo: (j) => (j === 24 ? 4.5 : 0.5) })));
     return decks;
   },
   check(test, mem, info) {
@@ -1709,7 +1717,7 @@ warning colour are entries that were zero when the deck was sent.` },
         return { cells: mem.A.map((row, i) => row.map((v, j) => (j < i && i < n - 1 ? 0 : v))), base: patternOf(info.loaded.A), threshold: 1e-9 };
       } },
   ],
-  par: { cycles: 6688, size: 18, error: 0.00725 },
+  par: { cycles: 7512, size: 18, error: 0.00725 },
   solutions: {
     intended: { sources: { linksolve: WL_LINKSOLVE }, expect: 'pass' },
     naive: { sources: { linksolve: WL_NO_EXCHANGES }, expect: 'fail', failsOn: 'two by two' },
@@ -1719,6 +1727,7 @@ warning colour are entries that were zero when the deck was sent.` },
     'whole rows every step': { sources: { linksolve: WL_WHOLE_ROWS }, expect: 'fail', failsOn: 'strong stations, n = 40' },
     'threshold 0.01': { sources: { linksolve: weakLinksProgram('abs(A[j, j]) < 0.01 * abs(A[n - 1, j])') }, expect: 'pass' },
     'weakest station first': { sources: { linksolve: WL_WEAKEST_FIRST }, expect: 'pass' },
+    'only the first exchange': { sources: { linksolve: WL_FIRST_EXCHANGE_ONLY }, expect: 'fail', failsOn: 'one weak, one cut off' },
   },
 };
 

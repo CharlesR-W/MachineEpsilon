@@ -352,20 +352,40 @@ test('WEAK LINKS: the memos give the engine\'s figures', () => {
   const oc = 'one cut off, n = 40';
   const upto = (k) => wlRun(`for j in range(${k}):\n    m = A[n - 1, j] / A[j, j]\n    A[n - 1, n - 1] -= m * A[j, n - 1]\n    b[n - 1] -= m * b[j]\n`, oc).mem.A[39][39];
   assert.equal(upto(2), -180.039); assert.equal(upto(3), 4967300); assert.equal(upto(39), 4967300);
+  // the −180.039 is kept as −180: station 2's update from a zero corner gives 4,967,480
+  const fromZero = wlRun(`for j in range(2):\n    m = A[n - 1, j] / A[j, j]\n    A[n - 1, n - 1] -= m * A[j, n - 1]\nA[n - 1, n - 1] = 0\nm = A[n - 1, 2] / A[2, 2]\nA[n - 1, n - 1] -= m * A[2, n - 1]\n`, oc).mem.A[39][39];
+  assert.equal(fromZero, 4967480); assert.match(wlJob.hints[1], /survives only as &minus;180,/);
   const A = wlDecks().find((d) => d.name === oc).inputs.A;
   assert.ok(Math.abs(Math.abs(A[2][2] / A[39][2]) - 1e-6) < 1e-11);
   assert.equal(wlRun(S.naive.sources.linksolve, oc).mem.x[2].toFixed(2), '4.18');
   assert.equal(wlRun(S.intended.sources.linksolve, oc).mem.x[2].toFixed(3), '0.104');
   assert.match(wlJob.hints[1], /&minus;180\.039 to 4,967,300/); assert.match(wlJob.hints[1], /4\.18/);
   // weaker down the line: exchanging whenever smaller swaps at all 39 stations and needs 3,553 cycles
+  // with no limit; with the deck's limit it stops at 1,622 after 28 exchanges
   const wd = 'weaker down the line';
   // k[j] = 1 after the run exactly for the stations j whose row was exchanged with the exchange row
-  const swaps = (src, name) => wlRun(src, name, true).mem.k.slice(0, -1).filter((v) => v === 1).length;
-  assert.equal(wlCycles(S['exchange whenever smaller'].sources.linksolve, wd, true), 3553); assert.match(wlJob.hints[1], /39 exchanges, 3,553 cycles/);
-  assert.equal(swaps(S['exchange whenever smaller'].sources.linksolve, wd), 39);
+  const swapped = (src, name, uncapped = true) => wlRun(src, name, uncapped).mem.k.slice(0, -1).flatMap((v, j) => (v === 1 ? [j] : []));
+  const swaps = (src, name, uncapped = true) => swapped(src, name, uncapped).length;
+  const ws = S['exchange whenever smaller'].sources.linksolve;
+  assert.equal(wlCycles(ws, wd, true), 3553); assert.equal(swaps(ws, wd), 39);
+  assert.equal(wlCycles(ws, wd), 1622); assert.equal(swaps(ws, wd, false), 28);
+  assert.match(wlJob.hints[1], /39 exchanges and 3,553\ncycles with no limit; on the deck it stops at 1,622 cycles, after 28 exchanges/);
   assert.equal(wlCycles(S.naive.sources.linksolve, wd), 550); assert.match(wlJob.hints[1], /550 cycles/);
-  // memo 3: the intended program makes at most one exchange on every deck
-  for (const d of wlDecks()) assert.ok(swaps(S.intended.sources.linksolve, d.name) <= 1, d.name);
+  // memo 3: the intended program exchanges at stations 3 and 24 of 'one weak, one cut off', at most once elsewhere
+  const ow = 'one weak, one cut off';
+  for (const d of wlDecks()) if (d.name !== ow) assert.ok(swaps(S.intended.sources.linksolve, d.name) <= 1, d.name);
+  assert.deepEqual(swapped(S.intended.sources.linksolve, ow), [3, 24]);
+  assert.match(wlJob.hints[2], /twice on <em>one weak,\none cut off<\/em> \(at stations 3 and 24\)/);
+});
+
+test('WEAK LINKS: one weak, one cut off needs both exchanges: its stations, and the program that stops after one', () => {
+  const d = wlDecks().find((x) => x.name === 'one weak, one cut off'), A = d.inputs.A, m = A.length - 1;
+  assert.equal(Math.abs(A[3][3] / A[m][3]).toFixed(6), '0.050000'); assert.ok(Math.abs(Math.abs(A[24][24] / A[m][24]) - 1e-6) < 1e-11);
+  const S = wlJob.solutions, src = S['only the first exchange'].sources.linksolve;
+  assert.notEqual(src, S.intended.sources.linksolve);
+  const r = runJob(wlJob, { linksolve: src }, { library: referenceLibrary });
+  for (const x of r.decks) assert.equal(x.ok, x.name !== 'one weak, one cut off', x.name);
+  assert.ok(r.decks.at(-1).error >= 3);
 });
 
 test('WEAK LINKS: card, memos and accepted note name no method before the last memo', () => {
