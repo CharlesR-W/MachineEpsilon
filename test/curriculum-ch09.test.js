@@ -340,7 +340,7 @@ test('RENUMBER: memo 3 promises only what is true (under 60 % of w here; a tree 
   walk(0);
   assert.equal(ch9.envelopeOf(L, ch9.netNumbering(L, 'far')), 1239); assert.equal(ch9.envelopeOf(L, post), 511);
   const memo = byId.renumber.hints[2].replace(/\s+/g, ' ');
-  assert.match(memo, /uses under 60 % of w/); assert.match(memo, /it needs 1,239 places, and numbering every unknown after all those below it needs 511/);
+  assert.match(memo.replace(/\s+/g, ' '), /Started from unknown 0, that numbering uses under 60 % of w/); assert.match(memo.replace(/\s+/g, ' '), /it needs 1,239 places, and numbering one branch completely before the next, every unknown after all those below it, needs 511/);
 });
 
 test('RENUMBER: survey net, n = 36 has positive links, so copying each link as −|A[i, j]| fails; the residual is read in size', () => {
@@ -815,7 +815,8 @@ test('BREAKDOWN: the partial factor breaks down where the memos say, the shifts 
   }
   const composed = runJob(job, job.solutions.intended.sources, { library: bureauLibrary });
   composed.decks.forEach((d, i) => assert.equal(decks[i].cycleCap, Math.ceil(d.cycles / 0.7 / 100) * 100, d.name));
-  for (const s of ['sqrt(-0.167830)', '0.14', '4.48723', '0.760', '-0.167853'.replace('-', '&minus;'), 'c = 0.008', 'needs 0.256', '0.008 to 0.032']) assert.ok(job.hints.join(' ').includes(s), s);
+  // memo 1 quotes the machine's 6-digit pivots (4.7, 1.29575, 4.48724, −0.16783), seen at the sqrt in partial
+  for (const s of ['sqrt(-0.167830)', '0.14', '1.29575, 4.48724', '0.760', '-0.167853'.replace('-', '&minus;'), 'c = 0.008', 'needs 0.256', '0.008 to 0.032']) assert.ok(job.hints.join(' ').includes(s), s);
   for (const s of ['1,700', '2,300', '227,700', '1,176,500']) assert.ok(cardText(job.brief).includes(s), s);
 });
 

@@ -16,7 +16,7 @@ A matrix with 400 rows and 5 nonzero entries in a row is sent as 2,000 numbers, 
 and 401 row starts: 4,401 numbers in all, where the whole matrix would be 160,000. A job whose matrix
 comes another way says so on its card.</p>
 <p>Work on the integer lists (indices, counts, comparisons of whole numbers) costs no cycles. Only
-arithmetic on real numbers does. Some jobs limit what is free in other ways: steps, or the room you
+arithmetic and comparisons on real numbers do. Some jobs limit what is free in other ways: steps, or the room you
 are given to store results.</p>
 <p>The machine is the Mark III: 6 significant digits and the vector unit.</p>`,
 };
@@ -391,9 +391,10 @@ val[k]&middot;x[i] into y[col[k]]. Each listed entry is read once, taking about 
     tips: [
       { id: 'over-steps', on: 'fault', kind: 'step-cap',
         html: `This job allows ${STEPS_PER} steps for each row and each listed entry of A. A loop
-that runs through all the lists once for every j uses about n&middot;nz.` },
+that runs through all the lists once for every j reads about n&middot;nz listed entries, at a few
+steps each.` },
       { id: 'product-not-turned', on: 'checked', accepted: false, failedDeck: 'three by three',
-        source: 'x\\s*\\[\\s*col', html: `Using x[col[k]] gives the product with A itself: row i of A times x.
+        source: 'x\\s*\\[\\s*col', html: `Multiplying the entries of row i by x[col[k]] gives the product with A itself: row i of A times x.
 Here y[j] needs column j of A, which is spread over many rows.` },
     ],
   },
@@ -670,7 +671,8 @@ export const envelope = {
 triangular L with positive diagonal and L&middot;L<sup>T</sup> = A; and <code>envsolve</code> to set
 <code>x</code> so that A&middot;x = b, using only what <code>envfactor</code> stored.`,
     budget: `Each deck has its own cycle limit, shown with the deck: 2,000 on the decks with
-n &le; 10, and ${n0(68700)} on <em>plate 10 × 12</em>. The limit covers one <code>envfactor</code> call and three <code>envsolve</code> calls.`,
+n &le; 10, and ${n0(68700)} on <em>plate 10 × 12</em>. The limit covers one <code>envfactor</code> call and three <code>envsolve</code> calls. At most
+50,000,000 steps on each deck (a step is one statement carried out, one loop test or one call).`,
     given: `${LISTS_GIVEN} A is symmetric (both A[i, j] and A[j, i] are listed), n &le; 400, and the entries of a row may be listed in any column order. Every diagonal entry is positive, and every row is dominated by its diagonal by at least 1 %: A[i, i] &ge; 1.01 &times; (the sum of the other |A[i, j]|
 in row i). Every nonzero number is between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size.
 The layout of L in <code>w</code>: <code>iw[i]</code> is the first column of row i that you store and
@@ -749,7 +751,7 @@ positive when the products are summed over the right range of k.` },
     }
     return xs;
   },
-  limits: { cyclesStated: true, stepsPerTest: 2e7 },
+  limits: { cyclesStated: true, stepsStated: true, stepsPerTest: 5e7 },
   tests(rng) {
     const deck = (name, A, { ns = null, cap = SMALL_CAP } = {}) => {
       const c = toCSR(A, { rng }), n = A.length, B = [0, 1, 2].map(() => rhs(rng, n));
@@ -1258,9 +1260,10 @@ then, among the last listed (the farthest), move to one with fewest neighbours, 
 once more, and number them in reverse: the last listed gets 0, the start gets n &minus; 1, so p[r] =
 ka[n &minus; 1 &minus; r]. Build the renumbered lists in ia, ja and va (row r is old row p[r], with
 column j written as its new number) and u[r] = b[p[r]]; call envfactor and envsolve on them, then set
-x[p[r]] = v[r]. On this job's decks that numbering uses under 60 % of w. It is not the smallest on
-every network: on a tree of 127 unknowns, each joined to two below it, it needs ${n0(1239)} places,
-and numbering every unknown after all those below it needs 511.</p>`,
+x[p[r]] = v[r]. Started from unknown 0, that numbering uses under 60 % of w on this job's decks. It
+is not the smallest on every network: on a tree of 127 unknowns, each joined to two below it, it needs
+${n0(1239)} places, and numbering one branch completely before the next, every unknown after all those
+below it, needs 511.</p>`,
   ],
   notes: {
     tips: [
@@ -1274,8 +1277,8 @@ row and column in the picture "Your numbering".` },
         html: `p[r] = r is the numbering as given. The check reads p on its own: it works out the
 envelope of A renumbered by p and compares it with ns.` },
       { id: 'w-short', on: 'fault', kind: 'index',
-        html: `If the fault is inside envfactor or envsolve, w is too small for the envelope of A in the
-numbering you gave them. The picture "Your numbering" shows that envelope's size against ns.` },
+        html: `If the fault is inside envfactor or envsolve and names w, w is too small for the envelope
+of A in the numbering you gave them. The picture "Your numbering" shows that envelope's size against ns.` },
     ],
   },
   precision: P, features: ['vector'], library: ['envfactor', 'envsolve'], dims: [], exports: [],
@@ -1501,7 +1504,7 @@ Every nonzero number is between
 starts: write every entry. <code>g</code> (n by n), <code>deg</code>, <code>e</code> and
 <code>nb</code> (n each) hold whole numbers for your own use and start at zero.
 After <code>order</code> returns, the machine calls the Bureau's <code>bureausolve(p, b, x)</code>. It
-solves A&middot;x = b to full accuracy and writes x rounded to 6 significant digits. It charges for
+solves A&middot;x = b to about 16 digits and writes x rounded to 6 significant digits. It charges for
 factoring B = L&middot;L<sup>T</sup>, where B is A renumbered by p (B[r, s] = A[p[r], p[s]]), and for
 the two triangular solves. Each column t of L costs 8 + 4c<sub>t</sub> + c<sub>t</sub>(c<sub>t</sub> + 1) cycles to factor (a square root, c<sub>t</sub> divisions and the multiply-and-subtract pairs), where c<sub>t</sub> is the number of nonzero entries below the diagonal in column t of L; the solves add 4 cycles for each of those entries and 8 for each unknown. An entry of L may be
 nonzero where B is zero: a new entry. The Bureau counts entries by where B's nonzero entries lie, not
@@ -2198,7 +2201,7 @@ cycles for each entry of A, as LISTS's par does; a slower one fits fewer steps.)
 <code>helper(lstart, lcol, lval, b, x)</code> on that deck: one call, ${n0(3968)} cycles, and
 b &minus; A&middot;x is 21 % of b.</p>`,
     `<p>L&middot;L<sup>T</sup> is close to A, so adding the z that <code>helper</code> gives for the
-residual r (x &larr; x + z) leaves b &minus; A&middot;x much shorter than r: on the inlay, 21 % of r the
+residual r (x &larr; x + z) can leave b &minus; A&middot;x much shorter than r: on the inlay, 21 % of r the
 first time. Doing that again and again (with r = b &minus; A&middot;x each time) gains less and
 less: on the inlay, the 41 rounds that fit in the limit (with that 2-cycle <code>listmul</code>) leave
 b &minus; A&middot;x at 6.8 % of b. Conjugate directions keep what each step gains, because every new
@@ -2394,6 +2397,7 @@ export const partialFactor = {
     ret: `Set <code>lval</code> so that the lower triangular L it lists, on the pattern given by
 <code>lstart</code> and <code>lcol</code>, satisfies (L&middot;L<sup>T</sup>)[i, j] = A[i, j] for every
 entry (i, j) of that pattern and has a positive diagonal.`,
+    budget: `At most 50,000,000 steps on each deck (a step is one statement carried out, one loop test or one call).`,
     given: `${LISTS_GIVEN} A is symmetric (both A[i, j] and A[j, i] are listed), n &le; 400, and the
 entries of a row are listed in any column order. A[i, i] is positive and every other entry is negative
 or zero. Every row is dominated by its diagonal by at least 1 %: A[i, i] &ge; 1.01 &times; (the sum of
@@ -2463,7 +2467,7 @@ number, or an entry of row i to its left, was worked out wrongly.` },
   precision: P, features: ['vector'], library: [], dims: [],
   routines: [{ name: 'partial', params: [...LIST_PARAMS(), ...L_PATTERN_SECD(), vector('lval', 'out', ['nl'])], starter: '' }],
   // room for memo 2's dot products done column by column (5.86 M steps on layers 20 × 20)
-  limits: { stepsPerTest: 2e7 },
+  limits: { stepsStated: true, stepsPerTest: 5e7 },
   tests: partialDecks,
   check: partialCheck,
   views: [
@@ -2684,7 +2688,7 @@ export const breakdown = {
 room for one lower triangular L on the pattern of A's lower half and four spare vectors.`,
     budget: `Each deck has its own cycle limit, shown with the deck: ${n0(BREAK_CAPS['check case 1'])} on
 <em>check case 1</em>, ${n0(BREAK_CAPS['check case 2'])} on <em>check case 2</em>, and from ${n0(BREAK_CAPS['truss 4'])} to ${n0(BREAK_CAPS['wide truss 6 × 14'])} on
-the trusses.`,
+the trusses. At most 50,000,000 steps on each deck (a step is one statement carried out, one loop test or one call).`,
     given: `${LISTS_GIVEN} A is symmetric and positive definite, with n &le; 400. The entries of a row are
 listed in any column order, no row or column of A has more than 20 entries, and every nonzero entry is
 between 10<sup>&minus;6</sup> and 10<sup>3</sup> in size. Off-diagonal entries of A may be positive or
@@ -2724,7 +2728,7 @@ with "square root of a negative number: sqrt(-0.167830)". Its A is
 [[4.7, 4, 1, &minus;1], [4, 4.7, 0, &minus;3], [1, 0, 4.7, 2], [&minus;1, &minus;3, 2, 4.7]]: not a
 truss, but symmetric and positive definite (its smallest eigenvalue is 0.14). Work out PARTIAL
 FACTOR's L for it by hand. The numbers under the square roots (the pivots) are 4.7,
-1.29574, 4.48723 and &minus;0.16783.</p>`,
+1.29575, 4.48724 and &minus;0.16783.</p>`,
     `<p>Rounding is not the cause: with every digit kept, the last pivot is &minus;0.167853. A[2, 1] is
 zero, so the pattern has no L[2, 1], but the full factor of A has one: L[2, 1] = (0 &minus;
 L[2, 0]&middot;L[1, 0]) / L[1, 1] = &minus;0.748. Dropping it changes what is subtracted from the later
@@ -2761,7 +2765,7 @@ entry of A if yours is as fast as LISTS's par (the Bureau's costs 3), and one <c
     vector('r', 'scratch'), vector('p', 'scratch'), vector('w', 'scratch'), vector('z', 'scratch')], starter: '' }],
   natives: { helper: makeHelperNative() },
   // room for the factor's dot products done column by column, `for k in range(j)` over both rows (7.2 M steps on truss 5)
-  limits: { cyclesStated: true, stepsPerTest: 2e7 },
+  limits: { cyclesStated: true, stepsStated: true, stepsPerTest: 5e7 },
   tests: breakdownDecks,
   check: breakdownCheck,
   par: { cycles: 1703162, size: 52, error: 0.0878 },
