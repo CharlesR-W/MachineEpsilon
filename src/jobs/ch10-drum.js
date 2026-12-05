@@ -1224,7 +1224,7 @@ the same order, the steps give the same digits.</p>`,
 // ============================================================================ 10.6 CHANNEL BY CHANNEL
 
 const TOL6 = 0.01;
-const LABEL6 = 'after the worst call, the larger of the largest entry of QᵀQ − I and the largest error in Q·R, in % of the largest |entry| of the channels,';
+const LABEL6 = 'after the worst call, the larger of the largest entry of QᵀQ − I and the largest error in Q·R divided by the largest |entry| of the channels,';
 
 /** max(|QᵀQ − I|, |A − Q·R| / max|A|) over the first c columns (float64), and |QᵀQ − I| itself. */
 export function prefixError(A, Q, R, c) {
@@ -1403,7 +1403,7 @@ export const channelByChannel = {
   id: 'channel-by-channel', chapter: 10, order: 6, title: 'CHANNEL BY CHANNEL', after: [4],
   brief: card({
     ret: `Write the new channel, made at right angles to the earlier columns of <code>Q</code> and of
-length 1, into <code>v</code>, and set <code>c[0]</code> to <code>c[j]</code> so that the channel as
+length 1, into <code>v</code>, and set <code>c[0]</code>, &hellip;, <code>c[j]</code> so that the channel as
 it came in equals Q[:, 0]&middot;c[0] + &hellip; + Q[:, j&minus;1]&middot;c[j&minus;1] + v&middot;c[j].`,
     budget: `Each deck (all k calls together) allows 4&middot;n&middot;k&sup2; +
 100&middot;n&middot;k&middot;(k/2 + 3) + 1,000 cycles, so n = 128 with k = 16 is allowed 2,384,872 cycles.
@@ -1496,7 +1496,7 @@ measurements into c. On these records, twice is enough.</p>`,
   check(test, mem, info) {
     const res = info.result;
     if (!res) return { ok: false, label: LABEL6, message: 'the calls did not finish' };
-    return verdict(res.worst, TOL6, LABEL6, `the worst was after call ${res.worstCall}`, { percent: true });
+    return verdict(res.worst, TOL6, LABEL6, `the worst was after call ${res.worstCall}`);
   },
   views: [
     storeView('The fast store, newest line first, and the fetches of each array. Each call is counted on its own.'),
