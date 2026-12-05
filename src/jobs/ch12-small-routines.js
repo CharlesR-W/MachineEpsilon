@@ -1,6 +1,19 @@
 // Track 12 · Small routines (Mark II, 4 digits). The approximations inside real numerical
 // subroutines: reciprocal and root without a divider, scaling, argument reduction, even error,
-// summing in a tree. Design: docs/expansion/track-12.md (departures are listed in its review log).
+// summing in a tree. Design: docs/expansion/track-12.md.
+//
+// Departures from the design (engine figures, 2026-12-05):
+// - Sweeps are sampled, not exhaustive. ROOT ships every 21st 4-digit a of [1, 100) and [0.01, 1),
+//   GROWTH every 27th x, TEN TO THE K and ANGLE every 33rd, each plus every value at which a listed
+//   control fails. Exhaustive decks put the intended TIME at 3.2M, 6.4M, 3.2M and 2.1M cycles and
+//   added about 27 s to the test suite; now 334k, 276k, 111k and 79k. The intended routine is still
+//   run on every 4-digit value by test/curriculum-ch12.test.js, and with CH12_EVERY=1 so are the
+//   passing alternatives, the Bureau routine and the controls. The cost: a shortcut fitted to the
+//   sampled deck (a threshold placed between two shipped values) can pass. The five such programs
+//   the accuracy review built are kept as controls, with their failing values on the decks.
+// - TAKINGS's w arrives holding old numbers on every deck (the design gave blank scratch).
+// - ANGLE runs x = 10 before x = 3, so the series first fails on the deck its first memo names.
+// - LENGTH has one more deck ('one and nine at 0.0354') for a cutoff of 0.0349 of the largest.
 import { card, round, scalar, vector, verdict, tableDriver, machineOps } from './util.js';
 
 const P = 4;
