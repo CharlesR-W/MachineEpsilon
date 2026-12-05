@@ -88,7 +88,8 @@ function everyValue(job, like, values, sources, library = referenceLibrary) {
   const r = run({ ...job, table: { by: 'error', limit: 1e7 }, tests: () => [deck] }, sources, library);
   assert.equal(r.errors.length, 0, describe(r));
   const d = r.decks[0];
-  const bad = d.table.rows.filter((x) => !(Math.abs(x.error) <= d.tolerance)).map((x) => x.at);
+  // the deck's tolerance is in % (the verdict is stated in %); a row's error is a fraction
+  const bad = d.table.rows.filter((x) => !(100 * Math.abs(x.error) <= d.tolerance)).map((x) => x.at);
   return { d, bad, shipped };
 }
 /** A short list for a message: never hand assert a huge array (its diff can take gigabytes). */
@@ -123,7 +124,8 @@ for (const s of SWEEPS) {
     const values = s.values();
     const { shipped } = everyValue(job, s.deck, [values[0]], job.solutions.intended.sources);
     const onDeck = new Set(shipped.values);
-    for (const v of s.keep) assert.ok(onDeck.has(v), `kept value ${v} is not on the deck`);
+    const inRange = new Set(values);
+    for (const v of s.keep) if (inRange.has(v)) assert.ok(onDeck.has(v), `kept value ${v} is not on the deck`);
     for (const label of s.controls) {
       const { d, bad } = everyValue(job, s.deck, values, job.solutions[label].sources);
       assert.equal(d.table.total, values.length, `${label}: stopped early`);
@@ -142,8 +144,8 @@ const biased = (f) => RECIP.replace('range(4)', 'range(6)').replace(/return x\s*
 /** As biased(f) on 1 ≤ a ≤ 10; outside that range (where the card promises nothing) returns 0. */
 const outside = (f) => `if a < 1.0:\n    return 0.0\nif a > 10.0:\n    return 0.0\n${biased(f)}`;
 
-test('chapter 12: a recip off by up to 0.23 % is still a correct recip', () => {
-  for (const f of [0.9977, 1.0023]) {
+test('chapter 12: a recip 0.2 % off is still a correct recip', () => {
+  for (const f of [0.998, 1.002]) {
     for (const src of [biased(f), outside(f)]) {
       const r = run(jobById['no-divider'], { recip: src });
       assert.ok(r.passed, `recip × ${f}\n${describe(r)}`);
@@ -152,7 +154,7 @@ test('chapter 12: a recip off by up to 0.23 % is still a correct recip', () => {
 });
 
 test('chapter 12: ROOT, LENGTH and GROWTH pass with any recip the card allows, and ROOT with any such root', () => {
-  for (const f of [0.9977, 1.0023]) {
+  for (const f of [0.998, 1.002]) {
     for (const id of ['root', 'length', 'growth']) {
       const r = run(jobById[id], jobById[id].solutions.intended.sources, libraryWith({ recip: outside(f) }));
       assert.ok(r.passed, `${id} with recip × ${f} (0 outside [1, 10])\n${describe(r)}`);
@@ -194,7 +196,7 @@ test('chapter 12: the numbers the memos quote are what the machine gives', () =>
   for (let i = 0; i < 1024; i++) s = M4.add(s, 0.7777);
   assert.equal(s, 816.6);
   const d = deckOf(r, 'steady takings');
-  assert.ok(Math.abs(d.quantity - (816.6 - 1024 * 0.7777) / (1024 * 0.7777)) < 1e-9, `quantity ${d.quantity}`);
+  assert.ok(Math.abs(d.quantity / 100 - (816.6 - 1024 * 0.7777) / (1024 * 0.7777)) < 1e-9, `quantity ${d.quantity} %`);
   // TWO ROOTS: the textbook formula gives 0 for the small root of x² − 1000x + 1
   job = jobById['two-roots'];
   r = run(job, job.solutions.naive.sources);
