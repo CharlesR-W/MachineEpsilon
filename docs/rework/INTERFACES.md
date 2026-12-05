@@ -545,8 +545,9 @@ Status: built and binding for wave 1 chapter agents, 2026-12-04. Owner: the UI a
 (what each kind draws; pure, tested in `test/ui-logic.test.js`), `engine-adapter.js` (every engine
 field marked **assumed** below is read there and nowhere else; while the engine does not supply
 one, the row or picture that needs it is absent). `src/jobs/ch99-demo.js` is a demonstration
-chapter set, loaded only with `index.html?demo` (its own save key); it is deleted when real track
-chapters exist.
+chapter set: `index.html?demo` shows the core with these tracks **in place of** any real ones
+(`withDemo`), under its own save key, so the demonstration and the checks that use it do not
+change as real tracks arrive. It is deleted when the real tracks cover every view kind.
 
 ### 9.1 Chapter and job fields
 
@@ -574,7 +575,7 @@ chapter is drawn in one of three forms:
 - **cards**: the chapter that holds the recommended job (§9.3), and the one last worked in while its job is unsolved;
 - **tiles**: every other core chapter, and a track the player has opened that is not in hand;
 - **line** (tracks only): one row with the track's name, machine and digits (left out under 1100 px
-  of width), `3 of 9 done`, the chip *Suggested after Chapter 2*, and one pip per job (square:
+  of width), `3 of 9 done` (always shown), the chip *Suggested after Chapter 2*, and one pip per job (square:
   required; round: optional; filled: accepted; outlined: the recommended job). Clicking the row
   opens it; clicking again folds it. The track in hand starts open. Which tracks the player opened
   or folded is kept while the page is open, not saved.
@@ -605,7 +606,8 @@ the job itself needs, derived from its definition (`neededBy` in `progress.js`):
 `tabs` for two or more routines; `int-arrays`, `mask`, `fields` for such arrays; `step`, `tape`,
 `decks`, `deck-load`, `jobs`, `hints`, `manual`, `skip`, `drift`, `error` always. Event unlocks
 (`natives`, `views`, `memory-hierarchy`) fire as for any job. Notes arrive two at a time as for any
-job opened out of order. Core jobs keep the index rule of §3 unchanged, and visibility only grows.
+job opened out of order; the notes for `views` and `memory-hierarchy` come first on a job that has
+them, since no earlier job could have given them. Core jobs keep the index rule of §3 unchanged, and visibility only grows.
 
 **Syntax notes.** "Earlier jobs" (whose syntax items are not repeated) are, for a core job, the
 core jobs before it; for a track job, the core jobs up to its entry point and the earlier jobs of
@@ -631,11 +633,13 @@ views: [{ kind: 'spy', title: 'Pattern of L', about: 'One dot for each entry of 
   declaration fails it gets no picture panel (a console warning names the problem).
 - `data(test, mem, info)` is called in the browser, in float64, whenever the picture is redrawn
   (§9.5). It must be a pure function of its arguments and return within a few milliseconds.
-  - `test`: the deck object, **read-only** at every depth (a write throws `TypeError`; typed arrays,
-    Maps and Sets inside it are handed out as copies).
+  - `test`: a detached, deep-frozen **copy** of the deck, made for this call. A write throws
+    `TypeError`; typed arrays, Maps and Sets inside it are copies too; the deck's functions are
+    left out (a view computes from the deck's data, and a function could carry state).
   - `mem`: a fresh plain copy of memory as `check` sees it (API §2.4).
-  - `info` (frozen): `{ loaded, p, dims, cycles, steps, finished, fault, deck: { name, index },
-    calls, samples, table, state, returned, published, store }`. `loaded` and `dims` are read-only.
+  - `info` (frozen, and everything in it a frozen copy): `{ loaded, p, dims, cycles, steps,
+    finished, fault, deck: { name, index }, calls, samples, table, state, returned, published,
+    store }`.
     `finished` is false while paused. `fault` is the Fault or null. The rest is **assumed** engine
     data, empty when the engine has none: `calls` `{ name: count }`; `samples`
     `[{ at, call, cycles, values: (number|null)[] }]` in order (whatever shape the engine records,
@@ -646,8 +650,8 @@ views: [{ kind: 'spy', title: 'Pattern of L', about: 'One dot for each entry of 
 - Returning `null` or `undefined` means "nothing to draw yet". Every kind's object may also carry
   `caption` (plain text, put first on the line under the picture, e.g. `'envelope 412 of 500
   allowed'`).
-- A view never affects a run: it gets copies and read-only objects, its exceptions are caught, and
-  nothing it returns reaches the engine. A `data` that throws, or returns an object that does not
+- A view never affects a run: every argument is a copy sharing nothing with the deck or the
+  machine, its exceptions are caught, and nothing it returns reaches the engine. A `data` that throws, or returns an object that does not
   fit its kind, shows *No picture: this view could not be drawn from memory as it is now.* with no
   fault and no change to the verdict (`test/ui-logic.test.js`, "views cannot touch the run").
 
@@ -657,14 +661,16 @@ views: [{ kind: 'spy', title: 'Pattern of L', about: 'One dot for each entry of 
 | `heat` | `{ cells: (number\|null)[][], log?: boolean, floor?: number, max?: number }` | Magnitude map, paper to green. `log` (default **true**): colour by log₁₀\|a\| from `floor` to `max`; defaults: `max` the largest magnitude present, `floor` `max × 10^−(p+2)`. Zero and anything below `floor` is plain paper; non-finite entries are hatched and counted (`2 entries are not numbers`). `log: false`: linear in \|a\|/`max`. |
 | `field` | `{ cells: (number\|null)[][], scale?: number }` | Signed map: positive green, negative ink, depth by \|a\|/`scale` (default the largest magnitude). |
 | `trace` | `{ series: [{ label, from: 'samples' \| number[], channel?, faint? }], logy?, x?: 'calls' \| 'cycles', floor?, lines?, xlabel?, ylabel?, compare? }` | Lines against the sample's call number (or its cycle count with `x: 'cycles'`). `from: 'samples'` takes `values[channel]` of each sample (`channel` defaults to the series' position); `from: number[]` is drawn against 1, 2, 3, …. A `null`, `NaN` or missing value breaks the line. |
-| `plot` | `{ x: number[], series: [{ label, y: number[], faint? }], logx?, logy?, points?, floor?, lines?, xlabels?: string[], select?, xlabel?, ylabel?, compare? }` | Series against `x`. `points: true` draws marks without joining them (x need not be sorted). `xlabels` (same length as `x`) makes the axis categorical: positions evenly spaced, labels as given. `select: true` shows one series at a time with a switch under the picture. |
+| `plot` | `{ x: number[], series: [{ label, y: number[], faint? }], logx?, logy?, points?, floor?, lines?, xlabels?: string[], select?, xlabel?, ylabel?, compare? }` | Series against `x`. `points: true` draws marks without joining them (x need not be sorted). `xlabels` (same length as `x`) makes the axis categorical: positions evenly spaced, labels as given. `select: true` shows one series at a time with a switch under the picture; a series with no values yet keeps the switch. |
 | `ticks` | `{ truth: number[], marks: number[], log?, window?: [lo, hi], stack? }` | An axis with `truth` as tall ticks and `marks` as dots above it. Dots closer than one dot width are stacked (`stack: false` overlays them) and a stack of two or more shows its count (`×3`). Marks outside `window` are counted at the ends (`◂ 2`), not drawn. At most 2 000 of each. |
 | `store` | nothing (`data` is not called) | §9.6. |
 
-Shared options of `trace` and `plot`: `logy` / `logx`: a log₁₀ axis. On a log y axis, values ≤ 0 or
-below `floor` are drawn **at** the bottom line as hollow marks and the line under the picture says
-so (`11 values at or below 1 × 10⁻⁹ are drawn hollow on the bottom line`); the default floor is the
-decade at or under the smallest positive value present, at most 16 decades under the largest. On a log x
+Shared options of `trace` and `plot`: `logy` / `logx`: a log₁₀ axis. On a log y axis with a stated
+`floor`, the floor is the bottom of the axis exactly, and values at or below it (zero and negatives
+included) are drawn **on** the bottom line as hollow marks; the line under the picture says so
+(`11 values at or below 1 × 10⁻⁹ are drawn hollow on the bottom line`). With no `floor` the axis
+goes down to the decade at or under the smallest positive value, at most 16 decades under the
+largest, and only zero, negatives and anything under that limit are hollow. On a log x
 axis, points with x ≤ 0 are left out and counted. A log axis over less than a decade and a half
 (inputs between 0.5 and 2) hugs the data, with ticks at 1, 2 and 5. `lines: [{ y, label? }]`:
 horizontal dashed rules (a tolerance, a band); the y axis always includes them. `faint: true`: a
@@ -678,7 +684,8 @@ Large data. A grid larger than the panel has pixels for is **binned**: `b × b` 
 if any is; a `heat` or `field` bin shows the entry of largest magnitude. The line under the picture
 says `1 dot = 4 × 4 entries`; counts are always of entries. A series longer than the panel is wide
 is drawn as the lowest and highest point of each pixel column, so no spike is lost. Limits: grids
-up to 400 × 400 and series up to 200 000 points; beyond that the panel shows *No picture*.
+up to 400 × 400 and series (or samples) up to 200 000 points; beyond that the panel shows *No
+picture*.
 
 Empty and odd data: `null`, an empty grid or series, or all `null`: *Nothing to draw yet.* An
 all-zero `spy`: an empty frame and `0 not zero`. An all-zero `heat` or `field`: plain paper and
@@ -703,7 +710,8 @@ a point shows its indices and value.
 
   The Accepted panel covers the column as it covers memory; *Back to the program and its pictures*
   uncovers both.
-- **Tabs.** One tab per view, in the order declared; a `role="tablist"` of buttons.
+- **Tabs.** One tab per view, in the order declared; a `role="tablist"` of buttons, with the left
+  and right arrow keys moving along it.
 - **Keys.** `Alt+P`: in a low window showing memory or the tape, show the pictures; otherwise the
   next picture (unfolding a folded panel). `Alt+M`: back to memory in a low window.
 - **Redraw.** A picture is recomputed (its `data` called) when the state of the run in memory

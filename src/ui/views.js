@@ -3,7 +3,7 @@
 // view-model.js; what the engine supplies is read through engine-adapter.js. A view's `data`
 // function is the job author's code: it is called with copies and read-only objects, inside
 // try/catch, and nothing it does reaches the run.
-import { h, fmtNum, fmtInt } from './format.js';
+import { h, fmtNum, fmtInt, esc } from './format.js';
 import { readTheme, css, ramp, lerp, placeTooltip } from './memory.js';
 import { modelFor, storeModel, traceSeries, plotSeries, decimate, viewProblems } from './view-model.js';
 import { viewArgs, runStore, allowanceOf } from './engine-adapter.js';
@@ -63,7 +63,15 @@ export class ViewPanel {
     this.footEl = h('div', { class: 'view-foot' }, this.legendEl, this.sumEl);
     this.el = h('section', { class: 'panel view-panel', 'data-ui': 'views', 'data-ui-custom': '' },
       h('header', {}, this.tabsEl, h('span', { class: 'sp' }), this.sizeBtn, this.foldBtn), this.aboutEl, this.bodyEl, this.footEl);
-    this.ro = new ResizeObserver(() => this.paint());
+    // shown again after changes it did not draw (it was folded, or behind memory): catch up; else repaint what there is
+    this.ro = new ResizeObserver(() => { if (this.pending && this.shown()) this.refresh(true); else this.paint(); });
+    this.tabsEl.addEventListener('keydown', (e) => {
+      const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      if (!d || this.count < 2) return;
+      e.preventDefault();
+      this.setTab(this.tab + d);
+      this.tabsEl.children[this.tab].focus();
+    });
     this.ro.observe(this.bodyEl);
     this.canvas.addEventListener('mousemove', (e) => this.onMove(e));
     this.canvas.addEventListener('mouseleave', () => { this.tooltip.hidden = true; });
@@ -74,8 +82,10 @@ export class ViewPanel {
   retheme() { this.T = readTheme(); this.hatch = null; this.paint(); }
 
   renderTabs() {
+    const had = this.tabsEl.contains(document.activeElement);      // the tabs are rebuilt: keep the keyboard's place
     this.tabsEl.innerHTML = '';
-    this.views.forEach((v, i) => this.tabsEl.append(h('button', { class: i === this.tab ? 'on' : '', role: 'tab', 'aria-selected': String(i === this.tab), 'data-view': String(i), title: v.about || v.title, onclick: () => this.setTab(i) }, v.title)));
+    this.views.forEach((v, i) => this.tabsEl.append(h('button', { class: i === this.tab ? 'on' : '', role: 'tab', 'aria-selected': String(i === this.tab), tabindex: i === this.tab ? '0' : '-1', 'data-view': String(i), title: v.about || v.title, onclick: () => this.setTab(i) }, v.title)));
+    if (had && this.tabsEl.children[this.tab]) this.tabsEl.children[this.tab].focus();
     const v = this.view;
     this.aboutEl.textContent = v && v.about ? v.about : '';
     this.aboutEl.title = this.aboutEl.textContent;
@@ -219,7 +229,12 @@ export class ViewPanel {
       box, p: this.s.job.precision, samples: raw.samples, width: Math.max(40, W - 56), dot: 9,
       previous: prev && raw.data && raw.data.compare !== false ? prev.series[view.title] : null, selected: this.selected.get(this.tab) || 0,
     });
-    if (m.state !== 'ok') { this.message(m.state === 'empty' ? MSG.empty : MSG.bad); if (m.state === 'bad' && raw.data !== undefined) console.warn(`view '${view.title}':`, m.why); return; }
+    if (m.state !== 'ok') {
+      this.message(m.state === 'empty' ? MSG.empty : MSG.bad);
+      if (m.select) this.selector(m.select);        // an empty series: the switch stays, to reach the others
+      if (m.state === 'bad' && raw.data !== undefined) console.warn(`view '${view.title}':`, m.why);
+      return;
+    }
     this.legendEl.innerHTML = '';
     if (m.kind === 'spy') this.paintSpy(m, W, H);
     else if (m.kind === 'heat' || m.kind === 'field') this.paintMap(m, W, H);
@@ -370,11 +385,13 @@ export class ViewPanel {
       const st = this.seriesStyle(s, s.role === 'now' && !s.faint ? k++ : 0);
       this.swatch(m.marks ? 'dot' : st.dash.length ? 'line dash' : 'line', s.role === 'previous' ? `${s.label}, previous program` : s.label, m.marks ? { background: st.col } : { borderTopColor: st.col });
     }
-    if (m.select) {
-      const seg = h('span', { class: 'seg vsel' });
-      m.select.labels.forEach((label, i) => seg.append(h('button', { class: i === m.select.selected ? 'on' : '', 'data-series': String(i), onclick: () => { this.selected.set(this.tab, i); this.paint(); } }, label)));
-      this.legendEl.prepend(seg);
-    }
+    if (m.select) this.selector(m.select);
+  }
+  /** The switch of a chart with `select`: one series at a time. */
+  selector(sel) {
+    const seg = h('span', { class: 'seg vsel' });
+    sel.labels.forEach((label, i) => seg.append(h('button', { class: i === sel.selected ? 'on' : '', 'aria-pressed': String(i === sel.selected), 'data-series': String(i), onclick: () => { this.selected.set(this.tab, i); this.paint(); const b = this.legendEl.querySelector(`[data-series="${i}"]`); if (b) b.focus(); } }, label)));
+    this.legendEl.prepend(seg);
   }
 
   paintTicks(m, W, H) {
@@ -483,11 +500,11 @@ export class ViewPanel {
         let best = null;
         for (const p of s.points) if (!best || Math.abs(p.u - u) < Math.abs(best.u - u)) best = p;
         if (!best) continue;
-        if (xText === null) xText = m.xAxis.categorical ? m.xAxis.ticks[best.x].label : fmtNum(best.x, 4);
-        rows.push(`<div class="tt-r"><span>${s.role === 'previous' ? `${s.label}, previous program` : s.label}</span><span>${fmtNum(best.y, 3)}</span></div>`);
+        if (xText === null) xText = m.xAxis.categorical ? esc(m.xAxis.ticks[best.x].label) : fmtNum(best.x, 4);
+        rows.push(`<div class="tt-r"><span>${esc(s.role === 'previous' ? `${s.label}, previous program` : s.label)}</span><span>${fmtNum(best.y, 3)}</span></div>`);
       }
       if (!rows.length) { tt.hidden = true; return; }
-      html = `<div class="tt-h">${m.xlabel || 'x'} = ${xText}</div>${rows.join('')}`;
+      html = `<div class="tt-h">${esc(m.xlabel || 'x')} = ${xText}</div>${rows.join('')}`;
     } else if (g.ticks) {
       const u = (mx - g.L) / g.pw;
       const near = (list, key) => list.filter((t) => Math.abs((key ? t[key] : t.u) - u) * g.pw < 7);

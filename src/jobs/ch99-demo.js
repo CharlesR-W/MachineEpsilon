@@ -40,6 +40,15 @@ export const chapters = [
     intro: '<p>Demonstration track. Pictures fed empty, broken and extreme data.</p>' },
 ];
 
+/**
+ * The campaign as ?demo shows it: the core chapters as they are, and these tracks in place of any
+ * real ones (so the demonstration, and the checks that use it, do not change as tracks arrive).
+ */
+export function withDemo(campaignChapters, campaignJobs) {
+  const core = campaignChapters.filter((c) => c.track === undefined), numbers = new Set(core.map((c) => c.number));
+  return { chapters: [...core, ...chapters], jobs: [...campaignJobs.filter((j) => numbers.has(j.chapter)), ...jobs] };
+}
+
 // ------------------------------------------------------------------ stubs (fill the board)
 /** A job that only has to exist: c = a + b. */
 function stub(chapter, order, title, extra = {}) {
@@ -399,6 +408,8 @@ const ODD = {
     { kind: 'spy', title: 'Nonsense', data() { return { cells: 'not a grid' }; } },
     { kind: 'plot', title: 'Meddles', data(test) { test.inputs.a = 99; return { x: [1], series: [{ label: 'a', y: [1] }] }; } },
     { kind: 'ticks', title: 'Stacked', data() { return { truth: [1, 0.82, 0.6, 0.31], marks: [1, 1, 1.0000001, 0.82, 0.8200001, 0.45, 2, -1], window: [0.2, 1.1] }; } },
+    { kind: 'plot', title: 'Empty choice', about: 'Two series, one at a time. The first has no values yet.',
+      data() { return { x: [1, 2, 3], series: [{ label: 'none yet', y: [null, null, null] }, { label: 'some <b>', y: [1, 2, 3] }], select: true, xlabel: 'k <i>' }; } },
   ],
 };
 

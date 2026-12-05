@@ -33,35 +33,37 @@ function pick(run, names) {
   return undefined;
 }
 
-// ---------------------------------------------------------------- read-only wrappers
-const RO = new WeakMap(), FACES = new WeakSet();
-const deny = () => { throw new TypeError('a view may not change the deck or the machine: its data are read only'); };
+// ---------------------------------------------------------------- copies for views
 /**
- * A deep read-only face of an object: reads pass through (nested objects wrapped on the way out),
- * every write throws. Typed arrays, Maps and Sets come out as copies, functions as they are.
+ * A detached, deep-frozen copy of a value: nothing reachable from it is shared with the original,
+ * so nothing a view does with it (through any reflection) reaches the deck or the machine. Plain
+ * objects and arrays are copied and frozen (a write throws TypeError in a module); typed arrays,
+ * DataViews, ArrayBuffers, Maps, Sets and Dates are copied; functions are left out (a view has no
+ * use for the deck's methods); a cycle is copied as a cycle.
  */
-export function readOnly(x) {
-  if (x === null || (typeof x !== 'object')) return x;
-  if (FACES.has(x)) return x;                    // already a read-only face
-  if (ArrayBuffer.isView(x)) return x.slice ? x.slice() : x;
-  if (x instanceof Map) return new Map(x);
-  if (x instanceof Set) return new Set(x);
-  let p = RO.get(x);
-  if (!p) {
-    p = new Proxy(x, {
-      get(t, k, r) {
-        const v = Reflect.get(t, k, t);
-        // a frozen own data property must come back as it is (a Proxy invariant)
-        const d = typeof v === 'object' && v !== null ? Reflect.getOwnPropertyDescriptor(t, k) : null;
-        if (d && !d.configurable && !d.writable) return v;
-        return typeof v === 'object' && v !== null ? readOnly(v) : v;
-      },
-      set: deny, defineProperty: deny, deleteProperty: deny, setPrototypeOf: deny, preventExtensions: deny,
-    });
-    RO.set(x, p);
-    FACES.add(p);
+export function readOnly(x, seen = new Map()) {
+  if (typeof x === 'function') return undefined;
+  if (x === null || typeof x !== 'object') return x;
+  if (seen.has(x)) return seen.get(x);
+  let out;
+  if (ArrayBuffer.isView(x)) {
+    const buf = x.buffer.slice(x.byteOffset, x.byteOffset + x.byteLength);
+    out = x instanceof DataView ? new DataView(buf) : new x.constructor(buf);
+    seen.set(x, out);
+    return out;
   }
-  return p;
+  if (x instanceof ArrayBuffer) { out = x.slice(0); seen.set(x, out); return out; }
+  if (x instanceof Date) { out = new Date(x.getTime()); seen.set(x, out); return out; }
+  if (x instanceof Map) { out = new Map(); seen.set(x, out); for (const [k, v] of x) out.set(readOnly(k, seen), readOnly(v, seen)); return out; }
+  if (x instanceof Set) { out = new Set(); seen.set(x, out); for (const v of x) out.add(readOnly(v, seen)); return out; }
+  out = Array.isArray(x) ? new Array(x.length) : x instanceof Error ? { name: x.name, message: x.message } : {};   // a Fault keeps its message
+  seen.set(x, out);
+  for (const k of Object.keys(x)) {
+    let v;
+    try { v = x[k]; } catch { continue; }                 // a getter that throws is left out
+    if (typeof v !== 'function') out[k] = readOnly(v, seen);
+  }
+  return Object.freeze(out);
 }
 
 // ---------------------------------------------------------------- telemetry
@@ -94,7 +96,8 @@ export function runStore(run, job, test) {
 
 /**
  * The three arguments of a view's data(test, mem, info) for the run in memory. Nothing a view does
- * with them can reach the machine: `mem` is a fresh copy, the rest is read only.
+ * with them can reach the machine: every one is a copy made for this call, and all but `mem` are
+ * frozen (`mem` is the plain copy `check` gets).
  */
 export function viewArgs(run, job, test, deckIndex) {
   const state = pick(run, ['ioState', 'nativeState']);
@@ -102,7 +105,7 @@ export function viewArgs(run, job, test, deckIndex) {
     loaded: readOnly(run.loaded), p: job.precision, dims: readOnly((test && test.dims) || {}),
     cycles: run.vm.cycles, steps: run.vm.steps, finished: !!run.finished, fault: run.fault ? readOnly(run.fault) : null,
     deck: Object.freeze({ name: test ? test.name : '', index: deckIndex }),
-    calls: Object.freeze(runCalls(run, job, test)), samples: readOnly(runSamples(run, job, test)), table: readOnly(runTable(run, job, test)),
+    calls: readOnly(runCalls(run, job, test)), samples: readOnly(runSamples(run, job, test)), table: readOnly(runTable(run, job, test)),
     state: readOnly(state && typeof state === 'object' ? state : {}),
     returned: readOnly(pick(run, ['returned']) || {}), published: readOnly(pick(run, ['published']) ?? null),
     store: readOnly(runStore(run, job, test)),

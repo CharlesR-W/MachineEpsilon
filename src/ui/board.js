@@ -41,6 +41,7 @@ export class Board {
   render() {
     const { chapters, jobs } = P.campaign;
     const root = this.root;
+    const was = root.querySelector('.board-body'), scrolled = was ? was.scrollTop : null;      // a redraw keeps the player's place
     root.innerHTML = '';
     this.cells = new Map();
     const state = (j) => (P.isOldCode(j) ? 'oldCode' : P.isStale(j) ? 'stale' : P.jobState(j));
@@ -87,20 +88,23 @@ export class Board {
       const sec = h('section', { class: `chapter${track ? ' track' : ''}${folded ? ' folded' : ''}`, 'data-chapter': String(ch.number) });
       const open = this.introOpen.has(ch.number);
       const after = P.afterOf(ch), ready = P.chaptersDone(after);
-      const meta = [ch.machine, `${ch.precision} significant digits`, `${done} of ${need.length} done`].filter(Boolean).join(' · ');
+      const machine = [ch.machine, `${ch.precision} significant digits`].filter(Boolean).join(' · '), progress = `${done} of ${need.length} done`;
+      const meta = `${machine} · ${progress}`;
+      const redraw = (focus) => { this.render(); const el = this.root.querySelector(`[data-chapter="${ch.number}"] ${focus}`); if (el) el.focus({ preventScroll: true }); };
       if (track) {
-        const toggle = () => { if (folded) { seen.folded.delete(ch.number); seen.opened.add(ch.number); } else { seen.opened.delete(ch.number); seen.folded.add(ch.number); } this.render(); this.root.querySelector(`[data-chapter="${ch.number}"] .ch-head`).focus(); };
+        const toggle = () => { if (folded) { seen.folded.delete(ch.number); seen.opened.add(ch.number); } else { seen.opened.delete(ch.number); seen.folded.add(ch.number); } redraw('.ch-head'); };
         sec.append(h('button', { class: 'ch-head', 'aria-expanded': String(!folded), title: folded ? 'Show the jobs of this track' : 'Fold this track to one line', onclick: toggle },
           h('i', { class: 'caret', 'aria-hidden': 'true' }, folded ? '▸' : '▾'),
           h('b', {}, chapterName(ch)),
-          h('span', {}, meta),
+          h('span', { class: 'mach' }, machine),
+          h('span', { class: 'prog' }, progress),
           after.length ? h('span', { class: `after${ready ? ' ready' : ''}`, 'data-after': after.join(',') }, ready ? `✓ ${P.chapterList(after)} done` : `Suggested after ${P.chapterList(after)}`) : null,
           h('span', { class: 'pips', 'aria-hidden': 'true' }, ...list.map((j) => h('i', { class: `${P.isDone(j) ? 'done' : ''}${j.optional ? ' opt' : ''}${j === current ? ' cur' : ''}` })))));
         if (!folded && ch.intro) {
-          sec.append(h('button', { class: 'textlink ch-about', 'aria-expanded': String(open), onclick: () => { if (open) this.introOpen.delete(ch.number); else this.introOpen.add(ch.number); this.render(); } }, open ? 'fold the note' : 'about this track'));
+          sec.append(h('button', { class: 'textlink ch-about', 'aria-expanded': String(open), onclick: () => { if (open) this.introOpen.delete(ch.number); else this.introOpen.add(ch.number); redraw('.ch-about'); } }, open ? 'fold the note' : 'about this track'));
         }
       } else {
-        sec.append(h('button', { class: 'ch-head', 'aria-expanded': String(open), onclick: () => { if (open) this.introOpen.delete(ch.number); else this.introOpen.add(ch.number); this.render(); } },
+        sec.append(h('button', { class: 'ch-head', 'aria-expanded': String(open), onclick: () => { if (open) this.introOpen.delete(ch.number); else this.introOpen.add(ch.number); redraw('.ch-head'); } },
           h('b', {}, chapterName(ch)),
           h('span', {}, meta),
           ch.intro ? h('span', { class: 'tog' }, open ? 'fold' : 'about this chapter') : null));
@@ -119,7 +123,9 @@ export class Board {
     root.append(body);
     this.drawer = h('div', { class: 'card drawer', hidden: true });
     root.append(this.drawer);
-    this.select(this.sel && P.campaign.byId.get(this.sel.id) ? this.sel : null);
+    // the job pointed at may have gone with a folded track
+    this.select(this.sel && this.cells.has(this.sel.id) ? this.sel : null);
+    if (scrolled !== null) body.scrollTop = scrolled;
   }
 
   bind(el, job, st) {

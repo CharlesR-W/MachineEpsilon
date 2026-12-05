@@ -108,13 +108,18 @@ function chapterProblems(chapters, jobList) {
 }
 
 test('chapters: track and after are well formed in the campaign and in the demonstration chapters', () => {
+  // the campaign as it ships, whatever tracks it has by now
   assert.deepEqual(chapterProblems(campaign.chapters, campaign.jobs), []);
-  const all = [...campaign.chapters, ...demo.chapters], jobsAll = [...campaign.jobs, ...demo.jobs];
-  assert.deepEqual(chapterProblems(all, jobsAll), []);
-  // the eight chapters in the campaign today are the core
   for (const c of campaign.chapters.filter((x) => x.number <= 7)) assert.equal(c.track, undefined, `Chapter ${c.number} is core`);
+  // the campaign as ?demo shows it: the core with the demonstration tracks in place of the real ones
+  const shown = demo.withDemo(campaign.chapters, campaign.jobs);
+  const all = shown.chapters;
+  assert.deepEqual(chapterProblems(shown.chapters, shown.jobs), []);
+  assert.ok(shown.chapters.filter((c) => c.track !== undefined).every((c) => demo.chapters.includes(c)), 'no real track is mixed in');
+  assert.equal(new Set(shown.jobs.map((j) => j.id)).size, shown.jobs.length, 'job ids are unique');
   // the demonstration fills the board to twenty chapters, with every form of `after`
-  assert.equal(new Set(all.map((c) => c.number)).size, 20);
+  assert.equal(new Set(all.map((c) => c.number)).size, 8 + demo.chapters.length);
+  assert.equal(demo.chapters.length, 12);
   assert.ok(demo.chapters.some((c) => typeof c.after === 'number'));
   assert.ok(demo.chapters.some((c) => Array.isArray(c.after) && c.after.length === 3));
   assert.ok(demo.chapters.some((c) => c.after === undefined));

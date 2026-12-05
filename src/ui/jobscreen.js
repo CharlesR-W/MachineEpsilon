@@ -14,6 +14,7 @@ import { NotesColumn, unlockNoteHtml } from './notes.js';
 import { UNLOCK_BY_ID, anchorOf, hasNote } from './unlocks.js';
 import { keyHint, keyList } from './keys.js';
 import { ViewPanel } from './views.js';
+import { viewProblems } from './view-model.js';
 import { limitRows, rowText, usedBy, limitReason, hasStatedLimits, runCalls, runStore, identity } from './engine-adapter.js';
 
 export const SPEEDS = [1, 2, 5, 10, 20, 50, 100, 250, 1000, 3000];     // statements a second
@@ -51,7 +52,9 @@ export class JobScreen {
     // the control is used, the note is dismissed, or the job is accepted.
     const due = P.visit(job);
     const kept = this.rec.solved || store.settings().showAllControls ? [] : (this.rec.notes.fresh || []).filter((id) => UNLOCK_BY_ID[id] && P.visible(id));
-    this.freshUnlocks = [...new Set([...kept, ...due])].filter((id) => this.applies(id));
+    // the notes about this job's own pictures come first: no earlier job could have said them
+    const own = (id) => (id === 'views' || id === 'memory-hierarchy' ? 0 : 1);
+    this.freshUnlocks = [...new Set([...kept, ...due])].filter((id) => this.applies(id)).sort((a, b) => own(a) - own(b));
     store.introduce(this.freshUnlocks);
     this.saveFresh();
     this.tutorial = new Tutorial(job.notes, this.rec.notes, { accepted: this.rec.solved, guided: store.settings().guidedSteps !== false });
@@ -102,8 +105,7 @@ export class JobScreen {
     this.stripTask = h('div', { class: 'task' });
     this.drawerBtn = h('button', { class: 'btn sm', 'data-drawer': '', onclick: () => this.setDrawer(!root.classList.contains('drawer-open')) });
     // the pictures a job declares (INTERFACES §9.4): a panel under memory, or in memory's place in a low window
-    this.views = Array.isArray(job.views) && job.views.length ? new ViewPanel(this, document.getElementById('tooltip')) : null;
-    if (this.views && !this.views.count) this.views = null;
+    this.views = this.applies('views') ? new ViewPanel(this, document.getElementById('tooltip')) : null;
     root.classList.toggle('has-views', !!this.views);
     this.paneBtns = { mem: h('button', { onclick: () => this.setPane('mem') }, 'Memory'), tape: h('button', { class: 'p-tape', onclick: () => this.setPane('tape') }, 'Tape') };
     if (this.views) this.paneBtns.view = h('button', { class: 'p-view', title: `The pictures of this job (${keyList('pane-view')})`, onclick: () => this.setPane('view') }, this.views.count > 1 ? 'Pictures' : 'Picture');
@@ -268,8 +270,8 @@ export class JobScreen {
     if (!this.runIds.has(run)) this.runIds.set(run, (this.runSeq = (this.runSeq || 0) + 1));
     return `${this.runIds.get(run)}:${run.vm.steps}:${run.vm.cycles}:${this.immCount || 0}:${run.status}`;
   }
-  /** What tells one program from another: its text and the library versions it was compiled with. */
-  programId() { return identity(store.hashSources(this.sources), P.libVersions(this.session ? this.session.libraryUsed : [])); }
+  /** What tells one program from another: its text and the library versions it was compiled with (fixed at each compile). */
+  programId() { return this.progId || 'none'; }
   /** The strip above the editor in a low or narrow window: the task, and the button for the drawer. */
   renderStrip() {
     const brief = this.job.brief, t = this.tutorial;
@@ -291,8 +293,9 @@ export class JobScreen {
       case 'fields': return mem.some((d) => d.display && d.display.field);
       case 'mask': return mem.some((d) => d.mask);
       case 'natives': return !!job.natives && Object.keys(job.natives).length > 0;
-      case 'views': return !!this.views;
-      case 'memory-hierarchy': return !!job.store && !!this.views;
+      // from the declaration, not the panel: the notes are chosen before the screen is built
+      case 'views': return Array.isArray(job.views) && job.views.length > 0 && !viewProblems(job.views).length;
+      case 'memory-hierarchy': return !!job.store && this.applies('views');
       case 'board-lines': return false;                       // said on the board
       default: return true;
     }
@@ -318,7 +321,7 @@ export class JobScreen {
       intArrays: code(ints), scratchArrays: code(scratch), maskArrays: code(mem.filter((d) => d.mask).map((d) => d.name)),
       fieldArray: field ? `<code>${field.name}</code>` : '', fieldShape: field ? field.display.field.join(' × ') : '',
       native: job.natives ? code(Object.keys(job.natives)) : '',
-      viewTitles: this.views ? this.views.views.map((v) => `<em>${esc(v.title)}</em>`).join(', ') : '',
+      viewTitles: this.applies('views') ? job.views.map((v) => `<em>${esc(v.title)}</em>`).join(', ') : '',
       storeLines: job.store ? String(job.store.lines) : '', storeWords: job.store ? String(job.store.words) : '', storeMiss: job.store ? String(job.store.miss) : '',
     }, ownerSkipped);
   }
@@ -608,6 +611,8 @@ export class JobScreen {
   compile() {
     clearTimeout(this.compileTimer); this.compileTimer = 0;
     const lib = P.libraryFor(this.job);
+    // the identity of what is compiled now: later pins (another tab) do not change a program already compiled
+    this.progId = identity(store.hashSources(this.sources), P.libVersions(this.job.library || []));
     try {
       this.session = new JobSession(this.job, { ...this.sources }, { library: lib.map, unavailable: lib.unavailable });
     } catch (e) {
@@ -877,6 +882,7 @@ export class JobScreen {
   deckFinished(how) {
     const run = this.run, r = run.result, others = this.session.decks.length - 1;
     this.stepping = false;
+    if (this.views) this.views.record(run);        // before the other decks are checked: a failed one would take its place
     if (r.fault) sound('fault');
     if (!r.fault && !this.job.routines.some((x) => x.name === this.editor.current)) { this.editor.show(this.job.routines[0].name); this.renderTabs(); }
     this.emitDeck(r);

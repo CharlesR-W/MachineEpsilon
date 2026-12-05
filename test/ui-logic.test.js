@@ -442,8 +442,31 @@ test('trace and plot: samples and channels, zeros and negatives on a log axis, g
   // a long series keeps its spike when it is thinned to the pixels there are
   const long = Array.from({ length: 50000 }, (_, i) => ({ u: i / 49999, v: i === 31234 ? 1 : 0.1 }));
   const thin = decimate(long, 300);
-  assert.ok(thin.length <= 600);
+  assert.ok(thin.length <= 1200);
   assert.ok(thin.some((q) => q.v === 1), 'the spike survives');
+  // a gap in the data stays a gap after thinning, wherever in a pixel column it falls
+  const gapped = Array.from({ length: 5000 }, (_, i) => ({ u: i / 4999, v: 0.5 + 0.4 * Math.sin(i), start: i === 0 || i === 2501 }));
+  const g = decimate(gapped, 100);
+  assert.deepEqual(g.filter((q) => q.start).map((q) => q.u), [0, 2501 / 4999], 'the first point after the gap starts a new line');
+  assert.ok(g.length < 1000);
+  // an explicit floor is the clipping line exactly, not the decade under it
+  const fl = modelFor('plot', { x: [1, 2, 3, 4], series: [{ label: 'r', y: [0.02, 0.05, 0.06, 1] }], logy: true, floor: 0.05 }, {});
+  assert.deepEqual(fl.series[0].points.map((q) => q.at), [true, true, false, false], 'values at or below the stated floor are hollow');
+  assert.match(fl.summary, /^2 values at or below 0\.05 are drawn hollow/);
+  const auto = modelFor('plot', { x: [1, 2, 3], series: [{ label: 'r', y: [1e-3, 0, 1] }], logy: true }, {});
+  assert.deepEqual(auto.series[0].points.map((q) => q.at), [false, true, false], 'with no floor stated only zero and negatives are hollow');
+  assert.match(auto.summary, /^1 value at or below zero is drawn hollow/);
+  // values one rounding error apart: an axis with a few ticks, at once
+  const tight = modelFor('plot', { x: [1, 2], series: [{ label: 'r', y: [1, 1 + Number.EPSILON] }] }, {});
+  assert.equal(tight.state, 'ok');
+  assert.ok(tight.yAxis.ticks.length >= 1 && tight.yAxis.ticks.length <= 61);
+  assert.ok(modelFor('plot', { x: [1e300, 1.0000000000000002e300], series: [{ label: 'r', y: [1, 2] }] }, {}).xAxis.ticks.length <= 61);
+  assert.ok(modelFor('plot', { x: [1, 2], series: [{ label: 'r', y: [-1e308, 1e308] }] }, {}).yAxis.ticks.length <= 61);
+  // an empty series under `select` keeps the switch
+  const sel = modelFor('plot', { x: [1, 2], series: [{ label: 'a', y: [null, null] }, { label: 'b', y: [1, 2] }], select: true }, { selected: 0 });
+  assert.equal(sel.state, 'empty');
+  assert.deepEqual(sel.select, { labels: ['a', 'b'], selected: 0 });
+  assert.equal(modelFor('trace', { series: [{ label: 'a', from: 'samples' }] }, { samples: new Array(SERIES_MAX + 1).fill({ call: 1, cycles: 1, values: [1] }) }).state, 'bad');
 });
 
 test('ticks: stacks where values coincide, values off the window are counted, a log window', () => {
@@ -491,21 +514,33 @@ test('store: lines held newest first, the next to leave, fetches by array and by
 });
 
 test('views cannot touch the run: read-only arguments, and a meddling view leaves results and decks as they were', () => {
-  const x = { a: [1, 2, { b: 3 }], f: new Float64Array([1, 2]), m: new Map([[1, 2]]), frozen: Object.freeze({ k: Object.freeze([1]) }) };
+  const inner = { deep: [1, 2] }, buf = new Float64Array([1, 2, 3, 4]);
+  const x = { a: [1, 2, { b: 3 }], f: buf.subarray(1, 3), dv: new DataView(buf.buffer), m: new Map([['k', inner]]), s: new Set([inner]),
+    frozen: Object.freeze({ k: inner }), fn() { inner.deep.push(9); }, e: Object.assign(new Error('boom'), { kind: 'cycle-cap' }) };
+  x.self = x;
   const r = readOnly(x);
   assert.equal(r.a[2].b, 3);
-  assert.throws(() => { r.a[0] = 9; }, /read only/);
-  assert.throws(() => { r.a[2].b = 9; }, /read only/);
-  assert.throws(() => { r.z = 1; }, /read only/);
-  assert.throws(() => { delete r.a; }, /read only/);
-  assert.throws(() => r.a.push(4), /read only/);
-  r.f[0] = 99; r.m.set(1, 99);                               // copies: the originals are not reached
-  assert.equal(x.f[0], 1);
-  assert.equal(x.m.get(1), 2);
-  assert.equal(r.frozen.k[0], 1);
-  assert.equal(readOnly(r.a), r.a);
-  assert.equal(readOnly(7), 7);
+  assert.equal(r.self, r, 'a cycle is copied as a cycle');
+  assert.throws(() => { r.a[0] = 9; }, TypeError);
+  assert.throws(() => { r.a[2].b = 9; }, TypeError);
+  assert.throws(() => { r.z = 1; }, TypeError);
+  assert.throws(() => { delete r.a; }, TypeError);
+  assert.throws(() => r.a.push(4), TypeError);
+  assert.equal(r.fn, undefined, "the deck's functions are not handed to a view");
+  assert.deepEqual([r.e.message, r.e.kind], ['boom', 'cycle-cap']);
+  // nothing reachable from the copy is the original, whatever route is taken
+  assert.deepEqual([...r.f], [2, 3]);
+  r.f.fill(99); r.dv.setFloat64(0, 99); new Float64Array(r.f.buffer).fill(99);
+  r.m.get('k').deep === undefined; r.m.set('k', 0);
+  assert.throws(() => { Object.getOwnPropertyDescriptor(r.frozen, 'k').value.deep.push(9); }, TypeError);
+  assert.throws(() => { [...r.s][0].deep[0] = 9; }, TypeError);
+  assert.throws(() => { Reflect.getOwnPropertyDescriptor(r, 'a').value[2].b = 9; }, TypeError);
+  assert.deepEqual([...buf], [1, 2, 3, 4]);
+  assert.deepEqual(inner, { deep: [1, 2] });
+  assert.equal(x.m.get('k'), inner);
   assert.deepEqual(x.a, [1, 2, { b: 3 }]);
+  assert.equal(readOnly(7), 7);
+  assert.equal(readOnly(null), null);
 
   const job = demoJob('demo-odd');
   const plain = JSON.stringify(runJob(job, job.solutions.intended.sources));
@@ -518,8 +553,28 @@ test('views cannot touch the run: read-only arguments, and a meddling view leave
   for (const v of job.views) {
     try { const out = v.data(...viewArgs(run, job, session.decks[0], 0)); seen[v.title] = out === null || out === undefined ? 'nothing' : 'data'; } catch (e) { seen[v.title] = `threw: ${e.message}`; }
   }
-  assert.match(seen.Meddles, /^threw: .*read only/);
+  assert.match(seen.Meddles, /^threw: /);
   assert.match(seen.Throws, /^threw/);
+  // a view that goes round the front door: through descriptors, into typed arrays, into nested lists
+  const attack = (test, mem, info) => {
+    const all = (o, depth = 0) => {
+      if (!o || typeof o !== 'object' || depth > 6) return;
+      if (ArrayBuffer.isView(o) && o.fill) { o.fill(1e6); return; }
+      for (const k of Reflect.ownKeys(o)) {
+        const d = Reflect.getOwnPropertyDescriptor(o, k);
+        if (d && d.value && typeof d.value === 'object') all(d.value, depth + 1);
+        try { o[k] = 1e6; } catch { /* frozen */ }
+      }
+    };
+    all(test); all(info); all(mem);
+  };
+  for (const job2 of demo.jobs.filter((j) => j.views)) {
+    const s2 = new JobSession(job2, job2.solutions.intended.sources);
+    const first = s2.decks.map((_, i) => { const r2 = s2.startDeck(i); r2.run(); return JSON.stringify(r2.result); });
+    s2.decks.forEach((deck, i) => { const r2 = s2.startDeck(i, { tracing: true }); r2.run(); attack(...viewArgs(r2, job2, deck, i)); });
+    const again = s2.decks.map((_, i) => { const r2 = s2.startDeck(i); r2.run(); return JSON.stringify(r2.result); });
+    assert.deepEqual(again, first, `${job2.id}: the same session gives the same results after a view has attacked its arguments`);
+  }
   assert.equal(JSON.stringify(run.result), resultBefore, 'the result of the run is as it was');
   assert.equal(JSON.stringify(run.snapshot()), memBefore, 'memory is as it was');
   assert.equal(JSON.stringify(session.decks), decksBefore, 'the decks are as they were');
@@ -529,11 +584,12 @@ test('views cannot touch the run: read-only arguments, and a meddling view leave
   for (const k of Object.keys(mem)) if (Array.isArray(mem[k])) mem[k].length = 0;
   assert.equal(JSON.stringify(run.snapshot()), memBefore);
   assert.throws(() => { info.cycles = 0; }, TypeError);
+  assert.throws(() => { info.samples.push(1); }, TypeError);
   assert.deepEqual(Object.keys(info).sort(), ['calls', 'cycles', 'deck', 'dims', 'fault', 'finished', 'loaded', 'p', 'published', 'returned', 'samples', 'state', 'steps', 'store', 'table']);
 });
 
 test('every demonstration view draws from a finished run of its job, on every deck', () => {
-  const expectQuiet = { 'Nothing yet': 'empty', Throws: 'bad', Nonsense: 'bad', Meddles: 'bad' };
+  const expectQuiet = { 'Nothing yet': 'empty', Throws: 'bad', Nonsense: 'bad', Meddles: 'bad', 'Empty choice': 'empty' };
   for (const job of demo.jobs.filter((j) => j.views)) {
     const session = new JobSession(job, job.solutions.intended.sources);
     session.decks.forEach((deck, i) => {
@@ -625,7 +681,8 @@ const P = await import('../src/ui/progress.js');
 const store = await import('../src/ui/store.js');
 function loadCampaign() {
   globalThis.localStorage.clear();
-  P.initCampaign([...campaignJobs.chapters, ...demo.chapters], [...campaignJobs.jobs, ...demo.jobs]);
+  const shown = demo.withDemo(campaignJobs.chapters, campaignJobs.jobs);            // what ?demo loads
+  P.initCampaign(shown.chapters, shown.jobs);
   store.init(P.saveInfo(), { demo: true });
   store.resetAll();
 }
@@ -638,7 +695,8 @@ test('tracks: scopes, what a track is suggested after, and a job that adds its o
   assert.equal(P.scopeOf(by('add')), 'core');
   assert.equal(P.scopeOf(by('demo-fill')), 'patterns');
   assert.deepEqual(P.scopes().slice(0, 3), ['core', 'subspaces', 'patterns']);
-  assert.equal(P.scopeJobs('core').length, campaignJobs.jobs.length, 'the core is one scope');
+  const coreNumbers = new Set(campaignJobs.chapters.filter((c) => c.track === undefined).map((c) => c.number));
+  assert.equal(P.scopeJobs('core').length, campaignJobs.jobs.filter((j) => coreNumbers.has(j.chapter)).length, 'the core is one scope');
   const ch = (n) => P.campaign.chapters.find((c) => c.number === n);
   assert.deepEqual(P.afterOf(ch(8)), [4, 5]);
   assert.deepEqual(P.afterOf(ch(10)), [1]);

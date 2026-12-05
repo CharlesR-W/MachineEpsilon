@@ -208,6 +208,8 @@ const board = () => S(() => {
     // a track's line: its title is whole, nothing in it runs under its neighbour
     clipped: heads.filter((hd) => { const b = hd.querySelector('b'), r = b.getBoundingClientRect(), hr = hd.getBoundingClientRect(); const kids = [...hd.children].filter((k) => k.getClientRects().length).map((k) => k.getBoundingClientRect()); return r.right > hr.right + 0.5 || b.scrollWidth > b.clientWidth + 1 || kids.some((a, i) => kids.slice(i + 1).some((c) => a.right > c.left + 0.5 && c.right > a.left + 0.5 && a.bottom > c.top + 0.5 && c.bottom > a.top + 0.5)); }).map((hd) => hd.querySelector('b').textContent),
     rowHeights: [...new Set(heads.map((hd) => Math.round(hd.getBoundingClientRect().height)))],
+    progress: heads.filter((hd) => hd.querySelector('.prog').getClientRects().length > 0).map((hd) => hd.querySelector('.prog').textContent),
+    drawer: !document.querySelector('.board .drawer').hidden, focus: document.activeElement ? `${document.activeElement.className}` : '', scroll: Math.round(body.scrollTop),
     bodyHeight: Math.round(box.height),
     nextInView: !!document.querySelector('.next') && inView(document.querySelector('.next')),
     locked: document.querySelectorAll('.jc.locked, .tile.locked, [data-job][disabled]').length,
@@ -229,6 +231,7 @@ for (const theme of ['light', 'dark']) {
     ok(!b.sideways && !b.clipped.length, `${at}: nothing scrolls sideways and no track title is cut or overlapped${b.clipped.length ? ` (${b.clipped.join('; ')})` : ''}`);
     ok(b.after.length === 11 && b.after.includes('Suggested after Chapters 4 and 5') && b.after.includes('Suggested after Chapter 1') && b.after.includes('Suggested after Chapters 4, 5 and 7'), `${at}: each track says which core chapters it is suggested after`);
     ok(b.nextInView && b.locked === 0, `${at}: the recommended job is in view and no job is locked`);
+    ok(b.progress.length === 12 && b.progress.includes('0 of 9 done'), `${at}: each track's line says how much of it is done (${b.progress[1]})`);
     ok(b.bodyHeight >= 150, `${at}: the list of chapters keeps ${b.bodyHeight} px`);
     if (theme === 'light' || w === 1366) await t.shot(`50-board-${w}x${hgt}-${theme}`);
     // the link in the head goes to the tracks
@@ -245,8 +248,23 @@ for (const theme of ['light', 'dark']) {
     ok(b.folded === 11 && b.jobs > before && !b.sideways && b.locked === 0, `${at}: a track opens to its jobs (${b.jobs - before} more), all open`);
     ok(await count('[data-chapter="9"] .tile') >= 9 && /after Ch\. 6/.test(await text('[data-chapter="9"] .tilerow') || ''), `${at}: a job that adds its own chapter says so on its tile`);
     if (theme === 'light') await t.shot(`50-board-${w}x${hgt}-${theme}-track-open`);
-    await page.click('[data-chapter="9"] .ch-head');
-    await wait(100);
+    // the note about the track opens where the player is
+    const y0 = (await board()).scroll;
+    await page.click('[data-chapter="9"] .ch-about');
+    await wait(120);
+    b = await board();
+    ok(Math.abs(b.scroll - y0) <= 1 && await count('[data-chapter="9"] .ch-intro') === 1 && /ch-about/.test(b.focus), `${at}: "about this track" opens the note without moving the list (scroll ${y0} then ${b.scroll})`);
+    await page.click('[data-chapter="9"] .ch-about');
+    // folding a track whose job is pointed at: the description goes with it
+    await page.hover('[data-chapter="9"] .tile');
+    await wait(80);
+    ok((await board()).drawer, `${at}: pointing at a job of the track describes it`);
+    await page.focus('[data-chapter="9"] .ch-head');
+    await page.keyboard.press('Enter');
+    await wait(120);
+    b = await board();
+    ok(b.folded === 12 && /ch-head/.test(b.focus) && !t.errors.length, `${at}: the track folds again with a job pointed at, and the keyboard stays on its line`);
+    await page.mouse.move(2, 2);
   }
 }
 await setTheme('light');
@@ -264,7 +282,10 @@ const vis = await S(async () => {
 ok(!vis.need.length && vis.late.length > 0 && !vis.lateShown.length, `10.1: the store, the decks, the tape and the figures are unlocked; the ${vis.late.length} controls of later core chapters are not (${vis.lateShown.join(', ') || 'none shown'})`);
 ok(/Track 10 · The drum/.test(await text('.crumb') || ''), '10.1: the top bar names the track');
 const notes = await page.$$eval('.notes [data-unlock]', (els) => els.map((e) => e.dataset.unlock));
-ok(notes.length <= 2, `10.1: at most two notes about new controls at once (${notes.join(', ')})`);
+eq(notes, ['views', 'memory-hierarchy'], '10.1: the two notes shown first are about its picture and the drum');
+const noteText = `${await text('.notes [data-unlock="views"]')} ${await text('.notes [data-unlock="memory-hierarchy"]')}`;
+ok(/Store/.test(noteText) && /8 lines of 4 cells/.test(noteText) && /20 cycles/.test(noteText) && !/[{}]/.test(noteText), `10.1: the notes name the picture and the drum's figures ("${noteText.slice(0, 150)}…")`);
+await t.shot('51-track-entry-10-1');
 await t.open('#board', D);
 let b0 = await board();
 ok(await S(() => { const sec = document.querySelector('[data-chapter="10"]'); return !sec.classList.contains('folded') && !!sec.querySelector('.jc.next'); }), 'back on the board, the track in hand is open and its next job is outlined');
@@ -324,6 +345,11 @@ await page.keyboard.press('Alt+p'); await wait(150);
 eq((await picture()).title, 'Size of entries', 'Alt+P goes to the next picture');
 await page.keyboard.press('Alt+p'); await page.keyboard.press('Alt+p'); await wait(150);
 eq((await picture()).title, 'Pattern of the factors', 'and round to the first');
+await page.focus('.vtabs button.on');
+await page.keyboard.press('ArrowRight'); await wait(150);
+ok(await S(() => { const a = document.activeElement; return a.getAttribute('role') === 'tab' && a.getAttribute('aria-selected') === 'true' && a.textContent === 'Size of entries'; }), 'the arrow keys move along the tabs and the keyboard stays on the chosen tab');
+await page.keyboard.press('Enter'); await page.keyboard.press('ArrowLeft'); await wait(150);
+eq(await S(() => document.activeElement.textContent), 'Pattern of the factors', 'and back');
 await page.click('.view-panel .vsize'); await wait(200);
 p = await picture();
 ok(!p.memShown && p.shown && p.h > 300, `Larger gives the picture the column (${Math.round(p.h)} px high)`);
@@ -346,9 +372,14 @@ ok(p.shown && !p.memShown, '915×400: Alt+P shows the picture in memory\'s place
 await page.keyboard.press('Alt+m'); await wait(200);
 p = await picture();
 ok(!p.shown && p.memShown, '915×400: Alt+M goes back to memory');
-await page.setViewportSize({ width: 1366, height: 768 }); await wait(250);
+await tab(0);
+for (let k = 0; k < 30; k++) await page.keyboard.press('F10');
+await wait(150);
+const hiddenSum = (await picture()).sum;
+await page.setViewportSize({ width: 1366, height: 768 }); await wait(300);
 p = await picture();
 ok(p.shown && p.memShown, 'back in a tall window both are on screen again');
+ok(await S(() => { const s = window.__app.screen; return s.views.key.startsWith(`${s.stateKey()}:`); }) && p.sum !== hiddenSum, `the picture that was behind memory while the machine stepped is up to date when it shows again ("${hiddenSum}" then "${p.sum}")`);
 
 // ------------------------------------------------------------------ stepping, fast runs, faults, quiet states
 await t.open('#job/demo-fill', D);
@@ -422,7 +453,7 @@ await t.shot('52-view-store-fetches');
 await runSolved('demo-odd');
 ok(/ACCEPTED/.test(await text('.result-panel:not([hidden]) .stamp') || ''), '99.1 is accepted with views that throw, meddle and return nonsense');
 await backToProgram();
-const quiet = { 'Nothing yet': /^Nothing to draw yet\.$/, Throws: /^No picture/, Nonsense: /^No picture/, Meddles: /^No picture/ };
+const quiet = { 'Nothing yet': /^Nothing to draw yet\.$/, Throws: /^No picture/, Nonsense: /^No picture/, Meddles: /^No picture/, 'Empty choice': /^Nothing to draw yet\.$/ };
 const titles = (await picture()).tabs;
 for (let i = 0; i < titles.length; i++) {
   await tab(i);
@@ -432,6 +463,16 @@ for (let i = 0; i < titles.length; i++) {
   await t.shot(`56-odd-${i}-${p.title.toLowerCase().replace(/[^a-z]+/g, '-')}`);
 }
 ok((await t.status()).kind === 'ok', 'the status line still says Accepted');
+await tab(titles.indexOf('Empty choice'));
+eq(await page.$$eval('.vsel button', (els) => els.map((e) => e.textContent)), ['none yet', 'some <b>'], 'a series with nothing in it keeps the switch, so the other can be chosen; labels are shown as text');
+await page.click('.vsel button:nth-child(2)'); await wait(150);
+p = await picture();
+ok(p.state === 'ok' && p.ink > 0.002 && await count('.view-legend b, .view-legend i:not([class])') === 0, 'the other series is drawn');
+const box = await page.$eval('.view-body canvas', (c) => { const r = c.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+await page.mouse.move(box.x, box.y); await wait(120);
+const tip = await S(() => { const tt = document.getElementById('tooltip'); return { hidden: tt.hidden, text: tt.textContent, tags: tt.querySelectorAll('b, i').length }; });
+ok(!tip.hidden && /k <i> = /.test(tip.text) && /some <b>/.test(tip.text) && tip.tags === 0, `pointing at the chart reads a value, with the labels as plain text ("${tip.text}")`);
+await page.mouse.move(2, 2);
 for (const [w, hgt] of LOW) {
   await page.setViewportSize({ width: w, height: hgt }); await wait(200);
   await pane('view'); await tab(0);

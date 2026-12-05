@@ -198,12 +198,15 @@ export function fieldModel(data, box = { w: 240, h: 240 }) {
 // ---------------------------------------------------------------- axes
 /** About n round tick values covering [lo, hi]. */
 export function niceTicks(lo, hi, n = 5) {
-  if (!(hi > lo)) return [lo];
+  if (!(hi > lo) || !Number.isFinite(lo) || !Number.isFinite(hi)) return [lo];
   const raw = (hi - lo) / Math.max(1, n), mag = 10 ** Math.floor(Math.log10(raw)), f = raw / mag;
   const step = (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * mag;
+  // counted in whole steps, and never more than 60: adjacent floats give a step too small to add
+  if (!(step > 0) || !Number.isFinite(step) || lo + step === lo || hi + step === hi) return [lo, hi];
+  const k0 = Math.ceil(lo / step - 1e-9), k1 = Math.min(Math.floor(hi / step + 1e-9), k0 + 60);
   const out = [];
-  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-9; v += step) out.push(Math.abs(v) < step * 1e-9 ? 0 : Number(v.toPrecision(12)));
-  return out;
+  for (let k = k0; k <= k1; k++) { const v = k * step; out.push(Math.abs(v) < step * 1e-9 ? 0 : Number(v.toPrecision(12))); }
+  return out.length ? out : [lo, hi];
 }
 /** A linear or log axis over the values given. Returns { log, lo, hi, u(v), ticks: [{ v, u, label }] }. */
 function axis(values, { log = false, floor = null, pad = 0.06, n = 5, include = [] } = {}) {
@@ -216,20 +219,24 @@ function axis(values, { log = false, floor = null, pad = 0.06, n = 5, include = 
       const w = Math.log10(hi / lo), la = Math.log10(lo) - 0.05 * w, lb = Math.log10(hi) + 0.05 * w;
       const u = (v) => (Math.log10(v) - la) / (lb - la), ticks = [];
       for (let e = Math.floor(la); e <= Math.ceil(lb); e++) for (const m of [1, 2, 5]) { const v = m * 10 ** e, t = u(v); if (t >= -1e-9 && t <= 1 + 1e-9) ticks.push({ v, u: t, label: fmtNum(v, 2) }); }
-      return { log: true, lo: 10 ** la, hi: 10 ** lb, floor: 10 ** la, u, ticks };
+      return { log: true, lo: 10 ** la, hi: 10 ** lb, floor: 10 ** la, clip: 0, u, ticks };
     }
     let fl = floor ?? Math.max(lo, hi * 1e-16);
     if (!(fl < hi)) fl = hi / 10;
-    let a = Math.floor(Math.log10(fl) + 1e-9), b = Math.ceil(Math.log10(hi) - 1e-9);
-    if (b <= a) b = a + 1;
+    // a stated floor is the bottom of the axis exactly; otherwise the bottom is the decade at or under the smallest value
+    const a = floor != null ? Math.log10(fl) : Math.floor(Math.log10(fl) + 1e-9);
+    let b = Math.ceil(Math.log10(hi) - 1e-9);
+    if (b <= a) b = Math.floor(a) + 1;
     const span = b - a, every = Math.max(1, Math.ceil(span / (n + 1)));
     const u = (v) => (Math.log10(v) - a) / span;
     const ticks = [];
-    for (let e = b; e >= a; e -= every) ticks.push({ v: 10 ** e, u: (e - a) / span, label: pow10(e) });
-    return { log: true, lo: 10 ** a, hi: 10 ** b, floor: 10 ** a, u, ticks: ticks.reverse() };
+    for (let e = b; e >= a - 1e-9; e -= every) ticks.push({ v: 10 ** e, u: (e - a) / span, label: pow10(e) });
+    // what is drawn hollow on the bottom line: at or below a stated floor; with none, zero, negatives and anything 16 decades under the largest
+    const clip = floor != null ? fl : (lo < fl ? fl : 0);
+    return { log: true, lo: 10 ** a, hi: 10 ** b, floor: 10 ** a, clip, u, ticks: ticks.reverse() };
   }
   if (!Number.isFinite(lo)) { lo = 0; hi = 1; }
-  if (hi === lo) { const d = Math.abs(lo) || 1; lo -= d / 2; hi += d / 2; }
+  if (hi - lo <= Math.max(Math.abs(lo), Math.abs(hi)) * 1e-12) { const d = Math.abs(lo) || 1; lo -= d / 2; hi += d / 2; }   // one value, or values a few rounding errors apart
   const d = (hi - lo) * pad;
   lo -= d; hi += d;
   const u = (v) => (v - lo) / (hi - lo);
@@ -258,6 +265,7 @@ export function traceSeries(data, samples = []) {
       const ch = s.channel ?? k;
       if (!Number.isInteger(ch) || ch < 0) return bad(`series[${k}]: channel must be a whole number, 0 or more`);
       if (!Array.isArray(samples)) return bad('the samples are not a list');
+      if (samples.length > SERIES_MAX) return bad(`there are more than ${fmtInt(SERIES_MAX)} samples`);
       x = samples.map((r, i) => (data.x === 'cycles' ? r.cycles : r.call ?? i + 1));
       y = samples.map((r) => { const v = Array.isArray(r.values) ? r.values[ch] : ch === 0 ? r.values : null; return fin(v) ? v : null; });
     } else if (list(s.from)) {
@@ -306,7 +314,8 @@ export function chartModel(raw, opts = {}, kind = 'plot') {
   const prev = (opts.previous || []).filter((s) => shown.some((t) => t.label === s.label));
   const all = [...shown, ...prev];
   const total = shown.reduce((n, s) => n + s.y.filter((v) => v !== null).length, 0);
-  if (!total) return EMPTY;
+  // an empty series under `select` keeps its switch, so the other series can still be reached
+  if (!total) return select ? { state: 'empty', select: { labels: raw.series.map((s) => s.label), selected } } : EMPTY;
   const logx = !!opts.logx && !raw.xlabels, logy = !!opts.logy;
   const xs = all.flatMap((s) => s.x.filter((v, i) => v !== null && s.y[i] !== null));
   const ys = all.flatMap((s) => s.y.filter((v) => v !== null));
@@ -323,7 +332,7 @@ export function chartModel(raw, opts = {}, kind = 'plot') {
       const x = s.x[i], y = s.y[i];
       if (y === null || x === null) { gap = true; if (role === 'now') gaps++; continue; }
       if (logx && !(x > 0)) { gap = true; if (role === 'now') dropped++; continue; }
-      const at = logy && !(y >= yAxis.floor);
+      const at = logy && !(y > yAxis.clip);
       if (at && role === 'now') atFloor++;
       pts.push({ x, y, u: xAxis.u(x), v: at ? 0 : yAxis.u(y), at, start: gap });
       gap = false;
@@ -332,7 +341,7 @@ export function chartModel(raw, opts = {}, kind = 'plot') {
   };
   const series = [...prev.map((s) => place(s, 'previous')), ...shown.map((s) => place(s, 'now'))];
   const notes = [];
-  if (atFloor) notes.push(`${plural(atFloor, 'value', 'values')} at or below ${fmtNum(yAxis.floor, 1)} ${atFloor === 1 ? 'is' : 'are'} drawn hollow on the bottom line`);
+  if (atFloor) notes.push(`${plural(atFloor, 'value', 'values')} at or below ${yAxis.clip > 0 ? fmtNum(yAxis.clip, 2) : 'zero'} ${atFloor === 1 ? 'is' : 'are'} drawn hollow on the bottom line`);
   if (dropped) notes.push(`${plural(dropped, 'point', 'points')} with x at or below zero ${dropped === 1 ? 'is' : 'are'} left out`);
   if (prev.length) notes.push('dashed: the previous program on this deck');
   return {
@@ -351,16 +360,28 @@ export function chartModel(raw, opts = {}, kind = 'plot') {
 export function decimate(points, W) {
   if (points.length <= 2 * W) return points;
   const out = [];
-  let col = -1, lo = null, hi = null;
-  const flush = () => { if (!lo) return; if (lo === hi) out.push(lo); else if (lo.i < hi.i) out.push(lo, hi); else out.push(hi, lo); };
-  points.forEach((p, i) => {
-    const c = Math.min(W - 1, Math.max(0, Math.floor(p.u * W)));
-    if (c !== col || p.start) { flush(); col = c; lo = hi = null; }
-    const q = { ...p, i };
-    if (!lo || q.v < lo.v) lo = q;
-    if (!hi || q.v > hi.v) hi = q;
-  });
-  flush();
+  // each unbroken run of points is thinned on its own, so a gap in the data stays a gap in the line
+  const thin = (seg) => {
+    const at = out.length;
+    let col = -1, lo = null, hi = null, first = null, last = null;
+    const flush = () => {
+      if (!lo) return;
+      for (const q of [...new Set([first, lo, hi, last])].sort((x, y) => x.i - y.i)) out.push(q);     // in the order they came
+    };
+    seg.forEach((p, i) => {
+      const c = Math.min(W - 1, Math.max(0, Math.floor(p.u * W)));
+      if (c !== col) { flush(); col = c; lo = hi = first = null; }
+      const q = { ...p, i, start: false };
+      if (!first) first = q;
+      last = q;
+      if (!lo || q.v < lo.v) lo = q;
+      if (!hi || q.v > hi.v) hi = q;
+    });
+    flush();
+    if (out.length > at) out[at].start = true;
+  };
+  let from = 0;
+  for (let i = 1; i <= points.length; i++) if (i === points.length || points[i].start) { thin(points.slice(from, i)); from = i; }
   return out;
 }
 

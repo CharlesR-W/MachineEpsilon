@@ -304,16 +304,10 @@ async function boot() {
   }
   if (!mod || !Array.isArray(mod.jobs) || !mod.jobs.length) { mod = await import('./dev-fixture.js'); fixture = true; }
   let chapters = mod.chapters || [], jobs = mod.jobs;
-  // ?demo adds the demonstration tracks (src/jobs/ch99-demo.js): toy jobs that exercise the board
-  // and every kind of picture. Players never see them. A demo chapter gives way to a real one.
+  // ?demo shows the core with the demonstration tracks (src/jobs/ch99-demo.js) in place of the
+  // real ones: toy jobs that exercise the board and every kind of picture. Players never see them.
   const demoOn = params.has('demo') && !fixture;
-  if (demoOn) {
-    const demo = await import('../jobs/ch99-demo.js');
-    const taken = new Set(chapters.map((c) => c.number)), ids = new Set(jobs.map((j) => j.id));
-    const add = demo.chapters.filter((c) => !taken.has(c.number));
-    chapters = [...chapters, ...add];
-    jobs = [...jobs, ...demo.jobs.filter((j) => add.some((c) => c.number === j.chapter) && !ids.has(j.id))];
-  }
+  if (demoOn) ({ chapters, jobs } = (await import('../jobs/ch99-demo.js')).withDemo(chapters, jobs));
   P.initCampaign(chapters, jobs, fixture);
   store.init(P.saveInfo(), { fixture, demo: demoOn });
   const app = new App();

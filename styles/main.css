@@ -549,7 +549,8 @@ html[data-theme="dark"] .title-screen::after { background: linear-gradient(180de
 .chapter.track:not(.folded) .ch-head .caret { border: 5px solid transparent; border-top: 7px solid var(--teal); border-bottom: 0; margin: 0 3px 0 2px; }
 .chapter.track .ch-head b { flex: none; font-size: 18px; line-height: 24px; }
 .chapter.track .ch-head > span { white-space: nowrap; }
-.chapter.track .ch-head > span:not(.after):not(.pips) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chapter.track .ch-head > .mach { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chapter.track .ch-head > .prog { flex: none; }
 .chapter .ch-head .after { flex: none; font: 500 13px/18px var(--ui); padding: 1px 9px; border: 1px solid var(--rule-strong); border-radius: 10px; color: var(--ink-2); background: var(--paper-2); }
 .chapter .ch-head .after.ready { border-color: var(--teal); color: var(--teal); }
 .chapter .ch-head .pips { flex: none; margin-left: auto; display: flex; gap: 3px; align-items: center; }
@@ -617,7 +618,7 @@ html[data-theme="dark"] .title-screen::after { background: linear-gradient(180de
 .strip, .scrim, .drawer-close, .paneseg { display: none; }
 @media (max-width: 1099px) {
   .brand .bn, .crumb .ch, .tfigs-more { display: none; }
-  .chapter.track .ch-head > span:not(.after):not(.pips) { display: none; }
+  .chapter.track .ch-head > .mach { display: none; }
   .topbar { gap: 8px; padding: 0 8px 0 10px; }
   .tfigs { gap: 10px; }
   .tfig small { display: none; }
@@ -669,9 +670,9 @@ html[data-theme="dark"] .title-screen::after { background: linear-gradient(180de
   .board-head { padding: 8px 16px 4px; gap: 10px; }
   .board-head h1 { font-size: 22px; line-height: 28px; }
   .board-body { padding: 2px 16px 10px; gap: 14px; }
-  .board .drawer { margin: 0 16px 8px; padding: 7px 12px; }
-  .board .drawer .uses { display: none; }
+  .board .drawer { margin: 0 16px 8px; padding: 7px 12px; max-height: 96px; overflow-y: auto; scrollbar-width: thin; }
   .board .drawer p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .board .drawer .uses { font-size: 13.5px; line-height: 18px; }
 }
 @media (max-height: 559px) {
   .col-code, .col-mem { display: contents; }
