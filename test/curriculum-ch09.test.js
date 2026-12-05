@@ -192,7 +192,8 @@ test('ENVELOPE: every deck is symmetric, 1 % dominant, inside the stated sizes, 
     assert.ok(ch9.dominance(A) >= 1.01, `'${d.name}': dominance ${ch9.dominance(A)}`);
     for (const v of d.inputs.val) assert.ok(Math.abs(v) >= 1e-3 && Math.abs(v) <= 1e3, `'${d.name}': ${v}`);
     assert.ok(d.dims.ns <= 20000 && d.dims.ns >= ch9.profile(A), `'${d.name}': ns ${d.dims.ns}`);
-    if (n <= 10) assert.equal(d.dims.ns, (n * (n + 1)) / 2, `'${d.name}'`);
+    if (d.name === 'no room to spare') assert.ok(d.dims.ns === ch9.profile(A) && d.dims.ns < (n * (n + 1)) / 2 && n <= 10);
+    else if (n <= 10) assert.equal(d.dims.ns, (n * (n + 1)) / 2, `'${d.name}'`);
     else assert.ok(d.dims.ns < (n * (n + 1)) / 2, `'${d.name}'`);
   }
   const plate = decksOf(job).find((d) => d.name === 'plate 10 × 12');
@@ -205,7 +206,8 @@ test('ENVELOPE: the packed triangle runs out of w on the plate, and a factor-fre
   const packed = runJob(job, job.solutions.naive.sources, { library: referenceLibrary });
   const f = packed.decks.find((d) => d.name === 'plate 10 × 12').fault;
   assert.equal(f?.kind, 'index'); assert.match(f.message, /w has 1547 entries/);
-  assert.ok(packed.decks.slice(0, 4).every((d) => d.ok), 'the packed triangle passes the decks with n ≤ 10');
+  assert.ok(packed.decks.filter((d, k) => decksOf(job)[k].dims.n <= 10 && d.name !== 'no room to spare').every((d) => d.ok), 'the packed triangle passes the other decks with n ≤ 10');
+  assert.equal(packed.decks.findIndex((d) => !d.ok), packed.decks.findIndex((d) => d.name === 'plate 10 × 12'), 'the plate is the first deck it fails');
   const sweep = runJob(job, job.solutions['copy A, sweep in the solve'].sources, { library: referenceLibrary });
   assert.match(sweep.decks[0].message, /w does not hold the factor/);
 });
@@ -217,6 +219,21 @@ test('ENVELOPE: the card promises a positive diagonal and room for the envelope;
   const ring = decksOf(job).find((d) => d.name === 'a ring, n = 30'), A = listDeck(ring);
   assert.ok(A[29][0] !== 0 && A[0][29] !== 0, 'row 29 reaches back to column 0');
   assert.ok(ch9.firstCols(A).some((f, i) => i - f > 25));
+});
+
+test('ENVELOPE: no room to spare gives w exactly the envelope (the triangle when small, or padded rows, run out); a zero in b reaches back', () => {
+  const job = byId.envelope, text = cardText(job.brief).replace(/\s+/g, ' ');
+  assert.match(text, /Your routines must work with no more room than that sum: on <em>no room to spare<\/em> ns is exactly the sum/);
+  for (const label of ['whole triangle when n ≤ 10', 'rows started at even places']) {
+    const r = runJob(job, job.solutions[label].sources, { library: referenceLibrary });
+    const bad = r.decks.filter((d) => !d.ok);
+    assert.deepEqual(bad.map((d) => d.name), ['no room to spare'], label);
+    assert.equal(bad[0].fault?.kind, 'index', label);
+  }
+  const z = decksOf(job).find((d) => d.name === 'a zero in b'), A = listDeck(z), firsts = ch9.firstCols(A);
+  assert.ok(z.B.some((b) => b.some((v, i) => v === 0 && firsts[i] < i)), 'a b with a 0 in a row that reaches back');
+  assert.match(text, /b may hold zeros/);
+  assert.match(text, /every entry of b &minus; A&middot;x must be, in size, within 1 %/);
 });
 
 test('ENVELOPE: the Bureau stand-ins fit every deck\'s cycle limit', () => {

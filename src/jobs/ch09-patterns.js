@@ -683,21 +683,22 @@ in row i). Every nonzero number is between 10<sup>&minus;3</sup> and 10<sup>3</s
 The layout of L in <code>w</code>: <code>iw[i]</code> is the first column of row i that you store and
 <code>jw[i]</code> is where it starts in w, so row i occupies w[jw[i]] to w[jw[i] + i &minus; iw[i]]:
 L[i, iw[i]] first, L[i, i] last. Entries of row i left of column iw[i] count as zero.
-<code>w</code> has ns places, at most 20,000, and at least the sum over the rows i of
+<code>w</code> has ns places, at most 20,000 and at least the sum over the rows i of
 (i &minus; f<sub>i</sub> + 1), where f<sub>i</sub> is the first column of row i holding a nonzero
-entry. On the decks with n &le; 10, ns = n(n + 1)/2, room for the whole lower triangle; on the larger
-decks ns is smaller than that (${n0(1547)} on <em>plate 10 × 12</em>, where the triangle has
-${n0(7260)}).
+entry. Your routines must work with no more room than that sum: on <em>no room to spare</em> ns is
+exactly the sum, and a later job that calls them may give no more. On the other decks with
+n &le; 10, ns = n(n + 1)/2, room for the whole lower triangle; on the larger decks ns is smaller than
+that (${n0(1547)} on <em>plate 10 × 12</em>, where the triangle has ${n0(7260)}).
 <code>w</code>, <code>iw</code> and <code>jw</code> start at zero. <code>envsolve</code> may read
 <code>w</code>, <code>iw</code>, <code>jw</code> and <code>b</code> but change none of them; it is
-called three times after one <code>envfactor</code>, with three different b, and x may hold the
-previous answer when it starts.`,
+called three times after one <code>envfactor</code>, with three different b (b may hold zeros), and
+x may hold the previous answer when it starts.`,
     accept: `max |(L&middot;L<sup>T</sup> &minus; A)[i, j]| / &radic;(A[i, i]&middot;A[j, j]) &le; 10<sup>&minus;2</sup>
 over the stored rows and A's entries, with L read from w as laid out above; and for each of the
 three solves |b &minus; A&middot;x|<sub>max</sub> / (|A|<sub>&infin;</sub>&middot;|x|<sub>max</sub> + |b|<sub>max</sub>) &le; 10<sup>&minus;2</sup>`,
     acceptPlain: `w must hold L, with a positive diagonal and L&middot;L<sup>T</sup> equal to A to
-within 1 % of the diagonal. In each solve, the largest entry of b &minus; A&middot;x must be within
-1 % of (the largest row sum of |A| times the largest |x|, plus the largest |b|).`,
+within 1 % of the diagonal. In each solve, every entry of b &minus; A&middot;x must be, in size,
+within 1 % of (the largest row sum of |A| times the largest |x|, plus the largest |b|).`,
     note: `Once accepted, these routines are filed in the library as
 <code>envfactor(rowstart, col, val, w, iw, jw)</code> and <code>envsolve(w, iw, jw, b, x)</code>.`,
     from: 'Gas Board, heated floor slabs',
@@ -731,7 +732,8 @@ x[i]&middot;L[i, k] from the right-hand side of each earlier unknown k in row i'
   notes: {
     tips: [
       { id: 'w-range', on: 'fault', kind: 'index',
-        html: `w is shorter than the whole lower triangle on the larger decks. The length of w is
+        html: `w is shorter than the whole lower triangle on the larger decks, and on <em>no room to
+spare</em> it has exactly the room the card promises, not one place more. The length of w is
 <code>ns</code> in the line above the program.` },
       { id: 'negative-root', on: 'fault', kind: 'sqrt-negative',
         html: `Every A in this job is positive definite, so each L[i, i]<sup>2</sup> comes out
@@ -777,6 +779,15 @@ positive when the products are summed over the right range of k.` },
     // the packed triangle still fails first on the plate, as memo 1 says): row 29 reaches back to
     // column 0, so a factor that drops entries far below the diagonal fails here.
     decks.splice(5, 0, deck('a ring, n = 30', ringSPD(rng, 30), { cap: ENV_RING_CAP }));
+    // Round 5, drawn last. "no room to spare": w has exactly the envelope's places, so a routine that
+    // stores the whole triangle when n is small, or pads its rows, runs out of w (shown after the plate,
+    // where memo 1's packed triangle still fails first). "a zero in b": the third loading has a 0 in a
+    // row that reaches back, so a solve that sets x[i] = 0 where b[i] = 0 fails.
+    const tight = raggedSPD(rng, 10, 5);
+    const zeroB = deck('a zero in b', [[5, 1, 0, 2], [1, 4, 1, 0], [0, 1, 3, 1], [2, 0, 1, 6]], { ns: packed(4) });
+    zeroB.B[2][3] = 0;
+    decks.splice(3, 0, zeroB);
+    decks.splice(decks.findIndex((d) => d.name === 'plate 10 × 12') + 1, 0, deck('no room to spare', tight, { ns: profile(tight) }));
     return decks;
   },
   check: envCheck,
@@ -792,7 +803,7 @@ positive when the products are summed over the right range of k.` },
         return { cells, base: A.map((r, i) => r.map((v, j) => j <= i && v !== 0)), caption: `w has ${n0(mem.w.length)} places` };
       } },
   ],
-  par: { cycles: 118936, size: 36, error: 0.000267 },
+  par: { cycles: 119958, size: 36, error: 0.000267 },
   reference: {
     envfactor: `# Bureau standard routine: tests each product for zero before subtracting it
 pos = 0
@@ -841,6 +852,20 @@ for i in range(n - 1, -1, -1):
     'copy A, sweep in the solve': { sources: { envfactor: COPY_ONLY, envsolve: GS_SOLVE('0.03') }, expect: 'fail', failsOn: 'three by three' },
     'solve with Lt as a search': { sources: { envfactor: ENVFACTOR, envsolve: ENVSOLVE_GATHER }, expect: 'pass' },
     'drops entries far below the diagonal': { sources: { envfactor: ENVFACTOR_NEAR25, envsolve: ENVSOLVE }, expect: 'fail', failsOn: 'a ring, n = 30' },
+    'whole triangle when n ≤ 10': { sources: { envfactor: 'if n <= 10:\n' + PACKFACTOR.replace(/^/gm, '    ').trimEnd() + '\n    return\n' + ENVFACTOR, envsolve: ENVSOLVE }, expect: 'fail', failsOn: 'no room to spare' },
+    'rows started at even places': { sources: { envfactor: ENVFACTOR.replace('    jw[i] = pos\n', '    pos += pos % 2\n    jw[i] = pos\n'), envsolve: ENVSOLVE }, expect: 'fail', failsOn: 'no room to spare' },
+    'x[i] = 0 where b[i] is 0': { sources: { envfactor: ENVFACTOR, envsolve: ENVSOLVE.replace(`    s = b[i]
+    if fi < i:
+        s -= dot(w[jw[i]:jw[i] + i - fi], x[fi:i])
+    x[i] = s / w[jw[i] + i - fi]
+for i in range(n - 1`, `    if b[i] == 0:
+        x[i] = 0
+        continue
+    s = b[i]
+    if fi < i:
+        s -= dot(w[jw[i]:jw[i] + i - fi], x[fi:i])
+    x[i] = s / w[jw[i] + i - fi]
+for i in range(n - 1`) }, expect: 'fail', failsOn: 'a zero in b' },
     'negative diagonal': { sources: { envfactor: ENVFACTOR.replace('w[jw[i] + i - fi] = sqrt(s)', 'w[jw[i] + i - fi] = -sqrt(s)'), envsolve: ENVSOLVE }, expect: 'fail', failsOn: 'three by three' },
   },
 };
