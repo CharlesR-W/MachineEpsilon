@@ -1051,7 +1051,7 @@ has no correct digit, and both roots move.</p>`,
 take the roots q/a and c/q (if q is 0, both roots are 0). Form D = b&sup2; &minus; 4ac in
 <code>acc</code>, which works to eight digits, so the subtraction cancels digits the four-digit
 answer does not need (Kahan's repair). Only when b&sup2; and 4ac agree in nearly all eight digits
-does D still round to 0, and the two roots come out equal.</p>`,
+does D still round to 0.</p>`,
   ],
   notes: {
     syntax: [
