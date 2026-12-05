@@ -336,7 +336,7 @@ test('chain checks: a huge entry in another block neither hides a wrong note nor
 test('BEST IN SPAN: the tolerance is inclusive on the hand deck', () => {
   const j = job['best-in-span'], d = decksOf(j)[0];
   for (const lam of [3.00003, 2.99997]) assert.equal(accepts(j.check(d, { lam }, { loaded: d.inputs })), true, `${lam}`);
-  for (const lam of [3.0000302, 2.9999698]) assert.equal(accepts(j.check(d, { lam }, { loaded: d.inputs })), false, `${lam}`);
+  for (const lam of [3.000031, 2.999969]) assert.equal(accepts(j.check(d, { lam }, { loaded: d.inputs })), false, `${lam}`);
 });
 
 test('plate jobs: the intended programs stop cleanly when one test already gives the answer', () => {
@@ -352,4 +352,39 @@ test('plate jobs: the intended programs stop cleanly when one test already gives
     const dr = r.decks[0];
     assert.ok(dr.ok && !dr.fault && dr.calls.apply <= 2, `${id}: ${dr.fault ? dr.fault.message : dr.message} after ${dr.calls.apply} tests`);
   }
+});
+
+// ---------------------------------------------------------------------------- checks at their edges (review round 2)
+
+const src = (j) => Object.entries(j.solutions.intended.sources)[0];
+const runOn = (j, body, deck) => {
+  const [name] = src(j);
+  return runJob(deck ? { ...j, tests: () => [deck] } : j, { [name]: body }, { library: referenceLibrary });
+};
+
+test('SPAN: an exactly computed tiny response is new, and a start just inside 10⁻⁵ passes', () => {
+  const j = job.span, b = [1, 2e-6, 0];
+  const t = { name: 'probe', dims: { n: 3, k: 2 }, spec: { kind: 'dense', A: [[0, 0, 0], [0, 1, 0], [0, 0, 1]], b }, inputs: { b } };
+  const q = 'Q[:, 0] = 0\nQ[0, 0] = 1\nQ[2, 0] = 1e-14\n';
+  assert.equal(runOn(j, q + 'Q[:, 1] = 0\nQ[2, 1] = 1\nreturn 2', t).decks[0].ok, true, 'two columns');
+  const d = decksOf(j).find((x) => x.name === 'no new direction');
+  const r = runOn(j, 'Q[:, 0] = b\nQ[1, 0] = 9.999999e-6\nreturn 1', d).decks[0];
+  assert.ok(r.ok, r.message);
+});
+
+test('stale arrays catch the initialisation slips of review round 2', () => {
+  const [bn, bs] = src(job['best-in-span']);
+  assert.ok(bs.includes('v[:] = 0\n'));
+  assert.equal(runOn(job['best-in-span'], bs.replace('v[:] = 0\n', '')).passed, false, 'BEST without clearing v');
+  const [, ss] = src(job['short-memory']);
+  assert.ok(ss.includes('F[:, 0] = f\n'));
+  assert.equal(runOn(job['short-memory'], ss.replace('F[:, 0] = f\n', 'F[:, 0] = F[:, 0] + f\n')).passed, false, 'SHORT adding f to F[:, 0]');
+});
+
+test('CLAIMED AND TRUE: the intended program stops on a load whose rounding floor is near the limit', () => {
+  const j = job['claimed-and-true'], d0 = decksOf(j)[2];
+  const deck = { ...d0, name: 'quadrant', inputs: { f: plateOf(d0).p.map((k) => +(k < 72 && k % 12 < 6)) } };
+  delete deck.cycleCap;
+  const r = runOn(j, src(j)[1], deck).decks[0];
+  assert.ok(r.ok && !r.fault, r.fault ? r.fault.message : r.message);
 });

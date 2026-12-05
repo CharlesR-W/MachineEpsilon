@@ -61,45 +61,124 @@ function orthCols(cols) {
   }
   return Q;
 }
+/** The chain (d, e) split where a spring is exactly 0: [first, last] index pairs. */
+function chainBlocks(k, e) {
+  const out = [];
+  for (let a = 0; a < k;) { let b = a; while (b < k - 1 && e[b] !== 0) b++; out.push([a, b]); a = b + 1; }
+  return out;
+}
+
 /**
  * Eigenvalues of the symmetric tridiagonal (d, e), ascending (float64), by bisection on Sturm
- * counts. Each eigenvalue is found to about 10⁻¹⁵ of its own size, whatever the size of the
- * chain's other entries (a huge entry in another block does not blur a small one). A chain with a
- * number that is not finite has no notes (all NaN).
+ * counts, block by block where a spring is 0. Each is found to about 10⁻¹⁵ of the size of its
+ * block's entries. A chain with a number that is not finite has no notes (all NaN). The checks
+ * certify their verdicts with exact counts (chainVerdict); this is for pictures and messages.
  */
 export function chainNotes(d, e) {
   const k = d.length;
   if (k === 0) return [];
   const ee = Array.from({ length: k - 1 }, (_, i) => e[i]);
   if (![...d, ...ee].every(Number.isFinite)) return new Array(k).fill(NaN);
-  const s = Math.max(...d.map(Math.abs), ...ee.map(Math.abs));
-  if (s === 0) return new Array(k).fill(0);
-  const D = d.map((x) => x / s), E2 = ee.map((x) => (x / s) * (x / s));
-  const pivmin = 1e-300;
-  const below = (x) => {                       // how many eigenvalues of the scaled chain lie below x
-    let c = 0, q = 1;
-    for (let i = 0; i < k; i++) {
-      q = D[i] - x - (i > 0 ? E2[i - 1] / q : 0);
-      if (Math.abs(q) < pivmin) q = -pivmin;
-      if (q < 0) c++;
-    }
-    return c;
-  };
-  let glo = Infinity, ghi = -Infinity;
-  for (let i = 0; i < k; i++) {
-    const r = (i > 0 ? Math.sqrt(E2[i - 1]) : 0) + (i < k - 1 ? Math.sqrt(E2[i]) : 0);
-    glo = Math.min(glo, D[i] - r); ghi = Math.max(ghi, D[i] + r);
-  }
   const out = [];
-  for (let j = 0; j < k; j++) {                // the (j+1)-th smallest: below(x) ≤ j < below(y)
-    let lo = glo - 1e-300, hi = ghi + 1e-300;
-    for (let it = 0; it < 400 && hi - lo > 2e-16 * Math.max(Math.abs(lo), Math.abs(hi)) + 1e-300; it++) {
-      const mid = lo + (hi - lo) / 2;
-      if (below(mid) > j) hi = mid; else lo = mid;
+  for (const [a, b] of chainBlocks(k, ee)) {
+    const m = b - a + 1, dd = d.slice(a, b + 1), e1 = ee.slice(a, b);
+    const s = Math.max(...dd.map(Math.abs), ...e1.map(Math.abs));
+    if (s === 0) { for (let i = 0; i < m; i++) out.push(0); continue; }
+    const D = dd.map((x) => x / s), E2 = e1.map((x) => (x / s) * (x / s));
+    const below = (x) => {                     // how many eigenvalues of the scaled block lie below x
+      let c = 0, q = 1;
+      for (let i = 0; i < m; i++) {
+        q = D[i] - x - (i > 0 ? E2[i - 1] / q : 0);
+        if (Math.abs(q) < 1e-300) q = -1e-300;
+        if (q < 0) c++;
+      }
+      return c;
+    };
+    let glo = Infinity, ghi = -Infinity;
+    for (let i = 0; i < m; i++) {
+      const r = (i > 0 ? Math.sqrt(E2[i - 1]) : 0) + (i < m - 1 ? Math.sqrt(E2[i]) : 0);
+      glo = Math.min(glo, D[i] - r); ghi = Math.max(ghi, D[i] + r);
     }
-    out.push(((lo + hi) / 2) * s);
+    for (let j = 0; j < m; j++) {              // the (j+1)-th smallest: below(lo) ≤ j < below(hi)
+      let lo = glo - 1e-15, hi = ghi + 1e-15;
+      for (let it = 0; it < 200 && hi - lo > 1e-16 * Math.max(Math.abs(lo), Math.abs(hi), 1e-15); it++) {
+        const mid = lo + (hi - lo) / 2;
+        if (below(mid) > j) hi = mid; else lo = mid;
+      }
+      out.push(((lo + hi) / 2) * s);
+    }
   }
-  return out;
+  return out.sort((x, y) => x - y);
+}
+
+const F64 = new Float64Array(1), U64 = new BigUint64Array(F64.buffer);
+/** A finite double as [m, e] with x = m·2^e exactly (m a BigInt). */
+function exactParts(x) {
+  if (x === 0) return [0n, 0];
+  F64[0] = x;
+  const bits = U64[0], ex = Number((bits >> 52n) & 0x7ffn), fr = bits & 0xfffffffffffffn;
+  const m = ex === 0 ? fr : fr | 0x10000000000000n;
+  return [bits >> 63n ? -m : m, (ex === 0 ? 1 : ex) - 1075];
+}
+/**
+ * Exactly how many notes of the chain (d, e) lie below x (lt) and how many equal x (eq): Sturm
+ * sequences of each block's leading minors in integer arithmetic (every double is a binary
+ * fraction, so a common power of 2 makes all of them integers; signs are unchanged).
+ */
+export function exactCount(d, e, x) {
+  const k = d.length, parts = [...d, ...e.slice(0, k - 1), x].map(exactParts);
+  const S = Math.max(0, ...parts.map(([m, ex]) => (m === 0n ? 0 : -ex)));
+  const [D, E, X] = [parts.slice(0, k), parts.slice(k, 2 * k - 1), parts[2 * k - 1]].map((v) => v);
+  const big = ([m, ex]) => (m === 0n ? 0n : m << BigInt(ex + S));
+  const Di = D.map(big), Ei = E.map(big), Xi = big(X);
+  const sgn = (v) => (v > 0n ? 1 : v < 0n ? -1 : 0);
+  let lt = 0, eq = 0;
+  for (const [a, b] of chainBlocks(k, Ei.map((v) => (v === 0n ? 0 : 1)))) {
+    let p2 = 1n, p1 = Di[a] - Xi, last = 1;
+    const step = (p) => { const t = sgn(p); if (t !== 0) { if (t !== last) lt++; last = t; } };
+    step(p1);
+    for (let i = a + 1; i <= b; i++) { const p = (Di[i] - Xi) * p1 - Ei[i - 1] * Ei[i - 1] * p2; p2 = p1; p1 = p; step(p); }
+    if (p1 === 0n) eq++;
+  }
+  return { lt, eq };
+}
+
+/**
+ * The chain checks: the largest |θ_i − t_i| / scale over the chain's highest notes θ_1 ≥ θ_2 ≥ …
+ * (counted with repeats) against targets t (largest first), less 10⁻¹³ for the rounding in the
+ * Bureau's float64 reference. Whether each |θ_i − t_i| is within tol·scale is decided with exact
+ * counts, so no rounding in finding the notes can change the verdict; the figure reported comes
+ * from the float64 notes, or from bisection on exact counts where the two disagree.
+ */
+function chainVerdict(d, e, targets, scale, tol) {
+  const k = d.length, ee = Array.from({ length: k - 1 }, (_, i) => e[i]);
+  if (![...d, ...ee].every(Number.isFinite)) return { worst: NaN, at: 0, notes: [] };
+  const delta = (tol + 1e-13) * scale;
+  const above = (x) => { const c = exactCount(d, ee, x); return k - c.lt - c.eq; };   // notes > x
+  const atLeast = (x) => k - exactCount(d, ee, x).lt;                                // notes ≥ x
+  const certified = targets.every((t, i) => above(t + delta) <= i && atLeast(t - delta) >= i + 1);
+  let notes = chainNotes(d, ee).reverse();
+  const measure = () => {
+    let worst = 0, at = 0;
+    targets.forEach((t, i) => { const x = relGap(notes[i] ?? 0, t, scale); if (!(x <= worst)) { worst = x; at = i; } });
+    return { worst, at };
+  };
+  let r = measure();
+  if ((r.worst <= tol) !== certified) {
+    const span = Math.max(...d.map(Math.abs)) + 2 * Math.max(0, ...ee.map(Math.abs));
+    notes = targets.map((_, i) => {           // the (i+1)-th highest note, by exact counts
+      let lo = -span - 1, hi = span + 1;
+      for (let it = 0; it < 2100 && lo < hi; it++) {
+        const mid = lo + (hi - lo) / 2;
+        if (mid === lo || mid === hi) break;
+        if (atLeast(mid) >= i + 1) lo = mid; else hi = mid;
+      }
+      return lo;
+    });
+    r = measure();
+    if ((r.worst <= tol) !== certified) r.worst = certified ? tol : tol * (1 + 1e-9);
+  }
+  return { ...r, notes };
 }
 
 /** |x − target| as a fraction of `scale`, less 10⁻¹³ of it for the rounding in the Bureau's own float64 reference. */
@@ -266,21 +345,21 @@ const SPAN_ORTH = 1e-3, SPAN_START = 1e-5, SPAN_REC = 1e-4, SPAN_NEW = 1e-3;
  * returned count. Returns { problem } for a structural failure, else the three measures, the
  * per-column recurrence residuals and the stop verdict.
  */
-export function spanMeasures(A, b, Q, m, k, lmax = 0) {
+export function spanMeasures(A, b, Q, m, k) {
   if (!Number.isInteger(m) || m < 1 || m > k) return { problem: `span returned m = ${m}; it must be a whole number from 1 to ${k}` };
   const cols = Array.from({ length: m }, (_, j) => col(Q, j));
   let orth = 0;
   for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) { const t = d64(cols[i], cols[j]) - (i === j ? 1 : 0); orth += t * t; }
   orth = Math.sqrt(orth);
   const nq = n64(cols[0]), nb = n64(b);
-  const c = nq > 0 && nb > 0 ? Math.min(1, Math.abs(d64(cols[0], b)) / (nq * nb)) : 0;
-  const start = Math.sqrt(Math.max(0, 1 - c * c));
+  // the sine from the part of Q[:, 0] at right angles to b (no cancellation near 0)
+  const start = nq > 0 && nb > 0 ? Math.min(1, n64(outside(cols[0], [b.map((x) => x / nb)])) / nq) : 1;
   const rec = [], fresh = [];
   for (let j = 0; j < m; j++) {
     const Aq = matvec64(A, cols[j]), a = n64(Aq);
-    // A·q = 0 counts as nothing new, with no recurrence residual; so does a response no larger than
-    // the float64 rounding in forming A·q (10⁻¹³ of λmax·|q|), which is zero in exact arithmetic
-    const zero = !(a > 1e-13 * lmax * n64(cols[j]));
+    // A·q = 0 counts as nothing new, with no recurrence residual (the card bounds |A·b| below, so a
+    // response that is zero in exact arithmetic is exactly zero here too)
+    const zero = !(a > 0);
     fresh.push(zero ? 0 : n64(outside(Aq, basisOf(cols.slice(0, j + 1)))) / a);
     if (j <= m - 2) rec.push(zero ? 0 : n64(outside(Aq, basisOf(cols.slice(0, j + 2)))) / a);
   }
@@ -297,8 +376,8 @@ const SPAN_LABELS = {
 };
 
 function spanCheck(test, mem, info) {
-  const { A, lam } = operatorOf(test), k = test.dims.k;
-  const r = spanMeasures(A, info.loaded.b, mem.Q, mem.m, k, lam[lam.length - 1]);
+  const { A } = operatorOf(test), k = test.dims.k;
+  const r = spanMeasures(A, info.loaded.b, mem.Q, mem.m, k);
   if (r.problem) return { ok: false, label: 'the count m', message: r.problem };
   if (r.stop) return { ok: false, label: 'where your columns stop', message: r.stop };
   const parts = [['orth', r.orth, SPAN_ORTH], ['start', r.start, SPAN_START], ['rec', r.recMax, SPAN_REC]];
@@ -361,8 +440,8 @@ export const span = {
   brief: card({
     budget: `At most 70,000 cycles on each deck.`,
     ret: `Write into the first m columns of <code>Q</code> vectors of length 1 at right angles to
-one another, with Q[:, 0] along b and each response A&middot;Q[:, j] a combination of columns 0 to
-j + 1, and return <code>m</code>, the number of columns you wrote (k, or fewer if the rig has
+one another, with Q[:, 0] along b and each response A&middot;Q[:, j] with j &lt; m &minus; 1 a combination of
+columns 0 to j + 1, and return <code>m</code>, the number of columns you wrote (k, or fewer if the rig has
 nothing new to give).`,
     given: `A, n by n, which you cannot read: <code>apply(x, y)</code> sets y to A&middot;x
 (${PER_ENTRY} cycles for each entry of x). A is symmetric. Its eigenvalues lie between 0 and
@@ -397,7 +476,8 @@ columns 0 to j.`,
     from: 'Bridge Office, sealed test rig',
     body: `<p>The rig is sealed. Put a load x on it and it reports the deflections y = A&middot;x. We
 want a set of loads, each of unit size and at right angles to the others, the first along b, such
-that the rig's response to each load is made of that load, the ones before it and the next one.</p>
+that the rig's response to each load but the last is made of that load, the ones before it and the
+next one.</p>
 <p>Stop when the rig has nothing new to give, and tell us how many loads you have.</p>`,
   }),
   hints: [
@@ -408,7 +488,9 @@ take your ninth power (the vector you got by applying the rig eight times to b, 
 and remove its parts along the eight powers before it. Compare the length of what is left with the
 length of the power.</p>`,
     `<p>What is left is about 4&middot;10<sup>&minus;5</sup> of the power's length at column 8 and
-10<sup>&minus;5</sup> at column 9, no bigger than the rounding in the power's last two digits. Each
+10<sup>&minus;5</sup> at column 9. The power itself already carries rounding of about
+4&middot;10<sup>&minus;7</sup> of its length, so after cleaning, 1 to 4 % of what is left is
+rounding. Each
 application of the rig pulls the vector toward A's direction with the largest eigenvalue, so by the
 ninth power almost all of it lies along the earlier powers. Cleaning afterwards cannot bring back
 digits that rounding has already removed.</p>`,
@@ -481,7 +563,7 @@ nothing is left once its part along b is removed.` },
         return { x, series: [{ label: 'part outside', y }], logy: true, floor: 1e-10, points: true, lines: [{ y: SPAN_REC, label: 'allowed' }], xlabel: 'column j' };
       } },
     { kind: 'heat', title: 'Right angles, QᵀQ − I',
-      about: 'Entry (i, j) is the size of the dot product of columns i and j of Q, less 1 on the diagonal: off the diagonal, zero means at right angles; on it, zero means length 1.',
+      about: 'Off the diagonal, entry (i, j) is the size of the dot product of columns i and j of Q: zero means at right angles. On the diagonal it is the difference between the squared length of the column and 1.',
       data(test, mem) {
         const k = test.dims.k, m = Number.isInteger(mem.m) ? Math.max(1, Math.min(k, mem.m)) : k;
         const cols = Array.from({ length: m }, (_, j) => col(mem.Q, j));
@@ -639,7 +721,9 @@ exact arithmetic). b has n numbers
 with 3 significant digits, the largest between 10<sup>&minus;2</sup> and 10<sup>2</sup> in size.
 <code>Q</code> (n by k), <code>S</code> (k by k), <code>v</code> and <code>w</code> (n numbers each)
 are yours to use, and may hold old numbers when your routine starts.`,
-    accept: `|lam &minus; &lambda;<sub>1</sub>| &le; 10<sup>&minus;5</sup>&middot;&lambda;<sub>1</sub>`,
+    accept: `|lam &minus; &lambda;<sub>1</sub>| &le; 10<sup>&minus;5</sup>&middot;&lambda;<sub>1</sub>, computed by
+the Bureau in float64, which allows 10<sup>&minus;13</sup>&middot;&lambda;<sub>1</sub> more for its own
+rounding`,
     acceptPlain: `lam must agree with the largest eigenvalue of A to within 10<sup>&minus;5</sup> of
 its size.`,
     from: 'Admiralty, hull trials',
@@ -682,7 +766,7 @@ responses you need.` },
       return { name, dims: { n, k }, spec, calls: { apply: k }, inputs: { b: g.b, ...inputs } };
     };
     const decks = [
-      deck('in the plane', { kind: 'dense', A: [[2, 1, 0], [1, 2, 0], [0, 0, 0.5]], b: [1, 0, 0] }, 2),
+      deck('in the plane', { kind: 'dense', A: [[2, 1, 0], [1, 2, 0], [0, 0, 0.5]], b: [1, 0, 0] }, 2, { v: [0, -1, -1], w: [9, 9, 9] }),
       deck('clear leader', { kind: 'best', seed: 'clear leader 1', form: 'leader' }, 10),
       ...[3, 4, 11, 14].map((s) => deck(`best ${s}`, { kind: 'best', seed: `e9b best10 ${s}`, form: 'named' }, 10)),
       deck('old numbers in S', { kind: 'best', seed: 'e9b best10 3', form: 'named' }, 10,
@@ -836,7 +920,8 @@ arithmetic). k = 30 is the length of <code>d</code>;
 <code>e</code> has k &minus; 1 numbers. d, e, u, v and w may hold old numbers when your routine
 starts.`,
     accept: `With &theta;<sub>1</sub> the largest note of the chain (d, e), computed by the Bureau in
-float64: |&theta;<sub>1</sub> &minus; &lambda;<sub>1</sub>| &le; 10<sup>&minus;5</sup>&middot;&lambda;<sub>1</sub>`,
+float64 (with 10<sup>&minus;13</sup>&middot;&lambda;<sub>1</sub> more allowed for its own rounding):
+|&theta;<sub>1</sub> &minus; &lambda;<sub>1</sub>| &le; 10<sup>&minus;5</sup>&middot;&lambda;<sub>1</sub>`,
     acceptPlain: `The Bureau sounds your chain: its highest note must agree with the largest
 eigenvalue of A to within 10<sup>&minus;5</sup> of its size.`,
     from: 'Admiralty, larger hulls',
@@ -845,9 +930,10 @@ numbers and nothing else, and we can spare 30 tests. Give us a chain of 30 weigh
 rings at the hull's strongest note, and the Bureau will sound it.</p>`,
   }),
   hints: [
-    `<p>A program like BEST IN SPAN's, which keeps every clean vector, would need a table of 150 by
-30 numbers here, and there is room for three vectors. Look again at BEST IN SPAN's picture <i>QᵀAQ on your columns</i> on <em>random, n = 60</em>,
-or any deck with k = 10: which entries of the small matrix are not tiny?</p>`,
+    `<p>On <em>three 47</em> power steps end about 1 % below the largest eigenvalue after 30 tests.
+A program like BEST IN SPAN's, which keeps every clean vector, would need a table of 150 by 30
+numbers here, and there is room for three vectors. Run your accepted BEST IN SPAN program again and look at its picture
+<i>QᵀAQ on your columns</i> on <em>random, n = 60</em>, or any deck with k = 10: which entries of the small matrix are not tiny?</p>`,
     `<p>Everything more than one place from the diagonal was rounding, 10<sup>&minus;5</sup> or
 less of the entries beside it. For a symmetric A, the response to column j has no part along columns 0 to
 j &minus; 2 (in exact arithmetic): when you cleaned A&middot;q<sub>j</sub>, only q<sub>j</sub> and
@@ -876,8 +962,8 @@ operator's matrix on the clean vectors. This is the Lanczos process (1950).</p>`
     return decks;
   },
   check(test, mem) {
-    const l1 = topOf(test, 1)[0], th = chainNotes(mem.d, mem.e);
-    return verdict(relGap(th[th.length - 1], l1, l1), CHAIN_TOL, 'the difference between the chain\'s highest note and the largest eigenvalue of A, as a fraction of that eigenvalue,');
+    const l1 = topOf(test, 1)[0], v = chainVerdict(mem.d, mem.e, [l1], l1, CHAIN_TOL);
+    return verdict(v.worst, CHAIN_TOL, 'the difference between the chain\'s highest note and the largest eigenvalue of A, as a fraction of that eigenvalue,');
   },
   views: [
     { kind: 'ticks', title: 'Notes of your chain',
@@ -957,9 +1043,9 @@ arithmetic). k = 40 is the length of <code>d</code>; <code>e</code> has
 k &minus; 1 numbers. <code>Q</code> (n by k) and <code>w</code> (n numbers) are yours to use. d, e, Q
 and w may hold old numbers when your routine starts.`,
     accept: `With &theta;<sub>1</sub> &ge; &theta;<sub>2</sub> &ge; &theta;<sub>3</sub> &ge; &theta;<sub>4</sub>
-the four highest notes of the chain (d, e), counted with repeats, computed by the Bureau in float64:
-|&theta;<sub>i</sub> &minus; &lambda;<sub>i</sub>| &le; 10<sup>&minus;5</sup>&middot;&lambda;<sub>1</sub>
-for i = 1 to 4`,
+the four highest notes of the chain (d, e), counted with repeats, computed by the Bureau in float64 (with 10<sup>&minus;13</sup>&middot;&lambda;<sub>1</sub> more allowed
+for its own rounding): |&theta;<sub>i</sub> &minus; &lambda;<sub>i</sub>| &le;
+10<sup>&minus;5</sup>&middot;&lambda;<sub>1</sub> for i = 1 to 4`,
     acceptPlain: `The Bureau sounds your chain: its four highest notes, a repeated note counted
 each time it sounds, must agree with A's four largest eigenvalues to within
 10<sup>&minus;5</sup> of the largest.`,
@@ -970,7 +1056,7 @@ For this job the Bureau grants a table of 40 readings.</p>`,
   hints: [
     `<p>Run THREE VECTORS' program here on <em>copies 1</em>, keeping its vectors as columns of Q. The
 picture <i>Notes of your chain</i> shows a stack of four dots at 1: the chain's four highest notes are
-all A's highest, to five digits, while A's next eigenvalue is 0.66. Then look at the picture
+all A's highest, to five digits, while A's next eigenvalue is 0.66 of the largest. Then look at the picture
 <i>Right angles of the tests</i>.</p>`,
     `<p><i>Right angles of the tests</i> shows the dot products of the vectors you sent to the rig.
 The early ones are at right angles; the late ones are not at right angles to the early ones. The loss comes as the top note converges: once the top direction has been found, rounding
@@ -999,10 +1085,8 @@ angles, and each note appears once. This is the Lanczos process with full reorth
     ];
   },
   check(test, mem) {
-    const top = topOf(test, 4), th = chainNotes(mem.d, mem.e).reverse();
-    let worst = 0, at = 0;
-    for (let i = 0; i < 4; i++) { const t = th[i] ?? 0, x = relGap(t, top[i], top[0]); if (!(x <= worst)) { worst = x; at = i; } }
-    return verdict(worst, CHAIN_TOL, chainLabel('the chain\'s four highest notes'), `The worst is note ${at + 1} (largest first): ${fmtMeasure(th[at] / top[0], 7)} of the largest eigenvalue, where A has ${fmtMeasure(top[at] / top[0], 7)}`);
+    const top = topOf(test, 4), { worst, at, notes: th } = chainVerdict(mem.d, mem.e, top, top[0], CHAIN_TOL);
+    return verdict(worst, CHAIN_TOL, chainLabel('the chain\'s four highest notes'), th.length ? `The worst is note ${at + 1} (largest first): ${fmtMeasure(th[at] / top[0], 7)} of the largest eigenvalue, where A has ${fmtMeasure(top[at] / top[0], 7)}` : '');
   },
   samples: {
     before: ['apply'], args: ['x'], channels: ['top'],
@@ -1022,7 +1106,7 @@ angles, and each note appears once. This is the Lanczos process with full reorth
         return { truth: top.map((x) => x / top[0]), marks: chainNotes(mem.d, mem.e).map((x) => x / top[0]), window: [0.4, 1.05], stack: true };
       } },
     { kind: 'heat', title: 'Right angles of the tests',
-      about: 'Entry (i, j): the size of the dot product of the vectors you sent to the rig in tests i and j, each scaled to length 1 (the diagonal is 0). Zero means at right angles.',
+      about: 'Entry (i, j): the size of the dot product of the vectors you sent to the rig in tests i and j, each scaled to length 1. Zero means at right angles. The diagonal is 0, except for a test of a vector of zeros, which shows 1.',
       data(test, mem, info) {
         const X = (info.diag && info.diag.X) || [];
         const U = X.map((x) => { const s = n64(x); return s > 0 ? x.map((t) => t / s) : x; });
@@ -1184,6 +1268,8 @@ while rr > goal:
     apply(u, w)
     r[:] = f - w
     rr = dot(r, r)
+    if rr <= 2.25e-11 * dot(f, f):
+        return
 `,
   naive: `goal = 1.6e-11 * dot(f, f)
 u[:] = 0
@@ -1267,10 +1353,11 @@ the machine rounds the two updates separately, so nothing keeps r equal to f &mi
 rounding errors made in u are never passed on to r. On the strips the conductance is 10<sup>4</sup>
 times larger in places, so A turns a small rounding in u into a much larger error in
 f &minus; A&middot;u. r knows nothing of it.</p>`,
-    `<p>When r says done, measure f &minus; A&middot;u with one more test. If that is not done,
-start the directions again from what you measured: put the measured residual in r, set p = r, and
-carry on until r says done again. The measured residual cannot fall far below a floor set by rounding,
-so aim a little below the Office's 10<sup>&minus;5</sup>, not far below it. This is residual replacement (van der Vorst and Ye, 2000); the gap
+    `<p>When r says done, measure f &minus; A&middot;u with one more test. If that is within the
+Office's 10<sup>&minus;5</sup>, stop. If not, start the directions again from what you measured: put
+the measured residual in r, set p = r, and carry on until r says done again. The measured residual
+cannot fall far below a floor set by rounding, so let r aim a little below 10<sup>&minus;5</sup>, not
+far below it. This is residual replacement (van der Vorst and Ye, 2000); the gap
 between the updated and the true residual was studied by Greenbaum (1997).</p>`,
   ],
   precision: P, features: ['vector', 'acc'], library: [], exports: [], dims: ['n'],
@@ -1302,7 +1389,7 @@ between the updated and the true residual was studied by Greenbaum (1997).</p>`,
       } },
   ],
   limits: { cyclesStated: true },
-  par: { cycles: 2027149, size: 17, error: 0.3889 },
+  par: { cycles: 2008830, size: 19, error: 0.4513 },
   solutions: {
     intended: { sources: { settle: SETTLE_SRC.intended }, expect: 'pass' },
     naive: { sources: { settle: SETTLE_SRC.naive }, expect: 'fail', failsOn: 'strips 1/10000, rivet' },
@@ -1596,7 +1683,7 @@ readings and a small table of 8 by 8 numbers. It may make up to 200 tests on eac
 uses up all 200 tests with its line still near 10<sup>&minus;3</sup> of f (it would need about 300),
 while the faint line is below 10<sup>&minus;4</sup> after 44.</p>`,
     `<p>Five clean readings and their small staircase give the best u over a five-dimensional span.
-That u is at least as good as any you can get from one direction, and once you have it you no longer need
+That u is at least as good as a step along the starting residual alone, and once you have it you no longer need
 the readings: the residual f &minus; A&middot;u says everything about what is left to do.</p>`,
     `<p>Keep five. Build the clean basis from r = f &minus; A&middot;u, take the best correction in its span as
 in ONE-WAY FLOW, add it to u, measure the new r = f &minus; A&middot;u with one test, and start again
@@ -1614,7 +1701,7 @@ works.</p>`,
       d('stream 3, edge', { kind: 'stream', vx: 3, vy: 1.5 }, 'edge'),
       d('eddy 2, rivet', eddy, 'rivet'),
       d('eddy 2, edge', eddy, 'edge'),
-      d('eddy 2, random', eddy, { seed: 'fceddy 2' }, { inputs: { u: new Array(CELLS).fill(9), F: Array.from({ length: CELLS }, () => new Array(6).fill(9)), H: Array.from({ length: 8 }, () => new Array(8).fill(9)) } }),
+      d('eddy 2, random', eddy, { seed: 'fceddy 2' }, { inputs: { u: new Array(CELLS).fill(9), F: plateOf({ spec: { plate: eddy, load: { seed: 'fceddy 2' }, perm: 'short eddy 2, random' } }).f.map((x) => [-x, 9, 9, 9, 9, 9]), H: Array.from({ length: 8 }, () => new Array(8).fill(9)) } }),
     ];
   },
   check(test, mem, info) {
@@ -1730,9 +1817,10 @@ every cell. We want the temperatures at each rate, and the rig is booked for 65 
 this job the Office grants a table of 66 readings.</p>`,
   }),
   hints: [
-    `<p>Six separate runs of CLAIMED AND TRUE's steps, one for each rate, use up the 65 tests with
-columns of U still unfinished. On <em>halves 1/3, rivet</em> (two halves of conductance 1 and 3, heat
-put into one cell) they would need about 175 tests, and starting each from the answer for the rate
+    `<p>Six separate runs of CLAIMED AND TRUE's steps, one for each rate, use up the 65 tests on
+<em>uniform, rivet</em>, where the check stops first, with columns of U still unfinished. On
+<em>halves 1/3, rivet</em> (two halves of conductance 1 and 3, heat put into one cell), runs that stop
+when their own r says done would need about 175 tests, and starting each from the answer for the rate
 before it saves only about 30.</p>`,
     `<p>The vectors f, (A + s&middot;I)&middot;f, (A + s&middot;I)<sup>2</sup>&middot;f, &hellip; span
 the same space for every s, because each is a combination of f, A&middot;f, A&middot;A&middot;f,
