@@ -1612,8 +1612,8 @@ exact arithmetic |s| is at least 0.01 &times; (|A[n&minus;1, n&minus;1]| + |t<su
 + |t<sub>n&minus;2</sub>|). |A|<sub>1</sub>&middot;|A<sup>&minus;1</sup>|<sub>1</sub> is at most
 10<sup>7</sup>, where |M|<sub>1</sub> is the largest sum of |M[i, j]| down a column of M. A deck may
 also send such a matrix multiplied through by one number between 10<sup>&minus;4</sup> and
-10<sup>5</sup>. One deck is an exception to these bounds: <em>two by two</em>,
-A = [[0.000001, 2], [3, 1]], whose A[1, 1] is 1 instead of 4.5. Every number in <code>b</code> is
+10<sup>5</sup>. One deck, <em>two by two</em> (A = [[0.000001, 2], [3, 1]]), is outside these
+bounds: its |A[0, 0]| is 1/3,000,000 of |A[1, 0]|, and its A[1, 1] is 1 instead of 4.5. Every number in <code>b</code> is
 between 10<sup>&minus;8</sup> and 10<sup>8</sup> in size. You may write over <code>A</code> and
 <code>b</code>. <code>k</code> is a vector of n whole numbers for your own use, and starts at 0.
 <code>x</code> may hold old numbers when your routine starts: write every entry.`,
@@ -1637,10 +1637,8 @@ exact x is close to [1, 1]) comes out x = [0, 1]. The multiplier for row 1 is 3 
 3,000,000, so A[1, 1] becomes 1 &minus; 6,000,000 and b[1] becomes 4 &minus; 6,000,000, and both are
 stored as &minus;6,000,000. <em>one cut off, n = 40</em> has one station like that, station 2, where
 |A[2, 2]| is 10<sup>&minus;6</sup> times |A[39, 2]|: step through it and watch A[39, 39].</p>
-<p>If you exchange rows j and n &minus; 1 whenever |A[j, j]| &lt; |A[n &minus; 1, j]|, as in SMALL
-PIVOT (Chapter 1), those decks pass, but <em>weaker down the line</em> stops at its limit of 1,600
-cycles. Look at the picture "Pattern of A" when it stops: dots in the warning colour are entries
-that were zero when the deck was sent.</p>`,
+<p>If a deck stops at its cycle limit, look at the picture "Pattern of A" when it stops: dots in
+the warning colour are entries that were zero when the deck was sent.</p>`,
     `<p>On <em>one cut off, n = 40</em> the multiplier at station 2 is 1,000,000, and A[39, 39]
 goes from &minus;180.039 to 4,967,300. A 6-digit number of that size is kept to the nearest 10, so
 the &minus;180.039 is lost, and from station 3 on A[39, 39] does not change at all: each later

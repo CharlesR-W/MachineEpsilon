@@ -309,6 +309,72 @@ test('RENUMBER, FEWEST NEW ENTRIES: no ordering method named before the last mem
 // ============================================================================ end of SECTION B tests
 
 // ============================================================================ SECTION C tests (9.6)
+const wlJob = byId['weak-links'];
+const wlDecks = () => decksOf(wlJob);
+/** Run `src` as linksolve on one deck with no cycle cap; returns the final snapshot and cycles. */
+function wlRun(src, deckName, uncapped = false) {
+  const job = uncapped ? { ...wlJob, tests: (rng) => wlJob.tests(rng).map((d) => ({ ...d, cycleCap: 1e9 })) } : wlJob;
+  const s = new JobSession(job, { linksolve: src }, { library: referenceLibrary });
+  const r = s.startDeck(s.decks.findIndex((d) => d.name === deckName), { tracing: false });
+  r.run();
+  return { mem: r.snapshot() };
+}
+/** Cycles of `src` on one deck, with the deck's cap or none. */
+function wlCycles(src, deckName, uncapped = false) {
+  const job = uncapped ? { ...wlJob, tests: (rng) => wlJob.tests(rng).map((d) => ({ ...d, cycleCap: 1e9 })) } : wlJob;
+  return runJob(job, { linksolve: src }, { library: referenceLibrary }).decks.find((d) => d.name === deckName).cycles;
+}
+
+test('WEAK LINKS: every deck but two by two is inside the card; caps are 40·n', () => {
+  for (const d of wlDecks()) {
+    const { A, b } = d.inputs, n = A.length;
+    assert.equal(d.cycleCap, 40 * n, d.name);
+    assert.ok(n <= 50 && b.length === n, d.name);
+    for (const v of b) assert.ok(Math.abs(v) >= 1e-8 && Math.abs(v) <= 1e8, `${d.name}: b ${v}`);
+    if (d.name === 'two by two') { assert.deepEqual(A, [[0.000001, 2], [3, 1]]); continue; }
+    const f = ch9.weakLinksFamily(A);
+    assert.equal(f.offPattern, 0, d.name);
+    // one number s brings every |A[j, n−1]| and |A[n−1, j]| into [0.5, 5]; s is between 1e-4 and 1e5
+    const sLo = f.edgeMax / 5, sHi = f.edgeMin / 0.5;
+    assert.ok(sLo <= sHi * (1 + 1e-9) && sHi >= 1e-4 * (1 - 1e-9) && sLo <= 1e5 * (1 + 1e-9), `${d.name}: edges ${f.edgeMin}..${f.edgeMax}`);
+    assert.ok(f.ratioMin >= 1e-6 * (1 - 1e-5) && f.ratioMax <= 3 * (1 + 1e-5), `${d.name}: |d/a| ${f.ratioMin}..${f.ratioMax}`);
+    assert.ok(f.weak <= 3, `${d.name}: ${f.weak} weak`);
+    assert.ok(Math.abs(f.corner - 1) <= 1e-5, `${d.name}: corner ${f.corner}`);
+    assert.ok(f.rho >= 0.01 && f.cond <= 1e7, `${d.name}: rho ${f.rho}, cond ${f.cond}`);
+  }
+});
+
+test('WEAK LINKS: the memos give the engine\'s figures', () => {
+  const S = wlJob.solutions;
+  const two = wlRun(S.naive.sources.linksolve, 'two by two').mem;
+  assert.deepEqual(two.x, [0, 1]); assert.equal(two.A[1][1], -6000000);
+  assert.match(wlJob.hints[0], /x = \[0, 1\]/); assert.match(wlJob.hints[0], /&minus;6,000,000/);
+  const oc = 'one cut off, n = 40';
+  const upto = (k) => wlRun(`for j in range(${k}):\n    m = A[n - 1, j] / A[j, j]\n    A[n - 1, n - 1] -= m * A[j, n - 1]\n    b[n - 1] -= m * b[j]\n`, oc).mem.A[39][39];
+  assert.equal(upto(2), -180.039); assert.equal(upto(3), 4967300); assert.equal(upto(39), 4967300);
+  const A = wlDecks().find((d) => d.name === oc).inputs.A;
+  assert.ok(Math.abs(Math.abs(A[2][2] / A[39][2]) - 1e-6) < 1e-11);
+  assert.equal(wlRun(S.naive.sources.linksolve, oc).mem.x[2].toFixed(2), '4.18');
+  assert.equal(wlRun(S.intended.sources.linksolve, oc).mem.x[2].toFixed(3), '0.104');
+  assert.match(wlJob.hints[1], /&minus;180\.039 to 4,967,300/); assert.match(wlJob.hints[1], /4\.18/);
+  // weaker down the line: exchanging whenever smaller swaps at all 39 stations and needs 3,553 cycles
+  const wd = 'weaker down the line';
+  // k[j] = 1 after the run exactly for the stations j whose row was exchanged with the exchange row
+  const swaps = (src, name) => wlRun(src, name, true).mem.k.slice(0, -1).filter((v) => v === 1).length;
+  assert.equal(wlCycles(S['exchange whenever smaller'].sources.linksolve, wd, true), 3553); assert.match(wlJob.hints[1], /39 exchanges, 3,553 cycles/);
+  assert.equal(swaps(S['exchange whenever smaller'].sources.linksolve, wd), 39);
+  assert.equal(wlCycles(S.naive.sources.linksolve, wd), 550); assert.match(wlJob.hints[1], /550 cycles/);
+  // memo 3: the intended program makes at most one exchange on every deck
+  for (const d of wlDecks()) assert.ok(swaps(S.intended.sources.linksolve, d.name) <= 1, d.name);
+});
+
+test('WEAK LINKS: card, memos and accepted note name no method before the last memo', () => {
+  for (const re of [/partial pivot/i, /gauss/i, /threshold/i]) {
+    assert.ok(!re.test(cardBefore(wlJob.brief)), `card names ${re}`);
+    wlJob.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `memo ${i + 1} names ${re}`));
+  }
+  assert.ok(!/partial pivot|gauss/i.test(cardText(wlJob.brief)));
+});
 // ============================================================================ end of SECTION C tests
 
 // ============================================================================ SECTION D tests (9.7–9.9)
