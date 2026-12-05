@@ -761,6 +761,22 @@ test('BREAKDOWN: check case 1 is no truss; check case 2 defeats every fixed c; t
   assert.match(cardText(job.brief), /sections range from 0\.03 to 30/);
 });
 
+test('BREAKDOWN: memo 2 claims only what is true of a heavier diagonal; room for the factor done column by column', () => {
+  const job = byId.breakdown;
+  // the review's case: a small addition lowers the last pivot of the partial factor; a large one makes every pivot most of its diagonal
+  const B = [[2, 2, 0, 2, 1], [-2, -1, 1, 0, 1]], d = [0.1, 0.1, 0.1, 0.1, 1];
+  const A = d.map((di, i) => d.map((_, j) => B[0][i] * B[0][j] + B[1][i] * B[1][j] + (i === j ? di : 0)));
+  const pivots = (c) => { const L = ch9.zeros(5), piv = [];
+    for (let i = 0; i < 5; i++) for (let j = 0; j <= i; j++) { if (A[i][j] === 0 && i !== j) continue; let t = i === j ? (1 + c) * A[i][i] : A[i][j];
+      for (let k = 0; k < j; k++) t -= L[i][k] * L[j][k]; if (i === j) { piv.push(t / ((1 + c) * A[i][i])); L[i][i] = Math.sqrt(t); } else L[i][j] = t / L[j][j]; } return piv; };
+  assert.equal(A[2][3], 0);
+  assert.ok(pivots(0.01)[4] < pivots(0)[4], 'a 1 % addition leaves a smaller share of the last diagonal');
+  assert.ok(pivots(10).every((p) => p > 0.9), 'c = 10 leaves every pivot above 90 % of its diagonal');
+  assert.doesNotMatch(job.hints[1], /the heavier the diagonal/);
+  assert.ok(job.hints[1].includes('A small addition\nneed not raise every pivot'));
+  assert.ok(job.limits.stepsPerTest >= 2e7, 'the factor done column by column took 7.2 M steps on truss 5');
+});
+
 // ============================================================================ end of SECTION D tests
 
 // ============================================================================ SECTION E tests (9.10–9.12)

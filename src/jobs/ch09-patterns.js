@@ -2698,9 +2698,10 @@ zero, so the pattern has no L[2, 1], but the full factor of A has one: L[2, 1] =
 L[2, 0]&middot;L[1, 0]) / L[1, 1] = &minus;0.748. Dropping it changes what is subtracted from the later
 pivots, and the full factor's last pivot, 0.760, becomes &minus;0.168. So no real L on this pattern
 has L&middot;L<sup>T</sup> = A there, although A is positive definite. Making each A[i, i] heavier
-before the factor helps: the heavier the diagonal, the smaller what is subtracted from each pivot is
-next to that pivot's own A[i, i], so a large enough addition always lets the factor finish. On
-<em>check case 1</em>, 0.4 % more on each A[i, i] still leaves the last pivot negative (&minus;0.067),
+before the factor helps once the addition is large enough. With each A[i, i] taken as (1 + c)&middot;A[i, i]
+and c large, each entry of L off the diagonal is divided by a large L[j, j], so what is subtracted
+from each pivot is a small part of its (1 + c)&middot;A[i, i], and the factor finishes. A small addition
+need not raise every pivot. On <em>check case 1</em>, 0.4 % more on each A[i, i] still leaves the last pivot negative (&minus;0.067),
 and 0.8 % more makes it 0.030. The L is then the factor of a slightly different matrix, but HELPER's loop
 still solves A&middot;x = b with <code>listmul</code>: the helper only has to be close.</p>`,
     `<p>Factor A + c&middot;D, where D holds A's diagonal: compute as <code>partial</code> does, but with
@@ -2727,7 +2728,8 @@ entry of A if yours is as fast as LISTS's par (the Bureau's costs 3), and one <c
   routines: [{ name: 'trusssolve', params: [...LIST_PARAMS(), ...L_PATTERN_SECD(), vector('b', 'in'), vector('x', 'out'), vector('lval', 'scratch', ['nl']),
     vector('r', 'scratch'), vector('p', 'scratch'), vector('w', 'scratch'), vector('z', 'scratch')], starter: '' }],
   natives: { helper: makeHelperNative() },
-  limits: { cyclesStated: true },
+  // room for the factor's dot products done column by column, `for k in range(j)` over both rows (7.2 M steps on truss 5)
+  limits: { cyclesStated: true, stepsPerTest: 2e7 },
   tests: breakdownDecks,
   check: breakdownCheck,
   par: { cycles: 1703162, size: 52, error: 0.0878 },
