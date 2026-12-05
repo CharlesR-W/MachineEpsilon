@@ -180,7 +180,6 @@ export class JobScreen {
     this.updateSpeed();
     this.editor = new CodeEditor(cmHost, {
       onChange: (routine, text) => this.onEdit(routine, text),
-      onLeaveLine: () => { if (this.errTimer) this.showErrors(); },
       canBreak: () => { const ok = P.visible('breakpoints'); if (ok) this.use('breakpoints'); return ok; },
     });
     this.editor.setRoutines(job.routines.map((r) => ({ name: r.name, text: this.sources[r.name] })));
@@ -596,8 +595,7 @@ export class JobScreen {
     this.editor.clearLines();
     this.editor.clearErrors(); this.errorsShown = false;
     clearTimeout(this.compileTimer); this.compileTimer = setTimeout(() => this.compile(), 250);
-    // an error is shown only after 600 ms without typing, or when the cursor leaves the line (§6.1)
-    clearTimeout(this.errTimer); this.errTimer = setTimeout(() => this.showErrors(), 600);
+    // compile errors are never shown while editing: only when the player asks to run (see runnable)
     clearTimeout(this.editTimer); this.editTimer = setTimeout(() => this.emit('edit'), 400);
     if (this.status && this.status.kind !== 'ready') this.setReady();
     this.saveView(false);
