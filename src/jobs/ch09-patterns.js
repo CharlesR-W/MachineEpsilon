@@ -1211,11 +1211,21 @@ renumbered by p and compares it with ns.` },
 // levels (the design's open question 5) fails both 14 × 14 nets, one of them by 21 cycles (0.04 %);
 // at 0.8 it passes all three (94–95 % and 70 %), and every band numbering still fails all three large
 // decks by 18–31 %. The intended uses 58 %, 57 % and 45 % of the limits.
+// Second departure: a stated step limit of 50,000,000 per deck (the design relied on the unstated default
+// of 5,000,000). The design's intended takes at most 594,830 steps, but least degree with every count
+// worked out afresh at each step takes about n³ (35,251,337 on the 18 × 18 net) and stopped at the
+// default with the endless-loop message. The job is about the order, not how it is found, so that
+// program passes (kept as a solution), and so does least new entries first (42,249,587 steps; pilot
+// notes-b/fw_steps.mjs). Controls (charge / limit, from the tariff the native charges): least new
+// entries first 41–58 %; least degree, worst of 20 random tie-breaks 49–64 %; dissection by breadth-
+// first levels 70–95 %; static degree (sorted once by initial count) 383–463 %; v1 118–121 %.
 
 const FW_TOL = 1e-4;
 const FW_LABEL = 'the residual as a fraction of |A|·|x| + |b|,';
 const FW_SMALL = 1.5;         // decks with n ≤ 40: 1.5 × the charge for least degree
 const FW_LARGE = 0.8;         // larger decks: 0.8 × the charge for the band numbering
+const FW_STEPS = 5e7;         // the step limit, stated: the intended takes at most 594,830; least degree with every count
+                              // worked out afresh at each step 35,251,337 and least new entries first 42,249,587 (both pass)
 
 /** Least degree as the intended program computes it (ties to the lowest index), for the small decks' limits. */
 function fwLeastDegree(nb) {
@@ -1275,6 +1285,35 @@ for t in range(n):
                 deg[nb[a]] += 1
                 deg[nb[c]] += 1
 `;
+/** Least degree with every count worked out afresh from g at each step: about n³ steps (35,251,337 on the 18 × 18 net), within the step limit. */
+const ORDER_RECOUNT = `for i in range(n):
+    for k in range(rowstart[i], rowstart[i + 1]):
+        if col[k] != i:
+            g[i, col[k]] = 1
+for t in range(n):
+    v = -1
+    best = n + 1
+    for i in range(n):
+        if e[i] == 0:
+            c = 0
+            for j in range(n):
+                if g[i, j] == 1 and e[j] == 0:
+                    c += 1
+            if c < best:
+                best = c
+                v = i
+    p[t] = v
+    e[v] = 1
+    m = 0
+    for j in range(n):
+        if g[v, j] == 1 and e[j] == 0:
+            nb[m] = j
+            m += 1
+    for a in range(m):
+        for c in range(a + 1, m):
+            g[nb[a], nb[c]] = 1
+            g[nb[c], nb[a]] = 1
+`;
 /** RENUMBER's numberings written as order routines (nb and deg in the places of ka and kb). */
 const ORDER_FROM_RENUMBER = (start) => `${start.replace(/ka\[/g, 'nb[').replace(/kb\[/g, 'deg[')}deg[:] = 0
 nb[0] = s0
@@ -1302,7 +1341,9 @@ for which the Bureau's solve of A&middot;x = b stays within each deck's cycle li
     budget: `Each deck has its own cycle limit, shown with the deck: ${n0(588)} on <em>wheel of 8</em>,
 ${n0(3816)} on <em>net 6 × 6</em>, ${n0(55708)} on <em>survey net 14 × 14</em>, ${n0(56964)} on
 <em>second net 14 × 14</em> and ${n0(158554)} on <em>survey net 18 × 18</em>. Only the Bureau's charge
-counts: your routine works on whole numbers, which cost nothing.`,
+counts: your routine works on whole numbers, which cost nothing. Your routine may take at most
+${n0(FW_STEPS)} steps on each deck (a step is one statement carried out, and a vector operation takes
+one step for each entry).`,
     given: `${LISTS_GIVEN} A is symmetric (both A[i, j] and A[j, i] are listed), the entries of a row are
 listed in any column order, n &le; 330, and every row is dominated by its diagonal by at least 1 %:
 A[i, i] &ge; 1.01 &times; (the sum of the other |A[i, j]| in row i). Every nonzero number is between
@@ -1355,6 +1396,11 @@ subtract 1 from the deg of each of its remaining neighbours.</p>`,
       { id: 'charge', on: 'fault', kind: 'cycle-cap',
         html: `The cycles are the Bureau's charge for your order, and the picture "Your factor" shows
 the entries it charges for. The caption under it gives the charge and this deck's limit.` },
+      { id: 'steps', on: 'fault', kind: 'step-cap',
+        html: `Counting every unknown's remaining neighbours afresh at each step of the order takes
+about n<sup>3</sup> steps: 35 million on <em>survey net 18 × 18</em> (n = 324), which fits. A program
+that does much more than that at each step does not. Keeping the counts in deg from one step to the
+next, and changing only those an elimination touches, takes under 1 million.` },
       { id: 'not-numbering', on: 'fault', kind: 'native',
         html: `bureausolve needs p to list each of the numbers 0 to n &minus; 1 exactly once.` },
     ],
@@ -1369,7 +1415,7 @@ the entries it charges for. The caption under it gives the charge and this deck'
     yield* ctx.call('order');
     yield* ctx.call('bureausolve');
   },
-  limits: { cyclesStated: true },
+  limits: { cyclesStated: true, stepsStated: true, stepsPerTest: FW_STEPS },
   tests(rng) {
     const deck = (name, A0, keep) => {
       const A = netScramble(rng, A0, keep), n = A.length, lists = toCSR(A, { rng });
@@ -1410,6 +1456,7 @@ the entries it charges for. The caption under it gives the charge and this deck'
     naive: { sources: { order: ORDER_FROM_RENUMBER(RN_FARSTART) }, expect: 'fail', failsOn: 'survey net 14 × 14' },
     'as given': { sources: { order: 'for t in range(n):\n    p[t] = t\n' }, expect: 'fail', failsOn: 'wheel of 8' },
     'reversed, from fewest links': { sources: { order: ORDER_FROM_RENUMBER(RN_FEWESTSTART) }, expect: 'fail', failsOn: 'survey net 14 × 14' },
+    'counts afresh at every step': { sources: { order: ORDER_RECOUNT }, expect: 'pass' },
   },
 };
 

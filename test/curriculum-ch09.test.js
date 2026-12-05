@@ -261,6 +261,8 @@ test('FEWEST NEW ENTRIES: every deck is inside the card, and the card states eac
     assert.equal(d.cycleCap, want[d.name], `'${d.name}'`);
     assert.ok(text.includes(`${want[d.name].toLocaleString('en-US')} on <em>${d.name}</em>`), `'${d.name}': limit not on the card`);
   }
+  assert.equal(job.limits.stepsPerTest, 5e7); assert.ok(job.limits.stepsStated);
+  assert.match(text, /at most 50,000,000 steps on each deck/);
 });
 
 test('FEWEST NEW ENTRIES: the memos\' figures are the engine\'s and the Bureau\'s charge', () => {
