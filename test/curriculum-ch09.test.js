@@ -176,4 +176,58 @@ test('ENVELOPE: the Bureau stand-ins fit every deck\'s cycle limit', () => {
 // ============================================================================ end of SECTION D tests
 
 // ============================================================================ SECTION E tests (9.10–9.12)
+
+/** Method names of section E's jobs, beyond METHOD_NAMES: only in the last memo and the accepted-panel note. */
+const METHOD_NAMES_E = [/jacobian/i, /graph/i, /greedy/i, /dangling/i, /power (method|iteration)/i, /brin/i, /\bpage\b/i, /damping/i, /teleport/i];
+
+test('section E: no method named in a title, card, early memo, syntax box or tip', () => {
+  for (const id of ['three-probes', 'probes-by-pattern', 'ranking']) {
+    const job = byId[id];
+    const early = [job.title, cardBefore(job.brief), ...job.hints.slice(0, -1),
+      ...(job.notes?.syntax || []).map((s) => s.html), ...(job.notes?.tips || []).map((t) => t.html)];
+    for (const re of METHOD_NAMES_E) early.forEach((text, k) => assert.ok(!re.test(text), `${id}: text ${k} names ${re}`));
+  }
+});
+
+test('THREE PROBES: every deck is inside the card (2 ≤ n ≤ 90, three nonzero diagonals in 1e-3..1e3, not symmetric)', () => {
+  const job = byId['three-probes'];
+  const decks = decksOf(job);
+  for (const d of decks) {
+    const n = d.dims.n;
+    assert.ok(n >= 2 && n <= 90, `'${d.name}': n ${n}`);
+    assert.ok(d.td.length === n && d.tlo.length === n && d.tup.length === n, `'${d.name}': diagonal lengths`);
+    const entries = [...d.td, ...d.tlo.slice(1), ...d.tup.slice(0, -1)];
+    for (const v of entries) assert.ok(Math.abs(v) >= 1e-3 && Math.abs(v) <= 1e3 && v === ch9.r6(v), `'${d.name}': ${v}`);
+    for (let i = 0; i + 1 < n; i++) assert.notEqual(d.tup[i], d.tlo[i + 1], `'${d.name}': T[${i}, ${i + 1}] = T[${i + 1}, ${i}]`);
+  }
+  assert.ok(decks.some((d) => ['lo', 'd', 'up', 'v', 'y'].every((k) => d.inputs[k]?.every((x) => x === 9))), 'a deck with old numbers everywhere');
+  assert.ok(decks.some((d) => Math.max(...d.td.map(Math.abs)) > 100 && Math.min(...d.td.map(Math.abs)) < 0.01), 'a deck over the whole range');
+});
+
+test('THREE PROBES: the memos give the engine\'s figures', () => {
+  const job = byId['three-probes'];
+  const four = decksOf(job).find((d) => d.name === 'four');
+  // memo 1: T[i, j] = i + 1 + (j + 1)/10 on the three diagonals, so T[2, 1] = 3.2
+  for (let i = 0; i < 4; i++) {
+    assert.equal(four.td[i], ch9.r6(i + 1 + (i + 1) / 10));
+    if (i > 0) assert.equal(four.tlo[i], ch9.r6(i + 1 + i / 10));
+    if (i < 3) assert.equal(four.tup[i], ch9.r6(i + 1 + (i + 2) / 10));
+  }
+  assert.equal(four.tlo[2], 3.2);
+  const naive = runJob(job, job.solutions.naive.sources, { library: referenceLibrary });
+  assert.ok(naive.decks[0].ok && naive.decks[1].ok, 'one vector per column passes two and three');
+  const f = naive.decks.find((d) => d.name === 'four').fault;
+  assert.equal(f?.kind, 'call-quota');
+  assert.ok(job.hints[0].replace(/\s+/g, ' ').includes(f.message), f.message);
+  // memo 1: after the first call only y[0] and y[1] are nonzero; memo 2: v[0] = v[3] = 1 reads both columns
+  const s = session(job, { recover: 'v[:] = 0\nv[0] = 1\napply(v, y)\nv[0] = 1\nv[3] = 1\napply(v, d)\n' });
+  const run = s.startDeck(s.decks.findIndex((d) => d.name === 'four'), { tracing: false }); run.run();
+  const m = run.snapshot();
+  assert.deepEqual(m.y, [1.1, 2.1, 0, 0]);
+  assert.deepEqual(m.d, [four.td[0], four.tlo[1], four.tup[2], four.td[3]]);
+  // the card: apply costs 5·n, three calls on every deck
+  const ok = runJob(job, job.solutions.intended.sources, { library: referenceLibrary });
+  ok.decks.forEach((d, i) => assert.equal(d.cycles, 3 * 5 * decksOf(job)[i].dims.n, `'${d.name}'`));
+  ok.decks.forEach((d) => assert.deepEqual(d.calls, { apply: 3 }));
+});
 // ============================================================================ end of SECTION E tests

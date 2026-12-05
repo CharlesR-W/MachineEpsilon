@@ -857,8 +857,9 @@ added into one vector, is how sparse Jacobians are estimated (Curtis, Powell and
     `<p>One vector per column (v = 1 at column j and 0 elsewhere) gives column j of T in y. That
 passes <em>two</em> and <em>three</em>. On <em>four</em> (T[i, j] = i + 1 + (j + 1)/10, so
 T[2, 1] = 3.2) the fourth call stops the machine: call quota: apply may be called 3 times on this deck;
-this was call 4. Step through it and look at y after each call: column 0 of T fills only y[0] and
-y[1], and column 3 only y[2] and y[3].</p>`,
+this was call 4. Step through it and look at y after each call. After the first call (v[0] = 1, every
+other v[j] = 0) only y[0] and y[1] are nonzero, because column 0 of T has entries only in rows 0
+and 1.</p>`,
     `<p>apply gives y = T&middot;v, the sum of the columns of T, each multiplied by its v[j]. Column j
 of T is zero except in rows j &minus; 1, j and j + 1. Columns 0 and 3 have no row in common, so with
 v[0] = v[3] = 1 and every other v[j] = 0, each y[i] is a single entry of T: y[0] = T[0, 0],
@@ -915,7 +916,7 @@ read more than one column of T.` },
     }
     return verdict(worst, PROBE_TOL_E, PROBE_LABEL_E, worst > PROBE_TOL_E ? `The worst is ${where}` : '');
   },
-  par: { cycles: 0, size: 0, error: 0 },
+  par: { cycles: 2265, size: 11, error: 0 },
   solutions: {
     intended: { sources: { recover: RECOVER }, expect: 'pass' },
     naive: { sources: { recover: RECOVER_UNIT }, expect: 'fail', failsOn: 'four' },
