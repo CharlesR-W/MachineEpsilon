@@ -313,9 +313,10 @@ test('player-facing numbers: no e-notation, ERROR never contradicts the verdict'
 });
 
 // =================================================================== expansion platform (INTERFACES §9)
-const { viewProblems, VIEW_KINDS, GRID_MAX, SERIES_MAX, spyModel, heatModel, fieldModel, chartModel, traceSeries, plotSeries, ticksModel, storeModel, modelFor, decimate, binFor, pow10 } = await import('../src/ui/view-model.js');
-const { readOnly, viewArgs, limitRows, limitReason, rowText, allowanceOf, hasStatedLimits, quotasOf, runSamples, runStore, identity } = await import('../src/ui/engine-adapter.js');
-const { JobSession, runJob } = await import('../src/engine/index.js');
+const { VIEW_KINDS, GRID_MAX, SERIES_MAX, spyModel, heatModel, fieldModel, chartModel, traceSeries, plotSeries, ticksModel, storeModel, modelFor, decimate, binFor, pow10 } = await import('../src/ui/view-model.js');
+const { limitRows, limitReason, rowText, allowanceOf, hasStatedLimits, quotasOf, runCalls, runStore, identity } = await import('../src/ui/engine-adapter.js');
+const { JobSession, runJob, validateViews, checkViewData } = await import('../src/engine/index.js');
+const viewProblems = (views) => validateViews({ views });
 const demo = await import('../src/jobs/ch99-demo.js');
 const campaignJobs = await import('../src/jobs/index.js');
 const demoJob = (id) => demo.jobs.find((j) => j.id === id);
@@ -324,14 +325,15 @@ const finished = (job, deck = 0, sources = job.solutions.intended.sources) => { 
 test('views: a declaration is checked; the seven kinds; the demo and the campaign declare sound views', () => {
   assert.deepEqual([...VIEW_KINDS], ['spy', 'heat', 'trace', 'plot', 'ticks', 'field', 'store']);
   assert.deepEqual(viewProblems(undefined), []);
-  assert.deepEqual(viewProblems([{ kind: 'spy', title: 'Pattern', data: () => null }, { kind: 'store', title: 'Store' }]), []);
+  assert.deepEqual(validateViews({ store: { lines: 2, words: 2, miss: 1 }, views: [{ kind: 'spy', title: 'Pattern', about: 'What it shows.', data: () => null }, { kind: 'store', title: 'Store' }] }), []);
+  assert.match(viewProblems([{ kind: 'spy', title: 'x', data() {}, colour: 'red' }])[0], /unknown key 'colour'/);
   assert.equal(viewProblems({}).length, 1);
-  assert.match(viewProblems([{ kind: 'pie', title: 'x', data() {} }])[0], /unknown kind 'pie'/);
+  assert.match(viewProblems([{ kind: 'pie', title: 'x', data() {} }])[0], /kind must be one of/);
   assert.match(viewProblems([{ kind: 'spy', title: '', data() {} }])[0], /title/);
   assert.match(viewProblems([{ kind: 'spy', title: 'x' }])[0], /data\(test, mem, info\) must be a function/);
   assert.match(viewProblems([{ kind: 'spy', title: 'x', data() {} }, { kind: 'heat', title: 'x', data() {} }])[0], /used twice/);
   assert.match(viewProblems([{ kind: 'spy', title: 'x'.repeat(29), data() {} }])[0], /longer than 28/);
-  for (const j of [...demo.jobs, ...campaignJobs.jobs]) assert.deepEqual(viewProblems(j.views), [], j.id);
+  for (const j of [...demo.jobs, ...campaignJobs.jobs]) assert.deepEqual(validateViews(j), [], j.id);
   // every kind is drawn by some demonstration job
   const kinds = new Set(demo.jobs.flatMap((j) => (j.views || []).map((v) => v.kind)));
   for (const k of VIEW_KINDS) assert.ok(kinds.has(k), `no demonstration of '${k}'`);
@@ -367,8 +369,8 @@ test('spy: counts, new entries against the pattern as sent, entries not stored, 
   assert.equal(spyModel({ cells: [[0, 0]] }).summary, '0 not zero');
 });
 
-test('heat and field: log scale by default, zero stays paper, not-a-number is hatched, the largest wins a bin', () => {
-  const m = heatModel({ cells: [[1000, 1], [0, -1e-9], [NaN, null]] }, { w: 100, h: 100 }, 6);
+test('heat and field: a log scale on request, zero stays paper, not-a-number is hatched, the largest wins a bin', () => {
+  const m = heatModel({ cells: [[1000, 1], [0, -1e-9], [NaN, null]], log: true }, { w: 100, h: 100 }, 6);
   assert.equal(m.state, 'ok');
   assert.equal(m.log, true);
   assert.equal(m.level[0], 1);                              // the largest
@@ -380,7 +382,7 @@ test('heat and field: log scale by default, zero stays paper, not-a-number is ha
   assert.equal(m.odd, 1);
   assert.match(m.summary, /1 entry is not a number/);
   assert.equal(m.legend.hi, fmtNum(1000, 2));
-  assert.equal(heatModel({ cells: [[4, 2], [0, 1]], log: false }).level[1], 0.5);
+  assert.equal(heatModel({ cells: [[4, 2], [0, 1]] }).level[1], 0.5, 'without log the scale is linear');
   assert.equal(heatModel({ cells: [[0, 0]] }).summary, 'all zero');
   assert.equal(heatModel({ cells: [[1]], floor: -1 }).state, 'bad');
   // binning keeps the largest size in each bin
@@ -398,9 +400,10 @@ test('heat and field: log scale by default, zero stays paper, not-a-number is ha
 });
 
 test('trace and plot: samples and channels, zeros and negatives on a log axis, gaps, stated lines, the previous run', () => {
-  const samples = [{ call: 1, cycles: 40, values: [0.5, 9] }, { call: 2, cycles: 90, values: [0.05, null] }, { call: 3, cycles: 130, values: [0, 7] }, { call: 4, cycles: 180, values: [-1, 6] }];
-  const data = { series: [{ label: 'error', from: 'samples' }, { label: 'other', from: 'samples', channel: 1 }], logy: true, floor: 1e-6, lines: [{ y: 1e-3, label: 'allowed' }] };
-  const m = modelFor('trace', data, { samples });
+  // a trace arrives from run.viewData with every series resolved to x and y (API §10.6)
+  const data = { series: [{ label: 'error', from: 'samples', channel: 'error', x: [1, 2, 3, 4], y: [0.5, 0.05, 0, -1] }, { label: 'other', from: 'samples', channel: 'other', x: [1, 2, 3, 4], y: [9, null, 7, 6] }],
+    x: { calls: 'apply' }, logy: true, floor: 1e-6, lines: [{ y: 1e-3, label: 'allowed' }] };
+  const m = modelFor('trace', data, {});
   assert.equal(m.state, 'ok');
   const [err, other] = m.series;
   assert.deepEqual(err.points.map((p) => p.x), [1, 2, 3, 4]);
@@ -411,18 +414,30 @@ test('trace and plot: samples and channels, zeros and negatives on a log axis, g
   assert.deepEqual(other.points.map((p) => p.start), [true, true, false], 'a missing sample breaks the line');
   assert.equal(m.lines.length, 1);
   assert.ok(m.lines[0].v > 0 && m.lines[0].v < 1);
-  assert.equal(m.xlabel, 'calls');
-  assert.equal(modelFor('trace', { ...data, x: 'cycles' }, { samples }).series[0].points[1].x, 90);
+  // the words under the axis say what the samples are counted in
+  assert.equal(m.xlabel, 'calls of apply');
+  assert.deepEqual(['cycles', 'steps', 'k', undefined].map((x) => modelFor('trace', { ...data, x }, {}).xlabel), ['cycles', 'steps', 'checkpoints', 'cycles']);
+  assert.equal(modelFor('trace', { ...data, xlabel: 'products' }, {}).xlabel, 'products');
+  assert.equal(modelFor('trace', { series: [{ label: 'own', x: [0, 1], y: [3, 4] }] }, {}).xlabel, '');
   // the previous program's series is drawn under the same label, dashed
   const prev = [{ label: 'error', x: [1, 2], y: [0.9, 0.8] }, { label: 'gone', x: [1], y: [1] }];
-  const c = modelFor('trace', data, { samples, previous: prev });
+  const c = modelFor('trace', data, { previous: prev });
   assert.deepEqual(c.series.map((s) => `${s.role}:${s.label}`), ['previous:error', 'now:error', 'now:other']);
   assert.match(c.summary, /dashed: the previous program on this deck/);
   // nothing yet, and nonsense
-  assert.equal(modelFor('trace', data, { samples: [] }).state, 'empty');
+  assert.equal(modelFor('trace', { series: [{ label: 'a', from: 'samples', x: [], y: [] }] }, {}).state, 'empty');
   assert.equal(modelFor('trace', { series: [] }, {}).state, 'bad');
-  assert.equal(modelFor('trace', { series: [{ label: 'a', from: 7 }] }, {}).state, 'bad');
-  assert.equal(modelFor('trace', { series: [{ label: 'a', from: new Array(SERIES_MAX + 1).fill(1) }] }, {}).state, 'bad');
+  assert.equal(modelFor('trace', { series: [{ label: 'a', from: 'samples' }] }, {}).state, 'bad', 'a series the engine has not resolved is not drawn');
+  assert.equal(modelFor('trace', { series: [{ label: 'a', y: new Array(SERIES_MAX + 1).fill(1) }] }, {}).state, 'bad');
+  // the engine's resolution and the model meet: the demonstration's samples, one point a call and the answer last
+  const power = demoJob('demo-power'), pr = finished(power), got = pr.viewData(0);
+  assert.equal(got.ok, true, got.error);
+  const pm = modelFor('trace', got.data, {});
+  assert.equal(pm.state, 'ok');
+  assert.deepEqual(pm.series.map((q) => q.label), ['x·A·x − λ₁', 'halving each call']);
+  assert.deepEqual(pm.series[0].points.map((q) => q.x), [...Array.from({ length: 36 }, (_, k) => k + 1), 36]);
+  assert.equal(pm.series[1].points.length, 36, 'the end point has no value on the halving channel: a gap');
+  assert.ok(pm.series[0].points.at(-1).y < 1e-4);
   // plot: points, a log x axis leaves out x <= 0, select shows one series at a time
   const p = modelFor('plot', { x: [0, 0.5, 1, 2], series: [{ label: 'a', y: [1, 2, 3, 4] }, { label: 'b', y: [4, 3, 2, 1] }], logx: true, points: true, select: true }, { selected: 1 });
   assert.equal(p.state, 'ok');
@@ -466,7 +481,6 @@ test('trace and plot: samples and channels, zeros and negatives on a log axis, g
   const sel = modelFor('plot', { x: [1, 2], series: [{ label: 'a', y: [null, null] }, { label: 'b', y: [1, 2] }], select: true }, { selected: 0 });
   assert.equal(sel.state, 'empty');
   assert.deepEqual(sel.select, { labels: ['a', 'b'], selected: 0 });
-  assert.equal(modelFor('trace', { series: [{ label: 'a', from: 'samples' }] }, { samples: new Array(SERIES_MAX + 1).fill({ call: 1, cycles: 1, values: [1] }) }).state, 'bad');
 });
 
 test('ticks: stacks where values coincide, values off the window are counted, a log window', () => {
@@ -484,64 +498,70 @@ test('ticks: stacks where values coincide, values off the window are counted, a 
   assert.equal(ticksModel({ truth: [1], marks: [1], window: [2, 1] }).state, 'bad');
   assert.equal(ticksModel({ truth: [1], marks: [1], log: true, window: [0, 1] }).state, 'bad');
   assert.equal(ticksModel({ truth: [0.01, 1], marks: [0.1, -3], log: true }).lost, 1);
+  // scale: every value is drawn divided by it, and the window is in those units
+  const sc = ticksModel({ truth: [50, 100], marks: [90, 300], scale: 100, window: [0.4, 1.05] }, 300, 9);
+  assert.deepEqual([sc.truth.map((t) => t.v), sc.stacks.map((t) => t.values[0]), sc.above], [[0.5, 1], [0.9], 1]);
+  assert.equal(ticksModel({ truth: [1], marks: [1], scale: 0 }).state, 'bad');
 });
 
 test('store: lines held newest first, the next to leave, fetches by array and by call, the allowance', () => {
+  // the form of run.store() (API §10.7)
   const tele = {
-    lines: 2, words: 4, miss: 20, misses: 5,
-    layout: [{ name: 'A', base: 0, lines: 4, rows: 2, perRow: 2 }, { name: 'c', base: 4, lines: 2, rows: 1, perRow: 2 }],
-    resident: [1, 4], fetches: [1, 2, 0, 1, 1, 0],
-    lastTouches: [{ line: 4, hit: false, evicted: 0 }, { line: 1, hit: true }],
-    calls: [{ routine: 'colsums', completed: true, byArray: { A: 3, c: 1 } }, { routine: 'colsums', completed: false, byArray: { A: 1 } }],
+    lines: 2, words: 4, miss: 20, misses: 5, drumCycles: 100, touches: 10, hits: 5, evictions: 3, totalLines: 6,
+    layout: [{ name: 'A', kind: 'matrix', rows: 2, cols: 8, base: 0, perRow: 2, lines: 4 }, { name: 'c', kind: 'vector', rows: 6, cols: 1, base: 4, perRow: 2, lines: 2 }],
+    resident: [1, 4], fetches: Int32Array.from([1, 2, 0, 1, 1, 0]),
+    last: [{ array: 'c', index: 0, line: 4, write: false, hit: false, evicted: 0 }, { array: 'A', index: 4, line: 1, write: false, hit: true, evicted: null }],
+    calls: [{ routine: 'colsums', touches: 9, hits: 5, misses: 4, byArray: { A: 3, c: 1 }, state: 'done' }, { routine: 'colsums', touches: 1, hits: 0, misses: 1, byArray: { A: 1 }, state: 'stopped' }],
   };
   const m = storeModel(tele, { cycles: 130, allowance: 120, finished: true, previous: { layout: tele.layout, fetches: [2, 2, 2, 2, 0, 0] } });
   assert.equal(m.state, 'ok');
   assert.deepEqual(m.slots.map((s) => s.text), ['c · 0–3', 'A row 0 · 4–7']);
   assert.deepEqual(m.slots.map((s) => s.leaves), [false, true]);
+  assert.equal(m.label(5), 'c · 4–5', 'the last line of a vector of 6 holds two cells');
+  assert.equal(m.label(2), 'A row 1 · 0–3');
   assert.equal(m.free, 0);
   assert.deepEqual(m.perArray.map((a) => [a.name, a.fetches, a.previous]), [['A', 4, 8], ['c', 1, 0]]);
   assert.equal(m.drum, 100);
   assert.equal(m.arithmetic, 30);
   assert.equal(m.over, true);
-  assert.equal(m.call.index, 1);
-  assert.equal(m.call.completed, false);
+  assert.deepEqual([m.call.index, m.call.state, m.call.completed], [1, 'stopped', false]);
   assert.equal(storeModel(tele, { call: 0 }).call.misses, 4);
   assert.deepEqual(m.touches.map((t) => [t.text, t.hit, t.gone]), [['c · 0–3', false, 'A row 0 · 0–3'], ['A row 0 · 4–7', true, null]]);
   assert.equal(m.summary, '5 lines fetched from the drum · 100 drum cycles');
   assert.equal(storeModel(null).state, 'empty');
   assert.equal(storeModel({ lines: 2 }).state, 'bad');
   assert.equal(storeModel({ ...tele, resident: [1] }).free, 1);
+  assert.deepEqual(storeModel({ ...tele, last: null }).touches, [], 'a run that was not tracing has no last touches');
+
+  // the drum itself: COLUMN SUMS along the rows, and down the columns (over its allowance)
+  const job = demoJob('demo-colsums'), deck = new JobSession(job, job.solutions.intended.sources).decks[0];
+  const model = (run) => storeModel(runStore(run), { cycles: run.vm.cycles, allowance: allowanceOf(job, deck), finished: run.finished });
+  const rows = finished(job), a = model(rows);
+  assert.equal(allowanceOf(job, deck), 908);
+  assert.deepEqual([a.misses, a.drum, a.arithmetic, a.cycles, a.over], [34, 680, 128, 808, false]);
+  assert.deepEqual(a.perArray.map((x) => [x.name, x.lines, x.fetches]), [['A', 32, 32], ['c', 2, 2]]);
+  assert.equal(a.slots.length, 8);
+  assert.equal(a.slots.at(-1).leaves, true);
+  assert.deepEqual([a.calls.length, a.call.routine, a.call.state, a.call.misses], [1, 'colsums', 'done', 34]);
+  assert.equal(a.traced, true);
+  assert.equal(rows.result.ok, true);
+  const cols = finished(job, 0, job.solutions.downTheColumns.sources), b = model(cols);
+  assert.deepEqual([b.misses, b.drum, b.cycles, b.over], [130, 2600, 2728, true]);
+  assert.deepEqual([cols.result.ok, cols.result.overAllowance, cols.result.allowance], [false, true, 908]);
+  // paused inside the call: the record is still running, and the last statement's touches are there
+  const paused = new JobSession(job, job.solutions.downTheColumns.sources).startDeck(0, { tracing: true });
+  paused.run({ maxSteps: 40 });
+  let c = model(paused);
+  for (let k = 0; k < 4 && !c.touches.length; k++) { paused.step(); c = model(paused); }      // a `for` line touches nothing
+  assert.equal(c.call.state, 'running');
+  assert.deepEqual(c.touches.map((t) => t.array), ['A', 'c', 'c'], 'c[j] += A[i, j] reads A, reads c, writes c');
+  assert.ok(c.touches.every((t) => typeof t.text === 'string'));
+  assert.equal(c.finished, false);
+  // a job without a store has none
+  assert.equal(runStore(finished(demoJob('demo-fill'))), null);
 });
 
-test('views cannot touch the run: read-only arguments, and a meddling view leaves results and decks as they were', () => {
-  const inner = { deep: [1, 2] }, buf = new Float64Array([1, 2, 3, 4]);
-  const x = { a: [1, 2, { b: 3 }], f: buf.subarray(1, 3), dv: new DataView(buf.buffer), m: new Map([['k', inner]]), s: new Set([inner]),
-    frozen: Object.freeze({ k: inner }), fn() { inner.deep.push(9); }, e: Object.assign(new Error('boom'), { kind: 'cycle-cap' }) };
-  x.self = x;
-  const r = readOnly(x);
-  assert.equal(r.a[2].b, 3);
-  assert.equal(r.self, r, 'a cycle is copied as a cycle');
-  assert.throws(() => { r.a[0] = 9; }, TypeError);
-  assert.throws(() => { r.a[2].b = 9; }, TypeError);
-  assert.throws(() => { r.z = 1; }, TypeError);
-  assert.throws(() => { delete r.a; }, TypeError);
-  assert.throws(() => r.a.push(4), TypeError);
-  assert.equal(r.fn, undefined, "the deck's functions are not handed to a view");
-  assert.deepEqual([r.e.message, r.e.kind], ['boom', 'cycle-cap']);
-  // nothing reachable from the copy is the original, whatever route is taken
-  assert.deepEqual([...r.f], [2, 3]);
-  r.f.fill(99); r.dv.setFloat64(0, 99); new Float64Array(r.f.buffer).fill(99);
-  r.m.get('k').deep === undefined; r.m.set('k', 0);
-  assert.throws(() => { Object.getOwnPropertyDescriptor(r.frozen, 'k').value.deep.push(9); }, TypeError);
-  assert.throws(() => { [...r.s][0].deep[0] = 9; }, TypeError);
-  assert.throws(() => { Reflect.getOwnPropertyDescriptor(r, 'a').value[2].b = 9; }, TypeError);
-  assert.deepEqual([...buf], [1, 2, 3, 4]);
-  assert.deepEqual(inner, { deep: [1, 2] });
-  assert.equal(x.m.get('k'), inner);
-  assert.deepEqual(x.a, [1, 2, { b: 3 }]);
-  assert.equal(readOnly(7), 7);
-  assert.equal(readOnly(null), null);
-
+test('views cannot touch the run: a meddling or attacking view leaves results, memory and decks as they were', () => {
   const job = demoJob('demo-odd');
   const plain = JSON.stringify(runJob(job, job.solutions.intended.sources));
   const session = new JobSession(job, job.solutions.intended.sources);
@@ -549,12 +569,10 @@ test('views cannot touch the run: read-only arguments, and a meddling view leave
   const run = session.startDeck(0, { tracing: true });
   run.run();
   const resultBefore = JSON.stringify(run.result), memBefore = JSON.stringify(run.snapshot());
-  const seen = {};
-  for (const v of job.views) {
-    try { const out = v.data(...viewArgs(run, job, session.decks[0], 0)); seen[v.title] = out === null || out === undefined ? 'nothing' : 'data'; } catch (e) { seen[v.title] = `threw: ${e.message}`; }
-  }
-  assert.match(seen.Meddles, /^threw: /);
-  assert.match(seen.Throws, /^threw/);
+  const seen = Object.fromEntries(job.views.map((v, k) => { const o = run.viewData(k); return [v.title, o.ok ? 'data' : o.error]; }));
+  assert.match(seen.Meddles, /read only/);
+  assert.equal(seen.Throws, 'a view that fails');
+  assert.match(seen.Nonsense, /cells must be an array of rows/);
   // a view that goes round the front door: through descriptors, into typed arrays, into nested lists
   const attack = (test, mem, info) => {
     const all = (o, depth = 0) => {
@@ -567,11 +585,13 @@ test('views cannot touch the run: read-only arguments, and a meddling view leave
       }
     };
     all(test); all(info); all(mem);
+    return { cells: [[1]] };
   };
-  for (const job2 of demo.jobs.filter((j) => j.views)) {
+  for (const base of demo.jobs.filter((j) => j.views)) {
+    const job2 = { ...base, views: [{ kind: 'spy', title: 'attack', data: attack }] };
     const s2 = new JobSession(job2, job2.solutions.intended.sources);
     const first = s2.decks.map((_, i) => { const r2 = s2.startDeck(i); r2.run(); return JSON.stringify(r2.result); });
-    s2.decks.forEach((deck, i) => { const r2 = s2.startDeck(i, { tracing: true }); r2.run(); attack(...viewArgs(r2, job2, deck, i)); });
+    s2.decks.forEach((deck, i) => { const r2 = s2.startDeck(i, { tracing: true }); r2.run(); const before = JSON.stringify(r2.snapshot()); r2.viewData(0); assert.equal(JSON.stringify(r2.snapshot()), before, `${job2.id}: memory`); });
     const again = s2.decks.map((_, i) => { const r2 = s2.startDeck(i); r2.run(); return JSON.stringify(r2.result); });
     assert.deepEqual(again, first, `${job2.id}: the same session gives the same results after a view has attacked its arguments`);
   }
@@ -579,96 +599,116 @@ test('views cannot touch the run: read-only arguments, and a meddling view leave
   assert.equal(JSON.stringify(run.snapshot()), memBefore, 'memory is as it was');
   assert.equal(JSON.stringify(session.decks), decksBefore, 'the decks are as they were');
   assert.equal(JSON.stringify(runJob(job, job.solutions.intended.sources)), plain, 'a check afterwards gives the same result');
-  // mem is a copy: writing to it changes nothing in the machine
-  const [, mem, info] = viewArgs(run, job, session.decks[0], 0);
-  for (const k of Object.keys(mem)) if (Array.isArray(mem[k])) mem[k].length = 0;
-  assert.equal(JSON.stringify(run.snapshot()), memBefore);
-  assert.throws(() => { info.cycles = 0; }, TypeError);
-  assert.throws(() => { info.samples.push(1); }, TypeError);
-  assert.deepEqual(Object.keys(info).sort(), ['calls', 'cycles', 'deck', 'dims', 'fault', 'finished', 'loaded', 'p', 'published', 'returned', 'samples', 'state', 'steps', 'store', 'table']);
+  // what comes back is detached: changing it changes nothing a second reading sees
+  const p = demoJob('demo-power'), pr = finished(p), one = pr.viewData(0);
+  one.data.series[0].y.fill(7);
+  assert.notEqual(pr.viewData(0).data.series[0].y[0], 7);
 });
 
-test('every demonstration view draws from a finished run of its job, on every deck', () => {
+test('every demonstration view draws from a finished run of its job, on every deck, and while it is paused', () => {
   const expectQuiet = { 'Nothing yet': 'empty', Throws: 'bad', Nonsense: 'bad', Meddles: 'bad', 'Empty choice': 'empty' };
+  const modelOf = (job, deck, run, k) => {
+    const v = job.views[k], out = run.viewData(k);
+    if (!out.ok) return { state: 'bad', why: out.error };
+    if (v.kind === 'store') return storeModel(out.data, { cycles: run.vm.cycles, allowance: allowanceOf(job, deck), finished: run.finished });
+    assert.deepEqual(checkViewData(v.kind, v.kind === 'trace' ? { ...out.data, series: out.data.series.map(({ x, y, ...rest }) => rest) } : out.data, job), [], `${job.id} '${v.title}'`);
+    return modelFor(v.kind, out.data, { box: { w: 360, h: 180 }, p: job.precision, width: 300, dot: 9 });
+  };
   for (const job of demo.jobs.filter((j) => j.views)) {
     const session = new JobSession(job, job.solutions.intended.sources);
     session.decks.forEach((deck, i) => {
       const run = session.startDeck(i, { tracing: true });
+      // a few statements in: every picture has something to say, or says there is nothing yet
+      run.run({ maxSteps: 7 });
+      job.views.forEach((v, k) => { const m = modelOf(job, deck, run, k); assert.ok(['ok', 'empty'].includes(m.state) || expectQuiet[v.title] === 'bad', `${job.id} deck ${i} '${v.title}' while paused: ${m.why || ''}`); });
       run.run();
-      for (const v of job.views) {
-        let m;
-        if (v.kind === 'store') m = storeModel(runStore(run, job, deck), { cycles: run.vm.cycles, allowance: allowanceOf(job, deck), finished: true });
-        else {
-          let data, args;
-          try { args = viewArgs(run, job, deck, i); data = v.data(...args); } catch (e) { m = { state: 'bad', why: e.message }; }
-          if (!m) m = modelFor(v.kind, data, { box: { w: 360, h: 180 }, p: job.precision, samples: args[2].samples, width: 300, dot: 9 });
-        }
-        assert.equal(m.state, expectQuiet[v.title] || 'ok', `${job.id} deck ${i} '${v.title}': ${m.why || ''}`);
-      }
+      job.views.forEach((v, k) => { const m = modelOf(job, deck, run, k); assert.equal(m.state, expectQuiet[v.title] || 'ok', `${job.id} deck ${i} '${v.title}': ${m.why || ''}`); });
     });
   }
   // the wide deck (n = 330) is binned, and its long ties are still there
   const wide = demoJob('demo-wide'), s = new JobSession(wide, wide.solutions.intended.sources);
   const k = s.decks.findIndex((d) => d.dims.n === 330), run = s.startDeck(k, { tracing: true });
   run.run();
-  const spy = modelFor('spy', wide.views[0].data(...viewArgs(run, wide, s.decks[k], k)), { box: { w: 360, h: 180 } });
+  const spy = modelFor('spy', run.viewData(0).data, { box: { w: 360, h: 180 } });
   assert.equal(spy.rows, 330);
   assert.ok(spy.bin >= 4, `bin ${spy.bin}`);
   assert.ok(spy.counts.nonzero > 330);
-  // samples reach a trace in the adapter's one form
-  const power = demoJob('demo-power'), pr = finished(power);
-  const sm = runSamples(pr, power, new JobSession(power, power.solutions.intended.sources).decks[0]);
-  assert.ok(sm.length > 5);
-  assert.deepEqual(Object.keys(sm[0]).sort(), ['at', 'call', 'cycles', 'values']);
-  assert.ok(Array.isArray(sm[0].values));
+  // the table driver's rows reach the plot: one point a value, all 400 of them
+  const recip = demoJob('demo-recip'), rr = finished(recip, 1), plot = modelFor('plot', rr.viewData(0).data, { selected: 0 });
+  assert.equal(plot.series[0].points.length, 400);
+  assert.equal(rr.result.table.total, 400);
+  // the ticks are drawn from the samples: the last six estimates, as fractions of the largest eigenvalue
+  const power = demoJob('demo-power'), tk = modelFor('ticks', finished(power).viewData(1).data, { width: 300, dot: 9 });
+  assert.equal(tk.truth.length, 6);
+  assert.ok(tk.stacks.reduce((n, x) => n + x.n, 0) === 6);
 });
 
 test('limit rows: steps against a stated step limit, cycles against an allowance, calls against a quota, over allowance', () => {
   const fmt = (rows) => rows.map((r) => `${r.id} ${rowText(r)}${r.over ? ' over' : ''}`);
-  // a per-deck cycle cap
+  // a per-deck cycle cap; a cycle limit the job states for every deck
   assert.deepEqual(fmt(limitRows({}, { cycleCap: 2600 }, { cycles: 1848 })), ['cycles 1 848 of 2 600']);
   assert.deepEqual(fmt(limitRows({}, { cycleCap: 2600 }, {})), ['cycles — of 2 600']);
   assert.deepEqual(limitRows({}, {}, { cycles: 5 }), []);
-  // an allowance is the limit shown; the guard behind it is left out
+  assert.deepEqual(limitRows({ limits: { cyclesPerTest: 900 } }, {}, { cycles: 5 }), [], 'a cap the job does not state is not a row');
+  assert.deepEqual(fmt(limitRows({ limits: { cyclesPerTest: 900, cyclesStated: true } }, {}, { cycles: 5 })), ['cycles 5 of 900']);
+  // an allowance is the limit shown; the ceiling behind it is left out
   const drum = { allowance: (d) => 3 * d.m * d.n };
-  const rows = limitRows(drum, { dims: { m: 16, n: 8 }, cycleCap: 5000 }, { cycles: 400 });
+  const rows = limitRows(drum, { dims: { m: 16, n: 8 } }, { cycles: 400 });
   assert.deepEqual(fmt(rows), ['cycles 400 of 384 over']);
   assert.equal(rows[0].hard, false);
   assert.equal(allowanceOf(drum, { dims: { m: 2, n: 2 }, allowance: 99 }), 99, "the deck's own allowance comes first");
   assert.equal(allowanceOf({ allowance() { throw new Error('x'); } }, {}), null);
+  assert.equal(allowanceOf({}, {}), null);
   // steps only when the job states them
   assert.deepEqual(limitRows({ limits: { stepsPerTest: 500 } }, { stepCap: 82 }, { steps: 51 }), []);
   assert.deepEqual(fmt(limitRows({ limits: { stepsStated: true, stepsPerTest: 500 } }, { stepCap: 82 }, { steps: 83 })), ['steps 83 of 82 over']);
   assert.deepEqual(fmt(limitRows({ limits: { stepsStated: true, stepsPerTest: 500 } }, {}, { steps: 3 })), ['steps 3 of 500']);
-  // call quotas: the deck's own replaces the job's; a routine not called yet counts 0
+  // call quotas: a deck's own overrides the job's name by name (API §10.2); a routine not called yet counts 0
   const quota = { limits: { calls: { apply: 40, dot: 5 } } };
   assert.deepEqual(fmt(limitRows(quota, {}, { calls: { apply: 41 } })), ['calls:apply 41 of 40 over', 'calls:dot 0 of 5']);
-  assert.deepEqual(quotasOf(quota, { calls: { apply: 12 } }), { apply: 12 });
+  assert.deepEqual(quotasOf(quota, { calls: { apply: 12 } }), { apply: 12, dot: 5 });
+  assert.deepEqual(quotasOf(quota, { calls: { apply: 0 } }), { apply: 0, dot: 5 }, 'a quota of 0 is a quota');
   assert.deepEqual(fmt(limitRows(quota, {}, {})), ['calls:apply — of 40', 'calls:dot — of 5']);
   assert.equal(hasStatedLimits({}, [{}, {}]), false);
   assert.equal(hasStatedLimits({}, [{ cycleCap: 9 }]), true);
   assert.equal(hasStatedLimits(quota, []), true);
   assert.equal(hasStatedLimits(drum, []), true);
+  assert.equal(hasStatedLimits({ limits: { cyclesStated: true } }, []), true);
   // the reasons these limits add
-  const inner = () => 'the sums are wrong';
-  assert.equal(limitReason({ limits: { stepsStated: true } }, { stepCap: 82 }, { fault: { kind: 'step-cap' } }, inner), 'it went over the step limit: at most 82 steps on this deck');
+  const inner = (r) => `the sums are wrong${r.message ? ` (${r.message})` : ''}`;
+  assert.equal(limitReason({ limits: { stepsStated: true } }, { stepCap: 82 }, { fault: { kind: 'step-cap' }, stepCap: 82 }, inner), 'it went over the step limit: at most 82 steps on this deck');
   assert.equal(limitReason({ limits: {} }, { stepCap: 82 }, { fault: { kind: 'step-cap' } }, inner), null);
-  assert.equal(limitReason({}, {}, { fault: { kind: 'call-quota', message: 'apply was called 41 times; this deck allows 40' } }, inner), 'apply was called 41 times; this deck allows 40');
-  const over = limitReason(drum, { dims: { m: 16, n: 8 } }, { overAllowance: true, cycles: 69032, error: 0.25, checkOk: true }, inner);
-  assert.match(over, /^TIME 69 032 is over this deck's allowance of 384 cycles\. The answer itself passed: error 0\.25 of the 1 allowed$/);
-  assert.match(limitReason(drum, { dims: { m: 16, n: 8 } }, { overAllowance: true, cycles: 500, error: 7, checkOk: false }, inner), /The answer did not pass either: the sums are wrong$/);
-  assert.match(limitReason(drum, { dims: { m: 16, n: 8 } }, { overAllowance: true, cycles: 500, error: 0.5 }, inner), /The answer itself passed/);
   assert.equal(limitReason(drum, {}, { ok: true }, inner), null);
+  assert.equal(limitReason(drum, {}, { fault: { kind: 'cycle-cap' }, allowance: 384, overAllowance: true }, inner), "it was stopped at 1 920 cycles, five times this deck's allowance of 384");
+  assert.equal(limitReason(drum, { cycleCap: 700 }, { fault: { kind: 'cycle-cap' }, allowance: 384, overAllowance: true }, inner), null, "a deck's own cap keeps the usual wording");
+  assert.equal(limitReason(drum, {}, { overAllowance: true, allowance: 384, cycles: 500, error: Infinity, driverFailure: 'value 3 took too long' }, inner), null);
+  assert.match(limitReason(drum, {}, { overAllowance: true, allowance: 384, cycles: 500, error: 7, message: "TIME 500 is over this deck's allowance of 384 cycles. column 2 is off" }, inner), /^it took 500 cycles, over this deck's allowance of 384\. The answer did not pass either: the sums are wrong \(column 2 is off\)$/);
   assert.notEqual(identity('a', { x: 1 }), identity('a', { x: 2 }));
-  // the demonstration jobs carry each kind of limit
+
+  // the demonstration jobs carry each kind of limit, and the engine's own results give these reasons
   const wide = demoJob('demo-wide'), s = new JobSession(wide, wide.solutions.intended.sources);
   assert.deepEqual(limitRows(wide, s.decks[0], {}).map((r) => r.id), ['steps']);
-  const failing = Object.values(wide.solutions).find((x) => x.expect !== 'pass');
-  const bad = runJob(wide, failing.sources);
-  assert.equal(bad.passed, false);
-  const d = bad.decks.findIndex((r) => r.fault && r.fault.kind === 'step-cap');
-  assert.ok(d >= 0, 'the failing control goes over the stated step limit');
-  assert.match(limitReason(wide, s.decks[d], bad.decks[d], inner), /over the step limit: at most [\d ]+ steps on this deck/);
+  const bad = runJob(wide, wide.solutions.everyEntry.sources);
+  assert.equal(bad.decks[0].fault.kind, 'step-cap');
+  assert.equal(limitReason(wide, s.decks[0], bad.decks[0], inner), 'it went over the step limit: at most 82 steps on this deck');
+  // a quota: calls so far from the run, the denied call in the result
+  const power = demoJob('demo-power'), deck = new JobSession(power, power.solutions.intended.sources).decks[0];
+  const pr = finished(power);
+  assert.deepEqual(runCalls(pr).apply, 36);
+  assert.deepEqual(fmt(limitRows(power, deck, { cycles: pr.vm.cycles, steps: pr.vm.steps, calls: runCalls(pr) })), ['calls:apply 36 of 40']);
+  const denied = runJob(power, power.solutions.tooManyCalls.sources).decks[0];
+  assert.equal(denied.fault.kind, 'call-quota');
+  assert.deepEqual(fmt(limitRows(power, deck, { calls: denied.calls })), ['calls:apply 41 of 40 over']);
+  assert.equal(limitReason(power, deck, denied, inner), 'it called <code>apply</code> more than the 40 times this deck allows');
+  assert.deepEqual(runCalls(null), {});
+  // an allowance: the answer passes and the time does not
+  const col = demoJob('demo-colsums'), cdeck = new JobSession(col, col.solutions.intended.sources).decks[0];
+  const slow = runJob(col, col.solutions.downTheColumns.sources).decks[0];
+  assert.deepEqual(fmt(limitRows(col, cdeck, { cycles: slow.cycles })), ['cycles 2 728 of 908 over']);
+  assert.match(limitReason(col, cdeck, slow, inner), /^it took 2 728 cycles, over this deck's allowance of 908\. The answer itself passed: error [\d.]+ of the 1 allowed$/);
+  // a cycle limit stated deck by deck
+  const fill = demoJob('demo-fill'), fr = runJob(fill, fill.solutions.intended.sources);
+  assert.deepEqual(fr.decks.map((d) => d.cycleCap), [2600, 400, 12000]);
 });
 
 // ---- navigation and unlocks need the campaign and a save; the save lives in localStorage in the browser

@@ -1,19 +1,19 @@
 // ch99-demo.js — DEMONSTRATION TRACKS. Not part of the campaign: src/ui/main.js adds them only
 // when the page is opened with ?demo, and they keep a save of their own. They exist so the board
-// (twenty chapters, tracks with `after`), track navigation and every kind of picture (`views`,
-// docs/rework/INTERFACES.md §9) can be built and checked before the wave-1 chapters and the
-// engine platform land. Delete a demo chapter when the real chapter of that number arrives
-// (main.js already lets the real one win).
+// (twenty chapters, tracks with `after`), track navigation, every kind of picture (`views`) and
+// every stated limit can be checked in the browser without waiting for the track chapters.
 //
-// The toy jobs are real: each has a routine, decks, a check and an intended solution, and each
-// view's `data` computes from memory. What the engine cannot supply yet is CANNED here, under
-// `job.demo`, and read by src/ui/engine-adapter.js only when the engine gives nothing:
-//   demo.samples(ctx) → [{ at, call, cycles, values }]     (EXPANSION §4.4)
-//   demo.calls(ctx)   → { name: count }                    (§4.2)
-//   demo.table(ctx)   → rows kept by a driver              (track-12 P3)
-//   demo.store(ctx)   → store telemetry                    (track-10 §6; INTERFACES §9.6)
-// with ctx = { test, mem, loaded, dims, cycles, steps, finished }.
+// Nothing here is canned. Every job runs on the engine's track platform (src/engine/API.md §10)
+// as a real chapter does:
+//   8.1  POWER        a sealed operator (operatorNative), a call quota, samples, trace and ticks
+//   9.1  FILL         spy, heat, plot from memory; a cycle limit stated deck by deck
+//   9.2  WIDE         a stated step limit; grids too large to draw entry by entry
+//   10.1 COLUMN SUMS  the drum (`store`), an allowance, the store panel
+//   12.1 RECIPROCALS  a table driver (one call per value, rows kept), a plot from info.table
+//   15.1 SMOOTH       field
+//   99.1 ODD DATA     pictures fed empty, broken and extreme data
 import { card } from './card.js';
+import { operatorNative, tableDriver } from './util.js';
 
 const V = (name, mode, shape = ['n'], extra = {}) => ({ name, kind: 'vector', shape, mode, ...extra });
 const M = (name, mode, shape = ['n', 'n'], extra = {}) => ({ name, kind: 'matrix', shape, mode, ...extra });
@@ -131,10 +131,12 @@ const FILL = {
         return { x: y.map((_, i) => i), series: [{ label: 'new entries', y }], xlabel: 'row', ylabel: 'entries', caption: `${y.reduce((a, b) => a + b, 0)} new entries in all` };
       } },
   ],
-  limits: { cyclesPerTest: 2e4 },
+  limits: { cyclesPerTest: 2e4, cyclesStated: true },
   par: { cycles: 6800, size: 7, error: 0.01 },
   solutions: {
     intended: { sources: { factors: 'for k in range(n - 1):\n    for i in range(k + 1, n):\n        if A[i, k] != 0:\n            A[i, k] /= A[k, k]\n            for j in range(k + 1, n):\n                if A[k, j] != 0:\n                    A[i, j] -= A[i, k] * A[k, j]\n' }, expect: 'pass' },
+    // passes the first deck and goes over the cycle limit of the second
+    noSkip: { sources: { factors: 'for k in range(n - 1):\n    for i in range(k + 1, n):\n        A[i, k] /= A[k, k]\n        for j in range(k + 1, n):\n            A[i, j] -= A[i, k] * A[k, j]\n' }, expect: 'fail', failsOn: 'arrow, point last' },
   },
 };
 
@@ -180,7 +182,7 @@ const WIDE = {
   },
 };
 
-// ------------------------------------------------------------------ 8.1 POWER: trace (canned samples), ticks, a call quota
+// ------------------------------------------------------------------ 8.1 POWER: samples, trace, ticks, a call quota
 function spectrum(n) {       // a symmetric matrix with known eigenvalues: Householder reflection of a diagonal
   const eig = Array.from({ length: n }, (_, k) => (k === 0 ? 1 : k === 1 ? 0.82 : 0.6 * (1 - k / n) + 0.05));
   const v = Array.from({ length: n }, (_, k) => 1 + ((k * 5) % 7) / 7), vv = v.reduce((a, b) => a + b * b, 0);
@@ -188,17 +190,11 @@ function spectrum(n) {       // a symmetric matrix with known eigenvalues: House
   const A = grid(n, n, (i, j) => { let s = 0; for (let k = 0; k < n; k++) s += H[i][k] * eig[k] * H[j][k]; return s; });
   return { A, eig };
 }
-const mul = (A, x) => A.map((r) => r.reduce((s, a, j) => s + a * x[j], 0));
-/** Float64 power iteration from the deck's start: the Rayleigh quotient after each product. */
-function powerRun(test, calls) {
-  let x = test.inputs.x.slice();
-  const out = [];
-  for (let k = 0; k < calls; k++) {
-    const y = mul(test.A, x), lam = x.reduce((s, a, i) => s + a * y[i], 0), nrm = Math.hypot(...y);
-    out.push(lam);
-    x = y.map((a) => a / nrm);
-  }
-  return out;
+/** x·A·x / x·x in float64: what the vector handed to `apply` is worth as an estimate. */
+function rayleigh(A, x) {
+  let top = 0, xx = 0;
+  for (let i = 0; i < x.length; i++) { let y = 0; for (let j = 0; j < x.length; j++) y += A[i][j] * x[j]; top += x[i] * y; xx += x[i] * x[i]; }
+  return xx > 0 ? top / xx : null;
 }
 const POWER = {
   id: 'demo-power', chapter: 8, order: 1, title: 'POWER', precision: 7, features: ['vector'], library: [], dims: ['n'],
@@ -212,141 +208,108 @@ const POWER = {
   hints: [],
   memory: [V('x', 'inout'), V('y', 'scratch'), S('lam', 'out')],
   routines: [{ name: 'largest', params: [V('x', 'inout'), V('y', 'scratch'), S('lam', 'out')], starter: '' }],
-  natives: {
-    apply: {
-      params: [V('x', 'in'), V('y', 'out')],
-      cost: (io) => 3 * io.dims.n,
-      run(io) {
-        const { x, y } = io.args, A = io.test.A, n = A.length;
-        for (let i = 0; i < n; i++) {
-          let a = 0, b = 0;
-          for (let j = 0; j < n; j++) { a += A[i][j] * x.get(j); b += A[i][j] * x.shadow(j); }
-          y.set(i, a, b);
-        }
-      },
-    },
-  },
+  natives: { apply: operatorNative({ matrix: (t) => t.A, cost: ({ n }) => 3 * n }) },
   tests() {
     return [12, 30].map((n) => {
       const { A, eig } = spectrum(n);
       const x = Array.from({ length: n }, () => 1 / Math.sqrt(n));
-      return { name: `${n} unknowns`, dims: { n }, inputs: { x }, A, eig, calls: { apply: 40 } };
+      return { name: `${n} unknowns`, dims: { n }, inputs: { x }, A, eig };
     });
   },
   check(t, mem) {
     if (mem.lam === undefined) return { ok: false, message: 'lam was never returned' };
     return { quantity: Math.abs(mem.lam - t.eig[0]), tolerance: 1e-4, label: '|lam − largest eigenvalue|' };
   },
+  // one point after each completed apply, measured on the vector that call was given; the last
+  // point is the answer returned
+  samples: {
+    at: ['apply'], args: ['x'], channels: ['error', 'halving', 'estimate'],
+    measure(test, mem, info, e) {
+      if (e.kind === 'end') return mem.lam === undefined ? null : { error: Math.abs(mem.lam - test.eig[0]), estimate: mem.lam };
+      const lam = rayleigh(test.A, e.args.x);
+      return lam === null ? null : { error: Math.abs(lam - test.eig[0]), halving: 0.5 ** e.n, estimate: lam };
+    },
+  },
   views: [
-    { kind: 'trace', title: 'Error of the estimate', about: 'After each call of apply: how far x·A·x is from the largest eigenvalue.',
-      data() { return { series: [{ label: 'x·A·x − λ₁', from: 'samples' }, { label: 'halving each call', from: 'samples', channel: 1, faint: true }], logy: true, floor: 1e-9, lines: [{ y: 1e-4, label: 'allowed' }], xlabel: 'calls of apply' }; } },
-    { kind: 'ticks', title: 'Estimates and eigenvalues', about: 'Ticks: the six largest eigenvalues of A. Dots: the last six estimates.',
-      data(test, mem, info) { return { truth: test.eig.slice(0, 6), marks: info.samples.slice(-6).map((s) => s.values[2]), window: [0.4, 1.05] }; } },
+    { kind: 'trace', title: 'Error of the estimate', about: 'After each call of apply: how far x·A·x is from the largest eigenvalue, for the x that call was given.',
+      data() { return { series: [{ label: 'x·A·x − λ₁', from: 'samples', channel: 'error' }, { label: 'halving each call', from: 'samples', channel: 'halving', faint: true }], x: { calls: 'apply' }, logy: true, floor: 1e-9, lines: [{ y: 1e-4, label: 'allowed' }] }; } },
+    { kind: 'ticks', title: 'Estimates and eigenvalues', about: 'Ticks: the six largest eigenvalues of A, as fractions of the largest. Dots: the last six estimates.',
+      data(test, mem, info) { return { truth: test.eig.slice(0, 6), marks: info.samples.points.map((pt) => pt.y[2]).filter((v) => v !== null).slice(-6), scale: test.eig[0], window: [0.4, 1.05] }; } },
   ],
   limits: { cyclesPerTest: 2e5, calls: { apply: 40 } },
-  par: { cycles: 8000, size: 6, error: 0.3 },
-  demo: {
-    // CANNED: one sample per product so far, from a float64 rerun of plain power iteration.
-    samples({ test, cycles, dims }) {
-      const calls = Math.min(40, Math.floor(cycles / (6 * dims.n + 12)));
-      return powerRun(test, calls).map((lam, k) => ({ at: 'apply', call: k + 1, cycles: (k + 1) * (6 * dims.n + 12), values: [Math.abs(lam - test.eig[0]), 0.5 ** (k + 1), lam] }));
-    },
-    calls({ cycles, dims }) { return { apply: Math.min(40, Math.floor(cycles / (6 * dims.n + 12))) }; },
-  },
+  par: { cycles: 17100, size: 6, error: 0.3 },
   solutions: {
     intended: { sources: { largest: 'for it in range(36):\n    apply(x, y)\n    lam = dot(x, y)\n    s = sqrt(dot(y, y))\n    x[:] = y / s\nreturn lam\n' }, expect: 'pass' },
+    tooManyCalls: { sources: { largest: 'for it in range(50):\n    apply(x, y)\n    lam = dot(x, y)\n    s = sqrt(dot(y, y))\n    x[:] = y / s\nreturn lam\n' }, expect: 'fail', failsOn: '12 unknowns' },
   },
 };
 
-// ------------------------------------------------------------------ 10.1 COLUMN SUMS: store (canned telemetry)
+// ------------------------------------------------------------------ 10.1 COLUMN SUMS: the drum, an allowance
 const DRUM = { lines: 8, words: 4, miss: 20 };
-/** CANNED: an LRU store walked by a column-order pass over A, one access per cycle so far. */
-function drumTelemetry({ cycles, dims, finished }) {
-  const { m, n } = dims, perRow = Math.ceil(n / DRUM.words), aLines = m * perRow, cLines = Math.ceil(n / DRUM.words);
-  const layout = [{ name: 'A', base: 0, rows: m, perRow, lines: aLines }, { name: 'c', base: aLines, rows: 1, perRow: cLines, lines: cLines }];
-  const fetches = new Int32Array(aLines + cLines), resident = [], byArray = { A: 0, c: 0 }, lastTouches = [];
-  let misses = 0;
-  const touch = (line, cell, name, keep) => {
-    const at = resident.indexOf(line), hit = at >= 0;
-    let evicted = null;
-    if (hit) resident.splice(at, 1); else { misses++; byArray[name]++; fetches[line]++; if (resident.length >= DRUM.lines) evicted = resident.shift(); }
-    resident.push(line);
-    if (keep) lastTouches.push({ line, cell, hit, evicted });
-  };
-  const total = Math.min(cycles, m * n);
-  for (let k = 0; k < total; k++) {
-    const j = Math.floor(k / m), i = k % m, last = k === total - 1;
-    if (last) lastTouches.length = 0;
-    touch(i * perRow + Math.floor(j / DRUM.words), i * n + j, 'A', last);
-    touch(aLines + Math.floor(j / DRUM.words), m * n + j, 'c', last);
-  }
-  return { ...DRUM, layout, resident, fetches, misses, byArray, calls: [{ routine: 'colsums', byArray: { ...byArray }, completed: !!finished }], lastTouches };
-}
 const COLSUMS = {
   id: 'demo-colsums', chapter: 10, order: 1, title: 'COLUMN SUMS', precision: 4, features: [], library: [], dims: ['m', 'n'],
   brief: card({
     ret: 'Set <code>c[j]</code> to the sum of column <code>j</code> of <code>A</code>, for every column.',
     given: '<code>A</code>, <code>m</code> &times; <code>n</code>, stored by rows on the drum; <code>c</code>, <code>n</code> numbers, zero at the start.',
     accept: 'Every |c[j] &minus; exact sum| &le; 0.01 &times; (sum of the sizes of column j).',
-    budget: 'Each deck allows 3 &times; m &times; n cycles, drum included.',
-    from: 'Demonstration', body: '<p>The store telemetry on this job is canned: it assumes the program walks A column by column.</p>',
+    budget: 'The store holds 8 lines of 4 cells, and fetching a line costs 20 cycles. Each deck allows <code>m</code> &times; <code>n</code> cycles of arithmetic, 20 for each line of <code>A</code> and <code>c</code> fetched once, and 100 more.',
+    from: 'Demonstration', body: '<p>Sixteen rows do not fit in a store of 8 lines. A pass down a column fetches a line for every entry; a pass along a row fetches a line for every 4.</p>',
   }),
   hints: [],
   routines: [{ name: 'colsums', params: [M('A', 'in', ['m', 'n']), V('c', 'inout', ['n'])], starter: '' }],
   store: DRUM,
-  allowance: (dims) => 3 * dims.m * dims.n,
+  allowance: ({ m, n }) => m * n + DRUM.miss * (m * Math.ceil(n / DRUM.words) + Math.ceil(n / DRUM.words)) + 100,
   tests(rng) {
-    return [[16, 8], [24, 16]].map(([m, n]) => ({ name: `${m} rows, ${n} columns`, dims: { m, n }, inputs: { A: rng.matrix(m, n, 0, 9) } }));
+    return [[16, 8], [24, 16]].map(([m, n]) => ({ name: `${m} rows, ${n} columns`, dims: { m, n }, inputs: { A: rng.matrix(m, n, 0, 9), c: Array(n).fill(0) } }));
   },
   check(t, mem, info) {
     const A = info.loaded.A; let worst = 0;
     for (let j = 0; j < A[0].length; j++) { let s = 0, a = 0; for (const r of A) { s += r[j]; a += Math.abs(r[j]); } worst = Math.max(worst, Math.abs(mem.c[j] - s) / a); }
     return { quantity: worst, tolerance: 0.01, label: 'worst column: error / sum of sizes' };
   },
-  views: [{ kind: 'store', title: 'Store' }],
+  views: [{ kind: 'store', title: 'Store', about: 'The lines in the fast store, and how many lines each array has had fetched from the drum.' }],
   limits: { cyclesPerTest: 1e5 },
-  par: { cycles: 512, size: 3, error: 0.2 },
-  demo: { store: drumTelemetry },
-  solutions: { intended: { sources: { colsums: 'for j in range(n):\n    for i in range(m):\n        c[j] += A[i, j]\n' }, expect: 'pass' } },
+  par: { cycles: 3200, size: 3, error: 0.2 },
+  solutions: {
+    intended: { sources: { colsums: 'for i in range(m):\n    for j in range(n):\n        c[j] += A[i, j]\n' }, expect: 'pass' },
+    downTheColumns: { sources: { colsums: 'for j in range(n):\n    for i in range(m):\n        c[j] += A[i, j]\n' }, expect: 'fail', failsOn: '16 rows, 8 columns' },
+  },
 };
 
-// ------------------------------------------------------------------ 12.1 RECIPROCALS: plot from per-value rows
+// ------------------------------------------------------------------ 12.1 RECIPROCALS: a table driver, a plot from its rows
+const sweep = (m) => Array.from({ length: m }, (_, k) => Number((0.5 * 4 ** (k / (m - 1))).toPrecision(4)));
 const RECIP = {
-  id: 'demo-recip', chapter: 12, order: 1, title: 'RECIPROCALS', precision: 4, features: [], library: [], dims: ['m'],
+  id: 'demo-recip', chapter: 12, order: 1, title: 'RECIPROCALS', precision: 4, features: [], library: [], dims: [],
   brief: card({
-    ret: 'Set <code>y[i]</code> = 1 / x[i] for each of the <code>m</code> values.',
-    given: '<code>x</code>, <code>m</code> numbers between 0.5 and 2.',
-    accept: 'Every |y[i] &times; x[i] &minus; 1| &le; 0.003.',
+    ret: 'Return <code>r</code> = 1 / a.',
+    given: '<code>a</code>, a number between 0.5 and 2. The routine is called once for each value on the deck.',
+    accept: 'For every value, |r &times; a &minus; 1| &le; 0.003.',
+    budget: 'At most 12 cycles for each value.',
     from: 'Demonstration', body: '<p>The picture shows the error at each value, so a method that is good in the middle and poor at the ends can be seen.</p>',
   }),
   hints: [],
-  routines: [{ name: 'recip', params: [V('x', 'in', ['m']), V('y', 'inout', ['m'])], starter: '' }],
-  tests() {
-    const sweep = (m) => Array.from({ length: m }, (_, k) => Number((0.5 * 4 ** (k / (m - 1))).toPrecision(4)));
-    return [{ name: '25 values', dims: { m: 25 }, inputs: { x: sweep(25) } }, { name: '400 values', dims: { m: 400 }, inputs: { x: sweep(400) } }];
-  },
+  routines: [{ name: 'recip', params: [S('a', 'in'), S('r', 'out')], starter: '' }],
+  driver: tableDriver({ routine: 'recip', values: (t) => t.values, row: (a, [r]) => ({ at: a, value: r, error: r * a - 1 }), cycles: 12 }),
+  table: { by: 'error', limit: 2000 },
+  tests() { return [{ name: '25 values', dims: {}, values: sweep(25) }, { name: '400 values', dims: {}, values: sweep(400) }]; },
   check(t, mem, info) {
-    const x = info.loaded.x; let worst = 0;
-    for (let i = 0; i < x.length; i++) worst = Math.max(worst, Math.abs(mem.y[i] * x[i] - 1));
-    return { quantity: worst, tolerance: 0.003, label: 'worst |y·x − 1|' };
+    const rows = info.table;
+    if (!rows.length) return { ok: false, message: 'no value has been returned yet' };
+    return { quantity: Math.max(...rows.map((r) => Math.abs(r.error))), tolerance: 0.003, label: `worst |r·a − 1| of ${rows.length} ${rows.length === 1 ? 'value' : 'values'}` };
   },
   views: [
-    { kind: 'plot', title: 'Error at each value', about: 'For each value x: y·x − 1, which is zero for an exact reciprocal. The dashed lines are the error allowed.',
+    { kind: 'plot', title: 'Error at each value', about: 'For each value a: r·a − 1, which is zero for an exact reciprocal. The dashed lines are the error allowed.',
       data(test, mem, info) {
         const rows = info.table;
-        return { x: rows.map((r) => r.at), series: [{ label: 'y·x − 1', y: rows.map((r) => r.error) }, { label: 'cycles', y: rows.map((r) => r.cycles) }],
-          points: true, logx: true, select: true, lines: [{ y: 0.003, label: 'allowed' }, { y: -0.003 }], xlabel: 'x' };
+        return { x: rows.map((r) => r.at), series: [{ label: 'r·a − 1', y: rows.map((r) => r.error) }, { label: 'cycles', y: rows.map((r) => r.cycles) }],
+          points: true, logx: true, select: true, lines: [{ y: 0.003, label: 'allowed' }, { y: -0.003 }], xlabel: 'a' };
       } },
   ],
   limits: { cyclesPerTest: 1e5 },
   par: { cycles: 1700, size: 2, error: 0.2 },
-  demo: {
-    // CANNED: the rows a per-value driver would keep; here read off memory, with a made-up cycle count
-    table({ mem, loaded }) { return loaded.x.map((x, i) => ({ at: x, value: mem.y[i], error: mem.y[i] * x - 1, cycles: mem.y[i] === 0 ? 0 : 4 + (i % 3) })); },
-  },
   solutions: {
-    intended: { sources: { recip: 'for i in range(m):\n    y[i] = 1.0 / x[i]\n' }, expect: 'pass' },
-    twoTerms: { sources: { recip: 'for i in range(m):\n    t = 1.0 - x[i]\n    y[i] = 1.0 + t + t * t\n' }, expect: 'fail', failsOn: '25 values' },
+    intended: { sources: { recip: 'r = 1.0 / a\nreturn r\n' }, expect: 'pass' },
+    twoTerms: { sources: { recip: 't = 1.0 - a\nr = 1.0 + t + t * t\nreturn r\n' }, expect: 'fail', failsOn: '25 values' },
   },
 };
 
@@ -364,15 +327,7 @@ const SMOOTH = {
   hints: [],
   memory: [V('f', 'in'), V('u', 'inout', ['n'], { display: { field: [PL, PL] } }), V('r', 'scratch', ['n'], { display: { field: [PL, PL] } })],
   routines: [{ name: 'smooth', params: [V('f', 'in'), V('u', 'inout'), V('r', 'scratch')], starter: '' }],
-  natives: {
-    apply: {
-      params: [V('x', 'in'), V('y', 'out')], cost: (io) => 5 * io.dims.n,
-      run(io) {
-        const { x, y } = io.args;
-        for (let i = 0; i < PL; i++) for (let j = 0; j < PL; j++) y.set(i * PL + j, lap(proxy(x, 'get'), i, j), lap(proxy(x, 'shadow'), i, j));
-      },
-    },
-  },
+  natives: { apply: operatorNative({ apply: (t, x) => x.map((_, k) => lap(x, Math.floor(k / PL), k % PL)), cost: ({ n }) => 5 * n }) },
   tests() {
     const exact = Array.from({ length: PL * PL }, (_, k) => { const i = Math.floor(k / PL), j = k % PL; return Math.sin((i + 1) * Math.PI / (PL + 1)) * Math.sin((j + 1) * Math.PI / (PL + 1)); });
     const f = exact.map((_, k) => lap(exact, Math.floor(k / PL), k % PL));
@@ -391,13 +346,11 @@ const SMOOTH = {
   par: { cycles: 6048, size: 4, error: 0.9 },
   solutions: { intended: { sources: { smooth: 'for it in range(6):\n    apply(u, r)\n    r[:] = f - r\n    u += r / 5.0\n' }, expect: 'pass' } },
 };
-/** An array-like over a native's argument, read through `get` or `shadow`. */
-function proxy(x, how) { return new Proxy({}, { get: (_, k) => (typeof k === 'string' && /^\d+$/.test(k) ? x[how](Number(k)) : undefined) }); }
-
 // ------------------------------------------------------------------ 99.1 ODD DATA: every quiet state
 const ODD = {
   ...stub(99, 1, 'ODD DATA'),
   id: 'demo-odd',
+  samples: { at: ['add'], measure() { return null; } },        // a series with nothing in it, for 'Nothing yet'
   views: [
     { kind: 'plot', title: 'Zeros on a log axis', about: 'A log axis given zeros and negative numbers: they are drawn at the floor as hollow marks.',
       data() { return { x: [1, 2, 3, 4, 5, 6, 7, 8], series: [{ label: 'residual', y: [1, 0.1, 1e-3, 0, 1e-6, -1e-6, null, 1e-9] }], logy: true, floor: 1e-10 }; } },

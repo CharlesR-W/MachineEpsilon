@@ -1289,7 +1289,7 @@ identical counts.
 | `disabled: ['/', 'sqrt', …]` | §10.3 | operators and built-ins disabled everywhere |
 | `samples` | §10.4 | diagnostic series at call checkpoints |
 | `table` | §10.5 | thinning of `ctx.keep` rows kept in the deck result |
-| `views` | §10.6 | panels; `run.viewData(k)` |
+| `views` | §10.6 | pictures beside memory: the schema (the reference for it), `run.viewData(k)` |
 | `store`, `limits.registers` | §10.7 | the drum (memory cost model) and the register limit |
 | `allowance(dims, test)`, `test.allowance` | §10.8 | a TIME allowance per deck with a runaway ceiling |
 | `limits.stepsStated`, `limits.cyclesStated` | §10.9 | caps stated as rules of the job |
@@ -1613,65 +1613,104 @@ scalar inputs to scalar results: one positional call per value, one kept row per
 ### 10.6 Views
 
 ```js
-views: [{ kind: 'spy', title: 'pattern of L', data(test, mem, info) { return { cells: mem.L }; } }]
+views: [{ kind: 'spy', title: 'Pattern of L', about: 'One dot for each entry of L that is not zero.',
+          data(test, mem, info) { return { cells: mem.L, base: test.pattern }; } }]
 ```
 
-The schema is EXPANSION §5 with what the track designs added. It is checked by
-`validateViews(job) → string[]` (the declarations; empty when fine) and
-`checkViewData(kind, data) → string[]` (a returned value), both exported from
-`src/engine/views.js` (and `index.js`) and re-exported by `src/jobs/util.js`.
+**This section is the reference for the schema of views**: what a job declares, what `data` may
+return, and how each key is drawn. The UI document (`docs/rework/INTERFACES.md` §9.4–9.6) points
+here for all of that and covers only the panel itself (where it sits, when it redraws, the
+comparison). The schema is checked by `validateViews(job) → string[]` (the declarations; empty when
+fine; part of `validateJob`) and `checkViewData(kind, data, job?) → string[]` (a returned value),
+both exported from `src/engine/views.js` (and `index.js`) and re-exported by `src/jobs/util.js`.
+`src/engine/views.js` also exports `VIEW_KEYS` (every key by kind) and `VIEW_LIMITS`. The panels
+draw exactly what these checks accept: **a key that is not listed here is a problem**, in a
+declaration, in the data and in a series, so a misspelt option (`logY`) is reported and not
+silently ignored.
 
-| kind | `data` returns (`?`: optional) |
-|---|---|
-| `spy` | `{ cells: number[][], base?: boolean[][] (same shape), threshold?: number ≥ 0 }` |
-| `heat` | `{ cells: number[][], log?: boolean }` |
-| `trace` | `{ series: [ { label, from: 'samples', channel? } or { label, y: number[], x?: number[] } ], x?: 'cycles' \| 'steps' \| 'k' \| { calls: name }, logy?: boolean }` |
-| `plot` | `{ x: number[], series: [{ label, y: number[] }], logx?, logy?, points?: boolean, lines?: [{ y: number, label? }], xlabels?: string[], floor?: number > 0 }` |
-| `ticks` | `{ truth: number[], marks: number[], scale?: number > 0, log?: boolean, window?: [lo, hi], stack?: boolean }`: the panel draws every value divided by `scale` (default 1); `window` is in those scaled units (Track 8's COPIES: `scale: lam1, window: [0.4, 1.05]`); a value outside the window is drawn as an arrow at its edge |
-| `field` | `{ cells: number[][] }` |
-| `store` | no `data`: the panel reads `run.store()` (§10.7) |
+**The declaration.** `{ kind, title, about?, data }` and nothing else.
+- `kind`: `spy | heat | trace | plot | ticks | field | store`.
+- `title`: plain text, not empty, at most 28 characters, unique within the job. It is the label of
+  the picture's tab.
+- `about`: optional plain text, one or two sentences, shown under the tabs.
+- `data(test, mem, info)`: a function; required for every kind but `store`, which has none. It is
+  called in the browser, in float64, each time the picture is redrawn (while stepping: after every
+  statement), so it must be a pure function of its arguments and return within a few milliseconds.
+  Returning `null` or `undefined` is an error; "nothing to draw yet" is an empty grid or an empty
+  series (below).
 
-**Validation rules** (what `checkViewData` reports; a view with problems is not drawn and shows
-them):
-- `cells` is an array of rows of equal length (0 rows is allowed: the panel says "nothing to
-  show"); entries are finite numbers or `null` (an empty cell). `base` has the same shape.
-- In `trace`, `plot` and `ticks`, every number is finite or `null`. `x` and each `y` of a plot have
-  the same length; a trace series with its own `x` has `x.length === y.length`; `xlabels`, when
-  given, has `x`'s length. A `null` in `x` drops that point; a `null` in `y` is a gap.
-- `window` has `lo < hi`, both finite. `threshold ≥ 0`. `floor > 0`. `scale` finite and > 0.
-  Labels are strings.
-- A `from: 'samples'` series needs a job with `samples`, and its `channel` (default the first) must
-  be one of `samples.channels`; `{ calls: name }` must name one of `samples.at` or `samples.before` (checked by
-  `validateViews` where the data is static, and by `run.viewData`).
-- Unknown keys are allowed and ignored (room for the UI to grow).
+**What `data` returns.** Every kind's object may carry `caption` (plain text, put first on the
+line under the picture, e.g. `'envelope 412 of 500 allowed'`). `?` marks an optional key.
 
-**Rendering rules the data relies on** (for the UI): on a log axis a value ≤ 0 is drawn at `floor`
-when the data gives one, else left out (a gap); `heat` with `log: true` leaves 0 untinted; `spy`
-counts a cell nonzero when |value| > `threshold` × the largest |value| (default threshold 0), so
-an all-zero matrix shows no dots; `field` is drawn on a symmetric signed scale around 0.
+| kind | `data` returns | drawn as |
+|---|---|---|
+| `spy` | `{ cells: number[][], base?: boolean[][], threshold?: number, groups?: number[] }` | One dot per entry with \|a\| > `threshold` × the largest \|a\| (`threshold` default 0; 0 ≤ `threshold` < 1), so an all-zero matrix shows no dots. With `base` (same shape; `true` = in the pattern as sent): dots outside `base` in the warning colour (**new** entries), and cells of `base` that are zero now as hollow rings. `groups` (whole numbers ≥ 0, one per column) tints each column's dots by its group. Under the picture: `144 not zero · 110 new`. |
+| `heat` | `{ cells: number[][], log?: boolean, floor?: number, max?: number }` | Magnitude map, paper to green. Without `log`: linear in \|a\| / `max`. With `log: true`: by log₁₀\|a\| from `floor` to `max`, and zero and anything under `floor` stay plain paper. Defaults: `max` the largest magnitude present, `floor` `max` × 10^−(p+2). Both must be > 0. |
+| `field` | `{ cells: number[][], scale?: number }` | Signed map on a scale symmetric about 0: positive green, negative ink, depth by \|a\| / `scale` (default the largest magnitude; > 0). |
+| `trace` | `{ series: [ { label, from: 'samples', channel?, faint? } or { label, y: number[], x?: number[], faint? } ], x?: 'cycles' \| 'steps' \| 'k' \| { calls: name }, …chart options }` | Lines. A `from: 'samples'` series is the job's sample points (§10.4): y from `channel` (a channel **name**; default the first), x from each point by `x` (default `'cycles'`; `'k'` the checkpoint ordinal; `{ calls: 'apply' }` the point's completed calls of `apply`). A series with its own `y` uses its `x` if given, else 0, 1, 2, …. |
+| `plot` | `{ x: number[], series: [{ label, y: number[], faint? }], xlabels?: string[], …chart options }` | Series against `x`; `x` and every `y` have the same length. `xlabels` (one string per `x`) makes the axis categorical: positions evenly spaced, labelled as given. |
+| `ticks` | `{ truth: number[], marks: number[], scale?: number, log?: boolean, window?: [lo, hi], stack?: boolean }` | An axis with `truth` as tall ticks and `marks` as dots above it. Every value is drawn divided by `scale` (default 1; > 0), and `window` (`lo < hi`; `lo > 0` with `log`) is in those units (Track 8's COPIES: `scale: lam1, window: [0.4, 1.05]`). Dots closer than one dot width share a stack with its count (`×3`); `stack: false` overlays them. Marks outside the window are counted at its ends (`◂ 2`), not drawn. At most 2 000 of each. |
+| `store` | no `data`: the panel reads `run.store()` (§10.7) | The store panel, INTERFACES §9.6. A `store` view needs a job with `store`. |
 
-**Trace resolution.** A `from: 'samples'` series takes the sample points (`info.samples.points`
-inside `run.viewData`), x from each point by `data.x` (default `'cycles'`; `'k'` the checkpoint
-ordinal; `{ calls: 'apply' }` the point's `calls.apply`), y from its channel; a `null` y is a gap.
-A series with its own `y` uses its `x` if given, else 0, 1, 2, ….
+**Chart options** (`trace` and `plot`): `logx?`, `logy?` (a log₁₀ axis); `floor?: number > 0`;
+`lines?: [{ y: number, label?: string }]` (horizontal dashed rules: a tolerance, a band; the y axis
+always includes them); `points?: boolean` (marks without joining them; x need not be sorted);
+`select?: boolean` (one series at a time, with a switch under the picture; a series with no values
+yet keeps the switch); `compare?: boolean` (`false` turns off the comparison with the previous
+program, INTERFACES §9.5); `xlabel?`, `ylabel?` (plain text; a trace of samples is labelled by its
+`x` when no `xlabel` is given: `cycles`, `steps`, `checkpoints`, `calls of apply`). In a series,
+`faint: true` is a reference series, drawn thin and grey. On a log y axis with a stated `floor`,
+the floor is the bottom of the axis exactly, and values at or below it (zero and negatives
+included) are drawn **on** the bottom line as hollow marks, counted under the picture. With no
+`floor` the axis goes down to the decade at or under the smallest positive value, at most 16
+decades under the largest, and only zero, negatives and anything under that are hollow. On a log x
+axis, points with x ≤ 0 are left out and counted. A log axis over less than a decade and a half
+hugs the data, with ticks at 1, 2 and 5.
 
-**`run.viewData(k)`** calls `job.views[k].data(test, mem, info)` with the protected arguments of
-`measure` (§10.4; `info.diag` a fresh copy) plus `info.samples` (the series so far, a copy) and
-`info.status` (`'paused'`, `'done'` or `'faulted'`), catches anything it throws, checks the result,
-and returns a **detached** copy: `{ ok: true, kind, title, data }` or
-`{ ok: false, kind, title, error }`. For `store` it returns
-`{ ok: true, kind: 'store', title, data: run.store() }`. A view's error is shown in its panel and
-never affects the run.
+**Validation rules** (what `checkViewData` reports; a view with problems is not drawn: its panel
+says *No picture* and the problems are in the console and in the panel's tooltip):
+- `data` returns a plain object with only the keys of its kind (the table and the chart options).
+- `cells` is an array of rows of equal length, at most 400 × 400 (0 rows, or rows of 0 entries: the
+  panel says *Nothing to draw yet.*). Rows may be typed arrays. `base` has the same shape and holds
+  booleans. An entry is a number or `null`: `null` is a cell that is not stored (hatched ground, no
+  dot); `NaN` and ±∞ are allowed and drawn hatched, counted as *not a number*.
+- In `trace`, `plot` and `ticks`, every entry is a number or `null`, and a list has at most 200 000
+  entries (2 000 for `ticks`); lists may be typed arrays. A `null`, `NaN` or ±∞ in `y` is a gap in
+  the line; in `x` it drops that point; in `ticks` it is left out and counted. `x` and each `y` of a
+  plot have the same length; a trace series with its own `x` has `x.length === y.length`;
+  `xlabels` has `x`'s length. `series` holds at least one series; a `label` is a non-empty string.
+- `floor`, `max` and `scale` are finite and > 0. `window` is `[lo, hi]`, finite, `lo < hi`.
+  Flags are booleans; `caption`, `xlabel`, `ylabel` and a line's `label` are strings.
+- A `from: 'samples'` series needs a job with `samples`, and its `channel` must be one of
+  `samples.channels`; `{ calls: name }` must name one of `samples.at` or `samples.before`.
+  (`checkViewData` checks these when it is given the job, as `run.viewData` does.)
 
-**When views exist.** Views are computed from a deck run: paused, finished, or the deck a Verify
-kept with `opts.keep`. A deck Verify did not keep has no view data (its `DeckResult` keeps only
-`samples`, `table` and `store` counts). **The comparison** ("the last verified run kept faint",
-EXPANSION §5): the UI keeps, per job, deck and view, the detached `viewData` it computed from the
-kept run of the last Verify, with the source it came from as provenance, and draws it faintly
-beside the current one **whatever the source is now**: the comparison exists to show what an edit
-changed (EVEN ERROR's main instrument: edit the coefficients, Verify, see the error curve move).
-A panel whose old data cannot be read beside new data (a `store` panel's line ids after the
-layout changed; data of another shape) is drawn without it; the UI decides that per kind.
+**Large and empty data.** A grid larger than the panel has pixels for is binned, `b × b` entries to
+one cell: a `spy` bin is *new* if any entry in it is new, else *not zero* if any is; a `heat` or
+`field` bin shows the entry of largest magnitude; the line under the picture says `1 dot = 4 × 4
+entries`, and counts are always of entries. A series longer than the panel is wide is drawn as the
+lowest and highest point of each pixel column, so no spike is lost. An empty grid, an empty series
+or one that is all gaps: *Nothing to draw yet.* An all-zero `spy`: an empty frame and `0 not zero`;
+an all-zero `heat` or `field`: plain paper and `all zero`.
+
+**`run.viewData(k)`** is the one way a view's data is computed, for tests and for the panel alike.
+It calls `job.views[k].data(test, mem, info)` with the protected arguments of `measure` (§10.4;
+`info.diag` a fresh copy) plus `info.samples` (the series so far, a copy: `{ channels, points, … }`)
+and `info.status` (`'paused'`, `'done'` or `'faulted'`), catches anything it throws, checks the
+result with `checkViewData`, and returns a **detached** copy: `{ ok: true, kind, title, data }` or
+`{ ok: false, kind, title, error }`. In the data of a `trace`, every series comes back resolved:
+it keeps its own keys and gains `x` and `y` arrays (for `from: 'samples'`, from the sample points
+as the table says). For `store` it returns `{ ok: true, kind: 'store', title, data: run.store() }`.
+A view's error never affects the run. `test/curriculum.test.js` calls `viewData` for every view of
+every listed job on its intended solution, so a view that breaks its schema fails the suite.
+
+**When views exist.** Views are computed from a deck run: paused (between two driver calls too),
+finished, or the deck a Verify kept with `opts.keep`. A deck Verify did not keep has no view data
+(its `DeckResult` keeps only `samples`, `table` and `store` counts). **The comparison** (EXPANSION
+§5, "the last verified run kept faint") is the UI's: it keeps the series of `trace` and `plot`
+views, and the fetch counts of a `store` view, from finished runs of each deck, and draws those of
+the most recent run of a *different program* dashed beside the current one. The exact rule is
+INTERFACES §9.5.
 
 ### 10.7 The drum: memory cost model and register limit
 

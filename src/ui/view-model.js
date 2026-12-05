@@ -1,13 +1,15 @@
-// view-model.js — what a picture shows, worked out from a view's data (INTERFACES §9.4).
-// Pure: no DOM, no engine. views.js paints these models; the node tests read them directly.
-// Every builder returns { state: 'ok', … }, { state: 'empty' } (nothing to draw yet) or
-// { state: 'bad', why } (the data does not fit its kind: the panel shows "No picture").
+// view-model.js — what a picture shows, worked out from a view's data. The schema of that data is
+// src/engine/API.md §10.6, checked by src/engine/views.js before anything reaches this file
+// (run.viewData); the checks here are a second line, so that data of the wrong form is a quiet
+// "No picture" and never an exception. Pure: no DOM, no run. views.js paints these models; the
+// node tests read them directly. Every builder returns { state: 'ok', … }, { state: 'empty' }
+// (nothing to draw yet) or { state: 'bad', why }.
 import { fmtNum, fmtInt } from './format.js';
+import { VIEW_KINDS, VIEW_LIMITS } from '../engine/views.js';
 
-export const VIEW_KINDS = Object.freeze(['spy', 'heat', 'trace', 'plot', 'ticks', 'field', 'store']);
-export const GRID_MAX = 400;          // rows or columns of a grid
-export const SERIES_MAX = 200000;     // points of one series
-const TITLE_MAX = 28;
+export { VIEW_KINDS };
+export const GRID_MAX = VIEW_LIMITS.grid;          // rows or columns of a grid
+export const SERIES_MAX = VIEW_LIMITS.points;      // points of one series
 
 const bad = (why) => ({ state: 'bad', why });
 const EMPTY = Object.freeze({ state: 'empty' });
@@ -19,28 +21,6 @@ const SUP = { '-': '⁻', 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵
 /** 10 to a whole power, as the player reads it: 0.01, 1, 1000, 10⁻⁹. */
 export const pow10 = (e) => (e >= -3 && e <= 4 ? fmtNum(10 ** e, 1) : `10${[...String(e)].map((c) => SUP[c]).join('')}`);
 const plural = (n, one, many) => `${fmtInt(n)} ${n === 1 ? one : many}`;
-
-/**
- * Problems with a job's `views` declaration (not with what `data` returns): [] when it is sound.
- * The engine's validateViews (src/jobs/util.js) checks the same things when a job is loaded.
- */
-export function viewProblems(views) {
-  if (views === undefined) return [];
-  if (!Array.isArray(views)) return ['views must be an array'];
-  const out = [], titles = new Set();
-  views.forEach((v, k) => {
-    const at = `views[${k}]`;
-    if (!isObj(v)) { out.push(`${at} must be an object`); return; }
-    if (!VIEW_KINDS.includes(v.kind)) out.push(`${at}: unknown kind '${v.kind}'`);
-    if (typeof v.title !== 'string' || !v.title.trim()) out.push(`${at}: title must be a non-empty string`);
-    else if (v.title.length > TITLE_MAX) out.push(`${at}: title is longer than ${TITLE_MAX} characters`);
-    else if (titles.has(v.title)) out.push(`${at}: title '${v.title}' is used twice`);
-    titles.add(v.title);
-    if (v.about !== undefined && typeof v.about !== 'string') out.push(`${at}: about must be a string`);
-    if (v.kind === 'store') { if (v.data !== undefined && typeof v.data !== 'function') out.push(`${at}: data must be a function`); } else if (typeof v.data !== 'function') out.push(`${at}: data(test, mem, info) must be a function`);
-  });
-  return out;
-}
 
 // ---------------------------------------------------------------- grids: spy, heat, field
 /** Check a grid of numbers and nulls. Returns { rows, cols } or a string saying what is wrong. */
@@ -138,7 +118,7 @@ export function heatModel(data, box = { w: 240, h: 240 }, p = 6) {
   if (typeof sh === 'string') return bad(sh);
   const { rows, cols } = sh;
   if (!rows || !cols) return EMPTY;
-  const log = data.log !== false;
+  const log = data.log === true;
   for (const k of ['floor', 'max']) if (data[k] !== undefined && !(fin(data[k]) && data[k] > 0)) return bad(`${k} must be a number above zero`);
   const b = binFor(rows, cols, box.w, box.h, 1), g = binned(data.cells, rows, cols, b);
   if (!g) return bad('cells may hold numbers and null only');
@@ -251,31 +231,30 @@ function linesOf(data) {
   return data.lines.map((l) => ({ y: l.y, label: typeof l.label === 'string' ? l.label : '' }));
 }
 
-/** The raw points of a trace: per series { label, faint, x: number[], y: (number|null)[] }. */
-export function traceSeries(data, samples = []) {
+/**
+ * The raw points of a trace: per series { label, faint, x: (number|null)[], y: (number|null)[] }.
+ * `data` is what run.viewData returned: every series already carries its x and y (a
+ * `from: 'samples'` series was resolved against the sample points by the engine).
+ */
+export function traceSeries(data) {
   if (!isObj(data)) return bad('trace data must be an object');
   if (!Array.isArray(data.series) || !data.series.length) return bad('trace data needs a series list');
-  if (data.x !== undefined && data.x !== 'calls' && data.x !== 'cycles') return bad("x must be 'calls' or 'cycles'");
   const out = [];
   for (let k = 0; k < data.series.length; k++) {
     const s = data.series[k], why = seriesBad(s, k);
     if (why) return bad(why);
-    let x, y;
-    if (s.from === 'samples') {
-      const ch = s.channel ?? k;
-      if (!Number.isInteger(ch) || ch < 0) return bad(`series[${k}]: channel must be a whole number, 0 or more`);
-      if (!Array.isArray(samples)) return bad('the samples are not a list');
-      if (samples.length > SERIES_MAX) return bad(`there are more than ${fmtInt(SERIES_MAX)} samples`);
-      x = samples.map((r, i) => (data.x === 'cycles' ? r.cycles : r.call ?? i + 1));
-      y = samples.map((r) => { const v = Array.isArray(r.values) ? r.values[ch] : ch === 0 ? r.values : null; return fin(v) ? v : null; });
-    } else if (list(s.from)) {
-      if (s.from.length > SERIES_MAX) return bad(`series[${k}] has more than ${fmtInt(SERIES_MAX)} points`);
-      y = Array.from(s.from, (v) => (fin(v) ? v : null));
-      x = y.map((_, i) => i + 1);
-    } else return bad(`series[${k}]: from must be 'samples' or a list of numbers`);
-    out.push({ label: s.label, faint: !!s.faint, x, y });
+    if (!list(s.y)) return bad(`series[${k}] has no y (a trace is drawn from run.viewData, which resolves its samples)`);
+    if (s.x !== undefined && (!list(s.x) || s.x.length !== s.y.length)) return bad(`series[${k}]: x must have one value for each y`);
+    if (s.y.length > SERIES_MAX) return bad(`series[${k}] has more than ${fmtInt(SERIES_MAX)} points`);
+    out.push({ label: s.label, faint: !!s.faint, x: s.x ? Array.from(s.x, (v) => (fin(v) ? v : null)) : Array.from(s.y, (_, i) => i), y: Array.from(s.y, (v) => (fin(v) ? v : null)) });
   }
   return { state: 'ok', series: out };
+}
+/** The words under a trace's x axis when the view gives none. */
+export function traceXLabel(data) {
+  if (!data.series.some((s) => s && s.from === 'samples')) return '';
+  const x = data.x ?? 'cycles';
+  return x === 'k' ? 'checkpoints' : isObj(x) ? `calls of ${x.calls}` : x;
 }
 
 /** The raw points of a plot. With xlabels the positions are 0, 1, 2, … */
@@ -323,6 +302,8 @@ export function chartModel(raw, opts = {}, kind = 'plot') {
   const xAxis = raw.xlabels
     ? (() => { const n = raw.xlabels.length, lo = -0.5, hi = n - 0.5, u = (v) => (v - lo) / (hi - lo); return { log: false, lo, hi, u, categorical: true, ticks: raw.xlabels.map((label, i) => ({ v: i, u: u(i), label })) }; })()
     : axis(xs, { log: logx, pad: kind === 'trace' ? 0 : 0.03, n: 6 });
+  // counts (calls, checkpoints, rows): no ticks between whole numbers
+  if (!xAxis.log && !xAxis.categorical && xs.length && xs.every(Number.isInteger)) { const whole = xAxis.ticks.filter((t) => Number.isInteger(t.v)); if (whole.length) xAxis.ticks = whole; }
   const yAxis = axis(ys, { log: logy, floor: opts.floor ?? null, n: 4, include: lines.map((l) => l.y) });
   let atFloor = 0, gaps = 0, dropped = 0;
   const place = (s, role) => {
@@ -347,7 +328,7 @@ export function chartModel(raw, opts = {}, kind = 'plot') {
   return {
     state: 'ok', kind, xAxis, yAxis, series, lines: lines.map((l) => ({ ...l, v: logy && !(l.y > 0) ? null : yAxis.u(l.y) })).filter((l) => l.v !== null && l.v >= -0.001 && l.v <= 1.001),
     marks: !!opts.points, select: select ? { labels: raw.series.map((s) => s.label), selected } : null,
-    xlabel: typeof opts.xlabel === 'string' ? opts.xlabel : kind === 'trace' ? (opts.x === 'cycles' ? 'cycles' : 'calls') : '',
+    xlabel: typeof opts.xlabel === 'string' ? opts.xlabel : kind === 'trace' ? traceXLabel(opts) : '',
     ylabel: typeof opts.ylabel === 'string' ? opts.ylabel : '',
     counts: { points: total, atFloor, gaps, dropped }, summary: notes.join(' · '),
   };
@@ -391,13 +372,16 @@ export function ticksModel(data, width = 300, dot = 9) {
   if (data == null) return EMPTY;
   if (!isObj(data)) return bad('ticks data must be an object');
   if (!list(data.truth) || !list(data.marks)) return bad('ticks data needs truth and marks, two lists of numbers');
-  if (data.truth.length > 2000 || data.marks.length > 2000) return bad('more than 2 000 ticks or marks');
+  if (data.truth.length > VIEW_LIMITS.ticks || data.marks.length > VIEW_LIMITS.ticks) return bad(`more than ${fmtInt(VIEW_LIMITS.ticks)} ticks or marks`);
   const w = data.window;
   if (w !== undefined && !(Array.isArray(w) && w.length === 2 && fin(w[0]) && fin(w[1]) && w[0] < w[1])) return bad('window must be [lo, hi] with lo below hi');
   const log = !!data.log;
   if (log && w && !(w[0] > 0)) return bad('a log axis needs a window above zero');
+  const scale = data.scale ?? 1;
+  if (!(fin(scale) && scale > 0)) return bad('scale must be a number above zero');
   const good = (v) => fin(v) && (!log || v > 0);
-  const truth = Array.from(data.truth).filter(good), marks = Array.from(data.marks).filter(good);
+  // every value is drawn divided by `scale`; the window is in those units
+  const truth = Array.from(data.truth, (v) => (fin(v) ? v / scale : v)).filter(good), marks = Array.from(data.marks, (v) => (fin(v) ? v / scale : v)).filter(good);
   const lost = data.marks.length - marks.length;
   if (!truth.length && !marks.length) return EMPTY;
   let ax;
@@ -430,12 +414,14 @@ export function ticksModel(data, width = 300, dot = 9) {
 export function lineLabel(tele, id) {
   const a = (tele.layout || []).find((L) => id >= L.base && id < L.base + L.lines);
   if (!a) return { array: '?', text: `line ${id}` };
-  const k = id - a.base, row = Math.floor(k / a.perRow), first = (k % a.perRow) * tele.words;
-  const cells = `${first}–${first + tele.words - 1}`;
-  return { array: a.name, row, first, text: a.rows > 1 ? `${a.name} row ${row} · ${cells}` : `${a.name} · ${cells}` };
+  const matrix = a.kind === 'matrix';
+  const k = id - a.base, row = matrix ? Math.floor(k / a.perRow) : 0, first = (matrix ? k % a.perRow : k) * tele.words;
+  const last = Math.min(first + tele.words, matrix ? a.cols : a.rows) - 1;          // the last line of a row may be short
+  const cells = last > first ? `${first}–${last}` : String(first);
+  return { array: a.name, matrix, row, first, last, text: matrix ? `${a.name} row ${row} · ${cells}` : `${a.name} · ${cells}` };
 }
 /**
- * The store panel's figures from the telemetry of INTERFACES §9.6. opts: { cycles, allowance,
+ * The store panel's figures from run.store() (API §10.7). opts: { cycles, allowance,
  * finished, previous: the comparison run's telemetry or null, call: index into calls or null }.
  */
 export function storeModel(tele, opts = {}) {
@@ -446,23 +432,25 @@ export function storeModel(tele, opts = {}) {
   const prevBy = opts.previous && opts.previous.layout ? Object.fromEntries(opts.previous.layout.map((a) => [a.name, sum(opts.previous.fetches, a.base, a.lines)])) : null;
   let top = 0;
   for (const f of tele.fetches) if (f > top) top = f;
-  const perArray = tele.layout.map((a) => ({ name: a.name, lines: a.lines, rows: a.rows, perRow: a.perRow, base: a.base, fetches: sum(tele.fetches, a.base, a.lines), previous: prevBy ? prevBy[a.name] ?? null : null }));
-  const misses = tele.misses ?? perArray.reduce((n, a) => n + a.fetches, 0), drum = misses * tele.miss;
+  const perArray = tele.layout.map((a) => ({ name: a.name, matrix: a.kind === 'matrix', lines: a.lines, rows: a.rows, perRow: a.perRow, base: a.base, fetches: sum(tele.fetches, a.base, a.lines), previous: prevBy ? prevBy[a.name] ?? null : null }));
+  const misses = tele.misses ?? perArray.reduce((n, a) => n + a.fetches, 0), drum = tele.drumCycles ?? misses * tele.miss;
   const cycles = opts.cycles ?? null;
-  const calls = Array.isArray(tele.calls) ? tele.calls.map((c, i) => ({ index: i, routine: c.routine, completed: c.completed !== false, byArray: c.byArray || {}, misses: Object.values(c.byArray || {}).reduce((a, b) => a + b, 0) })) : [];
+  // one record per driver-level call: state 'running' (the machine is inside it), 'done', or 'stopped' (a fault or a cap)
+  const calls = Array.isArray(tele.calls) ? tele.calls.map((c, i) => ({ index: i, routine: c.routine, state: c.state || 'done', completed: (c.state || 'done') === 'done', byArray: c.byArray || {}, touches: c.touches ?? 0, misses: c.misses ?? Object.values(c.byArray || {}).reduce((a, b) => a + b, 0) })) : [];
   const call = calls.length ? calls[Math.max(0, Math.min(calls.length - 1, opts.call ?? calls.length - 1))] : null;
-  const touches = Array.isArray(tele.lastTouches) ? tele.lastTouches.map((t) => ({ ...t, ...lineLabel(tele, t.line), gone: t.evicted != null ? lineLabel(tele, t.evicted).text : null })) : [];
+  // the touches of the statement just run (null when the machine was not tracing)
+  const touches = Array.isArray(tele.last) ? tele.last.map((t) => ({ ...t, ...lineLabel(tele, t.line), gone: t.evicted != null ? lineLabel(tele, t.evicted).text : null })) : [];
   const over = opts.allowance != null && cycles != null && cycles > opts.allowance;
   return {
     state: 'ok', kind: 'store', lines: tele.lines, words: tele.words, miss: tele.miss, arrays, slots, free: Math.max(0, tele.lines - slots.length),
     perArray, top, misses, drum, arithmetic: cycles != null && cycles >= drum ? cycles - drum : null, cycles, allowance: opts.allowance ?? null, over,
-    calls, call, touches, finished: !!opts.finished, fetches: tele.fetches,
+    calls, call, touches, traced: Array.isArray(tele.last), finished: !!opts.finished, fetches: tele.fetches, label: (id) => lineLabel(tele, id).text,
     summary: `${plural(misses, 'line fetched', 'lines fetched')} from the drum · ${fmtInt(drum)} drum cycles`,
   };
 }
 function sum(arr, from, n) { let s = 0; for (let k = from; k < from + n && k < arr.length; k++) s += arr[k]; return s; }
 
-/** Build the model for any kind but store. ctx: { box, p, samples, previous, selected, width }. */
+/** Build the model for any kind but store. ctx: { box, p, previous, selected, width, dot }. */
 export function modelFor(kind, data, ctx = {}) {
   try {
     if (data === null || data === undefined) return EMPTY;
@@ -470,7 +458,7 @@ export function modelFor(kind, data, ctx = {}) {
     if (kind === 'heat') return heatModel(data, ctx.box, ctx.p);
     if (kind === 'field') return fieldModel(data, ctx.box);
     if (kind === 'ticks') return ticksModel(data, ctx.width, ctx.dot);
-    if (kind === 'trace') return chartModel(traceSeries(data, ctx.samples), { ...data, previous: ctx.previous, selected: ctx.selected }, 'trace');
+    if (kind === 'trace') return chartModel(traceSeries(data), { ...data, previous: ctx.previous, selected: ctx.selected }, 'trace');
     if (kind === 'plot') return chartModel(plotSeries(data), { ...data, previous: ctx.previous, selected: ctx.selected }, 'plot');
     return bad(`unknown kind '${kind}'`);
   } catch (e) { return bad(String(e && e.message || e)); }

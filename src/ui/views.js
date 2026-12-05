@@ -1,12 +1,13 @@
 // views.js — the pictures panel (INTERFACES §9.4–9.6): one tab per view a job declares, drawn on
-// a canvas in the colours of the memory panel. What a picture shows is worked out in
-// view-model.js; what the engine supplies is read through engine-adapter.js. A view's `data`
-// function is the job author's code: it is called with copies and read-only objects, inside
-// try/catch, and nothing it does reaches the run.
+// a canvas in the colours of the memory panel. The data of every picture comes from one place,
+// run.viewData(k) (API §10.6): the engine calls the job's `data` function with protected copies,
+// catches what it throws, checks the result against the schema and hands back a detached copy.
+// What a picture shows of that data is worked out in view-model.js.
 import { h, fmtNum, fmtInt, esc } from './format.js';
 import { readTheme, css, ramp, lerp, placeTooltip } from './memory.js';
-import { modelFor, storeModel, traceSeries, plotSeries, decimate, viewProblems } from './view-model.js';
-import { viewArgs, runStore, allowanceOf } from './engine-adapter.js';
+import { modelFor, storeModel, traceSeries, plotSeries, decimate } from './view-model.js';
+import { allowanceOf } from './engine-adapter.js';
+import { validateViews } from '../engine/index.js';
 
 const RUN_REDRAW_MS = 250;     // during RUN a picture is redrawn at most four times a second
 const SLOW_MS = 30;            // a data() slower than this is not called again until the machine stops
@@ -28,7 +29,7 @@ export class ViewPanel {
   constructor(screen, tooltip) {
     this.s = screen;
     this.tooltip = tooltip;
-    const problems = viewProblems(screen.job.views);
+    const problems = validateViews(screen.job);
     if (problems.length) console.warn(`job ${screen.job.id}: its views are not drawn:`, problems);
     this.views = problems.length ? [] : (screen.job.views || []);
     this.tab = 0;
@@ -119,23 +120,21 @@ export class ViewPanel {
   forget() { this.history = new Map(); this.key = ''; }
 
   // ------------------------------------------------------------- data
-  /** Call the view's data function for the run in memory. Never throws. */
+  /** The data of a view for the run in memory, from run.viewData. Never throws. */
   compute(view) {
     const s = this.s, run = s.run;
     if (!run) return { none: true };
-    const test = s.session.decks[s.deck];
     const t0 = performance.now();
     let out;
     try {
-      if (view.kind === 'store') out = { store: runStore(run, s.job, test), cycles: run.vm.cycles, finished: run.finished };
-      else {
-        const args = viewArgs(run, s.job, test, s.deck);
-        out = { data: view.data(...args), samples: args[2].samples };
-      }
-    } catch (e) {
+      const r = run.viewData(this.views.indexOf(view));
+      if (!r.ok) out = { error: r.error };
+      else if (view.kind === 'store') out = { store: r.data, cycles: run.vm.cycles, finished: run.finished };
+      else out = { data: r.data };
+    } catch (e) { out = { error: String(e && e.message || e) }; }
+    if (out.error) {
       if (!this.warned) this.warned = new Set();
-      if (!this.warned.has(view.title)) { this.warned.add(view.title); console.warn(`view '${view.title}' of ${s.job.id}:`, e); }
-      out = { error: String(e && e.message || e) };
+      if (!this.warned.has(view.title)) { this.warned.add(view.title); console.warn(`view '${view.title}' of ${s.job.id}: ${out.error}`); }
     }
     out.ms = performance.now() - t0;
     out.fault = !!run.fault;
@@ -146,7 +145,7 @@ export class ViewPanel {
   rawSeries(view, out) {
     if (!out || out.error || out.none || out.data == null) return null;
     try {
-      const r = view.kind === 'trace' ? traceSeries(out.data, out.samples) : plotSeries(out.data);
+      const r = view.kind === 'trace' ? traceSeries(out.data) : plotSeries(out.data);
       return r.state === 'ok' && out.data.compare !== false ? r.series : null;
     } catch { return null; }
   }
@@ -205,8 +204,9 @@ export class ViewPanel {
     this.ctx.clearRect(0, 0, W, H);
     return [W, H];
   }
-  message(text) {
+  message(text, why = '') {
     this.msgEl.textContent = text; this.msgEl.hidden = false;
+    this.msgEl.title = why;                                  // for whoever wrote the view: what was wrong with its data
     this.canvas.hidden = true; this.domEl.hidden = true;
     this.legendEl.innerHTML = ''; this.sumEl.textContent = '';
     this.canvas.removeAttribute('aria-label');
@@ -218,7 +218,7 @@ export class ViewPanel {
     if (!raw) { this.refresh(true); return; }
     this.geom = null;
     if (raw.none) { this.model = { state: 'none' }; this.message(MSG.none); return; }
-    if (raw.error) { this.model = { state: 'bad', why: raw.error }; this.message(MSG.bad); return; }
+    if (raw.error) { this.model = { state: 'bad', why: raw.error }; this.message(MSG.bad, raw.error); return; }
     this.msgEl.hidden = true;
     const prev = this.previous();
     if (view.kind === 'store') { this.paintStore(raw, prev); return; }
@@ -226,11 +226,11 @@ export class ViewPanel {
     const [W, H] = this.size2d();
     const box = { w: Math.max(20, W - 28), h: Math.max(20, H - 16) };
     const m = this.model = modelFor(view.kind, raw.data, {
-      box, p: this.s.job.precision, samples: raw.samples, width: Math.max(40, W - 56), dot: 9,
+      box, p: this.s.job.precision, width: Math.max(40, W - 56), dot: 9,
       previous: prev && raw.data && raw.data.compare !== false ? prev.series[view.title] : null, selected: this.selected.get(this.tab) || 0,
     });
     if (m.state !== 'ok') {
-      this.message(m.state === 'empty' ? MSG.empty : MSG.bad);
+      this.message(m.state === 'empty' ? MSG.empty : MSG.bad, m.why || '');
       if (m.select) this.selector(m.select);        // an empty series: the switch stays, to reach the others
       if (m.state === 'bad' && raw.data !== undefined) console.warn(`view '${view.title}':`, m.why);
       return;
@@ -442,10 +442,10 @@ export class ViewPanel {
     left.append(head);
     if (this.fetchView) {
       for (const a of m.perArray) {
-        const gridEl = h('div', { class: 'fgrid', style: { gridTemplateColumns: `repeat(${Math.min(a.perRow, 64)}, minmax(3px, 12px))` } });
+        const gridEl = h('div', { class: 'fgrid', style: { gridTemplateColumns: `repeat(${Math.min(a.matrix ? a.perRow : a.lines, 64)}, minmax(3px, 12px))` } });
         for (let k = 0; k < a.lines; k++) {
           const f = m.fetches[a.base + k], t = f > 0 ? (m.top > 1 ? 0.15 + 0.85 * Math.log(f) / Math.log(m.top) : 1) : 0;
-          gridEl.append(h('i', { title: `${a.rows > 1 ? `${a.name} row ${Math.floor(k / a.perRow)}` : a.name}, cells ${(k % a.perRow) * m.words}–${(k % a.perRow) * m.words + m.words - 1}: fetched ${fmtInt(f)} time${f === 1 ? '' : 's'}`, style: f ? { background: css(lerp(T['paper-2'], T.teal, t)) } : {} }));
+          gridEl.append(h('i', { title: `${m.label(a.base + k)}: fetched ${fmtInt(f)} time${f === 1 ? '' : 's'}`, style: f ? { background: css(lerp(T['paper-2'], T.teal, t)) } : {} }));
         }
         left.append(h('div', { class: 'farr' }, h('code', {}, a.name), gridEl));
       }
@@ -463,9 +463,9 @@ export class ViewPanel {
       const go = (d) => { this.storeCall = Math.max(0, Math.min(m.calls.length - 1, m.call.index + d)); this.paint(); };
       right.append(h('div', { class: 'store-call' },
         h('button', { class: 'btn sm quiet line', disabled: m.call.index === 0, 'aria-label': 'Earlier call', onclick: () => go(-1) }, '◂'),
-        h('span', {}, `Call ${m.call.index + 1} of ${m.calls.length}, ${m.call.routine}: ${fmtInt(m.call.misses)} fetched${m.call.completed ? '' : ' (stopped)'}`),
+        h('span', {}, `Call ${m.call.index + 1} of ${m.calls.length}, ${m.call.routine}: ${fmtInt(m.call.misses)} fetched${m.call.state === 'done' ? '' : m.call.state === 'running' ? ' so far' : ' (stopped)'}`),
         h('button', { class: 'btn sm quiet line', disabled: m.call.index === m.calls.length - 1, 'aria-label': 'Later call', onclick: () => go(1) }, '▸')));
-    } else if (m.call && !m.call.completed && m.finished) right.append(h('div', { class: 'store-call' }, `${m.call.routine} was stopped before it ended.`));
+    } else if (m.call && m.call.state === 'stopped') right.append(h('div', { class: 'store-call' }, `${m.call.routine} was stopped before it ended.`));
     if (m.touches.length) {
       const say = m.touches.slice(-3).map((t) => `${t.text} ${t.hit ? 'was in the store' : 'was fetched'}${t.gone ? `; ${t.gone} went back` : ''}`).join('. ');
       right.append(h('div', { class: `store-last${m.touches.some((t) => !t.hit) ? ' miss' : ''}` }, `Last access: ${say}.`));
