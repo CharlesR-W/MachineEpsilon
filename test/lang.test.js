@@ -238,7 +238,7 @@ test('static checks: names, routines, calls with results', () => {
   assert.match(errs('t = norm(A)', o)[0], /must be a vector/);
   assert.match(errs('y = solve', o)[0], /'solve' is a routine; call it on a line of its own/);
   assert.match(errs('y = b(1)', o)[0], /square brackets/);
-  assert.match(errs('n = 3', o)[0], /dimension \(an array size\) and cannot be changed/);
+  assert.match(errs('n = 3', o)[0], /'n' is a dimension \(an array size\) and is already given: your routine can read it but cannot assign to it/);
   assert.match(errs('sqrt = 3', o)[0], /built-in function/);
   assert.match(errs('break', o)[0], /only allowed inside a loop/);
   assert.match(errs('continue', o)[0], /'continue' is only allowed inside a loop/);

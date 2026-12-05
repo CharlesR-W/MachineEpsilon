@@ -582,7 +582,7 @@ The job declares each routine's signature (`routines[].params`, §2.1); the play
 body. The UI shows the signature as a read-only line above the editor (§6.10):
 
 ```python
-def backsolve(U, b, x):      # n = len(b); writes x
+def backsolve(U, b, x):      # given: n = len(b); writes x
     for i in range(n - 1, -1, -1):
         s = b[i]
         for j in range(i + 1, n):
@@ -923,20 +923,23 @@ counted or numbered. `signature(job, routineName)` (exported by `runner.js`) ret
 shows above the editor, also for read-only library tabs (where `job` is the owning job):
 
 ```js
-{ def: 'def eliminate(A, b, x):', note: 'n = len(b); changes A, b; writes x',
+{ def: 'def eliminate(A, b, x):', note: 'given: n = len(b); changes A, b; writes x',
   params: [{ name, kind, type, mode }], results: [{ name, type }],
   dims: [{ name, text: 'n = len(b)' }] }
 ```
 
 - `def` lists the parameters (§6.1); an `int` parameter is written `p: int`.
 - `note` joins these parts with `; `:
-  1. **Dimensions**, each described from the first `(parameter, axis, offset)` that binds it,
+  1. **Dimensions**, as one part `given: m = len(w), n = len(B)` (the texts joined with `, `). The
+     word `given:` makes the line read as a statement of what the routine already has: without it
+     a playtester typed `m = len(w)` as the first line of the body. Each is described from the first `(parameter, axis, offset)` that binds it,
      taking vectors before matrices and offset 0 before others: a vector axis gives
      `n = len(x)`; a matrix row axis gives `m = len(A)`; a matrix column axis gives
      `n = columns of A`; a shape entry `n-k` or `n+k` adds `+ k` or `- k` (`n = len(e) + 1`). A
      job dimension that no shape mentions is described by `job.dimText[name]` (for example
-     `m = cells along a side of the plate`), else `m given`. The values on the current deck are
-     shown by the console's variables, not in this line.
+     `m = cells along a side of the plate`), else `m given` (in `note` just its name:
+     `given: n = len(b), m`). The values on the current deck are shown by the console's variables,
+     not in this line. Assigning to a dimension is a compile error that says it is already given.
   2. `changes A, b` for `inout` arrays; `writes x` for `out` arrays; `scratch w` for `scratch`
      arrays (`in` arrays are not listed: the routine only reads them).
   3. `returns s` / `returns c, s` for results.
@@ -1645,7 +1648,7 @@ line under the picture, e.g. `'envelope 412 of 500 allowed'`). `?` marks an opti
 
 | kind | `data` returns | drawn as |
 |---|---|---|
-| `spy` | `{ cells: number[][], base?: boolean[][], threshold?: number, groups?: number[] }` | One dot per entry with \|a\| > `threshold` × the largest \|a\| (`threshold` default 0; 0 ≤ `threshold` < 1), so an all-zero matrix shows no dots. With `base` (same shape; `true` = in the pattern as sent): dots outside `base` in the warning colour (**new** entries), and cells of `base` that are zero now as hollow rings. `groups` (whole numbers ≥ 0, one per column) tints each column's dots by its group. Under the picture: `144 not zero · 110 new`. |
+| `spy` | `{ cells: number[][], base?: boolean[][], threshold?: number, groups?: number[] }` | One dot per entry with \|a\| > `threshold` × the largest \|a\| (`threshold` default 0; 0 ≤ `threshold` < 1), so an all-zero matrix shows no dots. With `base` (same shape; `true` = in the pattern as sent): dots outside `base` in the warning colour (**new** entries), and cells of `base` that are zero now as hollow rings (grey squares when a cell is under 5 pixels, where a ring cannot be drawn: an entry of the pattern is never left out). `groups` (whole numbers ≥ 0, one per column) tints each column's dots by its group. Under the picture: `144 not zero · 110 new`. |
 | `heat` | `{ cells: number[][], log?: boolean, floor?: number, max?: number }` | Magnitude map, paper to green. Without `log`: linear in \|a\| / `max`. With `log: true`: by log₁₀\|a\| from `floor` to `max`, and zero and anything under `floor` stay plain paper. Defaults: `max` the largest magnitude present, `floor` `max` × 10^−(p+2). Both must be > 0. |
 | `field` | `{ cells: number[][], scale?: number }` | Signed map on a scale symmetric about 0: positive green, negative ink, depth by \|a\| / `scale` (default the largest magnitude; > 0). |
 | `trace` | `{ series: [ { label, from: 'samples', channel?, faint? } or { label, y: number[], x?: number[], faint? } ], x?: 'cycles' \| 'steps' \| 'k' \| { calls: name }, …chart options }` | Lines. A `from: 'samples'` series is the job's sample points (§10.4): y from `channel` (a channel **name**; default the first), x from each point by `x` (default `'cycles'`; `'k'` the checkpoint ordinal; `{ calls: 'apply' }` the point's completed calls of `apply`). A series with its own `y` uses its `x` if given, else 0, 1, 2, …. |

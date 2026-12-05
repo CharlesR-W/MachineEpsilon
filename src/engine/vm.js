@@ -277,7 +277,12 @@ export class VM {
   }
   rsqrt(a, P) {
     const x = typeof a === 'number' ? this.conv(a, P) : a;
-    if (x.m < 0) fault('sqrt-negative', `square root of a negative number: sqrt(${fp.toText(x)}). If it should be positive, rounding may have pushed it below zero`);
+    if (x.m < 0) {
+      // the shadow says which case this is: the same steps with no rounding (API §5.1)
+      const why = Number.isNaN(x.s) ? '' : x.s < 0 ? '. Worked with no rounding, the same steps give a negative number too, so rounding is not the cause'
+        : '. Worked with no rounding, the same steps give a number that is not negative, so earlier rounding took it below zero';
+      fault('sqrt-negative', `square root of a negative number: sqrt(${fp.toText(x)})${why}`);
+    }
     const r = fp.sqrt(x, P);
     this.cycles += COST.sqrt;
     if (this.tracing) this.tapeOp('sqrt', x, null, r, P);

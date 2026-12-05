@@ -507,6 +507,11 @@ test('ticks: stacks where values coincide, values off the window are counted, a 
   const sc = ticksModel({ truth: [50, 100], marks: [90, 300], scale: 100, window: [0.4, 1.05] }, 300, 9);
   assert.deepEqual([sc.truth.map((t) => t.v), sc.stacks.map((t) => t.values[0]), sc.above], [[0.5, 1], [0.9], 1]);
   assert.equal(ticksModel({ truth: [1], marks: [1], scale: 0 }).state, 'bad');
+  // the same with no window: truth 2 and 1 at scale 2 are drawn at 1 and 0.5, the mark 2 on the tick at 1
+  const s2 = ticksModel({ truth: [2, 1], marks: [2], scale: 2 });
+  assert.deepEqual([s2.truth.map((t) => t.v), s2.stacks.map((t) => t.values)], [[1, 0.5], [[1]]]);
+  assert.equal(s2.stacks[0].u, s2.truth[0].u);
+  assert.ok(s2.axis.lo < 0.5 && s2.axis.hi > 1 && s2.axis.hi < 1.5, 'the axis is in the scaled units');
 });
 
 test('store: lines held newest first, the next to leave, fetches by array and by call, the allowance', () => {

@@ -47,7 +47,7 @@ The machine, its arithmetic, its costs and its faults do not change. Only the su
 The lead agent settles details; these points are fixed:
 
 ```python
-def backsolve(U, b, x):      # n = len(b)        <- read-only signature line, shown by the UI
+def backsolve(U, b, x):      # given: n = len(b)        <- read-only signature line, shown by the UI
     for i in range(n - 1, -1, -1):
         s = b[i]
         for j in range(i + 1, n):
@@ -72,7 +72,7 @@ def backsolve(U, b, x):      # n = len(b)        <- read-only signature line, sh
 - **Not in the language**: lists, tuples as values, dicts, strings, classes, imports,
   comprehensions, allocation, recursion, `**`, default arguments.
 - **Dimensions are visible**: the UI shows each routine's signature with its dimensions
-  (`# n = len(b)`); the card's `given` names them too.
+  (`# given: n = len(b)`); the card's `given` names them too.
 - Everything that holds an index is 0-based: permutation vectors, natives that take or return
   indices, deck data, cards, memos, check messages. Source line numbers stay 1-based.
 - `par` must not move: integer work is free, so an idiomatic rewrite of each solution costs the

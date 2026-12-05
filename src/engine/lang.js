@@ -885,7 +885,7 @@ export function analyze(body, env) {
         } else needVector(t, `changing a whole vector`);
         t.shape = 'v'; return 'v';
       }
-      if (dims.has(n)) E(`'${n}' is a dimension (an array size) and cannot be changed; use another name for your variable`, t);
+      if (dims.has(n)) E(`'${n}' is a dimension (an array size) and is already given: your routine can read it but cannot assign to it. Use another name for a variable of your own`, t);
       else if (n in BUILTINS) E(`'${n}' is a built-in function and cannot be assigned`, t);
       else if (n === 'range') E(`'range' is reserved for for lines; use another name`, t);
       else if (env.callables.has(n)) E(`'${n}' is a routine and cannot be assigned`, t);

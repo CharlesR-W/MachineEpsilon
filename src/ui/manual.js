@@ -36,9 +36,14 @@ t = 7.        ${c('a real')}</pre>
 1.00 + 0.005 = 1.005     → 1.00     ${c('halfway: 1.00 has the even last digit')}
 1.00 + 0.015 = 1.015     → 1.02     ${c('halfway: 1.02 has the even last digit')}
 1.00 / 3     = 0.333333… → 0.333</pre>
+<p>This rule, round to nearest with ties to even, is the only rounding the machine does. It never chops digits off. The same rule applies to <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code> and <code>sqrt</code>, to a number read from a deck, to a literal in your program, and to an integer converted to a real.</p>
 <p>Reals are always shown with all p digits, so <code>1.20</code> means the stored number is 1.20. Reals range in size from 1.00 × 10<sup>−300</sup> to 9.99 × 10<sup>300</sup> (with p = 3). A result whose size rounds to 10<sup>301</sup> or more stops the machine with an <i>overflow</i> fault. A nonzero result that rounds to less than 10<sup>−300</sup> is replaced by zero.</p>
 <h3>Integers</h3>
 <p>Integers are exact, and integer arithmetic costs no cycles. Use them for indices, counters and sizes. An integer, and every intermediate result of integer arithmetic, must stay between −10<sup>9</sup> and 10<sup>9</sup>. A value outside that range stops the machine with an <i>integer overflow</i> fault.</p>
+<p>An integer becomes a real when it meets one (section 5), but a real never becomes an integer. The order code has no <code>int</code>, <code>round</code> or <code>floor</code>. A real used where a whole number is required (an index, a slice bound, a <code>range</code> argument, an operand of <code>//</code> or <code>%</code>, an entry of an integer array) is a <i>type</i> fault, even when its value is whole, such as 2.00. To get the whole part of a real t ≥ 0, count up to it with an integer:</p>
+<pre>k = 0
+while k + 1 &lt;= t:    ${c('comparing an integer with a real costs 1 cycle')}
+    k = k + 1        ${c('with t = 2.75: k ends at 2')}</pre>
 <h3>Literals</h3>
 <p>A number written with a decimal point or an exponent is a real: <code>0.5</code>, <code>2.</code>, <code>1e-3</code>. It is rounded to p digits when the program is compiled (to 2p digits in a statement that assigns to <code>acc</code>, section 11). A number written with neither is an integer: <code>3</code>, <code>100</code>.</p>` },
 
@@ -53,7 +58,7 @@ t = 7.        ${c('a real')}</pre>
   { group: 'The order code' },
   { id: 'sheet', title: '3. Routines and lines', html: `
 <p>The order code reads like Python, with arrays indexed like NumPy's (<code>A[i, j]</code>), cut down to what the machine does. It has integers, reals, the job's arrays, and the statements in sections 4 to 11. It has no strings, lists or modules, and the job declares every routine. Indices count from 0. The table at the end of this section lists the Python habits that run differently here or are rejected.</p>
-<pre>def total(v):        # n = len(v); returns s
+<pre>def total(v):        # given: n = len(v); returns s
 s = 0                ${c('line 1')}
 for i in range(n):
     s = s + v[i]     ${c('indented: inside the for')}
@@ -62,7 +67,7 @@ return s             ${c('not indented: runs once, after the loop')}</pre>
 <p>Each job names the routines you write. Above the editor is a read-only <b>def line</b>, such as <code>def total(v):</code> in the example above, generated from the job. You write only the body below it. Line 1 is the first line of the body. The def line is not part of your program: it is not saved and not counted in SIZE. When a job has more than one routine, each has its own tab.</p>
 <p>The def line lists the routine's parameters: every array it can use, and any number passed in, such as <code>k</code> in <code>def turn(x, y, k: int):</code>. <code>: int</code> marks an integer parameter or an integer array. The note after the def line says the rest:</p>
 <table><tr><th>note</th><th>meaning</th></tr>
-<tr><td><code>n = len(b)</code></td><td>a dimension: n is the number of entries of b. <code>m = len(A)</code> is the number of rows of A, and <code>n = columns of A</code> the number of columns. Dimensions are integers you can read but not assign to.</td></tr>
+<tr><td><code>given: n = len(b)</code></td><td>a dimension: n is already set to the number of entries of b before your routine starts. Do not type this line. <code>m = len(A)</code> is the number of rows of A, and <code>n = columns of A</code> the number of columns. A bare name, as in <code>given: n = len(b), m</code>, is a dimension set by the deck. Dimensions are integers you can read but not assign to.</td></tr>
 <tr><td><code>changes A, b</code></td><td>A and b are loaded by the deck, and your routine may overwrite them</td></tr>
 <tr><td><code>writes x</code></td><td>x is a result, read by the acceptance check. It is not cleared before your routine runs and may hold old numbers, so write every entry.</td></tr>
 <tr><td><code>scratch w</code></td><td>working space for your routine. It is not cleared either: store into an entry before you read it.</td></tr>
@@ -137,8 +142,8 @@ k = (n + 1) * n    ${c('an integer')}
 t = 2 * x[0]       ${c('a real: the integer 2 is converted first')}
 q = x[0] * x[0]    ${c('x[0] squared: there is no power operator')}</pre>
 <p>The operators are <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>//</code>, <code>%</code>, and unary <code>-</code> and <code>+</code>, with Python's precedence: <code>*</code>, <code>/</code>, <code>//</code> and <code>%</code> before <code>+</code> and <code>-</code>. Parentheses group expressions. There is no power operator, so write <code>x * x</code> for x². <code>//</code> and <code>%</code> are the whole-number quotient and remainder of two integers (section 8).</p>
-<p>Using <code>+</code>, <code>-</code> or <code>*</code> on two integers gives an integer. <code>/</code> always gives a real, even between two integers: <code>7 / 2</code> is 3.50. When an operation combines an integer and a real, the integer is first converted to a real with p digits. The conversion costs no cycles, but an integer with more than p digits is rounded.</p>
-<p>Every real operation is rounded as it happens, so the order of operations can change the result: <code>(a + b) + c</code> can differ from <code>a + (b + c)</code>.</p>` },
+<p>Using <code>+</code>, <code>-</code> or <code>*</code> on two integers gives an integer. <code>/</code> always gives a real, even between two integers: <code>7 / 2</code> is 3.50. When an operation combines an integer and a real, the integer is first converted to a real with p digits. The conversion costs no cycles, but an integer with more than p digits is rounded by the rule of section 1: with p = 3, 1235 becomes 1240. The same happens when an integer is stored in a real array. Nothing converts a real back to an integer (section 1).</p>
+<p>Every real operation is rounded as it happens, to the nearest number with p digits (section 1), so the order of operations can change the result: <code>(a + b) + c</code> can differ from <code>a + (b + c)</code>.</p>` },
 
   { id: 'arrays', title: '6. Arrays', html: `
 <pre>for i in range(m):
@@ -243,11 +248,14 @@ A[0, :], A[1, :] = A[1, :], A[0, :]      ${c('exchanges rows 0 and 1')}</pre>
 
   { id: 'timing', title: '12. Cycles and TIME', html: `
 <table><tr><th>operation</th><th>cycles</th></tr>
-<tr><td>real + − ×, real comparison, real max or min</td><td>1</td></tr>
+<tr><td>real + − ×; a comparison, max or min with at least one real in it</td><td>1</td></tr>
 <tr><td>real ÷</td><td>4</td></tr>
 <tr><td>sqrt</td><td>8</td></tr>
-<tr><td>integer + − × // % and comparisons, conversion, abs, sign, len, unary −, assignment, swap, indexing, slicing, loops, conditions, calls, return</td><td>0</td></tr>
+<tr><td><code>dot</code> of two vectors of n entries (section 10)</td><td>2n − 1</td></tr>
+<tr><td>a statement on whole vectors or slices (section 10)</td><td>what the same loop would cost, entry by entry</td></tr>
+<tr><td>integer + − × // %, integer comparisons, max and min of two integers, converting an integer to a real, abs, sign, len, unary −, assignment, swap, indexing, slicing, loops, conditions, calls, return</td><td>0</td></tr>
 <tr><td>a Bureau routine supplied with a job</td><td>as stated on the card</td></tr></table>
+<p>Nothing else costs a cycle. Rounding is part of the operation and is not charged separately.</p>
 <p><b>TIME</b> is the number of cycles summed over every deck, including the cycles of the library routines your program calls.</p>
 <p>Division and square roots are expensive. To divide many numbers by the same d, compute <code>r = 1 / d</code> once and multiply by <code>r</code>: this is faster, but each result is rounded one more time.</p>
 <p>Some jobs limit the cycles per deck; the card states the limit, and a deck that goes over it fails. Separately, every deck has a step limit (5 000 000 steps unless the job sets another). A step is one statement, one loop test, one call, or one entry stored into a slice, exchanged by a slice swap or used by <code>dot</code>; <code>pass</code> and a routine's final <code>return s</code> take none. A deck that goes over the step limit is stopped. The usual cause is an endless loop.</p>

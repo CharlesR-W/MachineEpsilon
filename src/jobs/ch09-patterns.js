@@ -3242,7 +3242,7 @@ shared row by going through every row's list takes about 14 million steps on <em
   },
   views: [{
     kind: 'spy', title: 'Your probes',
-    about: 'One dot for each listed entry that val holds, coloured by the group of its column; a ring for one val does not hold yet.',
+    about: 'One dot for each listed entry that val holds, coloured by the group of its column; a ring (a grey square when the picture is small) for one val does not hold yet.',
     data(test, mem, info) {
       const { rowstart, col } = info.loaded, n = rowstart.length - 1;
       const cells = zeros(n), base = zeros(n).map((r) => r.map(() => false));

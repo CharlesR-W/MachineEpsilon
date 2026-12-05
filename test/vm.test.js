@@ -74,6 +74,16 @@ test('cycle cap', () => {
   assert.equal(r.fault.line, 3);
 });
 
+test('sqrt of a negative number: the message says whether rounding is the cause', () => {
+  // 1/3 is 0.333 on the machine, so 3·(1/3) − 1 is −0.001 there and 0 with no rounding
+  const rounded = machine('t = 1.0 / 3.0\nu = t * 3.0 - 1.0\ny = sqrt(u)');
+  assert.equal(rounded.fault.kind, 'sqrt-negative');
+  assert.equal(rounded.fault.message, 'square root of a negative number: sqrt(-0.00100). Worked with no rounding, the same steps give a number that is not negative, so earlier rounding took it below zero');
+  const real = machine('u = 0.5 - 2.0\ny = sqrt(u)');
+  assert.equal(real.fault.message, 'square root of a negative number: sqrt(-1.50). Worked with no rounding, the same steps give a negative number too, so rounding is not the cause');
+  assert.doesNotMatch(real.fault.message, /pushed|may have/);
+});
+
 test('faults report kind, routine and line', () => {
   const p = { params: [VEC('x'), MAT('A', 'inout', ['n', 'n']), VEC('q', 'inout', ['n'], 'int')], dims: { n: 2 }, inputs: { x: [1, -1] } };
   const cases = [

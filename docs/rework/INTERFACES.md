@@ -713,7 +713,8 @@ empty places shown; per array `fetched` and `lines`, with the previous program's
 *Fetches* switches the list to one cell per line of each array, tinted by how often it was fetched
 (log scale, 1 to the largest count); with more than one driver-level call, `Call 2 of 3` steps
 through the records of `calls` (*so far* while the machine is inside the call, *stopped* when a
-fault or a cap ended it); *Last access* names the touches of the statement just run (`last`, which
+fault or a cap ended it), and when that call fetched from more than one array a line under it gives
+its fetches for each (`Q 3 840 · v 480 · c 16`, from the record's `byArray`); *Last access* names the touches of the statement just run (`last`, which
 the engine records while tracing: under STEP and animated RUN) and which line went back to the
 drum. On the memory grid, whenever the job has a `store` and the machine is not running flat out:
 lines in the store are underlined (a hairline round them where a matrix is drawn as a small map),

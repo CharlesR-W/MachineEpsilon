@@ -240,7 +240,9 @@ export function signature(job, routineName) {
     return { name, text: `${name} = ${base}${adj}` };
   });
   const mode = (m) => params.filter((p) => p.kind !== 'scalar' && p.mode === m).map((p) => p.name);
-  const parts = [...dims.map((d) => d.text)];
+  // "given: n = len(b), m": a statement of what the routine already has, not lines to type
+  const bound = new Set(binds.map((b) => b.sym));
+  const parts = dims.length ? [`given: ${dims.map((d) => (bound.has(d.name) || (job.dimText && job.dimText[d.name]) ? d.text : d.name)).join(', ')}`] : [];
   if (mode('inout').length) parts.push(`changes ${mode('inout').join(', ')}`);
   if (mode('out').length) parts.push(`writes ${mode('out').join(', ')}`);
   if (mode('scratch').length) parts.push(`scratch ${mode('scratch').join(', ')}`);

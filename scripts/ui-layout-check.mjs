@@ -611,4 +611,73 @@ await runSolved('demo-odd');
 const nextId = await page.$eval('.result-panel [data-next-job]', (e) => e.dataset.nextJob).catch(() => null);
 ok(nextId && await S(async (id) => { const P = await import('./src/ui/progress.js'); return P.scopeOf(P.campaign.byId.get(id)) === 'odd-data'; }, nextId), 'Next from a track job is a job of the same track');
 
+// ------------------------------------------------------------------ ticks: every value is drawn divided by `scale`
+await runSolved('demo-power');
+await backToProgram();
+await pane('view'); await tab(1);
+const tk = await S(() => {
+  const v = window.__app.screen.views, view = v.views[v.tab], f = view.data;
+  view.data = () => ({ truth: [2, 1], marks: [2], scale: 2 });
+  v.raw = null; v.paint();
+  const m = v.model, out = m && m.state === 'ok' ? { kind: m.kind, truth: m.truth.map((x) => x.v), marks: m.stacks.map((x) => x.values[0]), same: Math.abs(m.stacks[0].u - m.truth[0].u) < 1e-12, sum: v.sumEl.textContent } : { state: m && m.state };
+  view.data = f;
+  return out;
+});
+eq([tk.kind, tk.truth, tk.marks, tk.same], ['ticks', [1, 0.5], [1], true], `ticks with scale 2: truth 2 and 1 are drawn at 1 and 0.5, and the mark 2 on the tick at 1 (${tk.sum})`);
+await t.shot('58-ticks-scale');
+
+// ------------------------------------------------------------------ a spy picture drawn small keeps every entry of the pattern
+// 9.11 PROBES BY PATTERN, the fixed-stride program on plate 10 × 10: the eighth call is refused, so
+// 163 listed entries are held and 297 are still zero. Both kinds must be drawn at every size.
+await t.open('#job/probes-by-pattern');
+for (const [r, src] of Object.entries(await S(() => window.__app.screen.job.solutions.naive.sources))) await t.program(src, r);
+await S(() => { const s = window.__app.screen; s.selectDeck(s.session.decks.findIndex((d) => d.name === 'plate 10 × 10')); });
+await run();
+for (const [w, hgt] of [[1366, 768], [960, 600], [900, 420]]) {
+  await page.setViewportSize({ width: w, height: hgt }); await wait(250);
+  await pane('view');
+  const spy = await S(() => {
+    const v = window.__app.screen.views, m = v.model, g = v.geom, dpr = window.devicePixelRatio || 1;
+    if (!m || m.state !== 'ok' || !g) return null;
+    const ctx = v.canvas.getContext('2d');
+    const px = (k) => Array.from(ctx.getImageData(Math.round((g.x + (k % m.C) * g.cs) * dpr), Math.round((g.y + Math.floor(k / m.C) * g.cs) * dpr), Math.round(g.cs * dpr), Math.round(g.cs * dpr)).data).join();
+    const paper = px(m.cell.indexOf(0));
+    const out = { cs: g.cs, bin: m.bin, held: 0, zero: 0, blankHeld: 0, blankZero: 0, legend: [...v.legendEl.querySelectorAll('.lg')].map((e) => e.textContent) };
+    m.cell.forEach((st, k) => {
+      if (st === 1 || st === 2) { out.held++; if (px(k) === paper) out.blankHeld++; }
+      if (st === 3) { out.zero++; if (px(k) === paper) out.blankZero++; }
+    });
+    return out;
+  });
+  ok(spy && spy.cs < 5 && spy.held > 0 && spy.zero > 0 && spy.blankHeld === 0 && spy.blankZero === 0 && spy.legend.includes('zero now'),
+    `spy at ${w}×${hgt}: every dot of the pattern is drawn, held or still zero, and the legend names both (${JSON.stringify(spy)})`);
+  await t.shot(`58-spy-small-${w}x${hgt}`);
+}
+await page.setViewportSize({ width: 1366, height: 768 });
+
+// ------------------------------------------------------------------ the drum: what the chosen call fetched from each array
+// 10.6 CHANNEL BY CHANNEL, the column-by-column program on 'well apart': 16 calls; the last fetches 4 336 lines.
+await t.open('#job/channel-by-channel');
+for (const [r, src] of Object.entries(await S(() => window.__app.screen.job.solutions.naive.sources))) await t.program(src, r);
+await S(() => { const s = window.__app.screen; s.selectDeck(s.session.decks.findIndex((d) => d.name === 'well apart')); });
+await run();
+for (const [w, hgt] of [[1366, 768], [900, 420]]) {
+  await page.setViewportSize({ width: w, height: hgt }); await wait(250);
+  await pane('view');
+  await S(() => { const v = window.__app.screen.views; v.setTab(v.views.findIndex((x) => x.kind === 'store')); }); await wait(150);
+  const by = await S(() => {
+    const v = window.__app.screen.views, el = document.querySelector('.store-callby'), right = document.querySelector('.store-right');
+    if (!el) return null;
+    el.scrollIntoView({ block: 'end' });
+    const r = el.getBoundingClientRect(), b = v.bodyEl.getBoundingClientRect();
+    return { parts: [...el.querySelectorAll('.by')].map((x) => x.textContent), call: document.querySelector('.store-call span').textContent, fits: el.scrollWidth <= right.clientWidth + 1 && r.left >= b.left - 1 && r.right <= b.right + 1 && r.bottom <= b.bottom + 1, sideways: v.domEl.scrollWidth > v.domEl.clientWidth + 1 };
+  });
+  ok(by && by.call === 'Call 16 of 16, extend: 4 336 fetched' && by.parts.join('|') === 'Q 3 840|v 480|c 16' && by.fits && !by.sideways,
+    `the drum at ${w}×${hgt}: the chosen call's fetches are listed for each array, inside the panel (${JSON.stringify(by)})`);
+  await t.shot(`58-drum-call-by-array-${w}x${hgt}`);
+}
+await S(() => { document.querySelector('.store-call .btn').click(); }); await wait(150);
+eq(await S(() => [document.querySelector('.store-call span').textContent, [...document.querySelectorAll('.store-callby .by')].map((x) => x.textContent).join('|')]), ['Call 15 of 16, extend: 4 065 fetched', 'Q 3 584|v 465|c 16'], 'the earlier-call button moves the per-array figures with it');
+await page.setViewportSize({ width: 1366, height: 768 });
+
 await t.done();

@@ -280,14 +280,13 @@ export class ViewPanel {
         continue;
       }
       const col = s === 2 ? T.d4 : s === 3 ? T['rule-strong'] : m.groups && m.bin === 1 ? this.groupColour(m.groups[j]) : T.ink;
-      if (s === 3) {                       // was in the pattern, zero now: a ring
-        if (!round) continue;
+      if (s === 3 && round) {              // was in the pattern, zero now: a ring
         ctx.strokeStyle = css(col); ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx + cs / 2, cy + cs / 2, r - 0.5, 0, 6.2832); ctx.stroke();
       } else if (round) { ctx.fillStyle = css(col); ctx.beginPath(); ctx.arc(cx + cs / 2, cy + cs / 2, r, 0, 6.2832); ctx.fill(); } else { ctx.fillStyle = css(col); ctx.fillRect(cx, cy, cs > 2 ? cs - 1 : cs, cs > 2 ? cs - 1 : cs); }
     }
     ctx.strokeStyle = css(T['rule-strong']); ctx.lineWidth = 1; ctx.strokeRect(x - 0.5, y - 0.5, g.w + 1, g.h + 1);
     this.swatch('dot', 'not zero', { background: css(T.ink) });
-    if (m.hasBase) { this.swatch('dot', 'new', { background: css(T.d4) }); if (m.counts.gone && round) this.swatch('ring', 'zero now'); }
+    if (m.hasBase) { this.swatch('dot', 'new', { background: css(T.d4) }); if (m.counts.gone) this.swatch(round ? 'ring' : 'dot', 'zero now', round ? {} : { background: css(T['rule-strong']) }); }
     if (m.counts.absent) this.swatch('hatch', 'not stored');
     if (m.counts.odd) this.swatch('hatch', 'not a number', { outline: `1px solid ${css(T.fail)}` });
   }
@@ -467,10 +466,13 @@ export class ViewPanel {
     const right = h('div', { class: 'store-right' }, tb);
     if (m.calls.length > 1 && m.call) {
       const go = (d) => { this.storeCall = Math.max(0, Math.min(m.calls.length - 1, m.call.index + d)); this.paint(); };
+      // what this call fetched from each array, in the table's order (arrays it fetched nothing from are left out)
+      const by = m.perArray.filter((a) => m.call.byArray[a.name] > 0).map((a) => h('span', { class: 'by' }, h('i', { style: { background: tint(a.name) } }), h('code', {}, a.name), ` ${fmtInt(m.call.byArray[a.name])}`));
       right.append(h('div', { class: 'store-call' },
         h('button', { class: 'btn sm quiet line', disabled: m.call.index === 0, 'aria-label': 'Earlier call', onclick: () => go(-1) }, '◂'),
         h('span', {}, `Call ${m.call.index + 1} of ${m.calls.length}, ${m.call.routine}: ${fmtInt(m.call.misses)} fetched${m.call.state === 'done' ? '' : m.call.state === 'running' ? ' so far' : ' (stopped)'}`),
         h('button', { class: 'btn sm quiet line', disabled: m.call.index === m.calls.length - 1, 'aria-label': 'Later call', onclick: () => go(1) }, '▸')));
+      if (by.length > 1) right.append(h('div', { class: 'store-callby', 'aria-label': `Call ${m.call.index + 1}, lines fetched from each array` }, ...by));
     } else if (m.call && m.call.state === 'stopped') right.append(h('div', { class: 'store-call' }, `${m.call.routine} was stopped before it ended.`));
     if (m.touches.length) {
       const say = m.touches.slice(-3).map((t) => `${t.text} ${t.hit ? 'was in the store' : 'was fetched'}${t.gone ? `; ${t.gone} went back` : ''}`).join('. ');
