@@ -167,6 +167,143 @@ test('ENVELOPE: the Bureau stand-ins fit every deck\'s cycle limit', () => {
 });
 
 // ============================================================================ SECTION B tests (9.4, 9.5)
+
+/** Neighbour lists of a deck's lists, and breadth-first depth (levels counted from 0) from s. */
+const secBLinks = (L) => Array.from({ length: L.rowstart.length - 1 }, (_, i) => {
+  const a = []; for (let k = L.rowstart[i]; k < L.rowstart[i + 1]; k++) if (L.col[k] !== i) a.push(L.col[k]); return a;
+});
+function secBLevels(nb, s) {
+  const lev = new Array(nb.length).fill(-1), q = [s];
+  lev[s] = 0;
+  for (let h = 0; h < q.length; h++) for (const j of nb[q[h]]) if (lev[j] < 0) { lev[j] = lev[q[h]] + 1; q.push(j); }
+  return lev;
+}
+/** A deck of RENUMBER or FEWEST: lists well formed, symmetric, 1 % dominant, connected, sizes 1e-3 to 1e3. */
+function secBNetDeck(d, nMax) {
+  const A = listDeck(d), n = d.dims.n;
+  assert.ok(n <= nMax, `'${d.name}': n ${n}`);
+  A.forEach((r, i) => r.forEach((v, j) => assert.equal(v, A[j][i], `'${d.name}': not symmetric at ${i}, ${j}`)));
+  assert.ok(A.every((r, i) => r[i] !== 0), `'${d.name}': a zero diagonal entry`);
+  assert.ok(ch9.dominance(A) >= 1.01, `'${d.name}': dominance ${ch9.dominance(A)}`);
+  for (const v of [...d.inputs.val, ...d.inputs.b]) assert.ok(Math.abs(v) >= 1e-3 && Math.abs(v) <= 1e3, `'${d.name}': ${v}`);
+  assert.ok(secBLevels(secBLinks(d.inputs), 0).every((l) => l >= 0), `'${d.name}': not connected`);
+  return A;
+}
+const secBIdentity = (n) => Array.from({ length: n }, (_, i) => i);
+
+test('RENUMBER: every deck is inside the card, and ns follows the 1.7 × rule and stays within 20,000', () => {
+  for (const d of decksOf(byId.renumber)) {
+    secBNetDeck(d, 400);
+    const L = d.inputs, ns = d.dims.ns;
+    const good = Math.max(ch9.envelopeOf(L, ch9.netNumbering(L, 'far')), ch9.envelopeOf(L, ch9.netNumbering(L, 'farFewest')));
+    assert.equal(ns, Math.ceil(1.7 * good), `'${d.name}'`);
+    assert.ok(ns <= 20000, `'${d.name}': ns ${ns}`);
+    assert.equal(d.cycleCap, 30 * ns, `'${d.name}': the card states 30·ns`);
+    assert.equal(d.inputs.x.length, d.dims.n);
+    assert.ok(d.inputs.x.every((v) => v === 9), `'${d.name}': x arrives holding old numbers`);
+  }
+});
+
+test('RENUMBER: the card, memos and tips give the decks\' figures', () => {
+  const job = byId.renumber, decks = decksOf(job), text = cardText(job.brief);
+  const chain = decks.find((d) => d.name === 'a chain'), L = chain.inputs;
+  assert.equal(chain.dims.n, 12); assert.equal(chain.dims.ns, 40); assert.equal(chain.cycleCap, 1200);
+  assert.match(text, /1,200 on <em>a chain<\/em>, where w has 40 places/); assert.match(text, /\(40 on <em>a chain<\/em>/);
+  // memo 1: a path numbered at random; envelope 48 against 40; rows reach back 7 or 8 columns
+  assert.ok(secBLinks(L).every((a) => a.length <= 2) && secBLinks(L).filter((a) => a.length === 1).length === 2);
+  assert.equal(ch9.envelopeOf(L, secBIdentity(12)), 48);
+  const reach = ch9.firstCols(ch9.fromCSR(L.rowstart, L.col, L.val)).map((f, i) => i - f);
+  assert.equal(Math.max(...reach), 8); assert.ok(reach.includes(7));
+  assert.match(job.hints[0], /48 places,\s+and w has 40/); assert.match(job.hints[0], /7 or 8 columns/);
+  const leaf = decks.find((d) => d.name === 'the centre leaf, n = 325');
+  assert.equal(leaf.dims.ns, 7480); assert.match(text, /7,480 on <em>the centre leaf, n = 325<\/em>/);
+  // tip: the exchange is joined to all 39 others and no two others are joined
+  const ex = secBLinks(decks.find((d) => d.name === 'the exchange again').inputs);
+  assert.equal(ex.length, 40); assert.equal(ex.filter((a) => a.length === 39).length, 1); assert.equal(ex.filter((a) => a.length === 1).length, 39);
+  // tip: an 18 × 18 grid and one unknown joined only to the grid's centre; the only unknown with one neighbour
+  const lk = secBLinks(leaf.inputs), ones = lk.map((a, i) => i).filter((i) => lk[i].length === 1);
+  assert.equal(ones.length, 1);
+  const anchor = lk[ones[0]][0], depth = (s) => Math.max(...secBLevels(lk, s));
+  assert.equal(lk[anchor].length, 5);
+  assert.equal(depth(anchor), 18, 'the leaf hangs from a centre unknown');
+  assert.equal(depth(0), 18, 'unknown 0 is a centre unknown, so a start from unknown 0 fails');
+});
+
+test('RENUMBER: the numberings the design names fit w where it says and fail where it says', () => {
+  const fits = { far: [1, 1, 1, 1, 1, 1], farFewest: [1, 1, 1, 1, 1, 1], fewestStart: [1, 1, 1, 1, 1, 0], forward: [1, 0, 1, 1, 0, 0] };
+  decksOf(byId.renumber).forEach((d, k) => {
+    const L = d.inputs, ns = d.dims.ns;
+    assert.ok(ch9.envelopeOf(L, secBIdentity(d.dims.n)) > ns, `'${d.name}': A as given fits`);
+    for (const [kind, want] of Object.entries(fits)) {
+      const e = ch9.envelopeOf(L, ch9.netNumbering(L, kind));
+      assert.equal(e <= ns, !!want[k], `'${d.name}': ${kind} needs ${e}, w has ${ns}`);
+      if (kind === 'far' || kind === 'farFewest') assert.ok(e <= 0.6 * ns, `'${d.name}': ${kind} uses ${e} of ${ns}`);
+    }
+  });
+});
+
+test('RENUMBER: as given stops in envfactor with w out of range; a hidden numbering fails the check', () => {
+  const job = byId.renumber;
+  const r = runJob(job, job.solutions.naive.sources, { library: referenceLibrary });
+  const f = r.decks[0].fault;
+  assert.equal(f?.kind, 'index'); assert.equal(f.routine, 'envfactor'); assert.match(f.message, /out of range for w: w has 40 entries/);
+  const h = runJob(job, job.solutions['hides its numbering'].sources, { library: referenceLibrary });
+  assert.match(h.decks[0].message, /the envelope of A renumbered by your p is 48 places; w has 40/);
+});
+
+test('FEWEST NEW ENTRIES: every deck is inside the card, and the card states each deck\'s limit', () => {
+  const job = byId.fewest, text = cardText(job.brief).replace(/\s+/g, ' ');
+  const want = { 'wheel of 8': 588, 'net 6 × 6': 3816, 'survey net 14 × 14': 55708, 'second net 14 × 14': 56964, 'survey net 18 × 18': 158554 };
+  const decks = decksOf(job);
+  assert.deepEqual(decks.map((d) => d.name), Object.keys(want));
+  for (const d of decks) {
+    secBNetDeck(d, 330);
+    assert.equal(d.cycleCap, want[d.name], `'${d.name}'`);
+    assert.ok(text.includes(`${want[d.name].toLocaleString('en-US')} on <em>${d.name}</em>`), `'${d.name}': limit not on the card`);
+  }
+});
+
+test('FEWEST NEW ENTRIES: the memos\' figures are the engine\'s and the Bureau\'s charge', () => {
+  const job = byId.fewest, decks = decksOf(job);
+  const net = decks.find((d) => d.name === 'survey net 14 × 14'), L = net.inputs, p = ch9.netNumbering(L, 'far');
+  assert.equal(ch9.tariffOf(L, p), 68066);
+  const r = runJob(job, job.solutions.naive.sources, { library: referenceLibrary });
+  const dr = r.decks.find((d) => d.name === 'survey net 14 × 14');
+  assert.equal(dr.cycles, 68066); assert.equal(dr.fault?.kind, 'cycle-cap');
+  assert.match(job.hints[0], /68,066 cycles against 55,708/);
+  const rows = ch9.factorRows(L, p), fresh = ch9.freshPerStep(L, p);
+  assert.equal(rows.reduce((s, x) => s + x.length, 0), 2599);
+  assert.equal(fresh.reduce((s, x) => s + x, 0), 2066);
+  assert.equal(fresh.filter((x) => x > 0).length, 144);
+  assert.match(job.hints[0], /2,599 entries below the diagonal, and 2,066 of them are new/); assert.match(job.hints[0], /144 of the 196 steps/);
+  // the wheel: the hub is unknown 0 with 8 neighbours; hub first creates 20 new entries, a rim station first 1
+  const wheel = decks.find((d) => d.name === 'wheel of 8').inputs, nb = secBLinks(wheel);
+  assert.equal(nb[0].length, 8); assert.ok(nb.slice(1).every((a) => a.length === 3));
+  const rim = secBIdentity(9).slice(1);
+  assert.equal(ch9.freshPerStep(wheel, [0, ...rim])[0], 20); assert.equal(ch9.freshPerStep(wheel, [...rim, 0])[0], 1);
+  assert.equal(nb.slice(1).reduce((s, a) => s + a.filter((j) => j !== 0).length, 0) / 2, 8, '8 of the 28 pairs are joined already');
+  assert.match(job.hints[1], /creates 20 new entries \(8&middot;7\/2 = 28 pairs, 8 of them joined\s+already\)/);
+  assert.ok(ch9.tariffOf(wheel, secBIdentity(9)) > 588, 'the wheel as given (hub first) is over its limit');
+});
+
+test('FEWEST NEW ENTRIES: a p that is not a numbering stops bureausolve before any charge', () => {
+  const job = byId.fewest;
+  const r = runJob(job, { order: 'p[:] = 0\n' }, { library: referenceLibrary });
+  for (const d of r.decks) {
+    assert.equal(d.fault?.kind, 'native', `'${d.name}'`); assert.equal(d.cycles, 0);
+    assert.match(d.fault.message, /p is not a numbering: every unknown must appear once/);
+  }
+});
+
+test('RENUMBER, FEWEST NEW ENTRIES: no ordering method named before the last memo or in a tip', () => {
+  const extra = [/tinney/i, /min(imum)?[ -]fill/i, /\bAMD\b/, /pseudo-?peripheral/i, /level structure/i, /gibbs/i, /stockmeyer/i, /\bGPS\b/, /bandwidth/i];
+  for (const job of [byId.renumber, byId.fewest]) for (const re of [...METHOD_NAMES, ...extra]) {
+    assert.ok(!re.test(job.title) && !re.test(cardBefore(job.brief)), `${job.id}: card names ${re}`);
+    job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${job.id}: memo ${i + 1} names ${re}`));
+    for (const t of job.notes?.tips || []) assert.ok(!re.test(t.html), `${job.id}: tip ${t.id} names ${re}`);
+    for (const v of job.views || []) assert.ok(!re.test(v.title) && !re.test(v.about || ''), `${job.id}: view ${v.title} names ${re}`);
+  }
+});
 // ============================================================================ end of SECTION B tests
 
 // ============================================================================ SECTION C tests (9.6)
