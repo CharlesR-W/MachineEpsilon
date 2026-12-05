@@ -131,6 +131,14 @@ function validatePlatform(job) {
       };
       names(s.at, 'at'); names(s.before, 'before');
       if (s.args !== undefined && (!Array.isArray(s.args) || s.args.some((a) => typeof a !== 'string'))) probs.push('samples.args must be an array of parameter names');
+      else if (s.args !== undefined) {
+        // each name must be a parameter of some watched callable (a library routine's are unknown here)
+        const watched = [...(Array.isArray(s.at) ? s.at : []), ...(Array.isArray(s.before) ? s.before : [])];
+        const paramsOf = (n) => (job.natives && job.natives[n] ? job.natives[n].params : (job.routines.find((r) => r.name === n) || {}).params);
+        if (!watched.some((n) => libraryNames.includes(n))) {
+          for (const a of s.args) if (!watched.some((n) => (paramsOf(n) || []).some((p) => p.name === a))) probs.push(`samples.args: '${a}' is not a parameter of any routine or native in samples.at or samples.before`);
+        }
+      }
       if (s.channels !== undefined && (!Array.isArray(s.channels) || !s.channels.length || s.channels.some((c) => typeof c !== 'string') || new Set(s.channels).size !== s.channels.length)) probs.push('samples.channels must be a non-empty array of distinct names');
       if (s.limit !== undefined && !(Number.isInteger(s.limit) && s.limit >= 16 && s.limit % 2 === 0)) probs.push(`samples.limit must be an even integer ≥ 16, got ${s.limit}`);
       if (typeof s.measure !== 'function') probs.push('samples.measure(test, mem, info, event) must be a function');

@@ -3,7 +3,8 @@
 // (with the reference routines and with different-but-correct earlier routines).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runJob, JobSession, validateJob, fp } from '../src/engine/index.js';
+import { runJob, JobSession, validateJob, validateViews, fp } from '../src/engine/index.js';
+import { validateChapters } from '../src/jobs/util.js';
 import { chapters, jobs, jobById, families } from '../src/jobs/index.js';
 import { referenceLibrary, libraryWith } from '../src/jobs/library.js';
 import { cardText, isCard } from '../src/jobs/card.js';
@@ -29,6 +30,7 @@ test('index: chapters and jobs follow the UI contract', () => {
   let last = [-1, -1];
   for (const job of jobs) {
     assert.deepEqual(validateJob(job), [], job.id);
+    assert.deepEqual(validateViews(job), [], `${job.id}: views`);
     assert.ok(!ids.has(job.id), `duplicate id ${job.id}`); ids.add(job.id);
     assert.ok(numbers.has(job.chapter), `${job.id}: chapter ${job.chapter} not listed`);
     const ch = chapters.find((c) => c.number === job.chapter);
@@ -46,6 +48,8 @@ test('index: chapters and jobs follow the UI contract', () => {
     }
     for (const name of job.library) assert.ok(referenceLibrary[name], `${job.id}: library routine ${name} has no reference`);
   }
+  // the track platform's chapter fields (API §10.11): track ids and `after`
+  assert.deepEqual(validateChapters(chapters, jobs), []);
 });
 
 test('text: no method named in a title, brief or early memo', () => {
@@ -117,7 +121,8 @@ for (const job of jobs) {
           const d = r.decks.find((x) => x.name === sol.failsOn);
           assert.ok(d, `${job.id}/${label}: no deck '${sol.failsOn}'`);
           assert.equal(d.ok, false, `${job.id}/${label} should fail on '${sol.failsOn}'`);
-          assert.ok(d.fault || d.error >= NAIVE_MARGIN, `${job.id}/${label} fails '${sol.failsOn}' only marginally (${d.error})`);
+          // a fault, a deck over its stated allowance (API §10.8), or an error well over tolerance
+          assert.ok(d.fault || d.overAllowance || d.error >= NAIVE_MARGIN, `${job.id}/${label} fails '${sol.failsOn}' only marginally (${d.error})`);
         }
       }
     }
@@ -132,12 +137,31 @@ for (const job of jobs) {
     assert.ok(r.error <= MAX_ERROR_SHARE, `${job.id}: intended error ${r.error} exceeds half the tolerance`);
     const session = new JobSession(job, job.solutions.intended.sources, { library: referenceLibrary });
     r.decks.forEach((d, i) => {
-      const cap = session.decks[i].cycleCap ?? job.limits?.cyclesPerTest;
+      // a stated allowance (API §10.8) is the deck's budget; else its cycle cap
+      const cap = d.allowance ?? session.decks[i].cycleCap ?? job.limits?.cyclesPerTest;
       if (cap) assert.ok(d.cycles <= MAX_BUDGET_SHARE * cap, `${job.id} deck '${d.name}': ${d.cycles} cycles of cap ${cap}`);
     });
     if (job.limits?.cycles) assert.ok(r.time <= MAX_BUDGET_SHARE * job.limits.cycles, `${job.id}: TIME budget`);
     if (job.limits?.size) assert.ok(r.size <= MAX_BUDGET_SHARE * job.limits.size, `${job.id}: SIZE budget`);
   });
+
+  // programs the job must refuse to compile (API §10.10), and views that draw from a real run
+  if (job.rejects || job.views) {
+    test(`job ${job.chapter}.${job.order} ${job.title}: rejects and views`, () => {
+      for (const { label, sources, error } of job.rejects || []) {
+        const errs = new JobSession(job, sources, { library: referenceLibrary }).errors.map((e) => e.message);
+        assert.ok(errs.some((m) => m.includes(error)), `${job.id}/${label} should fail to compile with '${error}', got: ${errs.join('; ') || 'no errors'}`);
+      }
+      if (job.views) {
+        const run = new JobSession(job, job.solutions.intended.sources, { library: referenceLibrary }).startDeck(0);
+        run.run();
+        job.views.forEach((v, k) => {
+          const out = run.viewData(k);
+          assert.equal(out.ok, true, `${job.id} view ${k} (${v.title}): ${out.error}`);
+        });
+      }
+    });
+  }
 }
 
 // Library composition: every job that calls the library must still pass when each routine it

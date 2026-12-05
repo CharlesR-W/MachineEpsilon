@@ -1,5 +1,7 @@
 // Shared helpers for job definitions: deck construction, acceptance measures, job cards.
-import { ref } from '../engine/index.js';
+import { ref, fp, MachineFault, frozenCopy, thinRows, validateViews, checkViewData } from '../engine/index.js';
+
+export { thinRows, validateViews, checkViewData };
 
 /** Round x to p significant decimal digits (what the machine will load). */
 export const round = (x, p) => (x === 0 ? 0 : Number(x.toPrecision(p)));
@@ -106,4 +108,219 @@ export function verdict(quantity, tolerance, label, message = '', { percent = fa
 export function sizedError(err, scale, tolerance, label, opts = {}) {
   if (scale === 0) return err === 0 ? verdict(0, tolerance, label, '', opts) : { ok: false, label, message: 'every term is zero, so the answer must be 0' };
   return verdict(Math.abs(err) / scale, tolerance, label, '', opts);
+}
+
+// ------------------------------------------------------------ track platform helpers (API §10.11)
+
+const DRAW_KINDS = new Set(['sign', 'uniform', 'normal', 'index']);
+const finite = (v) => typeof v === 'number' && Number.isFinite(v);
+
+/**
+ * A native that draws random numbers from an explicit generator kept in run state
+ * (io.state[key]), so every deck run draws the same numbers, the immediate line never moves the
+ * stream, and Verify starts afresh. Scalar shape: `r = draw()` (`k = pick(m)` for 'index');
+ * vector shape: `draw(v)` fills v (`pick(m, v)`).
+ */
+export function drawNative(opts = {}) {
+  const { kind, shape = 'scalar', lo = 0, hi = 1, mu = 0, sigma = 1, cost = 1, key = 'draw', seed = '' } = opts;
+  if (!DRAW_KINDS.has(kind)) throw new Error(`drawNative: kind must be one of ${[...DRAW_KINDS].join(', ')}, got ${kind}`);
+  if (shape !== 'scalar' && shape !== 'vector') throw new Error(`drawNative: shape must be 'scalar' or 'vector', got ${shape}`);
+  if (kind === 'uniform' && !(finite(lo) && finite(hi) && lo < hi)) throw new Error(`drawNative: uniform needs finite lo < hi, got [${lo}, ${hi})`);
+  if (kind === 'normal' && !(finite(mu) && finite(sigma) && sigma >= 0)) throw new Error(`drawNative: normal needs finite mu and sigma ≥ 0, got mu ${mu}, sigma ${sigma}`);
+  if (!(finite(cost) && cost >= 0)) throw new Error(`drawNative: cost must be a finite number ≥ 0, got ${cost}`);
+  if (typeof key !== 'string' || !key) throw new Error('drawNative: key must be a non-empty string');
+  if (typeof seed !== 'string') throw new Error('drawNative: seed must be a string');
+  const type = kind === 'index' ? 'int' : 'real';
+  const out = shape === 'vector' ? vector('v', 'out', ['count'], type) : scalar('r', 'out', type);
+  const params = kind === 'index' ? [scalar('m', 'in', 'int'), out] : [out];
+  const checked = new Set(); // precisions whose lo and hi have been checked
+  return {
+    params,
+    cost: (io) => (shape === 'vector' ? cost * io.args.v.length : cost),
+    run(io) {
+      let m = 0;
+      if (kind === 'index') {
+        m = io.args.m.value;
+        if (!(m >= 1)) io.fault(`${io.name} needs m ≥ 1, got ${m}`);
+        if (m > 2 ** 32) io.fault(`${io.name} needs m ≤ ${2 ** 32}, got ${m}`);
+      }
+      if (kind === 'uniform' && !checked.has(io.p)) {
+        for (const v of [lo, hi]) if (fp.toNumber(fp.fromValue(v, io.p)) !== v) throw new Error(`${io.name}: ${v} is not exactly representable with ${io.p} digits; give drawNative a lo and hi the machine can hold`);
+        checked.add(io.p);
+      }
+      if (!io.state[key]) io.state[key] = ref.rngState(`${io.job}:${io.test.name}:${key}:${seed}`);
+      const st = io.state[key];
+      const one = () => {
+        switch (kind) {
+          case 'sign': return (ref.rngU32(st) >>> 31) === 1 ? 1 : -1;
+          case 'index': {
+            const L = Math.floor(2 ** 32 / m) * m;
+            let w;
+            do w = ref.rngU32(st); while (w >= L);
+            return w % m;
+          }
+          case 'normal': return fp.toNumber(fp.fromValue(mu + sigma * ref.rngNormal(st), io.p));
+          default: {
+            for (let t = 0; t < 64; t++) {
+              const x = fp.toNumber(fp.fromValue(lo + (hi - lo) * ref.rngNext(st), io.p));
+              if (x < hi) return x;
+            }
+            throw new Error(`${io.name}: 64 draws in a row rounded to ${hi}; the interval [${lo}, ${hi}) is too narrow at ${io.p} digits`);
+          }
+        }
+      };
+      if (shape === 'scalar') { const x = one(); io.args.r.set(x, x); return; }
+      const v = io.args.v;
+      const xs = [];
+      for (let i = 0; i < v.length; i++) xs.push(one());
+      xs.forEach((x, i) => v.set(i, x, x));
+    },
+  };
+}
+
+/**
+ * A sealed linear operator y = A·x (or Aᵀ·x), the only way the player reaches A. The machine
+ * result is the float64 product with x's machine values, each entry rounded once; the shadow is
+ * the product with x's shadows, unrounded.
+ */
+export function operatorNative(opts = {}) {
+  const { matrix: matrixOf, apply, transpose = false, cost, shape = ['n', 'n'], x = 'x', y = 'y' } = opts;
+  if ((typeof matrixOf === 'function') === (typeof apply === 'function')) throw new Error('operatorNative: give exactly one of matrix(test) and apply(test, x)');
+  if (transpose && !matrixOf) throw new Error('operatorNative: transpose needs matrix(test)');
+  if (!(finite(cost) && cost >= 0) && typeof cost !== 'function') throw new Error('operatorNative: cost must be a number ≥ 0 or a function (dims, test) → cycles');
+  if (!Array.isArray(shape) || shape.length !== 2) throw new Error('operatorNative: shape must be [rows, cols]');
+  if (typeof x !== 'string' || typeof y !== 'string' || x === y) throw new Error('operatorNative: x and y must be two different parameter names');
+  const [R, C] = shape;
+  const params = [vector(x, 'in', [transpose ? R : C]), vector(y, 'out', [transpose ? C : R])];
+  const cache = new WeakMap();
+  const A = (test) => {
+    if (!cache.has(test)) cache.set(test, matrixOf(test));
+    return cache.get(test);
+  };
+  return {
+    params,
+    cost(io) {
+      if (io.overlaps(x, y)) io.fault(`${io.name}: ${x} and ${y} must be different vectors`);
+      if (matrixOf) {
+        const M = A(io.test), rows = M.length, cols = rows ? M[0].length : 0;
+        const nin = transpose ? rows : cols, nout = transpose ? cols : rows;
+        if (io.args[x].length !== nin) io.fault(`${io.name}: the operator is ${rows} × ${cols}, but ${x} has ${io.args[x].length} entries`, 'shape');
+        if (io.args[y].length !== nout) io.fault(`${io.name}: the operator is ${rows} × ${cols}, but ${y} has ${io.args[y].length} entries`, 'shape');
+      }
+      return typeof cost === 'function' ? cost(io.dims, io.test) : cost;
+    },
+    run(io) {
+      const X = io.args[x], Y = io.args[y];
+      const xv = new Float64Array(X.length), xs = new Float64Array(X.length);
+      for (let i = 0; i < X.length; i++) { xv[i] = X.get(i); xs[i] = X.shadow(i); }
+      let yv, ys;
+      if (matrixOf) {
+        const M = A(io.test);
+        const prod = (v) => {
+          const out = new Float64Array(Y.length);
+          for (let i = 0; i < Y.length; i++) {
+            let s = 0;
+            for (let j = 0; j < v.length; j++) s += (transpose ? M[j][i] : M[i][j]) * v[j];
+            out[i] = s;
+          }
+          return out;
+        };
+        yv = prod(xv); ys = prod(xs);
+      } else {
+        yv = apply(io.test, xv); ys = apply(io.test, xs);
+        if (!yv || yv.length !== Y.length || !ys || ys.length !== Y.length) throw new Error(`${io.name}: apply(test, x) must return ${Y.length} numbers`);
+      }
+      const vals = [];
+      for (let i = 0; i < Y.length; i++) {
+        if (!Number.isFinite(yv[i])) io.fault(`${io.name}: entry ${i} of the product is not finite`);
+        if (Math.abs(yv[i]) >= 1e301) io.fault(`${io.name}: entry ${i} of the product, ${yv[i]}, is too large for the machine`, 'overflow');
+        vals.push(fp.toNumber(fp.fromValue(yv[i], io.p)));
+      }
+      vals.forEach((v, i) => Y.set(i, v, ys[i]));
+    },
+  };
+}
+
+/**
+ * The standard driver for a routine that maps scalar inputs to scalar results (Track 12): one
+ * positional call per value, one kept row per value, a deck failure for a value over its cycle or
+ * step allowance. Returns the rows (info.result).
+ */
+export function tableDriver(opts = {}) {
+  const { routine, values, args = (a) => [a], row = (a, results) => ({ at: a, value: results[0] }), cycles = null, steps = null, format = String } = opts;
+  if (typeof routine !== 'string') throw new Error('tableDriver: routine must be a routine name');
+  if (typeof values !== 'function') throw new Error('tableDriver: values(test) must be a function');
+  return function* tableRun(ctx, test) {
+    const rows = [];
+    for (const a of values(test)) {
+      const c0 = ctx.cycles, s0 = ctx.steps;
+      const results = yield* ctx.call(routine, args(a, test));
+      const dc = ctx.cycles - c0, ds = ctx.steps - s0;
+      const r = { ...row(a, results, test), cycles: dc, steps: ds };
+      ctx.keep(r);
+      rows.push(r);
+      if (cycles != null && dc > cycles) ctx.fail(`value ${format(a)} took ${dc} cycles; at most ${cycles} are allowed`);
+      if (steps != null && ds > steps) ctx.fail(`value ${format(a)} took ${ds} steps; at most ${steps} are allowed`);
+    }
+    return rows;
+  };
+}
+
+/**
+ * Arithmetic on JS numbers exactly as the machine does it at p digits (inputs read as the machine
+ * reads a deck's numbers). Division by zero, a negative square root and overflow throw MachineFault.
+ */
+export function machineOps(p) {
+  const R = (x) => fp.fromValue(x, p);
+  const N = (r) => fp.toNumber(r);
+  return {
+    round: (a) => N(R(a)),
+    add: (a, b) => N(fp.add(R(a), R(b), p)),
+    sub: (a, b) => N(fp.sub(R(a), R(b), p)),
+    mul: (a, b) => N(fp.mul(R(a), R(b), p)),
+    div: (a, b) => N(fp.div(R(a), R(b), p)),
+    sqrt: (a) => N(fp.sqrt(R(a), p)),
+  };
+}
+export { MachineFault };
+
+/**
+ * fn(...args), computed again only when keyOf(...args) changes. Equal keys must mean equal
+ * results; the result is plain data, returned as a deep-frozen copy (typed arrays as arrays).
+ */
+export function memoLast(fn, keyOf) {
+  if (typeof fn !== 'function' || typeof keyOf !== 'function') throw new Error('memoLast(fn, keyOf): two functions');
+  let key, value, has = false;
+  return (...args) => {
+    const k = keyOf(...args);
+    if (typeof k !== 'string') throw new Error('memoLast: keyOf must return a string');
+    if (!has || k !== key) { value = frozenCopy(fn(...args)); key = k; has = true; }
+    return value;
+  };
+}
+
+/**
+ * Problems with the chapter fields of the track platform: `track` (a non-empty id; absent on core
+ * chapters 0–7, present on every later one) and `after` (existing chapter numbers, not the
+ * chapter's own), and a job's own `after`.
+ */
+export function validateChapters(chapters, jobs = []) {
+  const probs = [];
+  const numbers = new Set(chapters.map((c) => c.number));
+  const checkAfter = (after, own, where) => {
+    if (after === undefined) return;
+    if (!Array.isArray(after)) { probs.push(`${where}: after must be an array of chapter numbers`); return; }
+    for (const n of after) {
+      if (!numbers.has(n)) probs.push(`${where}: after names chapter ${n}, which does not exist`);
+      if (n === own) probs.push(`${where}: after names its own chapter ${n}`);
+    }
+  };
+  for (const c of chapters) {
+    const where = `chapter ${c.number}`;
+    if (c.number <= 7 && c.track !== undefined) probs.push(`${where}: a core chapter has no track`);
+    if (c.number > 7 && (typeof c.track !== 'string' || !c.track)) probs.push(`${where}: a track chapter needs a track id`);
+    checkAfter(c.after, c.number, where);
+  }
+  for (const j of jobs) checkAfter(j.after, j.chapter, `job ${j.id}`);
+  return probs;
 }

@@ -564,7 +564,7 @@ export class VM {
       args[p.name] = nativeArray(vm, b);
     });
     const io = {
-      args, dims: Object.fromEntries(dims), p: this.p, test: this.test, job: this.jobId,
+      args, dims: Object.fromEntries(dims), p: this.p, test: this.test, job: this.jobId, name,
       state: this.runState,
       fault: (msg, kind = 'native') => {
         if (!NATIVE_FAULT_KINDS.has(kind)) throw new Error(`native ${name}: io.fault kind '${kind}' is not one of ${[...NATIVE_FAULT_KINDS].join(', ')}`);
