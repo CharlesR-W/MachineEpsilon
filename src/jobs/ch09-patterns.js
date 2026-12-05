@@ -761,8 +761,364 @@ const FAMILY_C = {};
 // ============================================================================ end of SECTION C
 
 // ============================================================================ SECTION D: 9.7 HELPER, 9.8 PARTIAL FACTOR, 9.9 BREAKDOWN
-const SECTION_D = [];
-const FAMILY_D = {};
+// The second ladder (design §2.7–2.9). Chapter 6's conjugate directions are assumed (`after: [6]`).
+// HELPER hands over a partial factor L (L·Lᵀ = A on A's pattern) through the native `helper`;
+// PARTIAL FACTOR builds L; BREAKDOWN gives trusses on which L does not exist until the diagonal is
+// made heavier. Departures from the design are listed in the comments at each job.
+import { fp as fpSecD, makeRng as makeRngSecD } from '../engine/index.js';
+
+/** The lower half of a symmetric pattern as lists, columns increasing (so the diagonal is last). */
+export function lowerLists(A) {
+  const lstart = [0], lcol = [];
+  A.forEach((row, i) => { for (let j = 0; j <= i; j++) if (row[j] !== 0 || j === i) lcol.push(j); lstart.push(lcol.length); });
+  return { lstart, lcol };
+}
+
+/**
+ * PARTIAL FACTOR's program in the machine's 6-digit arithmetic: L on the lists lstart, lcol with
+ * (L·Lᵀ)[i, j] = A[i, j] there, after A[i, i] is multiplied by (1 + c). Each product is subtracted
+ * in increasing column order, as the merge does. Returns lval (numbers), or null at a pivot ≤ 0.
+ */
+export function machinePartial(A, lstart, lcol, c = 0) {
+  const R = (x) => fpSecD.fromValue(x, P), L = new Array(lcol.length), n = A.length;
+  for (let i = 0; i < n; i++) {
+    for (let t = lstart[i]; t < lstart[i + 1]; t++) {
+      const j = lcol[t];
+      let s = R(A[i][j]);
+      if (j === i) s = fpSecD.add(s, fpSecD.mul(R(c), s, P), P);
+      let u = lstart[i], v = lstart[j];
+      while (u < t && v < lstart[j + 1] - 1) {
+        if (lcol[u] === lcol[v]) { s = fpSecD.sub(s, fpSecD.mul(L[u], L[v], P), P); u++; v++; } else if (lcol[u] < lcol[v]) u++; else v++;
+      }
+      if (j === i) {
+        if (s.m <= 0) return null;
+        L[t] = fpSecD.sqrt(s, P);
+      } else L[t] = fpSecD.div(s, L[lstart[j + 1] - 1], P);
+    }
+  }
+  return L.map((x) => fpSecD.toNumber(x));
+}
+
+/** Dense L (number[][]) from its row lists. */
+function denseLower(lstart, lcol, lval, n) {
+  const L = zeros(n);
+  for (let i = 0; i < n; i++) for (let t = lstart[i]; t < lstart[i + 1]; t++) L[i][lcol[t]] = lval[t];
+  return L;
+}
+
+/** max over the listed (i, j) of |(L·Lᵀ − A)[i, j]| / √(A[i, i]·A[j, j]); A dense, L as lists. */
+export function patternError(A, lstart, lcol, lval) {
+  const n = A.length, rows = [];
+  for (let i = 0; i < n; i++) { const m = new Map(); for (let t = lstart[i]; t < lstart[i + 1]; t++) m.set(lcol[t], lval[t]); rows.push(m); }
+  let worst = 0;
+  for (let i = 0; i < n; i++) {
+    for (const j of rows[i].keys()) {
+      let s = 0;
+      for (const [k, v] of rows[i]) { const w = rows[j].get(k); if (w !== undefined && k <= j) s += v * w; }
+      const e = Math.abs(s - A[i][j]) / Math.sqrt(A[i][i] * A[j][j]);
+      if (!(e <= worst)) worst = Number.isFinite(e) ? e : Infinity;
+    }
+  }
+  return worst;
+}
+
+/**
+ * The native helper(lstart, lcol, lval, r, z): z = (L·Lᵀ)⁻¹·r by one pass down L (each row gathers
+ * the z already found) and one pass up (each row scatters its z into the earlier ones), in the
+ * machine's arithmetic and in exactly the order of HELPER_PROGRAM below, shadows alongside.
+ * Cost 4·(nl − n) + 8·n. Built once here and installed in HELPER and BREAKDOWN.
+ */
+export const HELPER_PROGRAM = `for i in range(n):
+    s = r[i]
+    for k in range(lstart[i], lstart[i + 1] - 1):
+        s -= lval[k] * z[lcol[k]]
+    z[i] = s / lval[lstart[i + 1] - 1]
+for i in range(n - 1, -1, -1):
+    z[i] = z[i] / lval[lstart[i + 1] - 1]
+    for k in range(lstart[i], lstart[i + 1] - 1):
+        z[lcol[k]] -= lval[k] * z[i]
+`;
+const helperCost = ({ n, nl }) => 4 * (nl - n) + 8 * n;
+function makeHelperNative() {
+  return {
+    params: [vector('lstart', 'in', ['n+1'], 'int'), vector('lcol', 'in', ['nl'], 'int'), vector('lval', 'in', ['nl']), vector('r', 'in'), vector('z', 'out')],
+    cost(io) {
+      const { lstart, lcol, r } = io.args, n = r.length, nl = lcol.length;
+      if (io.overlaps('r', 'z')) io.fault(`${io.name}: r and z must be different vectors`);
+      for (let i = 0; i < n; i++) {
+        const a = lstart.get(i), b = lstart.get(i + 1);
+        if (a < 0 || b > nl || b <= a) io.fault(`${io.name}: row ${i} of L runs from lval[${a}] to lval[${b - 1}]; each row must hold at least its diagonal entry, inside lval (lval[0] to lval[${nl - 1}])`, 'index');
+        for (let k = a; k < b; k++) {
+          const c = lcol.get(k);
+          if (c < 0 || c >= n) io.fault(`${io.name}: lcol[${k}] is ${c}; a column must be from 0 to ${n - 1}`, 'index');
+        }
+      }
+      return helperCost(io.dims);
+    },
+    run(io) {
+      const { lstart, lcol, lval, r, z } = io.args, n = r.length, p = io.p, F = fpSecD;
+      const real = (arr, k) => { const x = F.fromValue(arr.get(k), p); x.s = arr.shadow(k); return x; };
+      const st = Array.from({ length: n + 1 }, (_, i) => lstart.get(i));
+      const lc = Array.from({ length: lcol.length }, (_, k) => lcol.get(k));
+      const lv = Array.from({ length: lval.length }, (_, k) => real(lval, k));
+      const zz = Array.from({ length: n }, (_, i) => real(z, i));
+      let at = '';
+      try {
+        for (let i = 0; i < n; i++) {
+          let s = real(r, i);
+          for (let k = st[i]; k < st[i + 1] - 1; k++) s = F.sub(s, F.mul(lv[k], zz[lc[k]], p), p);
+          at = ` (L[${i}, ${i}] is ${F.toText(lv[st[i + 1] - 1])}, in the pass down)`;
+          zz[i] = F.div(s, lv[st[i + 1] - 1], p);
+        }
+        for (let i = n - 1; i >= 0; i--) {
+          at = ` (L[${i}, ${i}] is ${F.toText(lv[st[i + 1] - 1])}, in the pass up)`;
+          zz[i] = F.div(zz[i], lv[st[i + 1] - 1], p);
+          at = '';
+          for (let k = st[i]; k < st[i + 1] - 1; k++) zz[lc[k]] = F.sub(zz[lc[k]], F.mul(lv[k], zz[i], p), p);
+        }
+      } catch (e) {
+        if (e instanceof F.MachineFault) io.fault(`${io.name}: ${e.message}${e.kind === 'divide-by-zero' ? at : ''}`, e.kind);
+        throw e;
+      }
+      zz.forEach((x, i) => z.set(i, F.toNumber(x), x.s));
+    },
+  };
+}
+
+const HELPER_COST_TEXT = `It costs 4&middot;(nl &minus; n) + 8&middot;n cycles: a multiplication and a
+subtraction for each entry of L off the diagonal and a division for each row, once on the way down and
+once on the way up.`;
+
+/** A plate of rows × cols cells: conductance (cell(i, j) + cell(a, b))/2 between neighbours, cell(i, j) to the edge. */
+const conductionPlate = (rows, cols, cell) =>
+  gridLaplacian(rows, cols, (i, j, a, b) => (a === i && b === j ? cell(i, j) : (cell(i, j) + cell(a, b)) / 2)).map((r) => r.map(r6));
+
+/** ‖v‖₂ without overflow. */
+const norm2SecD = (v) => ref.norm2(v);
+
+/** b − A·x from the lists, in float64. */
+function listResidual(rowstart, col, val, x, b) {
+  return b.map((bi, i) => { let s = bi; for (let k = rowstart[i]; k < rowstart[i + 1]; k++) s -= val[k] * x[col[k]]; return s; });
+}
+
+/** Declarations of L's lists (the pattern, and the numbers). */
+const L_PATTERN = () => [vector('lstart', 'in', ['n+1'], 'int'), vector('lcol', 'in', ['nl'], 'int')];
+
+/** L's lists in words, for the cards. */
+const L_GIVEN = `<code>lstart</code>, <code>lcol</code> and <code>lval</code> list a lower triangular
+matrix L in the same way, row by row: row i's entries are lval[k] for k from lstart[i] to
+lstart[i + 1] &minus; 1, in column lcol[k]. In each row the columns increase, so the last entry of row i
+is L[i, i]. L has nl entries: one wherever the lower half of A (the entries A[i, j] with j &le; i) has
+one, and nowhere else.`;
+
+// ============================================================================ 9.7 HELPER
+
+const HELP_TOL = 1e-3;
+const HELP_PER = 1200;
+const HELP_LABEL = 'the length of b − A·x, in % of the length of b,';
+
+/** Conjugate directions steered by the helper (design §2.7, 0-based). */
+const HELPSOLVE = `x[:] = 0
+r[:] = b
+bb = dot(b, b)
+helper(lstart, lcol, lval, r, z)
+p[:] = z
+rz = dot(r, z)
+for it in range(2000):
+    if dot(r, r) <= 1e-8 * bb:
+        return
+    listmul(rowstart, col, val, p, w)
+    alpha = rz / dot(p, w)
+    x[:] = x + alpha * p
+    r[:] = r - alpha * w
+    helper(lstart, lcol, lval, r, z)
+    rn = dot(r, z)
+    p[:] = z + (rn / rz) * p
+    rz = rn
+`;
+/** Chapter 6's conjugate directions, written with listmul (no helper). */
+const PLAIN_CD = (stop = '1e-8') => `x[:] = 0
+r[:] = b
+bb = dot(b, b)
+p[:] = r
+rr = bb
+for it in range(4000):
+    if rr <= ${stop} * bb:
+        return
+    listmul(rowstart, col, val, p, w)
+    alpha = rr / dot(p, w)
+    x[:] = x + alpha * p
+    r[:] = r - alpha * w
+    rn = dot(r, r)
+    p[:] = r + (rn / rr) * p
+    rr = rn
+`;
+/** The helper used as the solver: x ← x + (L·Lᵀ)⁻¹(b − A·x), with the true residual each time. */
+const CORRECTIONS = (stop = '1e-6') => `x[:] = 0
+bb = dot(b, b)
+for it in range(4000):
+    listmul(rowstart, col, val, x, w)
+    r[:] = b - w
+    if dot(r, r) <= ${stop} * bb:
+        return
+    helper(lstart, lcol, lval, r, z)
+    x[:] = x + z
+`;
+/** Conjugate directions steered by the diagonal of A (each z[i] = r[i] / A[i, i]). */
+const DIAGONAL_CD = (stop = '1e-8') => HELPSOLVE.replace('1e-8', stop).replaceAll('helper(lstart, lcol, lval, r, z)', 'XX')
+  .replace('\nXX\n', `\nfor i in range(n):
+    for k in range(rowstart[i], rowstart[i + 1]):
+        if col[k] == i:
+            z[i] = r[i] / val[k]
+`).replace('\n    XX\n', `\n    for i in range(n):
+        for k in range(rowstart[i], rowstart[i + 1]):
+            if col[k] == i:
+                z[i] = r[i] / val[k]
+`);
+
+function helperDecks(rng) {
+  const deck = (name, A, extra = {}) => {
+    const n = A.length, c = toCSR(A, { rng }), { lstart, lcol } = lowerLists(A), lval = machinePartial(A, lstart, lcol);
+    return { name, dims: { n, nz: c.col.length, nl: lcol.length }, inputs: { ...c, lstart, lcol, lval, b: rhs(rng, n), ...extra }, cycleCap: HELP_PER * n };
+  };
+  const patch = Array.from({ length: 16 }, () => Array.from({ length: 16 }, () => r6(10 ** rng.uniform(-1, 1))));
+  return [
+    deck('plate 3 × 3, old x', conductionPlate(3, 3, () => 1), { x: new Array(9).fill(9) }),
+    deck('even plate 12 × 12', conductionPlate(12, 12, () => 1)),
+    deck('copper inlay 16 × 16', conductionPlate(16, 16, (i, j) => (i >= 5 && i < 11 && j >= 5 && j < 11 ? 100 : 1))),
+    deck('patchwork 16 × 16', conductionPlate(16, 16, (i, j) => patch[i][j])),
+    deck('long strip 8 × 40', conductionPlate(8, 40, () => 1)),
+    deck('layers 20 × 20', conductionPlate(20, 20, (i) => (i % 4 < 2 ? 1 : 30))),
+  ];
+}
+
+function helperCheck(test, mem, info) {
+  const { rowstart, col, val, b } = info.loaded;
+  if (!mem.x.every(Number.isFinite)) return { ok: false, label: HELP_LABEL, message: 'x holds a number that is not finite' };
+  return verdict(norm2SecD(listResidual(rowstart, col, val, mem.x, b)) / norm2SecD(b), HELP_TOL, HELP_LABEL, '', { percent: true });
+}
+
+export const helperSolve = {
+  id: 'helper-solve', chapter: 9, order: 7, title: 'HELPER', after: [6],
+  brief: card({
+    ret: `Solve A&middot;x = b for <code>x</code>, where A is given as lists of its nonzero entries and
+the only room you have is four spare vectors.`,
+    budget: `At most ${n0(HELP_PER)}&middot;n cycles on each deck, shown with the deck
+(${n0(HELP_PER * 144)} on <em>even plate 12 × 12</em>, where n = 144).`,
+    given: `${LISTS_GIVEN} A is the matrix of a plate of cells numbered row by row: A[i, i] is the sum
+of the conductances from cell i to its neighbours and to the edge, and A[i, j] = &minus;(the
+conductance between cells i and j) for neighbouring cells. Conductances are between 0.1 and 100,
+n &le; 400, and a row of A has at most 5 entries. A is symmetric and positive definite, and its largest
+eigenvalue is at most 11,000 times its smallest. ${L_GIVEN} L is the Bureau's partial factor of A: its
+diagonal is positive, and (L&middot;L<sup>T</sup>)[i, j] = A[i, j] wherever L has an entry (to 6 digits).
+<code>b</code> has n numbers, each between 0.01 and 9 in size. <code>x</code> may hold old numbers
+when your routine starts: write every entry. <code>r</code>, <code>p</code>, <code>w</code> and
+<code>z</code> are spare vectors of n entries, and there is no other room.`,
+    accept: `|b &minus; A&middot;x| &le; 10<sup>&minus;3</sup> &times; |b|, where |v| is the square
+root of the sum of the squares of the entries of v`,
+    acceptPlain: `The residual b &minus; A&middot;x must be no longer than 0.1 % of b.`,
+    note: `You may call <code>listmul(rowstart, col, val, x, y)</code> (LISTS: y = A&middot;x) and the
+Bureau's <code>helper(lstart, lcol, lval, r, z)</code>, which sets z to the solution of
+L&middot;L<sup>T</sup>&middot;z = r. ${HELPER_COST_TEXT} r and z must be different vectors. Once
+accepted, this routine is filed in the library as
+<code>helpsolve(rowstart, col, val, lstart, lcol, lval, b, x, r, p, w, z)</code>.`,
+    from: 'Gas Board, heated floor slabs (larger slabs)',
+    body: `<p>The Board now sends slabs of up to 400 cells, some with copper strips laid in them. The
+drum holds the lists and four working vectors and nothing more, so no factor of A can be kept. The
+Bureau has worked out a partial factor for each slab and lends the routine that solves with it.</p>`,
+    acceptedNote: `Filed in the library as
+<code>helpsolve(rowstart, col, val, lstart, lcol, lval, b, x, r, p, w, z)</code>. Steering conjugate
+directions with an approximate solve is called preconditioning; L here is the incomplete factor
+IC(0), and the method is the preconditioned conjugate gradient method.`,
+  }),
+  hints: [
+    `<p>Chapter 6's conjugate directions, with <code>listmul</code> for A&middot;p, pass
+<em>even plate 12 × 12</em> but run out of cycles on <em>copper inlay 16 × 16</em> (a plate with a
+6 by 6 patch of conductance 100 in a plate of conductance 1). Run them there and look at x in memory
+when the machine stops: it is still far from balancing the equations. One call of
+<code>helper</code> on r = b gives a z much closer to the answer than any single step does. Try
+<code>helper(lstart, lcol, lval, b, x)</code> alone on that deck and compare.</p>`,
+    `<p>L&middot;L<sup>T</sup> is close to A, so z = (L&middot;L<sup>T</sup>)<sup>&minus;1</sup>r is
+close to the correction A<sup>&minus;1</sup>r that would finish the job in one step. Using z as the
+correction again and again stalls, because the part of A that L&middot;L<sup>T</sup> misses is never
+corrected for. Conjugate directions use every step to improve the search, but they search along the
+residuals themselves, which on the inlay point the wrong way. Search along the helper's z
+instead.</p>`,
+    `<p>Use Chapter 6's method with the helper applied to each residual: start with x = 0, r = b,
+z = helper(r), p = z. Each step: w = A&middot;p (<code>listmul</code>), t = (r&middot;z) /
+(p&middot;w), x &larr; x + t&middot;p, r &larr; r &minus; t&middot;w; then z = helper(r),
+&beta; = (new r&middot;z) / (old r&middot;z), p &larr; z + &beta;&middot;p. Stop when r&middot;r is
+small compared with b&middot;b. Each step costs one <code>listmul</code> and one <code>helper</code>.
+This is the preconditioned conjugate gradient method; the helper is the preconditioner.</p>`,
+  ],
+  notes: {
+    syntax: [
+      { id: 'helper-solve:helper', manual: 'calls',
+        html: `<code>helper(lstart, lcol, lval, r, z)</code> is a Bureau routine that you cannot read.
+It sets z to the solution of L&middot;L<sup>T</sup>&middot;z = r and costs 4&middot;(nl &minus; n) +
+8&middot;n cycles.`,
+        code: `helper(lstart, lcol, lval, r, z)    # now z holds the solution of L·Lt·z = r\ns = dot(r, z)` },
+    ],
+    tips: [
+      { id: 'cycle-cap', on: 'fault', kind: 'cycle-cap',
+        html: `This deck allows ${n0(HELP_PER)} cycles for each unknown. One <code>listmul</code> costs
+2 cycles for each entry of A, and one <code>helper</code> about 16 cycles for each unknown.` },
+    ],
+  },
+  precision: P, features: ['vector'], library: ['listmul'], dims: [],
+  routines: [{ name: 'helpsolve', params: [...LIST_PARAMS(), ...L_PATTERN(), vector('lval', 'in', ['nl']), vector('b', 'in'), vector('x', 'out'),
+    vector('r', 'scratch'), vector('p', 'scratch'), vector('w', 'scratch'), vector('z', 'scratch')], starter: '' }],
+  natives: { helper: makeHelperNative() },
+  limits: { cyclesStated: true },
+  tests: helperDecks,
+  check: helperCheck,
+  samples: {
+    at: ['listmul'], channels: ['residual'],
+    measure(test, mem, info) {
+      const { rowstart, col, val, b } = info.loaded;
+      if (!mem.x.every(Number.isFinite)) return null;
+      return norm2SecD(listResidual(rowstart, col, val, mem.x, b)) / norm2SecD(b);
+    },
+  },
+  views: [{ kind: 'trace', title: 'Residual of x',
+    about: '|b − A·x| / |b| for the x in memory each time a call of listmul finished, against the number of calls. A diagnostic: the check measures the x you leave.',
+    data: () => ({ series: [{ label: 'x when listmul was called', from: 'samples' }], x: { calls: 'listmul' }, logy: true }) }],
+  par: { cycles: 0, size: 0, error: 0 },
+  reference: {
+    helpsolve: `# Bureau standard routine: preconditioned conjugate gradients; recomputes the residual b - A.x from scratch on every second step
+x[:] = 0
+r[:] = b
+bb = dot(b, b)
+helper(lstart, lcol, lval, r, z)
+p[:] = z
+rz = dot(r, z)
+for it in range(1, 2001):
+    if dot(r, r) <= 1e-8 * bb:
+        return
+    listmul(rowstart, col, val, p, w)
+    alpha = rz / dot(p, w)
+    x[:] = x + alpha * p
+    if it % 2 == 0:
+        listmul(rowstart, col, val, x, w)
+        r[:] = b - w
+    else:
+        r[:] = r - alpha * w
+    helper(lstart, lcol, lval, r, z)
+    rn = dot(r, z)
+    p[:] = z + (rn / rz) * p
+    rz = rn
+`,
+  },
+  solutions: {
+    intended: { sources: { helpsolve: HELPSOLVE }, expect: 'pass' },
+    naive: { sources: { helpsolve: PLAIN_CD() }, expect: 'fail', failsOn: 'copper inlay 16 × 16' },
+    'helper corrections only': { sources: { helpsolve: CORRECTIONS() }, expect: 'fail', failsOn: 'copper inlay 16 × 16' },
+    'diagonal helper': { sources: { helpsolve: DIAGONAL_CD() }, expect: 'fail', failsOn: 'layers 20 × 20' },
+  },
+};
+
+const SECTION_D = [helperSolve];
+const FAMILY_D = { 'helper-solve': [1920, 1e-3, 1e4] };
 // ============================================================================ end of SECTION D
 
 // ============================================================================ SECTION E: 9.10 THREE PROBES, 9.11 PROBES BY PATTERN, 9.12 RANKING
