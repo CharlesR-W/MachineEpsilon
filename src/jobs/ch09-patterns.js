@@ -768,7 +768,7 @@ const FAMILY_C = {};
 import { fp as fpSecD, makeRng as makeRngSecD } from '../engine/index.js';
 
 /** The lower half of a symmetric pattern as lists, columns increasing (so the diagonal is last). */
-export function lowerLists(A) {
+export function lowerListsSecD(A) {
   const lstart = [0], lcol = [];
   A.forEach((row, i) => { for (let j = 0; j <= i; j++) if (row[j] !== 0 || j === i) lcol.push(j); lstart.push(lcol.length); });
   return { lstart, lcol };
@@ -779,7 +779,7 @@ export function lowerLists(A) {
  * (L·Lᵀ)[i, j] = A[i, j] there, after A[i, i] is multiplied by (1 + c). Each product is subtracted
  * in increasing column order, as the merge does. Returns lval (numbers), or null at a pivot ≤ 0.
  */
-export function machinePartial(A, lstart, lcol, c = 0) {
+export function machinePartialSecD(A, lstart, lcol, c = 0) {
   const R = (x) => fpSecD.fromValue(x, P), L = new Array(lcol.length), n = A.length;
   for (let i = 0; i < n; i++) {
     for (let t = lstart[i]; t < lstart[i + 1]; t++) {
@@ -800,14 +800,14 @@ export function machinePartial(A, lstart, lcol, c = 0) {
 }
 
 /** Dense L (number[][]) from its row lists. */
-function denseLower(lstart, lcol, lval, n) {
+function denseLowerSecD(lstart, lcol, lval, n) {
   const L = zeros(n);
   for (let i = 0; i < n; i++) for (let t = lstart[i]; t < lstart[i + 1]; t++) L[i][lcol[t]] = lval[t];
   return L;
 }
 
 /** max over the listed (i, j) of |(L·Lᵀ − A)[i, j]| / √(A[i, i]·A[j, j]); A dense, L as lists. */
-export function patternError(A, lstart, lcol, lval) {
+export function patternErrorSecD(A, lstart, lcol, lval) {
   const n = A.length, rows = [];
   for (let i = 0; i < n; i++) { const m = new Map(); for (let t = lstart[i]; t < lstart[i + 1]; t++) m.set(lcol[t], lval[t]); rows.push(m); }
   let worst = 0;
@@ -890,22 +890,22 @@ subtraction for each entry of L off the diagonal and a division for each row, on
 once on the way up.`;
 
 /** A plate of rows × cols cells: conductance (cell(i, j) + cell(a, b))/2 between neighbours, cell(i, j) to the edge. */
-const conductionPlate = (rows, cols, cell) =>
+const conductionPlateSecD = (rows, cols, cell) =>
   gridLaplacian(rows, cols, (i, j, a, b) => (a === i && b === j ? cell(i, j) : (cell(i, j) + cell(a, b)) / 2)).map((r) => r.map(r6));
 
 /** ‖v‖₂ without overflow. */
 const norm2SecD = (v) => ref.norm2(v);
 
 /** b − A·x from the lists, in float64. */
-function listResidual(rowstart, col, val, x, b) {
+function listResidualSecD(rowstart, col, val, x, b) {
   return b.map((bi, i) => { let s = bi; for (let k = rowstart[i]; k < rowstart[i + 1]; k++) s -= val[k] * x[col[k]]; return s; });
 }
 
 /** Declarations of L's lists (the pattern, and the numbers). */
-const L_PATTERN = () => [vector('lstart', 'in', ['n+1'], 'int'), vector('lcol', 'in', ['nl'], 'int')];
+const L_PATTERN_SECD = () => [vector('lstart', 'in', ['n+1'], 'int'), vector('lcol', 'in', ['nl'], 'int')];
 
 /** L's lists in words, for the cards. */
-const L_GIVEN = `<code>lstart</code>, <code>lcol</code> and <code>lval</code> list a lower triangular
+const L_GIVEN_SECD = `<code>lstart</code>, <code>lcol</code> and <code>lval</code> list a lower triangular
 matrix L in the same way, row by row: row i's entries are lval[k] for k from lstart[i] to
 lstart[i + 1] &minus; 1, in column lcol[k]. In each row the columns increase, so the last entry of row i
 is L[i, i]. L has nl entries: one wherever the lower half of A (the entries A[i, j] with j &le; i) has
@@ -918,7 +918,7 @@ const HELP_PER = 1200;
 const HELP_LABEL = 'the length of b − A·x, in % of the length of b,';
 
 /** Conjugate directions steered by the helper (design §2.7, 0-based). */
-const HELPSOLVE = `x[:] = 0
+const HELPSOLVE_SECD = `x[:] = 0
 r[:] = b
 bb = dot(b, b)
 helper(lstart, lcol, lval, r, z)
@@ -937,7 +937,7 @@ for it in range(2000):
     rz = rn
 `;
 /** Chapter 6's conjugate directions, written with listmul (no helper). */
-const PLAIN_CD = (stop = '1e-8') => `x[:] = 0
+const PLAIN_CD_SECD = (stop = '1e-8') => `x[:] = 0
 r[:] = b
 bb = dot(b, b)
 p[:] = r
@@ -954,7 +954,7 @@ for it in range(4000):
     rr = rn
 `;
 /** The helper used as the solver: x ← x + (L·Lᵀ)⁻¹(b − A·x), with the true residual each time. */
-const CORRECTIONS = (stop = '1e-6') => `x[:] = 0
+const CORRECTIONS_SECD = (stop = '1e-6') => `x[:] = 0
 bb = dot(b, b)
 for it in range(4000):
     listmul(rowstart, col, val, x, w)
@@ -965,7 +965,7 @@ for it in range(4000):
     x[:] = x + z
 `;
 /** Conjugate directions steered by the diagonal of A (each z[i] = r[i] / A[i, i]). */
-const DIAGONAL_CD = (stop = '1e-8') => HELPSOLVE.replace('1e-8', stop).replaceAll('helper(lstart, lcol, lval, r, z)', 'XX')
+const DIAGONAL_CD_SECD = (stop = '1e-8') => HELPSOLVE_SECD.replace('1e-8', stop).replaceAll('helper(lstart, lcol, lval, r, z)', 'XX')
   .replace('\nXX\n', `\nfor i in range(n):
     for k in range(rowstart[i], rowstart[i + 1]):
         if col[k] == i:
@@ -978,24 +978,24 @@ const DIAGONAL_CD = (stop = '1e-8') => HELPSOLVE.replace('1e-8', stop).replaceAl
 
 function helperDecks(rng) {
   const deck = (name, A, extra = {}) => {
-    const n = A.length, c = toCSR(A, { rng }), { lstart, lcol } = lowerLists(A), lval = machinePartial(A, lstart, lcol);
+    const n = A.length, c = toCSR(A, { rng }), { lstart, lcol } = lowerListsSecD(A), lval = machinePartialSecD(A, lstart, lcol);
     return { name, dims: { n, nz: c.col.length, nl: lcol.length }, inputs: { ...c, lstart, lcol, lval, b: rhs(rng, n), ...extra }, cycleCap: HELP_PER * n };
   };
   const patch = Array.from({ length: 16 }, () => Array.from({ length: 16 }, () => r6(10 ** rng.uniform(-1, 1))));
   return [
-    deck('plate 3 × 3, old x', conductionPlate(3, 3, () => 1), { x: new Array(9).fill(9) }),
-    deck('even plate 12 × 12', conductionPlate(12, 12, () => 1)),
-    deck('copper inlay 16 × 16', conductionPlate(16, 16, (i, j) => (i >= 5 && i < 11 && j >= 5 && j < 11 ? 100 : 1))),
-    deck('patchwork 16 × 16', conductionPlate(16, 16, (i, j) => patch[i][j])),
-    deck('long strip 8 × 40', conductionPlate(8, 40, () => 1)),
-    deck('layers 20 × 20', conductionPlate(20, 20, (i) => (i % 4 < 2 ? 1 : 30))),
+    deck('plate 3 × 3, old x', conductionPlateSecD(3, 3, () => 1), { x: new Array(9).fill(9) }),
+    deck('even plate 12 × 12', conductionPlateSecD(12, 12, () => 1)),
+    deck('copper inlay 16 × 16', conductionPlateSecD(16, 16, (i, j) => (i >= 5 && i < 11 && j >= 5 && j < 11 ? 100 : 1))),
+    deck('patchwork 16 × 16', conductionPlateSecD(16, 16, (i, j) => patch[i][j])),
+    deck('long strip 8 × 40', conductionPlateSecD(8, 40, () => 1)),
+    deck('layers 20 × 20', conductionPlateSecD(20, 20, (i) => (i % 4 < 2 ? 1 : 30))),
   ];
 }
 
 function helperCheck(test, mem, info) {
   const { rowstart, col, val, b } = info.loaded;
   if (!mem.x.every(Number.isFinite)) return { ok: false, label: HELP_LABEL, message: 'x holds a number that is not finite' };
-  return verdict(norm2SecD(listResidual(rowstart, col, val, mem.x, b)) / norm2SecD(b), HELP_TOL, HELP_LABEL, '', { percent: true });
+  return verdict(norm2SecD(listResidualSecD(rowstart, col, val, mem.x, b)) / norm2SecD(b), HELP_TOL, HELP_LABEL, '', { percent: true });
 }
 
 export const helperSolve = {
@@ -1009,7 +1009,7 @@ the only room you have is four spare vectors.`,
 of the conductances from cell i to its neighbours and to the edge, and A[i, j] = &minus;(the
 conductance between cells i and j) for neighbouring cells. Conductances are between 0.1 and 100,
 n &le; 400, and a row of A has at most 5 entries. A is symmetric and positive definite, and its largest
-eigenvalue is at most 11,000 times its smallest. ${L_GIVEN} L is the Bureau's partial factor of A: its
+eigenvalue is at most 11,000 times its smallest. ${L_GIVEN_SECD} L is the Bureau's partial factor of A: its
 diagonal is positive, and (L&middot;L<sup>T</sup>)[i, j] = A[i, j] wherever L has an entry (to 6 digits).
 <code>b</code> has n numbers, each between 0.01 and 9 in size. <code>x</code> may hold old numbers
 when your routine starts: write every entry. <code>r</code>, <code>p</code>, <code>w</code> and
@@ -1071,7 +1071,7 @@ It sets z to the solution of L&middot;L<sup>T</sup>&middot;z = r and costs 4&mid
     ],
   },
   precision: P, features: ['vector'], library: ['listmul'], dims: [],
-  routines: [{ name: 'helpsolve', params: [...LIST_PARAMS(), ...L_PATTERN(), vector('lval', 'in', ['nl']), vector('b', 'in'), vector('x', 'out'),
+  routines: [{ name: 'helpsolve', params: [...LIST_PARAMS(), ...L_PATTERN_SECD(), vector('lval', 'in', ['nl']), vector('b', 'in'), vector('x', 'out'),
     vector('r', 'scratch'), vector('p', 'scratch'), vector('w', 'scratch'), vector('z', 'scratch')], starter: '' }],
   natives: { helper: makeHelperNative() },
   limits: { cyclesStated: true },
@@ -1082,7 +1082,7 @@ It sets z to the solution of L&middot;L<sup>T</sup>&middot;z = r and costs 4&mid
     measure(test, mem, info) {
       const { rowstart, col, val, b } = info.loaded;
       if (!mem.x.every(Number.isFinite)) return null;
-      return norm2SecD(listResidual(rowstart, col, val, mem.x, b)) / norm2SecD(b);
+      return norm2SecD(listResidualSecD(rowstart, col, val, mem.x, b)) / norm2SecD(b);
     },
   },
   views: [{ kind: 'trace', title: 'Residual of x',
@@ -1091,13 +1091,13 @@ It sets z to the solution of L&middot;L<sup>T</sup>&middot;z = r and costs 4&mid
   par: { cycles: 774392, size: 17, error: 0.393 },
   reference: {
     helpsolve: `# Bureau standard routine: preconditioned conjugate gradients, steps on until |r| <= 10^-5 |b|, where 10^-4 is enough
-${HELPSOLVE.replace('1e-8 * bb', '1e-10 * bb')}`,
+${HELPSOLVE_SECD.replace('1e-8 * bb', '1e-10 * bb')}`,
   },
   solutions: {
-    intended: { sources: { helpsolve: HELPSOLVE }, expect: 'pass' },
-    naive: { sources: { helpsolve: PLAIN_CD() }, expect: 'fail', failsOn: 'copper inlay 16 × 16' },
-    'helper corrections only': { sources: { helpsolve: CORRECTIONS() }, expect: 'fail', failsOn: 'copper inlay 16 × 16' },
-    'diagonal helper': { sources: { helpsolve: DIAGONAL_CD() }, expect: 'fail', failsOn: 'layers 20 × 20' },
+    intended: { sources: { helpsolve: HELPSOLVE_SECD }, expect: 'pass' },
+    naive: { sources: { helpsolve: PLAIN_CD_SECD() }, expect: 'fail', failsOn: 'copper inlay 16 × 16' },
+    'helper corrections only': { sources: { helpsolve: CORRECTIONS_SECD() }, expect: 'fail', failsOn: 'copper inlay 16 × 16' },
+    'diagonal helper': { sources: { helpsolve: DIAGONAL_CD_SECD() }, expect: 'fail', failsOn: 'layers 20 × 20' },
   },
 };
 
@@ -1118,7 +1118,7 @@ function secdLeak(A) {
 }
 
 /** A triangulated survey net of m × m stations: grid ties and one diagonal in each square, ties 0.5 to 3, 1 % dominant. */
-function surveyNet(rng, m) {
+function surveyNetSecD(rng, m) {
   const n = m * m, A = zeros(n), id = (i, j) => i * m + j;
   const tie = (a, b) => { const c = r6(10 ** rng.uniform(Math.log10(0.5), Math.log10(3))); A[a][b] = A[b][a] = -c; };
   for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) {
@@ -1130,7 +1130,7 @@ function surveyNet(rng, m) {
 }
 
 /** The partial factor in order code (design §2.8, 0-based): each entry from the products of the two rows' common columns. */
-const PARTIAL = `for i in range(n):
+const PARTIAL_SRC_SECD = `for i in range(n):
     for t in range(lstart[i], lstart[i + 1]):
         j = lcol[t]
         s = 0.0
@@ -1154,7 +1154,7 @@ const PARTIAL = `for i in range(n):
             lval[t] = s / lval[lstart[j + 1] - 1]
 `;
 /** The lower half of A scaled: L[i, j] = A[i, j] / √A[j, j], L[i, i] = √A[i, i] (no products at all). */
-const SCALED_LOWER = `for i in range(n):
+const SCALED_LOWER_SECD = `for i in range(n):
     for t in range(lstart[i], lstart[i + 1]):
         j = lcol[t]
         s = 0.0
@@ -1168,21 +1168,21 @@ const SCALED_LOWER = `for i in range(n):
         lval[t] = s / sqrt(d)
 `;
 /** The products subtracted on the diagonal only (enough on a 5-point plate, where off-diagonal updates are empty). */
-const DIAGONAL_ONLY = PARTIAL.replace('        u = lstart[i]\n', '        u = lstart[i]\n        if j != i:\n            u = t\n');
+const DIAGONAL_ONLY_SECD = PARTIAL_SRC_SECD.replace('        u = lstart[i]\n', '        u = lstart[i]\n        if j != i:\n            u = t\n');
 
 function partialDecks(rng) {
   const deck = (name, A, extra = {}) => {
-    const n = A.length, c = toCSR(A, { rng }), { lstart, lcol } = lowerLists(A);
+    const n = A.length, c = toCSR(A, { rng }), { lstart, lcol } = lowerListsSecD(A);
     return { name, dims: { n, nz: c.col.length, nl: lcol.length }, inputs: { ...c, lstart, lcol, ...extra } };
   };
-  const plate = (rows, cols, cell) => secdLeak(conductionPlate(rows, cols, cell));
+  const plate = (rows, cols, cell) => secdLeak(conductionPlateSecD(rows, cols, cell));
   const ring = [[4, -1, -1], [-1, 4, -1], [-1, -1, 4]];
   return [
     deck('three by three plate', plate(3, 3, () => 1)),
     deck('three in a ring', ring, { lval: [9, 9, 9, 9, 9, 9] }),
     deck('one unknown', [[2.5]], { lval: [9] }),
     deck('copper inlay 16 × 16', plate(16, 16, (i, j) => (i >= 5 && i < 11 && j >= 5 && j < 11 ? 100 : 1))),
-    deck('survey net 12 × 12', surveyNet(rng, 12)),
+    deck('survey net 12 × 12', surveyNetSecD(rng, 12)),
     deck('long strip 8 × 40', plate(8, 40, () => 1)),
     deck('layers 20 × 20', plate(20, 20, (i) => (i % 4 < 2 ? 1 : 30))),
   ];
@@ -1199,7 +1199,7 @@ function partialMisfit(A, lstart, lcol, lval) {
 function partialCheck(test, mem, info) {
   const { rowstart, col, val, lstart, lcol } = info.loaded, n = rowstart.length - 1;
   if (!mem.lval.every(Number.isFinite)) return { ok: false, label: PART_LABEL, message: 'lval holds a number that is not finite' };
-  return verdict(patternError(fromCSR(rowstart, col, val, n), lstart, lcol, mem.lval), PART_TOL, PART_LABEL);
+  return verdict(patternErrorSecD(fromCSR(rowstart, col, val, n), lstart, lcol, mem.lval), PART_TOL, PART_LABEL);
 }
 
 export const partialFactor = {
@@ -1263,12 +1263,12 @@ incomplete factor with no fill, IC(0).</p>`,
 both have an entry in column 0: (L&middot;L<sup>T</sup>)[2, 1] = L[2, 0]&middot;L[1, 0] +
 L[2, 1]&middot;L[1, 1].` },
       { id: 'negative-root', on: 'fault', kind: 'sqrt-negative',
-        html: `For every A in this job the number under the root is positive when it is A[i, i] minus
-the squares of the other entries of row i of L.` },
+        html: `For every A in this job, A[i, i] minus the sum of the squares of the other entries of row i
+of L comes out positive. A negative number under the root means an entry of L to its left is wrong.` },
     ],
   },
   precision: P, features: ['vector'], library: [], dims: [],
-  routines: [{ name: 'partial', params: [...LIST_PARAMS(), ...L_PATTERN(), vector('lval', 'out', ['nl'])], starter: '' }],
+  routines: [{ name: 'partial', params: [...LIST_PARAMS(), ...L_PATTERN_SECD(), vector('lval', 'out', ['nl'])], starter: '' }],
   tests: partialDecks,
   check: partialCheck,
   views: [
@@ -1313,9 +1313,9 @@ for i in range(n):
 `,
   },
   solutions: {
-    intended: { sources: { partial: PARTIAL }, expect: 'pass' },
-    naive: { sources: { partial: SCALED_LOWER }, expect: 'fail', failsOn: 'three by three plate' },
-    'products on the diagonal only': { sources: { partial: DIAGONAL_ONLY }, expect: 'fail', failsOn: 'three in a ring' },
+    intended: { sources: { partial: PARTIAL_SRC_SECD }, expect: 'pass' },
+    naive: { sources: { partial: SCALED_LOWER_SECD }, expect: 'fail', failsOn: 'three by three plate' },
+    'products on the diagonal only': { sources: { partial: DIAGONAL_ONLY_SECD }, expect: 'fail', failsOn: 'three in a ring' },
   },
 };
 
@@ -1330,7 +1330,7 @@ const BREAK_LABEL = 'in the worst equation, the difference between the two sides
  * the grid edges and one diagonal (chosen at random) in each square; the joints of column 0 are held.
  * Two unknowns per free joint (its x and y movement), interleaved. stiff() gives each bar's stiffness.
  */
-export function truss(rng, m, mc, stiff, jitter = 0.15) {
+export function trussSecD(rng, m, mc, stiff, jitter = 0.15) {
   const pts = [];
   for (let i = 0; i < m; i++) for (let j = 0; j < mc; j++) pts.push([j + jitter * rng.uniform(-1, 1), i + jitter * rng.uniform(-1, 1)]);
   const id = (i, j) => i * mc + j, free = (k) => k % mc !== 0, dof = new Map();
@@ -1353,11 +1353,11 @@ export function truss(rng, m, mc, stiff, jitter = 0.15) {
   return K.map((r) => r.map((v) => (Math.abs(v) < 1e-6 ? 0 : r6(v))));
 }
 
-/** The smallest of 0, 0.001, 0.002, 0.004, … for which machinePartial of A (diagonal × (1 + α)) exists. */
-export function neededShift(A) {
-  const { lstart, lcol } = lowerLists(A);
-  if (machinePartial(A, lstart, lcol, 0)) return 0;
-  for (let a = 0.001; a < 100; a *= 2) if (machinePartial(A, lstart, lcol, a)) return a;
+/** The smallest of 0, 0.001, 0.002, 0.004, … for which machinePartialSecD of A (diagonal × (1 + α)) exists. */
+export function neededShiftSecD(A) {
+  const { lstart, lcol } = lowerListsSecD(A);
+  if (machinePartialSecD(A, lstart, lcol, 0)) return 0;
+  for (let a = 0.001; a < 100; a *= 2) if (machinePartialSecD(A, lstart, lcol, a)) return a;
   return Infinity;
 }
 
@@ -1438,26 +1438,26 @@ const DIAG_LOOP = (stop) => HELPER_LOOP(stop).replace('helper(lstart, lcol, lval
                 z[i] = r[i] / val[k]
 `);
 
-const TWO_JOINTS = [[4.7, 4, 1, -1], [4, 4.7, 0, -3], [1, 0, 4.7, 2], [-1, -3, 2, 4.7]];
+const TWO_JOINTS_SECD = [[4.7, 4, 1, -1], [4, 4.7, 0, -3], [1, 0, 4.7, 2], [-1, -3, 2, 4.7]];
 /** Per-deck cycle limits, from the intended run composed with the Bureau's listmul (see the job's comment). */
 const BREAK_CAPS = { 'two joints': 1700, 'truss 1': 309000, 'truss 2': 294200, 'truss 3': 450700, 'truss 4': 227700, 'truss 5': 364700, 'wide truss 6 × 14': 1176500 };
 
 function breakdownDecks(rng) {
   const deck = (name, A) => {
-    const n = A.length, c = toCSR(A, { rng }), { lstart, lcol } = lowerLists(A);
+    const n = A.length, c = toCSR(A, { rng }), { lstart, lcol } = lowerListsSecD(A);
     return { name, dims: { n, nz: c.col.length, nl: lcol.length }, inputs: { ...c, lstart, lcol, b: rhs(rng, n), x: new Array(n).fill(9) }, cycleCap: BREAK_CAPS[name] };
   };
   const g = makeRngSecD('breakdown trusses');
-  const decks = [deck('two joints', TWO_JOINTS)];
+  const decks = [deck('two joints', TWO_JOINTS_SECD)];
   const want = [true, true, true, false, true];
   for (let k = 0; k < want.length; k++) {
     for (;;) {
-      const A = truss(g, 7, 9, () => (g.next() < 0.15 ? 30 : 1));
-      const { lstart, lcol } = lowerLists(A);
-      if ((machinePartial(A, lstart, lcol, 0) === null) === want[k]) { decks.push(deck(`truss ${k + 1}`, A)); break; }
+      const A = trussSecD(g, 7, 9, () => (g.next() < 0.15 ? 30 : 1));
+      const { lstart, lcol } = lowerListsSecD(A);
+      if ((machinePartialSecD(A, lstart, lcol, 0) === null) === want[k]) { decks.push(deck(`truss ${k + 1}`, A)); break; }
     }
   }
-  decks.push(deck('wide truss 6 × 14', truss(g, 6, 14, () => 10 ** g.uniform(-1.5, 1.5))));
+  decks.push(deck('wide truss 6 × 14', trussSecD(g, 6, 14, () => 10 ** g.uniform(-1.5, 1.5))));
   return decks;
 }
 
@@ -1545,7 +1545,7 @@ entry of A, and one <code>helper</code> about 30 cycles for each unknown on a tr
     ],
   },
   precision: P, features: ['vector'], library: ['listmul', 'partial'], dims: [], exports: [],
-  routines: [{ name: 'trusssolve', params: [...LIST_PARAMS(), ...L_PATTERN(), vector('b', 'in'), vector('x', 'out'), vector('lval', 'scratch', ['nl']),
+  routines: [{ name: 'trusssolve', params: [...LIST_PARAMS(), ...L_PATTERN_SECD(), vector('b', 'in'), vector('x', 'out'), vector('lval', 'scratch', ['nl']),
     vector('r', 'scratch'), vector('p', 'scratch'), vector('w', 'scratch'), vector('z', 'scratch')], starter: '' }],
   natives: { helper: makeHelperNative() },
   limits: { cyclesStated: true },

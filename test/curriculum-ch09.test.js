@@ -235,7 +235,7 @@ test('HELPER: every deck is a plate inside the card (5-point, conductances 0.1 t
     assert.ok(kappa <= 11000, `'${d.name}': κ ${kappa}`);
     if (d.name === 'copper inlay 16 × 16') assert.ok(kappa > 10000, 'the inlay reaches the card\'s κ');
     secdLowerPattern(d, A);
-    assert.ok(ch9.patternError(A, d.inputs.lstart, d.inputs.lcol, d.inputs.lval) <= 2e-5, `'${d.name}': L is not the partial factor`);
+    assert.ok(ch9.patternErrorSecD(A, d.inputs.lstart, d.inputs.lcol, d.inputs.lval) <= 2e-5, `'${d.name}': L is not the partial factor`);
     for (const v of d.inputs.b) assert.ok(Math.abs(v) >= 0.01 && Math.abs(v) <= 9, `'${d.name}': b ${v}`);
   }
   assert.ok(decksOf(job).some((d) => d.inputs.x?.every((v) => v === 9)), 'a deck whose x holds old numbers');
@@ -315,7 +315,7 @@ test('PARTIAL FACTOR: the memos\' figures and the picture are the engine\'s; the
   const naive = secdView(job, job.solutions.naive.sources, 0);
   const diag = naive.data.cells.map((r, i) => Math.round(r[i] * 1000) / 1000);
   assert.deepEqual(diag, [0, 0.061, 0.061, 0.061, 0.123, 0.123, 0.061, 0.123, 0.123]);
-  assert.deepEqual(ch9.lowerLists(plate).lcol.slice(ch9.lowerLists(plate).lstart[4], ch9.lowerLists(plate).lstart[5]), [1, 3, 4]);
+  assert.deepEqual(ch9.lowerListsSecD(plate).lcol.slice(ch9.lowerListsSecD(plate).lstart[4], ch9.lowerListsSecD(plate).lstart[5]), [1, 3, 4]);
   const ok = secdView(job, job.solutions.intended.sources, 0);
   assert.match(ok.data.caption, /largest on the pattern \d(\.\d)? × 10⁻⁶; off it 0\.07/);
   const short = runJob(job, job.solutions['products on the diagonal only'].sources, { library: referenceLibrary });
@@ -352,7 +352,7 @@ test('BREAKDOWN: the partial factor breaks down where the memos say, the shifts 
   assert.equal(Math.min(...refSecD.symEig(A4).values).toFixed(2), '0.14');
   const naive = runJob(job, job.solutions.naive.sources, { library: referenceLibrary });
   assert.match(naive.decks[0].fault?.message ?? '', /sqrt\(-0\.167830\)/);
-  const shifts = decks.map((d) => ch9.neededShift(listDeck(d)));
+  const shifts = decks.map((d) => ch9.neededShiftSecD(listDeck(d)));
   assert.deepEqual(shifts, [0.008, 0.016, 0.008, 0.008, 0, 0.032, 0]);
   for (const [name, broke] of [['truss 1', true], ['truss 2', true], ['truss 3', true], ['truss 4', false], ['truss 5', true], ['wide truss 6 × 14', false]]) {
     assert.equal(naive.decks.find((d) => d.name === name).fault?.kind === 'sqrt-negative', broke, name);
