@@ -847,8 +847,8 @@ y = T&middot;v, each entry rounded to 6 digits, and costs 5&middot;n cycles. v a
 vectors.`,
     from: 'Telephone Board, repeater chains',
     body: `<p>A repeater chain is sealed in its cabinet: each station passes signal only to the station
-on either side, and the Board can measure the chain only by feeding test voltages in at every station
-and reading what comes out (one feed is one call of <code>apply</code>). Each feed takes a morning,
+on either side, and the Board can measure the chain only by feeding test voltages in at stations of
+its choosing and reading what comes out at every station (one feed is one call of <code>apply</code>). Each feed takes a morning,
 and we may book three.</p>`,
     acceptedNote: `Recovering a sparse matrix from a few products, with columns that share no row
 added into one vector, is how sparse Jacobians are estimated (Curtis, Powell and Reid, 1974).`,
@@ -1033,7 +1033,8 @@ export const probesByPattern = {
   brief: card({
     ret: `Set val[k] = A[i, col[k]] for every entry k listed in row i of the sealed matrix A, within
 each deck's quota of calls of <code>apply</code>.`,
-    budget: `Each deck has its own quota of calls of <code>apply</code>, shown with the deck:
+    budget: `Each deck has its own quota of calls of <code>apply</code> (each call is one probe), shown
+with the deck:
 ${Object.entries(PBP_QUOTAS).map(([name, q]) => `${q} on <em>${name}</em>`).join(', ')}. One call more
 stops the machine with a call quota fault.`,
     given: `<code>rowstart</code> and <code>col</code> list where the nonzero entries of an
@@ -1069,8 +1070,8 @@ columns either side of the diagonal, pass the first two decks. On <em>plate 10 Ã
 a 10 by 10 square; each row has the cell and its up to 4 neighbours, 10 columns either side) that
 stride is 21, and the eighth call stops the machine: the quota there is 7. Look at the picture "Your
 probes" for row 11: its entries are in columns 1, 10, 11, 12 and 21.</p>`,
-    `<p>Two columns may share a probe exactly when no row has entries in both. That depends on which
-entries are listed, not on how far apart the column numbers are. On the plate, column 0 shares a row
+    `<p>Two columns may share a probe exactly when no row has entries in both. Whether they do depends
+only on which entries are listed. On the plate, column 0 shares a row
 with columns 1, 2, 10, 11 and 20 only, so column 3 or column 30 could join it in a probe, although a
 stride of 21 keeps them apart. A probe can carry any set of columns no two of which share a
 row.</p>`,
@@ -1284,8 +1285,9 @@ remedy.`,
     `<p>Starting from s[j] = 1/n and repeating t[j] = 0.15/n + 0.85 &times; (the share passed to
 paper j), then s = t, passes <em>every paper cites</em>. On <em>papers citing nothing</em> (6 papers,
 of which papers 0 and 4 cite nothing) the check reports that the shares sum to 0.2818, not 1. Step
-through it and add up s after each round: the total starts at 1 and is 0.7167, 0.4959 and 0.3253 after
-the first three rounds, then 0.2818 from the fourth round on.</p>`,
+through it and look at the total of s after each round (the picture "Your shares" prints it under the
+plot): it starts at 1 and is 0.7167, 0.4959 and 0.3253 after the first three rounds, then 0.2818 from
+the fourth round on.</p>`,
     `<p>A paper that cites nothing passes its share to no one. In a round, the papers hand on 0.85
 times the shares of the papers that cite something, and 0.15 is added back, so the total drops by
 0.85 times the shares of the papers that cite nothing. The card allows any amount to be added to every
