@@ -230,4 +230,59 @@ test('THREE PROBES: the memos give the engine\'s figures', () => {
   ok.decks.forEach((d, i) => assert.equal(d.cycles, 3 * 5 * decksOf(job)[i].dims.n, `'${d.name}'`));
   ok.decks.forEach((d) => assert.deepEqual(d.calls, { apply: 3 }));
 });
+
+/** Row lists of a PROBES BY PATTERN deck, sorted. */
+const pbpRowsE = (d) => Array.from({ length: d.dims.n }, (_, i) => d.inputs.col.slice(d.inputs.rowstart[i], d.inputs.rowstart[i + 1]).sort((a, b) => a - b));
+
+test('PROBES BY PATTERN: every deck is inside the card, and its quota is greedy grouping in natural order', () => {
+  const job = byId['probes-by-pattern'];
+  const decks = decksOf(job);
+  assert.deepEqual(decks.map((d) => d.name), Object.keys(ch9.PBP_QUOTAS));
+  for (const d of decks) {
+    const { rowstart, col } = d.inputs, n = d.dims.n;
+    assert.ok(n <= 100 && d.dims.nz <= 1000 && col.length === d.dims.nz && rowstart.length === n + 1 && rowstart[0] === 0 && rowstart[n] === d.dims.nz, `'${d.name}'`);
+    const rows = pbpRowsE(d), at = new Map();
+    rows.forEach((cols, i) => {
+      assert.ok(cols.length <= 9 && cols.includes(i) && new Set(cols).size === cols.length, `'${d.name}': row ${i}`);
+      for (let k = rowstart[i]; k < rowstart[i + 1]; k++) at.set(`${i},${col[k]}`, d.sealed[k]);
+    });
+    for (const [key, a] of at) {
+      const [i, j] = key.split(',').map(Number);
+      assert.ok(Math.abs(a) >= 1e-3 && Math.abs(a) <= 1e3 && a === ch9.r6(a), `'${d.name}': A[${i}, ${j}] = ${a}`);
+      assert.ok(at.has(`${j},${i}`), `'${d.name}': A[${i}, ${j}] listed, A[${j}, ${i}] not`);
+      if (i !== j) assert.notEqual(Math.abs(a), Math.abs(at.get(`${j},${i}`)), `'${d.name}': A[${i}, ${j}] and A[${j}, ${i}]`);
+    }
+    assert.ok(d.inputs.group.every((g) => g === -1), `'${d.name}': group starts at −1`);
+    assert.equal(d.calls.apply, ch9.greedyProbes(rows), `'${d.name}'`);
+    assert.equal(d.calls.apply, ch9.PBP_QUOTAS[d.name], `'${d.name}'`);
+    assert.ok(cardText(job.brief).includes(`${d.calls.apply} on <em>${d.name}</em>`), `'${d.name}': quota on the card`);
+  }
+  assert.ok(decks.some((d) => d.inputs.val?.every((x) => x === 9)), 'a deck with old numbers in val');
+});
+
+test('PROBES BY PATTERN: the memos give the engine\'s figures', () => {
+  const job = byId['probes-by-pattern'];
+  const plate = decksOf(job).find((d) => d.name === 'plate 10 × 10'), rows = pbpRowsE(plate);
+  // memo 1: row 11 lists columns 1, 10, 11, 12 and 21; rows reach 10 columns either side; stride 21; quota 7
+  assert.deepEqual(rows[11], [1, 10, 11, 12, 21]);
+  assert.equal(Math.max(...rows.flatMap((cols, i) => cols.map((c) => Math.abs(c - i)))), 10);
+  const naive = runJob(job, job.solutions.naive.sources, { library: referenceLibrary });
+  assert.ok(naive.decks[0].ok && naive.decks[1].ok, 'the stride passes the first two decks');
+  const f = naive.decks.find((d) => d.name === 'plate 10 × 10').fault;
+  assert.equal(f?.kind, 'call-quota'); assert.match(f.message, /apply may be called 7 times on this deck; this was call 8/);
+  // memo 2: column 0 shares a row with columns 1, 2, 10, 11 and 20 only
+  const partners = new Set(rows.filter((cols) => cols.includes(0)).flat()); partners.delete(0);
+  assert.deepEqual([...partners].sort((a, b) => a - b), [1, 2, 10, 11, 20]);
+  // tip: on five diagonals, columns 0 and 3 both have entries in rows 1 and 2
+  const five = pbpRowsE(decksOf(job).find((d) => d.name === 'five diagonals, n = 20'));
+  assert.deepEqual(five.map((cols, i) => (cols.includes(0) && cols.includes(3) ? i : -1)).filter((i) => i >= 0), [1, 2]);
+  // memo 3: the grouping it describes meets each quota exactly, and the picture shows its groups
+  const ok = runJob(job, job.solutions.intended.sources, { library: referenceLibrary });
+  ok.decks.forEach((d) => assert.equal(d.calls.apply, d.quotas.apply, `'${d.name}'`));
+  const s = session(job), k = s.decks.indexOf(s.decks.find((d) => d.name === 'plate 10 × 10'));
+  const run = s.startDeck(k, { tracing: false }); run.run();
+  const view = run.viewData(0);
+  assert.ok(view.ok && view.data.groups.length === 100 && view.data.caption === 'columns in 7 groups', JSON.stringify(view.data?.caption));
+});
+
 // ============================================================================ end of SECTION E tests

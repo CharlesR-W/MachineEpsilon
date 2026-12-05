@@ -1044,9 +1044,10 @@ entries of a row are listed in any column order. Every A[i, i] is listed, every 
 and between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size, and every entry not listed is zero.
 A[i, j] is listed exactly when A[j, i] is, but the two numbers differ. n &le; 100, nz &le; 1,000, and
 no row has more than 9 entries. A is not stored anywhere you can read. <code>v</code>, <code>y</code>
-(n reals), <code>group</code> (n integers) and <code>work</code> (nz integers) are spare; the
-picture "Your probes" colours the entries of column j by group[j] when every group[j] is 0 or more.
-<code>val</code> may hold old numbers when your routine starts.`,
+(n reals), <code>group</code> (n integers) and <code>work</code> (nz integers) are spare.
+<code>group</code> starts with &minus;1 in every entry; once every group[j] is 0 or more, the picture
+"Your probes" colours the entries of column j by group[j]. <code>val</code> may hold old numbers when
+your routine starts.`,
     accept: `|val[k] &minus; A[i, col[k]]| &le; 10<sup>&minus;6</sup> &times; |A[i, col[k]]| for every
 listed entry k, where i is its row`,
     acceptPlain: `Every entry you return must agree with the entry of A it stands for to within one
@@ -1091,6 +1092,9 @@ diagonal, so columns 0 and 3 both have entries in rows 1 and 2.` },
     ],
   },
   precision: P, features: ['vector'], library: [], dims: [], exports: [],
+  // A runaway guard, not a rule: the intended grouping takes at most 235,526 steps, but a sound grouping
+  // that tests each pair of columns by scanning every row takes 7.3 million on the nine-point plate.
+  limits: { stepsPerTest: 2e7 },
   routines: [{ name: 'recoverall', params: [vector('rowstart', 'in', ['n+1'], 'int'), vector('col', 'in', ['nz'], 'int'), vector('val', 'out', ['nz']),
     vector('v', 'scratch'), vector('y', 'scratch'), vector('group', 'scratch', ['n'], 'int'), vector('work', 'scratch', ['nz'], 'int')], starter: '' }],
   natives: {
@@ -1112,7 +1116,7 @@ diagonal, so columns 0 and 3 both have entries in rows 1 and 2.` },
         }
         rowstart.push(col.length);
       }
-      const inputs = { rowstart, col, ...(old ? { val: new Array(col.length).fill(9) } : {}) };
+      const inputs = { rowstart, col, group: new Array(n).fill(-1), ...(old ? { val: new Array(col.length).fill(9) } : {}) };
       return { name, dims: { n, nz: col.length }, inputs, sealed, calls: { apply: greedyProbes(rows) } };
     };
     const band = (n, w) => patternRowsE(n, Array.from({ length: n }, (_, i) => Array.from({ length: w }, (__, d) => [i, i + d + 1])).flat().filter(([, b]) => b < n));
@@ -1145,10 +1149,10 @@ diagonal, so columns 0 and 3 both have entries in rows 1 and 2.` },
       for (let i = 0; i < n; i++) for (let k = rowstart[i]; k < rowstart[i + 1]; k++) { cells[i][col[k]] = mem.val[k]; base[i][col[k]] = true; }
       const g = mem.group, ok = g.every((x) => Number.isInteger(x) && x >= 0);
       const used = ok ? new Set(g).size : 0;
-      return { cells, base, ...(ok ? { groups: g } : {}), caption: ok ? `columns in ${used} group${used === 1 ? '' : 's'}` : 'group has a number below 0: no colours' };
+      return { cells, base, ...(ok ? { groups: g } : {}), caption: ok ? `columns in ${used} group${used === 1 ? '' : 's'}` : 'no colours until every group[j] is 0 or more' };
     },
   }],
-  par: { cycles: 0, size: 0, error: 0 },
+  par: { cycles: 18680, size: 28, error: 0 },
   solutions: {
     intended: { sources: { recoverall: RECOVERALL }, expect: 'pass' },
     naive: { sources: { recoverall: strideProbes(null) }, expect: 'fail', failsOn: 'plate 10 × 10' },
