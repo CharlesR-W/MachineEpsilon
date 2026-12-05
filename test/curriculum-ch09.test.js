@@ -123,6 +123,9 @@ test('LISTS, OTHER WAY: the hand decks catch the shortcuts (zeros and a tiny ent
   const e = decksOf(byId['other-way']).find((d) => d.name === 'an empty column'), B = listDeck(e);
   assert.ok(B.every((r) => r[3] === 0), 'column 3 has no entries');
   assert.ok(e.inputs.y.every((v) => v === 7));
+  // a zero in x[j] while another row, whose x is not 0, has an entry in column j
+  const zx = decksOf(byId['other-way']).find((d) => d.name === 'a zero in x'), C = listDeck(zx), x2 = zx.inputs.x;
+  assert.ok(x2.some((v, j) => v === 0 && C.some((r, i) => r[j] !== 0 && x2[i] !== 0)));
 });
 
 test('OTHER WAY: the larger decks are far from symmetric, so the product with A cannot pass', () => {
@@ -157,7 +160,9 @@ test('OTHER WAY: steps count as the card says (a statement, a loop test, an entr
   assert.equal(steps('y[:] = 0\nfor t in range(3):\n    q = t\n') - base, 4 + 3, 'a loop of 3 makes 4 tests');
   assert.equal(steps('y[:] = 0\nq = dot(x, x)\n') - base, 1 + 3);
   assert.equal(steps('y[:] = 0\nq = len(x[:])\n') - base, 1, 'reading a slice adds nothing');
-  assert.match(cardText(job.brief), /loop that runs k times\s+makes k \+ 1 tests/);
+  assert.equal(steps('y[:] = 0\nfor t in range(3):\n    break\n') - base, 1 + 1, 'a break: one test and the break, no final test');
+  assert.equal(steps('y[:] = 0\nfor t in range(3):\n    q = t\n    if t == 1:\n        break\n') - base, 2 + 2 * 2 + 1, 'two tests, two passes of two statements, the break');
+  assert.match(cardText(job.brief).replace(/\s+/g, ' '), /A loop tests once before each pass, and once more if it ends by its test rather than by <code>break<\/code>: a loop that runs k times to its end makes k \+ 1 tests/);
   assert.match(cardText(job.brief), /The machine's call of your routine takes one/);
 });
 

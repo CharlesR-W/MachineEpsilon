@@ -354,8 +354,9 @@ export const otherWay = {
 y[j] = A[0, j]x[0] + &hellip; + A[n&minus;1, j]x[n&minus;1] for every j, where A is given as lists of
 its nonzero entries row by row.`,
     budget: `At most ${STEPS_PER}&middot;(n + nz) steps per deck (1,900 on <em>random, n = 20</em>, which
-lists 75 entries). A step is one statement carried out or one loop test (a loop that runs k times
-makes k + 1 tests). A slice assignment takes one more step for each entry it stores, and
+lists 75 entries). A step is one statement carried out or one loop test. A loop tests once before
+each pass, and once more if it ends by its test rather than by <code>break</code>: a loop that runs
+k times to its end makes k + 1 tests. A slice assignment takes one more step for each entry it stores, and
 <code>dot</code> one more for each entry it uses. The machine's call of your routine takes one.`,
     given: `${LISTS_GIVEN} The entries of a row may be listed in any column order, and a row or a
 column may have no entries. A need not be symmetric: A[i, j] may be listed where A[j, i] is zero, and
@@ -423,13 +424,16 @@ Here y[j] needs column j of A, which is spread over many rows.` },
       { y: [7, 7, 7, 7, 7] });
     // row 5 and column 7 hold 20 entries each, the card's largest count
     const crowded = deck('twenty in a row', crowdedLists(rng, 40, 5, 7));
-    decks.splice(2, 0, emptyColumn);
+    // Round 5, drawn last: x[1] = 0 while row 3, whose x[3] is not 0, has an entry in column 1. A
+    // routine that skips an entry when x[col[k]] is 0 (the x of the wrong side) loses y[1] here.
+    const zeroInX = deck('a zero in x', [[2, 0, 1, 0], [0, 3, 0, 0], [1, 0, 0, 4], [0, 5, 0, 1]], { x: [1.5, 0, -2, 2.5] });
+    decks.splice(2, 0, emptyColumn, zeroInX);
     decks.splice(decks.findIndex((d) => d.name === 'random, n = 60') + 1, 0, crowded);
     return decks;
   },
   check: productCheck(true),
   views: [spyOfA()],
-  par: { cycles: 7828, size: 4, error: 0.00742 },
+  par: { cycles: 7842, size: 4, error: 0.00742 },
   reference: {
     othermul: `# Bureau standard routine: tests each entry for zero before multiplying
 y[:] = 0
@@ -458,6 +462,14 @@ for i in range(n):
     'first eight entries of a row': {
       sources: { othermul: `y[:] = 0\nfor i in range(n):\n    for k in range(rowstart[i], min(rowstart[i + 1], rowstart[i] + 8)):\n        y[col[k]] += val[k] * x[i]\n` },
       expect: 'fail', failsOn: 'twenty in a row',
+    },
+    'skips an entry when x[col[k]] is 0': {
+      sources: { othermul: `y[:] = 0\nfor i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        if x[col[k]] != 0:\n            y[col[k]] += val[k] * x[i]\n` },
+      expect: 'fail', failsOn: 'a zero in x',
+    },
+    'skips row i when x[i] is 0': {
+      sources: { othermul: `y[:] = 0\nfor i in range(n):\n    if x[i] != 0:\n        for k in range(rowstart[i], rowstart[i + 1]):\n            y[col[k]] += val[k] * x[i]\n` },
+      expect: 'pass',
     },
   },
 };
