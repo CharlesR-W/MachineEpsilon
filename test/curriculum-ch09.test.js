@@ -168,6 +168,15 @@ test('LISTS: the empty row and old numbers in y catch both half-repairs', () => 
   assert.equal(d.inputs.rowstart[2], d.inputs.rowstart[3], 'row 2 has no entries');
 });
 
+test('chapter note: 400 rows of 5 entries are 4,401 numbers as lists, and not every matrix comes as lists', () => {
+  const A = ch9.zeros(400).map((r, i) => { for (let t = 0; t < 5; t++) r[(i + 37 * t) % 400] = 1 + t; return r; });
+  const c = ch9.toCSR(A), count = c.rowstart.length + c.col.length + c.val.length;
+  assert.equal(count, 4401);
+  assert.match(ch9.chapter.intro, /4,401 numbers in all/); assert.match(ch9.chapter.intro, /160,000/);
+  assert.match(ch9.chapter.intro, /^<p>Most matrices/);
+  if (byId['three-probes']) assert.ok(!('rowstart' in decksOf(byId['three-probes'])[0].inputs), 'THREE PROBES sends no lists');
+});
+
 // ----------------------------------------------------------------------------- 9.3 ENVELOPE
 
 test('ENVELOPE: every deck is symmetric, 1 % dominant, inside the stated sizes, with w as the card says', () => {

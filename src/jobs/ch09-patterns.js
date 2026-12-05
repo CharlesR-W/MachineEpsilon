@@ -1,4 +1,4 @@
-// Track 9 · Patterns (Mark III, 6 digits, vector unit). Matrices arrive as lists of their nonzero
+// Track 9 · Patterns (Mark III, 6 digits, vector unit). Most matrices arrive as lists of their nonzero
 // entries. Design: docs/expansion/track-09.md; departures from it are listed in the chapter's report
 // and in the comments at each job.
 import { ref } from '../engine/index.js';
@@ -10,10 +10,11 @@ const n0 = (x) => x.toLocaleString('en-US');
 
 export const chapter = {
   id: 'ch9', number: 9, title: 'Patterns', machine: 'Mark III', precision: P, track: 'patterns', after: [2],
-  intro: `<p>Every matrix in this track arrives as lists of its nonzero entries. For each row the
+  intro: `<p>Most matrices in this track arrive as lists of their nonzero entries. For each row the
 lists give the column and the number of every entry that is not zero; the zeros are not sent at all.
-A matrix with 400 rows and 5 nonzero entries in a row is sent as about 2,000 numbers, where the whole
-matrix would be 160,000.</p>
+A matrix with 400 rows and 5 nonzero entries in a row is sent as 2,000 numbers, their 2,000 columns
+and 401 row starts: 4,401 numbers in all, where the whole matrix would be 160,000. A job whose matrix
+comes another way says so on its card.</p>
 <p>Work on the integer lists (indices, counts, comparisons of whole numbers) costs no cycles. Only
 arithmetic on real numbers does. Some jobs limit what is free in other ways: steps, or the room you
 are given to store results.</p>
