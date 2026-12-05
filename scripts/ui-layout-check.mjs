@@ -154,7 +154,8 @@ ok(/Follow step 1/.test((await t.status()).text) || !(await count('.nbox.steps l
 
 // ================================================================== the expansion platform (INTERFACES §9)
 // The demonstration chapters (src/jobs/ch99-demo.js, loaded with ?demo) fill the board to twenty
-// chapters and carry one job for each kind of picture and each kind of stated limit.
+// chapters and carry one job for each kind of picture and each kind of stated limit, all of them
+// running on the engine's track platform (API §10): nothing they show is canned.
 const D = { demo: true };
 const LOW = [[915, 400], [900, 420]];
 const setTheme = (theme) => page.emulateMedia({ colorScheme: theme });
@@ -307,8 +308,8 @@ const KINDS = [
   ['demo-power', 0, 'trace', (p) => /values at or below 1 × 10⁻⁹ are drawn hollow on the bottom line/.test(p.sum) && p.legend.length === 2],
   ['demo-power', 1, 'ticks', (p) => /^6 values of yours · 6 ticks/.test(p.sum) && p.legend.join('|') === 'true value|yours'],
   ['demo-smooth', 0, 'field', (p) => /^largest size 0\.\d+/.test(p.sum) && p.colours > 6],
-  ['demo-colsums', 0, 'store', (p) => p.slots.length === 8 && p.slots[0] === 'c · 4–7' && p.figs[0] === '130' && p.sum === '130 lines fetched from the drum · 2 600 drum cycles'],
-  ['demo-recip', 0, 'plot', (p) => p.legend.some((x) => /y·x − 1/.test(x))],
+  ['demo-colsums', 0, 'store', (p) => p.slots.length === 8 && p.slots[0] === 'c · 4–7' && p.figs[0] === '34' && p.sum === '34 lines fetched from the drum · 680 drum cycles'],
+  ['demo-recip', 0, 'plot', (p) => p.legend.some((x) => /r·a − 1/.test(x))],
 ];
 for (const theme of ['light', 'dark']) {
   await setTheme(theme);
@@ -440,15 +441,133 @@ ok(p.state === 'ok' && /1 cell = \d+ × \d+ entries, the largest shown/.test(p.s
 await t.shot('52-view-heat-wide-330');
 // calls against a quota, cycles against an allowance
 await runSolved('demo-power'); await backToProgram();
-ok(/40 of 40/.test(await text('.meter[data-limit="calls:apply"] .v') || ''), '8.1: calls of apply against the quota of this deck');
+ok(/36 of 40/.test(await text('.meter[data-limit="calls:apply"] .v') || ''), '8.1: calls of apply against the quota of this deck');
 ok(/apply calls/.test(await text('.tfigs-more') || ''), '8.1: and in the top bar');
 await t.shot('55-limits-calls');
 await runSolved('demo-colsums'); await backToProgram();
-ok(/128 of 384/.test(await text('.meter[data-limit="cycles"] .v') || '') && /384/.test(await text('.tfigs') || ''), '10.1: cycles against this deck\'s allowance');
+ok(/808 of 908/.test(await text('.meter[data-limit="cycles"] .v') || '') && /908/.test(await text('.tfigs') || ''), '10.1: cycles against this deck\'s allowance');
 ok(await S(() => { const m = window.__app.screen.mem; return !!m.storeTele && m.storeDrawn && m.storeDrawn.resident + m.storeDrawn.hit + m.storeDrawn.miss > 0; }), '10.1: the lines in the fast store are marked on the memory grid');
 await page.click('[data-fetches]'); await wait(150);
 ok(await count('.fgrid i') === 34, '10.1: Fetches shows one cell for each line of each array');
 await t.shot('52-view-store-fetches');
+// over the allowance: the answer passes, the time does not; the store panel and the grid show the drum as the engine has it
+await t.open('#job/demo-colsums', D);
+await t.program(await S(() => window.__app.screen.job.solutions.downTheColumns.sources.colsums), 'colsums');
+await run();
+let over = await t.status();
+ok(over.kind === 'bad' && /failed: it took 2 728 cycles, over this deck's allowance of 908\. The answer itself passed: error [\d.]+ of the 1 allowed/.test(over.text), `10.1 down the columns: over the allowance, and the answer itself passed ("${over.text.slice(0, 150)}")`);
+ok(await count('.meter.over[data-limit="cycles"]') === 1 && /2 728 of 908/.test(await text('.meter[data-limit="cycles"] .v') || ''), '10.1: the Cycles row is marked over its allowance');
+p = await picture();
+const tele = await S(() => { const t = window.__app.screen.run.store(); return { misses: t.misses, drum: t.drumCycles, resident: t.resident.length, calls: t.calls.map((c) => c.state), cycles: window.__app.screen.run.vm.cycles }; });
+eq([tele.misses, tele.drum, tele.cycles, tele.calls], [130, 2600, 2728, ['done']], '10.1: the engine counted 130 lines fetched, 2 600 drum cycles of 2 728');
+ok(p.state === 'ok' && p.figs[0] === '130' && p.figs[1] === '2 600' && p.figs[2] === '128' && p.figs[3] === '2 728 of 908' && await count('.sfig.over') === 1 && p.sum === '130 lines fetched from the drum · 2 600 drum cycles', `10.1: the store panel shows those figures, and the cycles over the allowance (${p.figs.join(' | ')})`);
+await t.shot('58-store-over-allowance');
+// stepping a store job: each statement's touches are outlined on the grid, a fetched line costs 20 cycles, and the panel says which line went back
+await S(() => window.__app.screen.restartDeck(true)); await wait(200);
+let seenMiss = false, seenHit = false, evicted = false, grid = true, lastOk = true, gridWhy = '';
+for (let k = 0; k < 60; k++) {
+  await page.keyboard.press('F10'); await wait(30);
+  const d = await S(() => {
+    const s = window.__app.screen, t = s.run.store(), m = s.mem;
+    const say = document.querySelector('.store-last');
+    return { last: t.last || [], resident: t.resident.length, drawn: m.storeDrawn, tele: m.storeTele ? m.storeTele.resident.length : -1, say: say ? say.textContent : '', cycles: s.run.vm.cycles, drum: t.drumCycles, state: t.calls.at(-1).state };
+  });
+  if (d.last.some((x) => !x.hit)) seenMiss = true;
+  if (d.last.some((x) => x.hit)) seenHit = true;
+  if (d.last.some((x) => x.evicted != null) && /went back/.test(d.say)) evicted = true;
+  // 16 × 8 is drawn cell by cell: every line the engine holds is underlined, every touch of the last statement outlined
+  if (d.tele !== d.resident || d.drawn.resident !== d.resident || d.drawn.hit + d.drawn.miss !== d.last.length) { if (grid) gridWhy = `step ${k + 1}: engine holds ${d.resident} lines and touched ${d.last.length}; the grid has ${d.tele}, drew ${JSON.stringify(d.drawn)}`; grid = false; }
+  if (d.last.length && !/^Last access: /.test(d.say)) lastOk = false;
+  if (d.state !== 'running') lastOk = false;
+}
+ok(seenMiss && seenHit && evicted, '10.1 stepped: lines are fetched, found in the store, and sent back to the drum, and the panel says so');
+ok(grid, `10.1 stepped: after every statement the memory grid marks exactly the lines the engine holds and the touches of that statement${gridWhy ? ` (${gridWhy})` : ''}`);
+ok(lastOk, '10.1 stepped: the panel names the last access after every statement that touched memory');
+ok(await S(() => { const s = window.__app.screen, t = s.run.store(); return t.drumCycles === 20 * t.misses && s.run.vm.cycles > t.drumCycles; }), '10.1 stepped: each fetch has cost 20 cycles');
+await t.shot('58-store-stepping');
+
+// a table driver: one call of the routine for each of 400 values
+await t.open('#job/demo-recip', D);
+await t.solve();
+const big12 = await S(() => window.__app.screen.session.decks.findIndex((d) => d.values.length === 400));
+await S((k) => window.__app.screen.selectDeck(k), big12); await wait(300);
+for (let k = 0; k < 13; k++) { await page.keyboard.press('F10'); await wait(25); }
+let tb = await S(() => { const s = window.__app.screen, st = s.run.state(); return { rows: s.run.table.length, calls: s.run.calls().recip, status: st.status, line: st.position && st.position.line, mode: s.mode }; });
+ok(tb.rows === 6 && tb.calls === 7 && tb.status === 'paused' && tb.line === 2, `12.1: thirteen steps go through six calls and into the seventh (${tb.rows} rows kept, line ${tb.line})`);
+ok(/Paused before line 2/.test((await t.status()).text), '12.1: the status line names the next line of the call in hand');
+p = await picture();
+ok(p.state === 'ok' && p.ink > 0.002, '12.1: the plot shows the six values so far');
+// a time slice that ends between two calls: the deck is paused, not finished
+await S(() => {
+  const s = window.__app.screen, run = s.run, orig = run.run.bind(run);
+  let first = true;
+  run.run = (o) => { if (!first) return orig(o); first = false; const r = orig({ ...o, ms: 0 }); queueMicrotask(() => s.stop()); return r; };     // STOP pressed after one short slice
+  s.start('fast');
+});
+await wait(300);
+tb = await S(() => { const s = window.__app.screen, st = s.run.state(); delete s.run.run; return { status: st.status, pos: st.position, stack: st.stack.length, finished: s.run.finished, mode: s.mode, marks: s.marks.filter((m) => m && (m.state === 'pass' || m.state === 'fail')).length, panel: !s.panelEl.hidden, rows: s.run.table.length }; });
+ok(tb.status === 'paused' && tb.pos === null && tb.stack === 0 && !tb.finished, `12.1: the slice ended between two calls (status ${tb.status}, no next line, ${tb.rows} rows)`);
+let bt = await t.status();
+ok(bt.kind === 'paused' && /Stopped\. Paused between two calls/.test(bt.text) && tb.marks === 0 && !tb.panel && tb.mode === 'idle', `12.1: it is shown as paused, with no verdict ("${bt.text.slice(0, 90)}")`);
+ok((await picture()).state === 'ok' && !t.errors.length, '12.1: the picture is drawn from the rows kept so far');
+await t.shot('59-table-between-calls');
+await page.keyboard.press('F10'); await wait(120);
+bt = await t.status();
+ok(/Paused before line 2/.test(bt.text) && await S(() => window.__app.screen.run.state().position.line === 2), `12.1: STEP from there runs the first statement of the next call ("${bt.text.slice(0, 60)}")`);
+await S(() => { const s = window.__app.screen; s.speed = 9; s.runKey(); });
+await t.idle();
+ok(/ACCEPTED/.test(await text('.result-panel:not([hidden]) .stamp') || ''), '12.1: RUN from there finishes the 400 calls and the job is accepted');
+await backToProgram();
+// animated RUN through the whole table, with a breakpoint on the routine's first line
+await S((k) => window.__app.screen.selectDeck(k), big12); await wait(300);
+await S(() => window.__app.screen.editor.toggleBp(1));
+for (let k = 0; k < 3; k++) { await S(() => { const s = window.__app.screen; s.speed = 9; s.runKey(); }); await t.idle(); }
+tb = await S(() => { const s = window.__app.screen, pos = s.run.state().position; return { rows: s.run.table.length, line: pos && pos.line, bps: s.editor.breakpoints().size }; });
+ok(tb.bps === 1 && tb.line === 1 && tb.rows === 2, `12.1: at full speed a breakpoint on line 1 stops at the start of every call (${tb.rows} rows kept after three presses of RUN, line ${tb.line})`);
+await S(() => window.__app.screen.editor.toggleBp(1));
+
+// FAST passes the deck in memory and a later deck fails: the passed run is still the comparison afterwards
+await t.clearSave();
+await t.open('#job/demo-fill', D);
+await t.solve();
+await run(); await backToProgram();
+const idA = await S(() => window.__app.screen.programId());
+await t.program(await S(() => window.__app.screen.job.solutions.noSkip.sources.factors), 'factors');
+await S(() => window.__app.screen.start('fast'));
+await t.idle();
+const fb = await S(() => { const s = window.__app.screen; return { marks: s.marks.map((m) => m && m.state), deck: s.deck, id: s.programId(), hist: (s.views.history.get(0) || []).map((r) => r.id), series: (s.views.history.get(0) || []).map((r) => Object.keys(r.series).length) }; });
+ok(fb.marks[0] === 'pass' && fb.marks[1] === 'fail' && (await t.status()).kind === 'bad', `9.1 without the test for zero: FAST passes deck 1 and deck 2 fails (${fb.marks.join(', ')})`);
+eq([fb.hist.slice(-2), fb.series.slice(-2)], [[idA, fb.id], [1, 1]], '9.1: deck 1 keeps the record of the run that passed, after the record of the first program');
+// the deck that failed is the one on screen: its name in the status line, its limit in the rows, its memory in the pictures
+const fs = await t.status();
+const fl = await S(() => {
+  const s = window.__app.screen, A = s.run.snapshot().A, d = s.session.decks[s.deck];
+  return { deck: s.deck, name: d.name, cap: d.cycleCap, cycles: s.run.vm.cycles, fault: s.run.fault && s.run.fault.kind,
+    nz: A.flat().filter((v) => v !== 0 && Math.abs(v) > 1e-9).length };
+});
+ok(fl.deck === 1 && fl.name === 'arrow, point last' && /^Deck 2, arrow, point last/.test(fs.text) && /loaded now/.test(fs.text), `9.1 FAST: the status line names deck 2 and says it is loaded ("${fs.text.slice(0, 150)}")`);
+const meter = await text('.meter[data-limit="cycles"] .v') || '';
+ok(fl.cap === 400 && new RegExp(`of ${fl.cap}\\b`).test(meter.replace(/\s/g, ' ')) && await count('.meter.over[data-limit="cycles"]') === 1 && await count('.decklist .cyc.over') === 1, `9.1 FAST: the Cycles row is deck 2's, against its own limit, and marked over ("${meter}")`);
+await backToProgram(); await tab(0);
+p = await picture();
+ok(p.state === 'ok' && new RegExp(`^${fl.nz} not zero`).test(p.sum) && /Stopped by a fault\./.test(p.sum), `9.1 FAST: the picture is drawn from deck 2's memory as it stopped (${p.sum}; ${fl.nz} entries of A are not zero)`);
+await t.shot('61-later-deck-failed-1366');
+await page.setViewportSize({ width: 915, height: 400 }); await wait(300); await pane('view');
+p = await picture();
+const topOver = await S(() => [...document.querySelectorAll('.tfigs b.over, .tfigs .over')].filter((e) => e.getClientRects().length).map((e) => e.textContent).join(' '));
+ok(p.state === 'ok' && p.shown && p.ink > 0 && p.whole && !p.sideways && /402/.test(topOver.replace(/\s/g, '')), `9.1 FAST at 915×400: the picture is on screen and whole, and the top bar marks the cycles over ("${topOver}")`);
+await t.shot('61-later-deck-failed-915');
+await page.setViewportSize({ width: 1366, height: 768 }); await wait(300);
+await backToProgram();
+await S(() => window.__app.screen.selectDeck(0)); await wait(300);
+await t.program(`${(await t.solution()).factors}\n# a third program\n`, 'factors');
+await S(() => window.__app.screen.start('fast'));
+await t.idle();
+await backToProgram(); await tab(2);
+p = await picture();
+ok(/dashed: the previous program on this deck/.test(p.sum) && await S((id) => window.__app.screen.views.previous().id === id, fb.id), 'after a third program is accepted, the dashed curve is the second program\'s run on deck 1');
+await t.shot('60-compare-after-later-deck-failed');
+
 // data that cannot be drawn: a quiet line, and the run is not touched
 await runSolved('demo-odd');
 ok(/ACCEPTED/.test(await text('.result-panel:not([hidden]) .stamp') || ''), '99.1 is accepted with views that throw, meddle and return nonsense');

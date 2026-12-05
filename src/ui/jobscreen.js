@@ -1,7 +1,7 @@
 // jobscreen.js — the console for one job: card, notes, decks, program, tape, memory, the
 // transport and the one status line. RUN and FAST check every deck (ONBOARDING §7.3); nothing
 // is judged before it has run (§6). Controls the player has not unlocked are not drawn (§2).
-import { JobSession, signature } from '../engine/index.js';
+import { JobSession, signature, validateViews } from '../engine/index.js';
 import * as store from './store.js';
 import * as P from './progress.js';
 import { h, esc, fmtErr, fmtInt, fmtNum, toast, finiteOrNull } from './format.js';
@@ -14,7 +14,6 @@ import { NotesColumn, unlockNoteHtml } from './notes.js';
 import { UNLOCK_BY_ID, anchorOf, hasNote } from './unlocks.js';
 import { keyHint, keyList } from './keys.js';
 import { ViewPanel } from './views.js';
-import { viewProblems } from './view-model.js';
 import { limitRows, rowText, usedBy, limitReason, hasStatedLimits, runCalls, runStore, identity } from './engine-adapter.js';
 
 export const SPEEDS = [1, 2, 5, 10, 20, 50, 100, 250, 1000, 3000];     // statements a second
@@ -293,7 +292,7 @@ export class JobScreen {
       case 'mask': return mem.some((d) => d.mask);
       case 'natives': return !!job.natives && Object.keys(job.natives).length > 0;
       // from the declaration, not the panel: the notes are chosen before the screen is built
-      case 'views': return Array.isArray(job.views) && job.views.length > 0 && !viewProblems(job.views).length;
+      case 'views': return Array.isArray(job.views) && job.views.length > 0 && !validateViews(job).length;
       case 'memory-hierarchy': return !!job.store && this.applies('views');
       case 'board-lines': return false;                       // said on the board
       default: return true;
@@ -735,6 +734,8 @@ export class JobScreen {
 
   pausedStatus(lead = '') {
     const pos = this.run.vm.position();
+    // between two calls made by the job's driver (API §10.4): the deck is still running, and there is no next line yet
+    if (!pos) { this.setStatus('paused', `${lead}Paused between two calls. STEP runs the first statement of the next call; RUN continues from here.`); return; }
     this.setStatus('paused', `${lead}Paused before line ${pos ? pos.line : '?'}${pos && pos.routine !== this.job.routines[0].name ? ` of <code>${esc(pos.routine)}</code>` : ''}. STEP runs it; RUN continues from here.`);
   }
 
@@ -838,6 +839,9 @@ export class JobScreen {
         if (k0 !== null && bps.has(k0) && k0 !== this.resumeKey) hitBp = true;
         else run.run({ maxSteps: n - 24, ms: FRAME_MS - 2, breakpoints: bps.size ? bps : null });
         this.resumeKey = null;
+        // a slice that ended on the clock between two driver calls: enter the next call, so that a breakpoint on its
+        // first line is seen below (the engine stops there before running it) and the traced burst starts on a line
+        if (bps.size && !run.finished && !run.vm.active) run.run({ maxSteps: 1, breakpoints: bps });
         run.setTracing(true);
         if (!run.finished && bps.has(posKey(run.vm.position()))) hitBp = true;
         n = 24;
@@ -1324,7 +1328,7 @@ export class JobScreen {
     const sess = this.session, run = this.run;
     if (!sess || !sess.decks[this.deck]) return [];
     const deck = sess.decks[this.deck];
-    const live = run && !this.display ? { cycles: run.vm.cycles, steps: run.vm.steps, calls: runCalls(run, this.job, deck) } : {};
+    const live = run && !this.display ? { cycles: run.vm.cycles, steps: run.vm.steps, calls: runCalls(run) } : {};
     return limitRows(this.job, deck, live);
   }
 
@@ -1370,7 +1374,7 @@ export class JobScreen {
   /** A deck's line in a job with stated limits: what it used of its first limit, red when over. */
   deckFigure(d, i, m) {
     const live = i === this.deck && this.run && !this.display && (this.run.statements > 0 || this.run.finished);
-    const used = live ? { cycles: this.run.vm.cycles, steps: this.run.vm.steps, calls: runCalls(this.run, this.job, d) } : usedBy(m.r);
+    const used = live ? { cycles: this.run.vm.cycles, steps: this.run.vm.steps, calls: runCalls(this.run) } : usedBy(m.r);
     const rows = limitRows(this.job, d, used);
     if (!rows.length) return null;
     const r = rows.find((x) => x.over) || rows[0];
@@ -1395,7 +1399,7 @@ export class JobScreen {
     this.mem.setData(arrays, this.job.precision, alias, { key });
     // the drum (Track 10): the lines in the fast store, marked on the grid while the machine is not running flat out
     if (this.job.store && P.visible('memory-hierarchy') && this.mode !== 'fast' && this.mode !== 'check') {
-      if (key !== this.storeKey) { this.storeKey = key; this.mem.setStore(this.display ? null : runStore(run, this.job, this.session.decks[this.deck])); }
+      if (key !== this.storeKey) { this.storeKey = key; this.mem.setStore(this.display ? null : runStore(run)); }
     }
     // the call line: where a called routine was called from
     const call = this.callEl;
