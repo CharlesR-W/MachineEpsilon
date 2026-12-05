@@ -55,8 +55,8 @@ export async function start({ width = 1366, height = 768, outDir = null, theme =
       await page.screenshot({ path: join(out, `${name}.png`) });
     },
     /** Open the game at a hash; `fixture` loads the test jobs. Waits for the screen. */
-    async open(hash = '', { fixture = false } = {}) {
-      await page.goto(`${srv.base}index.html${fixture ? '?fixture' : ''}${hash}`);
+    async open(hash = '', { fixture = false, demo = false } = {}) {
+      await page.goto(`${srv.base}index.html${fixture ? '?fixture' : demo ? '?demo' : ''}${hash}`);
       await page.waitForFunction(() => window.__app && window.__app.screen, null, { timeout: 15000 });
       await page.waitForTimeout(250);
     },
