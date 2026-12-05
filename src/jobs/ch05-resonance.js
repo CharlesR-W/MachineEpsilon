@@ -391,8 +391,9 @@ blade moves. On these blades the two leading frequencies are close together.</p>
   hints: [
     `<p>On <em>close second, n = 8</em> (the second eigenvalue in size is about 0.9 times the
 first), your DOMINANT routine gets the right answer but goes over the cycle limit. Step through
-it, or type <code>lam</code> on the immediate line after each round. Count how many digits of
-lam have stopped changing while v is still changing.</p>`,
+it, or type the name of your estimate of the eigenvalue (such as <code>lam</code>) on the
+immediate line after each round. Count how many digits of it have stopped changing while v is
+still changing.</p>`,
     `<p>lam settles about twice as fast as v. Suppose v = u + e, where u is the true eigenvector
 (length 1) and e is a small error of size &epsilon; at right angles to u. Then
 v&middot;(A&middot;v)/(v&middot;v) differs from the eigenvalue by about &epsilon;<sup>2</sup>

@@ -141,7 +141,7 @@ once you assign to it. The manual (F1) lists the whole order code.`,
     tips: [
       { id: 'unset-s', on: 'fault', kind: 'unassigned',
         html: `<code>s</code> has no value until you assign one. Set it to 0 before the loop.` },
-      { id: 'no-loop', on: 'checked', accepted: false, source: '^(?![\\s\\S]*\\bfor\\b)',
+      { id: 'no-loop', on: 'checked', accepted: false, source: '^(?![\\s\\S]*\\b(for|while)\\b)',
         html: `Each deck has a different <code>n</code>. A program that names v[0] to v[3] works
 only when n = 4. Use a loop over <code>range(n)</code>.` },
       { id: 'index-zero', on: 'fault', kind: 'index',

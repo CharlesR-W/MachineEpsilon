@@ -132,7 +132,9 @@ export class Frame {
 }
 
 class Op {
-  constructor(line, step) { this.line = line; this.step = step; this.next = -1; this.alt = -1; this.exec = null; this.kind = ''; }
+  // step: charges a step (and counts for caps); stop: a debugger stopping point (every step op is
+  // one; the final return is one without a step, API §6.9)
+  constructor(line, step, stop = step) { this.line = line; this.step = step; this.stop = stop; this.next = -1; this.alt = -1; this.exec = null; this.kind = ''; }
 }
 
 // ----------------------------------------------------------------- program
@@ -527,7 +529,7 @@ export class VM {
     while (stack.length > 0) {
       const f = stack[stack.length - 1];
       const op = f.code[f.pc];
-      if (op.step) {
+      if (op.stop) {
         if (n >= maxSteps) return 'paused';
         if (n > 0 && breakpoints !== null && breakpoints.has(f.routine.name + ':' + op.line)) return 'paused';
         if (this.steps + this.cycles >= nextCheck) {
@@ -536,7 +538,7 @@ export class VM {
         }
         n++;
         this.ran = n;
-        this.steps++;
+        if (op.step) this.steps++;
         this.statements++;
         if (this.tracing) this.beginStep(op);
       }
@@ -938,8 +940,8 @@ class Compiler {
       }
       case 'pass': return;
       case 'return': {
-        // the final return (API §6.9) is the routine's ending: no step
-        const op = new Op(s.line, !s.final);
+        // the final return (API §6.9) is the routine's ending: no step, but the debugger stops on it
+        const op = new Op(s.line, !s.final, true);
         const vals = s.values.map((v) => this.sx(v, false));
         if (vals.length) op.exec = (f) => { const v = vals.map((g) => g(f)); vm.doReturn(f, v); return 0; };
         if (!vals.length) op.exec = (f) => { if (f.outs) throw new Error('internal: bare return with results'); vm.doReturn(f, []); return 0; };

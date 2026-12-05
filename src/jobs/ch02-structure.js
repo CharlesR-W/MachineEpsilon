@@ -282,7 +282,7 @@ A[i, i]. That costs about 14 cycles per row, inside the ${PER_UNKNOWN} allowed.<
       {
         id: 'vector-unit', manual: 'vector',
         html: `The vector unit works on a slice as one quantity: <code>v[a:b]</code> is entries a
-to b&minus;1 of v (b&minus;a entries), <code>A[i, a:b]</code> is part of row i, <code>A[a:b, j]</code>
+to b&minus;1 of v (b&minus;a entries; none when b &le; a), <code>A[i, a:b]</code> is part of row i, <code>A[a:b, j]</code>
 is part of column j. A bound left out means the start or the end, so <code>:</code> alone is the
 whole row or column. It shortens programs (SIZE), but each entry costs the same cycles as in a
 loop.`,

@@ -311,7 +311,7 @@ helper(y)`, {
   // the generator interface
   const r2 = machine('y = 1.0\ny = y + 1.0\ny = y * 3.0\nreturn y', { params: [OUT('y')], noRun: true });
   const lines = [...r2.run.stepper()].map((s) => s.position && s.position.line);
-  assert.deepEqual(lines, [2, 3, null]);
+  assert.deepEqual(lines, [2, 3, 4, null]);   // the debugger stops on the final return (it takes no step)
 });
 
 test('execImmediate runs a statement or evaluates an expression against the paused state', () => {
@@ -323,6 +323,7 @@ test('execImmediate runs a statement or evaluates an expression against the paus
   assert.equal(res.value.text, '6.00');
   assert.equal(res.tape[0].text, '2.00 × 3 = 6 → 6.00'.replace('3 =', '3.00 =') );
   assert.equal(run.state().cycles, 0); // immediate work is not counted
+  assert.equal(run.execImmediate('not (1 == 2)').ok, true); // an expression may start with not
   res = run.execImmediate('x[1] = y / 3.0');
   assert.equal(res.ok, true);
   assert.equal(run.arrays.get('x').text(1), '0.667');

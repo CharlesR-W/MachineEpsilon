@@ -86,6 +86,18 @@ test('tabs and uniform indentation are accepted; the body may be indented as und
   const ast = parse('\tfor i in range(3):\n\t\tx = i\n\t\ty = x\n');
   assert.equal(ast[0].body.length, 2);
   assert.equal(parse('    s = 0\n    return s\n').length, 2);
+  // a tab is 8 columns, as in Python
+  assert.equal(parse('if 1 == 1:\n\tx = 1\n\tif 2 == 2:\n\t    y = 2\n')[0].branches[0].body[1].branches[0].body.length, 1);
+  assert.match(parseErr('if 1 == 1:\n        x = 1\n\ty = 2\n').message, /mixes tabs and spaces/);
+  // mixed tabs and spaces that Python accepts mean what they mean in Python: s += 2 is inside the inner if
+  const mixed = parse('s = 0\nif 1 == 1:\n    \tif 0 == 1:\n    \t\ts += 1\n   \t \ts += 2\n');
+  assert.equal(mixed[1].branches[0].body[0].branches[0].body.length, 2);
+  // a mixture whose meaning depends on the tab width is refused, as Python's TabError
+  assert.match(parseErr('if 1 == 1:\n        x = 1\n\ty = 2\n').message, /mixes tabs and spaces.*indent with spaces only/);
+});
+
+test('names that are JavaScript object properties are ordinary names', () => {
+  assert.deepEqual(errs('constructor = 1\ntoString = 2\nhasOwnProperty = constructor + toString\nreturn hasOwnProperty', { params: [P('s', 'scalar', 'out')] }), []);
 });
 
 test('SIZE: else lines, pass and the final return are free; other returns count', () => {
@@ -215,6 +227,7 @@ test('static checks: names, routines, calls with results', () => {
   assert.match(errs('norm(x)', o)[0], /norm returns s: keep it, as in s = norm\(…\)/);
   assert.match(errs('c = turn(b, x, k)', o)[0], /turn returns 2 values \(c, s\), so write 2 names/);
   assert.match(errs('t = solve(A, b, x)', o)[0], /solve returns nothing/);
+  assert.match(errs('acc = norm(x)', o)[0], /'acc' cannot receive a routine's result; write t = norm\(…\), then acc = t/);
   assert.match(errs('x[0] = norm(x)', o)[0], /results go into variables/);
   assert.match(errs('b = norm(x)', o)[0], /results go into variables, not arrays/);
   assert.match(errs('n = norm(x)', o)[0], /dimension/);

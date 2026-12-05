@@ -621,7 +621,9 @@ compile error ("the def line is given above; write only the body").
 - **Blocks.** `if`, `elif`, `else`, `while` and `for` lines end with `:` and own the lines below
   them that are indented further. The first line of a block sets its indentation; every line of
   the block has exactly that indentation (a line indented less ends the block; one indented to a
-  column between the two is a compile error). A tab advances to the next multiple of 4 columns. A
+  column between the two is a compile error). A tab advances to the next multiple of 8 columns, as
+in Python, and, as in Python, mixing tabs and spaces so that the indentation would mean something
+else with another tab width is a compile error ("indent with spaces only"). A
   block has at least one statement (write `pass` for none). The block may not share the header's
   line: `if x > 0: y = 1` is a compile error ("put the block on the next line, indented").
 
@@ -974,7 +976,9 @@ as the old ones were:
     nothing); the cycle and step caps are checked after each counted statement, after each
     native, before a `return` publishes results, and when a driver's `ctx.call` has charged its
     step (before the routine starts);
-  - a statement's step is charged before it executes;
+  - a statement's step is charged before it executes; the final return charges none, but the
+    debugger stops on it (it counts in `statements`, the number used to replay a run to just
+    before a fault);
   - `dot(u, v)` evaluates both operands, checks their lengths, then charges its n element steps,
     then multiplies and adds left to right (a fault in the second product still leaves all n steps
     charged);
@@ -1096,7 +1100,15 @@ general can behave differently in these ways, all deliberate:
   and the caps; a native that sets no value for a result faults `native`;
 - a routine with results that ends without `return` faults `unassigned`, where it used to leave
   its unset `out` scalars as they were;
-- negative indices fault as before, with a message about counting from the end.
+- negative indices fault as before, with a message about counting from the end;
+- an explicit `return` that was the old routine's last statement (`s = 1`, then `return`) cost a
+  step and a SIZE; its conversion, the final return `return s`, costs neither (no shipped source
+  ended that way);
+- a driver's `ctx.call` that takes the run over the step cap now faults before the routine
+  starts, where the old machine entered it and faulted after its first statement (one statement's
+  work less is done and counted);
+- the debugger now also stops on the final return (it takes no step: `statements` counts it,
+  `steps` does not), so STEP shows the routine about to return.
 
 **Saves** (`src/ui/save-format.js`, save version 3). The game converts no player program. When a
 version 1 or 2 save is loaded or imported:

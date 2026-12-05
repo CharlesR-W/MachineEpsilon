@@ -954,7 +954,8 @@ Q<sup>T</sup>Q is the matrix of dot products Q[:,i]&middot;Q[:,j]; I is the iden
 ${FROB}.`,
     acceptPlain: `The stored mirrors must be true mirrors, Q&middot;R must rebuild A, and the returned
 b must equal the loaded b sent through the same mirrors, each to within 0.04 %.`,
-    note: `You may call <code>alpha, beta = mirror(x, v)</code> (MIRROR). Once accepted, this
+    note: `You may call <code>mirror</code> (MIRROR), as in <code>alpha, bj = mirror(A[j:, j], v[j:])</code>; its
+results go into plain variables, since <code>beta</code> here is an array. Once accepted, this
 routine is filed in the library as <code>mirrors(A, beta, b, v)</code>.`,
     from: 'Royal Observatory, computing room',
     body: `<p>Our reductions need matrices brought to upper triangular form by a sequence of plane

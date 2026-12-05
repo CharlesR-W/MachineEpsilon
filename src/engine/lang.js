@@ -3,7 +3,7 @@
 
 export const KEYWORDS = new Set(['if', 'elif', 'else', 'while', 'for', 'in', 'break', 'continue', 'pass', 'return', 'and', 'or', 'not']);
 /** Python words the order code rejects, each with what to do instead. */
-export const REJECTED = {
+export const REJECTED = Object.assign(Object.create(null), {
   def: 'the def line is given above the editor; write only the body of the routine here',
   class: 'there are no classes in the order code',
   import: 'there is nothing to import: sqrt, abs, sign, min, max, len and dot are built in',
@@ -27,12 +27,12 @@ export const REJECTED = {
   async: "'async' is not in the order code",
   await: "'await' is not in the order code",
   match: "'match' is not in the order code: use if, elif and else",
-};
-export const BUILTINS = {
+});
+export const BUILTINS = Object.assign(Object.create(null), {
   sqrt: { args: 1 }, abs: { args: 1 }, sign: { args: 1 }, max: { args: 2 }, min: { args: 2 },
   len: { args: 1 },
   dot: { args: 2, feature: 'vector' },
-};
+});
 /** Names that cannot be variables, routines, natives or parameters. */
 export const RESERVED = new Set([...KEYWORDS, ...Object.keys(REJECTED), ...Object.keys(BUILTINS), 'acc', 'range']);
 export const INT_LIMIT = 1e9;
@@ -58,15 +58,24 @@ const OPEN = { '(': ')', '[': ']' };
 export function tokenize(src) {
   const out = [];
   const lines = String(src).replace(/\r\n?/g, '\n').split('\n');
+  // Indentation as Python measures it: a tab goes to the next multiple of 8 columns. As in Python,
+  // a mixture of tabs and spaces whose meaning depends on the tab width is an error: every pair of
+  // indentations must compare the same way with tabs of width 8 and of width 1.
+  const levels = [];
   for (let li = 0; li < lines.length; li++) {
     const text = lines[li];
     const line = li + 1;
-    let pos = 0, col = 0;
+    let pos = 0, col = 0, narrow = 0;
     while (pos < text.length && (text[pos] === ' ' || text[pos] === '\t')) {
-      col = text[pos] === '\t' ? (Math.floor(col / 4) + 1) * 4 : col + 1;
+      col = text[pos] === '\t' ? (Math.floor(col / 8) + 1) * 8 : col + 1;
+      narrow++;
       pos++;
     }
     if (pos >= text.length || text[pos] === '#') continue;
+    for (const [w, n] of levels) {
+      if (Math.sign(col - w) !== Math.sign(narrow - n)) throw new LangError('this line mixes tabs and spaces in its indentation, so how far it is indented is unclear: indent with spaces only', line, 1);
+    }
+    if (!levels.some(([w, n]) => w === col && n === narrow)) levels.push([col, narrow]);
     const indent = col;
     const tokens = [];
     const brackets = [];
@@ -385,6 +394,7 @@ export function parse(src, opts = {}) {
     const first = p.peek();
     const line = ln.line, col = first.col;
     i++;
+    if (first.t === 'kw' && first.v === 'not' && opts.allowExpr) { const e = p.expr(); p.expectEnd('expression'); return { type: 'expr', expr: e, line, col }; }
     if (first.t === 'kw') {
       switch (first.v) {
         case 'for': {
@@ -993,9 +1003,8 @@ export function analyze(body, env) {
           else E(`${s.name} returns ${outs.length} value${outs.length > 1 ? 's' : ''} (${names}), so write ${outs.length} name${outs.length > 1 ? 's' : ''} before '=', as in ${names} = ${s.name}(…)`, s);
         }
         s.targets.forEach((t) => {
-          if (t.type !== 'name') { target(t, 'call'); return; }
-          const sh = target(t, 'call');
-          if (sh === 'acc') E(`'acc' cannot receive a routine's result; write t = ${s.name}(…), then acc = t`, t);
+          if (t.type === 'acc' || (t.type === 'name' && t.name === 'acc')) { E(`'acc' cannot receive a routine's result; write t = ${s.name}(…), then acc = t`, t); return; }
+          target(t, 'call');
         });
         break;
       }

@@ -314,6 +314,8 @@ test('previews and checkLive follow the final return variable into its bound mem
   assert.deepEqual(run.previews(), { answer: 2 });
   assert.equal(run.checkLive().quantity, 3);
   assert.equal(run.checkNow().quantity, 35);
+  run.step(); // t += 3: paused on the final return, which takes no step
+  assert.deepEqual(run.previews(), { answer: 5 });
   run.step(); // the first call returned 5 and the second call has just started
   assert.equal(run.status, 'paused');
   assert.equal(run.checkNow().ok, true);

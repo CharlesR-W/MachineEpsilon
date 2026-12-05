@@ -196,7 +196,7 @@ to 4 digits before it is subtracted from b[i], loses the digits again.</p>`,
       {
         id: 'acc', manual: 'acc',
         html: `<code>acc</code> is a register that keeps 8 significant digits instead of 4. A
-statement that assigns to <code>acc</code> is worked out entirely in 8 digits, so the product of
+statement that assigns to <code>acc</code> computes its value in 8 digits, so the product of
 two 4-digit numbers is exact there. Reading <code>acc</code> in any other statement rounds it to 4
 digits.`,
         code: `acc = x[0] * x[1]     # the product is exact
@@ -371,7 +371,7 @@ for a second test after an <code>if</code>.`,
     ],
     tips: [
       {
-        id: 'copy-a', on: 'compile-error', source: '(^|\\n)[ \\t]*factor\\s*\\(\\s*A\\s*[,)]',
+        id: 'copy-a', on: 'compile-error', source: '(^|\\n)[ \\t]*factor\\s*\\(\\s*A\\s*[,)[]',
         html: `<code>A</code> and <code>b</code> are read-only in this job, and
 <code>factor</code> writes over the matrix it is given. Copy A into F and factor F.`,
       },
