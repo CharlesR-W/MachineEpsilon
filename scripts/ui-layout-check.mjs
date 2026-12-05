@@ -538,6 +538,25 @@ await t.idle();
 const fb = await S(() => { const s = window.__app.screen; return { marks: s.marks.map((m) => m && m.state), deck: s.deck, id: s.programId(), hist: (s.views.history.get(0) || []).map((r) => r.id), series: (s.views.history.get(0) || []).map((r) => Object.keys(r.series).length) }; });
 ok(fb.marks[0] === 'pass' && fb.marks[1] === 'fail' && (await t.status()).kind === 'bad', `9.1 without the test for zero: FAST passes deck 1 and deck 2 fails (${fb.marks.join(', ')})`);
 eq([fb.hist.slice(-2), fb.series.slice(-2)], [[idA, fb.id], [1, 1]], '9.1: deck 1 keeps the record of the run that passed, after the record of the first program');
+// the deck that failed is the one on screen: its name in the status line, its limit in the rows, its memory in the pictures
+const fs = await t.status();
+const fl = await S(() => {
+  const s = window.__app.screen, A = s.run.snapshot().A, d = s.session.decks[s.deck];
+  return { deck: s.deck, name: d.name, cap: d.cycleCap, cycles: s.run.vm.cycles, fault: s.run.fault && s.run.fault.kind,
+    nz: A.flat().filter((v) => v !== 0 && Math.abs(v) > 1e-9).length };
+});
+ok(fl.deck === 1 && fl.name === 'arrow, point last' && /^Deck 2, arrow, point last/.test(fs.text) && /loaded now/.test(fs.text), `9.1 FAST: the status line names deck 2 and says it is loaded ("${fs.text.slice(0, 150)}")`);
+const meter = await text('.meter[data-limit="cycles"] .v') || '';
+ok(fl.cap === 400 && new RegExp(`of ${fl.cap}\\b`).test(meter.replace(/\s/g, ' ')) && await count('.meter.over[data-limit="cycles"]') === 1 && await count('.decklist .cyc.over') === 1, `9.1 FAST: the Cycles row is deck 2's, against its own limit, and marked over ("${meter}")`);
+await backToProgram(); await tab(0);
+p = await picture();
+ok(p.state === 'ok' && new RegExp(`^${fl.nz} not zero`).test(p.sum) && /Stopped by a fault\./.test(p.sum), `9.1 FAST: the picture is drawn from deck 2's memory as it stopped (${p.sum}; ${fl.nz} entries of A are not zero)`);
+await t.shot('61-later-deck-failed-1366');
+await page.setViewportSize({ width: 915, height: 400 }); await wait(300); await pane('views');
+p = await picture();
+ok(p.state === 'ok' && p.whole && !p.sideways && await count('.meter.over[data-limit="cycles"]') === 1, '9.1 FAST at 915×400: the picture and the over-limit row are still there');
+await t.shot('61-later-deck-failed-915');
+await page.setViewportSize({ width: 1366, height: 768 }); await wait(300);
 await backToProgram();
 await S(() => window.__app.screen.selectDeck(0)); await wait(300);
 await t.program(`${(await t.solution()).factors}\n# a third program\n`, 'factors');
