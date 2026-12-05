@@ -107,10 +107,8 @@ test('THE FRAME: sizes, three decimals, and every random deck passes the screen 
     const A = d.inputs.A, n = A.length;
     assert.ok(n >= 1 && n <= 32, d.name);
     for (const x of A.flat()) assert.ok(Math.abs(x) < 10 && (decimals(x, 3) || (d.name === 'tiny corner' && x === 0.0001)), `'${d.name}': ${x}`);
-    if (d.name.startsWith('random') || /size/.test(d.name)) {
-      assert.ok(ref.cond1(A) < 1e4 && growth(A) <= 8, `'${d.name}': condition or growth`);
-      assert.ok(bureauEliminationError(A) <= 0.5, `'${d.name}': the Bureau's elimination does not come within half the limit`);
-    }
+    if (d.name.startsWith('random') || /size/.test(d.name)) assert.ok(ref.cond1(A) < 1e4 && growth(A) <= 8, `'${d.name}': condition or growth`);
+    assert.ok(bureauEliminationError(A) <= 0.5, `'${d.name}': the Bureau's elimination does not come within half the limit (the card says every matrix)`);
   }
 });
 
@@ -118,10 +116,10 @@ test('CHANNEL BY CHANNEL: sizes, at most 10, independent channels, and every ran
   for (const d of decksOf(byId['channel-by-channel'])) {
     const { n, k } = d.dims;
     assert.ok(k >= 1 && k <= 16 && n >= k && n <= 128, d.name);
-    assert.ok(d.A.flat().every((x) => Math.abs(x) <= 10), d.name);
+    assert.ok(d.A.flat().every((x) => Math.abs(x) <= 10 && (x === 0 || Math.abs(x) >= 1e-6)), d.name);
     const s = ref.singularValues(d.A);
     assert.ok(s[s.length - 1] > 1e-4 * s[0], `'${d.name}': channels not independent`);
-    if (d.A.length > 3) assert.ok(bureauSweepError(d.A) <= 0.5, `'${d.name}': screen`);
+    assert.ok(bureauSweepError(d.A) <= 0.5, `'${d.name}': screen (the card says every record)`);
   }
 });
 
@@ -155,7 +153,8 @@ test('memo 1 of each job: the fetch counts are what the store picture shows', ()
   const last = run.store().calls.at(-1);
   assert.equal(run.store().calls.length, 16);
   assert.equal(last.byArray.Q, 3840);
-  assert.equal(fetchesOf(run, 'Q').lines, 256);
+  assert.equal(last.misses, 4336, 'the call counter the memo quotes');
+  assert.deepEqual([fetchesOf(run, 'Q').lines, fetchesOf(run, 'Q').total, fetchesOf(run, 'v').lines], [256, 30720, 16]);
 });
 
 test('the numbers on the cards: each allowance as the card works it out', () => {

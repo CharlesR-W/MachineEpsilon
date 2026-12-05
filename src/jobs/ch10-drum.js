@@ -25,8 +25,8 @@ has gone longest without use goes back to the drum, at no cost.</p>
 numbers, counters and sizes are not on the drum, but a routine may use at most 16 names. The
 picture beside memory shows the lines now in the store, newest first, and counts how many times
 each array's lines have been fetched. Each deck has an allowance of cycles. A deck that goes over
-its allowance runs on, up to about five times the allowance, so that you can see the bill, and then
-fails.</p>`,
+its allowance still runs to its end, so that you can see the whole bill, and then fails. A run that
+reaches five times its allowance is stopped there.</p>`,
 };
 
 /** The rule every card of the track states (design §2.8), at the end of `given`. */
@@ -36,8 +36,8 @@ numbers fills 3 lines). Reading or writing a number whose line is not in the sto
 that line from the drum: 100 cycles. When the store is full, the line that has gone longest without
 use goes back to the drum, free. The store is empty when each deck starts.`;
 /** The limits every card of the track states, after the deck's allowance. */
-const RUNS_ON = `A deck that goes over its allowance runs on, until about five times the allowance,
-so that you can see the bill, and then fails. A routine may use at most ${REGISTERS} names (named
+const RUNS_ON = `A deck that goes over its allowance still runs to its end, so that you can see the
+whole bill, and then fails; a run that reaches five times its allowance is stopped there. A routine may use at most ${REGISTERS} names (named
 numbers, counters and sizes together).`;
 
 const r4 = (x) => round(x, P);
@@ -145,15 +145,15 @@ NumPy's <code>order='F'</code> store it by columns. Either way, a loop that runs
 storage uses every number of a line while the line is in the store.`,
   }),
   hints: [
-    `<p>Open the picture of the drum after running <em>long ledger</em> (64 rows of 16 numbers).
-It counts 1,024 fetches of A's 128 lines: every line came from the drum 8 times. On <em>short
+    `<p>Run <em>long ledger</em> (64 rows of 16 numbers) with a walk down each column, one column
+after another, and open the picture of the drum. It counts 1,024 fetches of A's 128 lines: every line came from the drum 8 times. On <em>short
 ledger</em> (8 rows of 24) A fitted in the store, and each of its lines came once.</p>`,
     `<p>A line arrives whole, 8 numbers, but a walk down a column uses one of them and goes on to the
 next row. By the time the walk for the next column comes back to that row, it has fetched a line
 from each of the other 63 rows, and the store holds only 32 lines.</p>`,
     `<p>Add the ledger into the totals a whole row at a time: set c to zero, then for each row i add
-A[i, :] into c. Each line of A is then used for all 8 of its numbers while it is in the store, and
-A comes from the drum once.</p>`,
+A[i, :] into c. Each line of A is then used for every number it holds while it is in the store,
+and A comes from the drum once.</p>`,
   ],
   notes: {
     syntax: [
@@ -162,8 +162,8 @@ A comes from the drum once.</p>`,
 matrix starts a new line. The first touch of a line costs 100 cycles; touching it again while it is
 still in the store costs nothing. The picture beside memory (<code>The drum</code>) lists the lines
 in the store and counts the fetches.`,
-        code: `s = A[0, 0]      # fetches A's row 0, entries 0 to 7: 100 cycles
-s = A[0, 1]      # the same line, still in the store: free` },
+        code: `s = A[0, 0]      # fetches the line holding A[0, 0] to A[0, 7]: 100 cycles
+s = s + A[0, 0]  # that line is still in the store: no fetch` },
     ],
   },
   precision: P, features: ['vector'], library: [], dims: ['m', 'n'], exports: [],
@@ -271,8 +271,8 @@ while i0 + 8 <= m:
         B[j, i0 + 6] = s6
         B[j, i0 + 7] = s7
     i0 = i0 + 8
-for i in range(i0, m):
-    for j in range(n):
+for j in range(n):
+    for i in range(i0, m):
         B[j, i] = A[i, j]
 `,
   bandsAssumeEight: `for i0 in range(0, m, 8):
@@ -328,6 +328,7 @@ its lines and the lines of B no longer fit together.</p>`,
       d('one row', [[3, 1, 4, 1, 5, 9, 2]]),
       d('one column', [[2], [7], [1], [8], [2], [8], [1], [8], [3]]),
       d('old numbers in B', [[1, 2], [3, 4], [5, 6]], { B: [[9, 9, 9], [9, 9, 9]] }),
+      d('short and wide, 7 by 64', Array.from({ length: 7 }, (_, i) => Array.from({ length: 64 }, (_, j) => ((i + j) % 5 === 0 ? 0 : r4(((i * 64 + j) % 97) / 4 - 12)))), { B: filled(64, 7, 9) }),
       d('square, 64', randMat(rng, 64, 64, -99.99, 99.99)),
       d('wide, 56 by 64', randMat(rng, 56, 64, -99.99, 99.99)),
       d('tall, 64 by 56', randMat(rng, 64, 56, -99.99, 99.99)),
@@ -341,7 +342,7 @@ its lines and the lines of B no longer fit together.</p>`,
   },
   check: copyCheck,
   views: [storeView('The fast store, newest line first, and the fetches of each array.')],
-  par: { cycles: 540100, size: 4, error: 0 },
+  par: { cycles: 552100, size: 4, error: 0 },
   solutions: {
     intended: { sources: { crosscopy: bandsOf(8) }, expect: 'pass' },
     naive: { sources: { crosscopy: SRC2.naive }, expect: 'fail', failsOn: 'square, 64' },
@@ -350,6 +351,7 @@ its lines and the lines of B no longer fit together.</p>`,
     'along the rows of A, alternating': { sources: { crosscopy: SRC2.snake }, expect: 'fail', failsOn: 'square, 64' },
     'squares of 32': { sources: { crosscopy: squaresOf(32) }, expect: 'fail', failsOn: 'square, 64' },
     'a column of A through w': { sources: { crosscopy: SRC2.viaW }, expect: 'fail', failsOn: 'square, 64' },
+    'skips the zeros': { sources: { crosscopy: bandsOf(8).replace('        B[j, i0:i1] = A[i0:i1, j]\n', '        for i in range(i0, i1):\n            if A[i, j] != 0:\n                B[j, i] = A[i, j]\n') }, expect: 'fail', failsOn: 'short and wide, 7 by 64' },
     'bands of 8, assuming whole bands': { sources: { crosscopy: SRC2.bandsAssumeEight }, expect: 'fail', failsOn: 'odd sizes, 59 by 61' },
     'bands of 4': { sources: { crosscopy: bandsOf(4) }, expect: 'pass' },
     'bands of 16': { sources: { crosscopy: bandsOf(16) }, expect: 'pass' },
@@ -512,8 +514,8 @@ use each number of A k times for each fetch; that is why libraries prefer matrix
 kernels (BLAS-3) to matrix&ndash;vector ones.`,
   }),
   hints: [
-    `<p>Run <em>full size, 24</em> (24 by 24, eight columns) and open the picture of the drum. It
-counts 576 fetches of A's 72 lines: 8 each, one for every column of X. On <em>one column,
+    `<p>Run <em>full size, 24</em> (24 by 24, eight columns) computing one column of Y at a time,
+and open the picture of the drum. It counts 576 fetches of A's 72 lines: 8 each, one for every column of X. On <em>one column,
 24</em> it counts 72.</p>`,
     `<p>A is 72 lines and does not fit in the store, so each column of X sends all of A through the
 store again. But each number of A is wanted by every column of X: A[i, j] multiplies X[j, t] for
@@ -532,6 +534,7 @@ row of A, and A comes from the drum once.</p>`,
       d('two by two, two columns', [[2, 1], [1, 3]], [[1, 0], [0, 1]]),
       d('three by three, k = 1', [[1, 2, 3], [4, 5, 6], [7, 8, 9.5]], [[1], [1], [1]]),
       d('old numbers in Y', [[1, 2], [3, 4]], [[1, 2, 3], [4, 5, 6]], { Y: filled(2, 3, 9) }),
+      d('one by one', [[2]], [[3, -1.5]], { Y: filled(1, 2, 9) }),
       d('zero row and column', [[1, 2, 3], [0, 0, 0], [4, 0.5, 6]], [[1, 0, 2], [3, 0, 1], [0.5, 0, 2]], { Y: filled(3, 3, 9) }),
       d('full size, 24', randMat(rng, 24, 24, -9.99, 9.99), randMat(rng, 24, 8, -9.99, 9.99)),
       d('odd size, 21', randMat(rng, 21, 21, -9.99, 9.99), randMat(rng, 21, 8, -9.99, 9.99)),
@@ -546,7 +549,7 @@ row of A, and A comes from the drum once.</p>`,
   },
   check: (test, mem, info) => productCheck(info.loaded.A, info.loaded.X, mem.Y),
   views: [storeView('The fast store, newest line first, and the fetches of each array.')],
-  par: { cycles: 104508, size: 4, error: 0.0474 },
+  par: { cycles: 104812, size: 4, error: 0.0474 },
   reference: { eight: BUREAU_EIGHT },
   solutions: {
     intended: { sources: { eight: SRC3.intended }, expect: 'pass' },
@@ -558,6 +561,11 @@ row of A, and A comes from the drum once.</p>`,
     'a column of Y by columns of A': { sources: { eight: SRC3.byColumnsOfA }, expect: 'fail', failsOn: 'full size, 24' },
     'a column of A at a time': { sources: { eight: SRC3.rankOne }, expect: 'fail', failsOn: 'full size, 24' },
     'a column of X through w': { sources: { eight: SRC3.viaW }, expect: 'fail', failsOn: 'full size, 24' },
+    'assumes two terms': { sources: { eight: `for i in range(n):
+    Y[i, :] = A[i, 0] * X[0, :] + A[i, 1] * X[1, :]
+    for j in range(2, n):
+        Y[i, :] += A[i, j] * X[j, :]
+` }, expect: 'fail', failsOn: 'one by one' },
     'adds into Y without clearing it': { sources: { eight: SRC3.noClear }, expect: 'fail', failsOn: 'old numbers in Y' },
     'a row of A against eight dots': { sources: { eight: SRC3.eightDots }, expect: 'pass' },
     'one number of A held': { sources: { eight: SRC3.heldNumber }, expect: 'pass' },
@@ -754,16 +762,19 @@ that is 78, and the store holds 32, so B comes through the store again for every
 FORECASTS, X had at most 8 columns: 24 lines, which stayed.</p>`,
     `<p>Take B eight columns at a time, and give each strip of eight, with the matching strip of C,
 to <code>eight</code> (the last strip may have fewer than eight columns). Each strip of B is at
-most 24 lines and stays in the store; A is read once for each strip, and B and C once in all.</p>`,
+most 24 lines and stays in the store. If your <code>eight</code> takes each row of A against all
+the strip's columns at once, A comes from the drum once for each strip, and B and C once in all.</p>`,
   ],
   notes: {
     syntax: [
       { id: 'product-of-tables:part', manual: 'arrays',
         html: `A rectangular part of a matrix, <code>A[a:b, c:d]</code>, can be passed to a routine
 whose parameter is a matrix. The routine sees a matrix of b &minus; a rows and d &minus; c columns,
-and what it writes goes into that part. Here the top-left 2 by 3 part of C is set to the top-left 2
-by 2 part of A times the top-left 2 by 3 part of B.`,
-        code: `eight(A[0:2, 0:2], B[0:2, 0:3], C[0:2, 0:3], w)` },
+and what it writes goes into that part. Here, when n is at least 3, the top-left 2 by 3 part of C is
+set to the top-left 2 by 2 part of A times the top-left 2 by 3 part of B; the scratch vector passed
+must have as many numbers as the part of A has rows.`,
+        code: `if n >= 3:
+    eight(A[0:2, 0:2], B[0:2, 0:3], C[0:2, 0:3], w[0:2])` },
     ],
   },
   precision: P, features: ['vector'], library: ['eight'], dims: ['n'], exports: [],
@@ -776,6 +787,7 @@ by 2 part of A times the top-left 2 by 3 part of B.`,
       d('two by two', [[1, 2], [3, 4]], [[5, 6], [7, 8]]),
       d('three by three', [[2, 0, 1], [1, 3, 0], [0, 1, 4]], [[1, 1, 0], [0, 2, 1], [3, 0, 1]]),
       d('old numbers in C', [[1, 0], [0, 1]], [[2, 3], [4, 5]], { C: filled(2, 2, 9) }),
+      d('one by one', [[2]], [[3]], { C: filled(1, 1, 9) }),
       d('zero rows and columns', [[1, 2, 3], [0, 0, 0], [4, 0.5, 6]], [[1, 0, 2], [3, 0, 1], [0.5, 0, 2]], { C: filled(3, 3, 9) }),
       d('full size, 24', randMat(rng, 24, 24, -9.99, 9.99), randMat(rng, 24, 24, -9.99, 9.99)),
       d('odd size, 21', randMat(rng, 21, 21, -9.99, 9.99), randMat(rng, 21, 21, -9.99, 9.99)),
@@ -789,7 +801,7 @@ by 2 part of A times the top-left 2 by 3 part of B.`,
   },
   check: (test, mem, info) => productCheck(info.loaded.A, info.loaded.B, mem.C),
   views: [storeView('The fast store, newest line first, and the fetches of each array.')],
-  par: { cycles: 235300, size: 3, error: 0.0404 },
+  par: { cycles: 235602, size: 3, error: 0.0404 },
   rejects: [1, 2, 4, 8].map((r) => ({ label: `registers: a ${r} by 8 block of C`, sources: { product: registerBlock(r) }, error: 'too many names' })),
   solutions: {
     intended: { sources: { product: SRC4.intended }, expect: 'pass' },
@@ -803,6 +815,13 @@ by 2 part of A times the top-left 2 by 3 part of B.`,
     'by columns of C': { sources: { product: SRC4.jki }, expect: 'fail', failsOn: 'full size, 24' },
     'a row of A through w': { sources: { product: SRC4.rowThroughW }, expect: 'fail', failsOn: 'full size, 24' },
     'a column of B through w': { sources: { product: SRC4.columnThroughW }, expect: 'fail', failsOn: 'full size, 24' },
+    'assumes two terms': { sources: { product: `for j0 in range(0, n, 8):
+    j1 = min(j0 + 8, n)
+    for i in range(n):
+        C[i, j0:j1] = A[i, 0] * B[0, j0:j1] + A[i, 1] * B[1, j0:j1]
+        for k in range(2, n):
+            C[i, j0:j1] += A[i, k] * B[k, j0:j1]
+` }, expect: 'fail', failsOn: 'one by one' },
     'strips of 2': { sources: { product: strips(2) }, expect: 'fail', failsOn: 'full size, 24' },
     'strips of 16': { sources: { product: strips(16) }, expect: 'fail', failsOn: 'full size, 24' },
     'bands of 2 rows of C': { sources: { product: bandsOfRows(2) }, expect: 'fail', failsOn: 'full size, 24' },
@@ -853,7 +872,7 @@ export function backwardError(A0, F, p) {
     worst = Math.max(worst, Math.abs(A0[p[i]][j] - s));
     an = Math.max(an, Math.abs(A0[p[i]][j]));
   }
-  return an === 0 ? 0 : worst / an;
+  return an === 0 ? (worst === 0 ? 0 : Infinity) : worst / an;
 }
 
 /** ERROR of the Bureau's elimination (one step at a time, largest pivot) at 4 digits, by the machine's own arithmetic. */
@@ -895,6 +914,7 @@ function luCheck(test, mem, info) {
     return { ok: false, label: LABEL5, message: 'p is not a row order: it must list each of the numbers 0 to n − 1 once' };
   }
   if (F.some((r) => r.some((x) => !Number.isFinite(x)))) return { ok: false, label: LABEL5, message: 'A holds a number that is not finite' };
+  if (A0.every((r) => r.every((x) => x === 0)) && backwardError(A0, F, p) !== 0) return { ok: false, label: LABEL5, message: 'A was all zeros, but L·U is not' };
   return verdict(backwardError(A0, F, p), TOL5, LABEL5, '', { percent: true });
 }
 
@@ -1094,9 +1114,9 @@ ${RUNS_ON}`,
 deck <em>tiny corner</em> has one entry of 0.0001). On return A must hold L below the diagonal (L
 has 1s on its diagonal, which are not stored) and U on and above it. <code>p</code>, a vector of n
 whole numbers, may hold old numbers: write every entry. <code>w</code>, a vector of n numbers, is
-scratch space. Each random matrix is one on which elimination by the book, one column at a time
-with the largest pivot (the number you divide by) in the column, comes out within half the
-acceptance limit. ${DRUM}`,
+scratch space. Every matrix, the hand-made decks included, is one on which elimination by the book,
+one column at a time with the largest pivot (the number you divide by) in the column, comes out
+within half the acceptance limit at 4 digits. ${DRUM}`,
     accept: `p lists each of 0, &hellip;, n&minus;1 once, and max over i, j of |A<sub>0</sub>[p[i], j]
 &minus; (L&middot;U)[i, j]| &le; ${TOL5} &times; max |A<sub>0</sub>[i, j]|, where A<sub>0</sub> is the
 A that was sent; and each deck within its allowance.`,
@@ -1201,7 +1221,7 @@ export function prefixError(A, Q, R, c) {
     res = Number.isFinite(e) ? Math.max(res, e) : Infinity;
     an = Math.max(an, Math.abs(A[r][cc]));
   }
-  return { error: Math.max(orth, an === 0 ? 0 : res / an), gram: G };
+  return { error: Math.max(orth, an === 0 ? (res === 0 ? 0 : Infinity) : res / an), gram: G };
 }
 
 /** ERROR of the Bureau's routine (the intended method) at 4 digits, worst over the calls. */
@@ -1371,9 +1391,10 @@ call j, <code>Q</code> (n by k) holds in its first j columns the columns your ro
 earlier calls, and zeros in the rest; you may not change Q. <code>v</code> holds channel j: write the
 new column over it. <code>c</code> may hold old numbers: write c[0] to c[j] (the rest is not read).
 <code>h</code> (k numbers) and <code>w</code> (n numbers) are scratch space. The channels are
-mixtures of k independent signals, some nearly parallel; every number is at most 10 in size. Each
-random record is one on which the Bureau's own routine, at 4 digits, comes within half the
-acceptance limit after every channel. ${DRUM}`,
+mixtures of k independent signals, some nearly parallel. Every number is at most 10 in size, and
+every number other than zero is at least 0.000001 in size. Every record, the small hand-made ones
+included, is one on which the Bureau's own routine, at 4 digits, comes within half the acceptance
+limit after every channel. ${DRUM}`,
     accept: `after each call j, with Q<sub>j</sub> the first j+1 columns returned and R<sub>j</sub> the
 c's arranged as the columns of an upper triangle: max |Q<sub>j</sub>&#7488;Q<sub>j</sub> &minus; I| &le;
 ${TOL6} and max |A<sub>j</sub> &minus; Q<sub>j</sub>R<sub>j</sub>| &le; ${TOL6} &times; max |A<sub>j</sub>|,
@@ -1386,13 +1407,15 @@ allowance of cycles.`,
     body: `<p>The gauge records come off the tape one channel at a time. Each must be made at right
 angles to those before it as it arrives; the earlier ones wait on the drum.</p>`,
     acceptedNote: `This is classical Gram&ndash;Schmidt done twice (CGS2): when the basis is stored by
-rows it takes four walks over the basis instead of 2j, and twice is enough to keep the right
-angles. GMRES and block methods use it.`,
+rows it takes four walks over the basis instead of 2j. Twice is enough to keep the right angles
+when the columns are clearly independent, as on these records; nearly dependent columns can need a
+third pass. GMRES and block methods use it.`,
   }),
   hints: [
     `<p>Run <em>well apart</em> (128 numbers, 16 channels) with Chapter 4's way of taking off one
-earlier column at a time, and open the picture of the drum. On the last call it counts 3,840
-fetches of Q's 256 lines, 15 times over. Then run <em>nearly parallel</em> and open the picture of
+earlier column at a time, and open the picture of the drum. Its table counts 30,720 fetches of
+Q's 256 lines over the 16 calls, and its call counter shows that the last call alone fetched 4,336
+lines, though Q and v together are only 272. Then run <em>nearly parallel</em> and open the picture of
 QᵀQ &minus; I: it is dark along the last columns.</p>`,
     `<p>Taking off one earlier column at a time needs two walks down a column of Q for each: one to
 measure how much of that column is in the channel, one to take it off. A walk down a column fetches
@@ -1402,7 +1425,7 @@ before has been taken off.</p>`,
 channel at once: h[:j] += v[r]&middot;Q[r, :j] for each row r. In a second walk, take all of them
 off: v[r] &minus;= dot(Q[r, :j], h[:j]). Done once, at 4 digits this leaves the new column leaning
 when the channels are nearly parallel, so do both walks again on what is left, and add the second
-measurements into c. Twice is enough.</p>`,
+measurements into c. On these records, twice is enough.</p>`,
   ],
   precision: P, features: ['vector'], library: [], dims: ['n', 'k'], exports: [],
   memory: sweepParams().slice(0, 5),
@@ -1415,7 +1438,7 @@ measurements into c. Twice is enough.</p>`,
       channelDecks = [
         d('two columns', [[1, 1], [1, 0], [0, 1]]),
         d('one column', [[3], [4]]),
-        d('old numbers in c', [[2, 1], [0, 1], [1, 3]], { c: [9, 9] }),
+        d('old numbers in c', [[2, 0], [0, 3], [1, 0]], { c: [9, 9] }),
         d('well apart', screenedChannels(rng.fork('a'), 128, 16, 3)),
         d('somewhat parallel', screenedChannels(rng.fork('b'), 128, 16, 30)),
         d('nearly parallel', screenedChannels(rng.fork('c'), 128, 16, 1000)),
@@ -1429,12 +1452,14 @@ measurements into c. Twice is enough.</p>`,
     return deepCopy(channelDecks);
   },
   *driver(ctx, test) {
-    const { n, k } = test.dims, A = test.A;
+    const { n, k } = test.dims, A = test.A.map((row) => row.slice());
     const Q = Array.from({ length: n }, () => new Array(k).fill(0)), R = Array.from({ length: k }, () => new Array(k).fill(0));
     let worst = 0, worstCall = 0;
     for (let j = 0; j < k; j++) {
       ctx.load('Q', Q.map((row) => row.slice()));
       ctx.load('v', A.map((row) => row[j]));
+      const sent = ctx.read('v');                  // channel j as loaded (rounded), which the check measures against
+      for (let i = 0; i < n; i++) A[i][j] = sent[i];
       yield* ctx.call('extend', ['Q', 'v', 'c', 'h', 'w', j]);
       const v = ctx.read('v'), c = ctx.read('c');
       for (let i = 0; i < n; i++) Q[i][j] = v[i];
@@ -1474,6 +1499,7 @@ measurements into c. Twice is enough.</p>`,
     'one at a time, fused, alternating': { sources: { extend: mgsFused(1, true) }, expect: 'fail', failsOn: 'nearly parallel' },
     'one at a time twice, fused': { sources: { extend: mgsFused(2, false) }, expect: 'fail', failsOn: 'well apart' },
     'one at a time twice, fused, alternating': { sources: { extend: mgsFused(2, true) }, expect: 'fail', failsOn: 'well apart' },
+    'writes only the measurements that are not zero': { sources: { extend: SRC6.intended.replace('            c[:j] = h[:j]\n', '            for i in range(j):\n                if h[i] != 0:\n                    c[i] = h[i]\n') }, expect: 'fail', failsOn: 'old numbers in c' },
     'returns a huge column once': { sources: { extend: SRC6.intended + `if j == 0:\n    v[0] = 1e200\n` }, expect: 'fail', failsOn: 'well apart' },
     'all at once twice, walks fused': { sources: { extend: SRC6.cgsFused }, expect: 'pass' },
     'all at once, again if the length fell': { sources: { extend: SRC6.cgsIfNeeded }, expect: 'pass' },
