@@ -9,8 +9,11 @@ const isPlainObject = (v) => {
 
 /**
  * A deep-frozen copy of plain data in which typed arrays have become frozen plain arrays
- * (API §10.1). `strict`: anything else (a function, a Map, a class instance, a cycle) throws;
- * otherwise such a value is kept by reference (a deck's own helpers, for the deck copy).
+ * (API §10.1). `strict`: anything else (a function, a Map, a class instance, a cycle) throws.
+ * Otherwise (the deck copy diagnostics receive, API §10.4) nothing of the original is reachable
+ * through an object: a Map, Set, Date or class instance becomes a detached structuredClone copy
+ * (left out when it cannot be cloned), a cycle is cut (left out); functions, the deck's own code,
+ * are kept as they are.
  */
 export function frozenCopy(v, strict = true, seen = new Set()) {
   if (v === null || typeof v !== 'object') {
@@ -21,14 +24,17 @@ export function frozenCopy(v, strict = true, seen = new Set()) {
     if (typeof SharedArrayBuffer !== 'undefined' && v.buffer instanceof SharedArrayBuffer) throw new Error('not plain data: a SharedArrayBuffer');
     return Object.freeze(Array.from(v));
   }
-  if (seen.has(v)) { if (strict) throw new Error('not plain data: a cycle'); return v; }
+  if (seen.has(v)) { if (strict) throw new Error('not plain data: a cycle'); return undefined; }
   if (Array.isArray(v)) {
     seen.add(v);
     const out = Object.freeze(v.map((x) => frozenCopy(x, strict, seen)));
     seen.delete(v);
     return out;
   }
-  if (!isPlainObject(v)) { if (strict) throw new Error(`not plain data: a ${v.constructor?.name || 'object'}`); return v; }
+  if (!isPlainObject(v)) {
+    if (strict) throw new Error(`not plain data: a ${v.constructor?.name || 'object'}`);
+    try { return structuredClone(v); } catch { return undefined; }
+  }
   seen.add(v);
   const out = {};
   for (const k of Object.keys(v)) out[k] = frozenCopy(v[k], strict, seen);

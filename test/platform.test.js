@@ -320,3 +320,53 @@ test('time slices: a driver calling natives many times pauses between them, with
   assert.ok(slices >= 2);
   assert.equal(v.result.decks[0].cycles, whole.vm.cycles);
 });
+
+// ------------------------------------------- regressions from the code review
+
+test('review: a deck holding a Map or a cycle cannot be changed through the diagnostic copy', () => {
+  const inputs = { x: [1, 2, 3] };
+  const deck = { name: 'd', dims: { n: 3 }, inputs, cache: new Map([['inputs', inputs]]) };
+  deck.self = deck;
+  const j = job({
+    tests: () => [deck],
+    driver: function* (ctx, test) { yield* ctx.call('f'); ctx.load('x', test.inputs.x); },
+    samples: { at: ['f'], measure(t) { const m = t.cache.get('inputs'); if (m) m.x[0] = 9; assert.equal(t.self, undefined); return 0; } },
+    check: (t, mem) => ({ ok: mem.x[0] === 1 }),
+  });
+  const d = runJob(j, { f: 'x[0] = 5\n' }).decks[0];
+  assert.equal(d.ok, true);
+  assert.deepEqual(d.samples.errors, []);
+  assert.deepEqual(inputs.x, [1, 2, 3]);
+});
+
+test("review: an immediate call made between driver calls does not become the run's end frame", () => {
+  const natives = { tick: { params: [], cost: 1, run() { const t = Date.now(); while (Date.now() - t < 3); } } };
+  const j = job({
+    natives, routines: [{ name: 'f', params: [vec('x', 'inout')] }, { name: 'probe', params: [] }],
+    driver: function* (ctx) { yield* ctx.call('f'); yield* ctx.call('tick'); yield* ctx.call('tick'); yield* ctx.call('f'); },
+  });
+  const run = new JobSession(j, { f: 'x[0] = 42\n', probe: 'y = 7\n' }).startDeck(0, { tracing: false });
+  const between = () => run.vm.stack.length === 0 && run.status === 'paused';
+  for (let i = 0; i < 1000 && !between() && !run.finished; i++) run.run({ ms: 1 });
+  assert.ok(between(), 'the run never paused between driver calls');
+  assert.equal(run.state().position, null);
+  assert.equal(run.execImmediate('probe()').ok, true);
+  run.run();
+  assert.equal(run.endFrame().routine, 'f');
+});
+
+test("review: a native's sampled results are its own, even when both go to one destination", () => {
+  const natives = { pair: { params: [sca('a', 'out'), sca('b', 'out')], cost: 0, run(io) { io.args.a.set(2); io.args.b.set(3); } } };
+  const got = [];
+  const j = job({ natives, samples: { at: ['pair'], measure(t, m, i, e) { if (e.kind === 'call') got.push(e.results); return 0; } } });
+  assert.equal(runJob(j, { f: 'z, z = pair()\n' }).decks[0].ok, true);
+  assert.deepEqual(got, [{ a: 2, b: 3 }]);
+});
+
+test('review: a store deck whose inputs fail to load still has its drum telemetry', () => {
+  const j = job({ store: { lines: 1, words: 1, miss: 1 }, tests: () => [{ name: 'd', dims: { n: 1 }, inputs: { x: ['1e999'] } }] });
+  const run = new JobSession(j, { f: 'pass\n' }).startDeck(0);
+  assert.equal(run.fault.kind, 'overflow');
+  assert.equal(run.store().misses, 0);
+  assert.equal(run.result.store.misses, 0);
+});

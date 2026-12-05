@@ -128,7 +128,7 @@ export function drawNative(opts = {}) {
   if (kind === 'uniform' && !(finite(lo) && finite(hi) && lo < hi)) throw new Error(`drawNative: uniform needs finite lo < hi, got [${lo}, ${hi})`);
   if (kind === 'normal' && !(finite(mu) && finite(sigma) && sigma >= 0)) throw new Error(`drawNative: normal needs finite mu and sigma ≥ 0, got mu ${mu}, sigma ${sigma}`);
   if (!(finite(cost) && cost >= 0)) throw new Error(`drawNative: cost must be a finite number ≥ 0, got ${cost}`);
-  if (typeof key !== 'string' || !key) throw new Error('drawNative: key must be a non-empty string');
+  if (typeof key !== 'string' || !key || key in Object.prototype) throw new Error(`drawNative: key must be a non-empty string that is not a property of every object, got ${key}`);
   if (typeof seed !== 'string') throw new Error('drawNative: seed must be a string');
   const type = kind === 'index' ? 'int' : 'real';
   const out = shape === 'vector' ? vector('v', 'out', ['count'], type) : scalar('r', 'out', type);
@@ -148,7 +148,7 @@ export function drawNative(opts = {}) {
         for (const v of [lo, hi]) if (fp.toNumber(fp.fromValue(v, io.p)) !== v) throw new Error(`${io.name}: ${v} is not exactly representable with ${io.p} digits; give drawNative a lo and hi the machine can hold`);
         checked.add(io.p);
       }
-      if (!io.state[key]) io.state[key] = ref.rngState(`${io.job}:${io.test.name}:${key}:${seed}`);
+      if (!Object.hasOwn(io.state, key)) io.state[key] = ref.rngState(`${io.job}:${io.test.name}:${key}:${seed}`);
       const st = io.state[key];
       const one = () => {
         switch (kind) {
@@ -227,8 +227,13 @@ export function operatorNative(opts = {}) {
         };
         yv = prod(xv); ys = prod(xs);
       } else {
-        yv = apply(io.test, xv); ys = apply(io.test, xs);
-        if (!yv || yv.length !== Y.length || !ys || ys.length !== Y.length) throw new Error(`${io.name}: apply(test, x) must return ${Y.length} numbers`);
+        // copy each product at once: apply may reuse its output buffer
+        const product = (v) => {
+          const r = apply(io.test, v);
+          if (!r || r.length !== Y.length) throw new Error(`${io.name}: apply(test, x) must return ${Y.length} numbers`);
+          return Float64Array.from(r);
+        };
+        yv = product(xv); ys = product(xs);
       }
       const vals = [];
       for (let i = 0; i < Y.length; i++) {

@@ -509,7 +509,8 @@ export class VM {
       });
     } else if (!this.immediate) this.checkCaps(); // a call completes only within the caps (§10.1)
     // the job's routine is returning: keep its variables for display (DeckRun.endFrame)
-    if (this.stack.length === 1 && !this.returned) this.returned = { routine: f.routine.name, scalars: this.frameScalars(f) };
+    // (not an immediate-line call made while the run is paused between driver calls)
+    if (this.stack.length === 1 && !this.returned && !this.immediate) this.returned = { routine: f.routine.name, scalars: this.frameScalars(f) };
     this.stack.pop();
     if (!this.immediate) this.leave(f.routine.name, f.sampleArgs, this.sampler === null ? null : resultsOf(f.outs, vals));
   }
@@ -522,12 +523,14 @@ export class VM {
     // natives are the job's machinery: the drum is suspended while they run (API §10.7)
     const mem = this.mem;
     this.mem = null;
-    try { this.runNativeBody(name, native, params, bound, dims); } finally { this.mem = mem; }
+    let staged;
+    try { staged = this.runNativeBody(name, native, params, bound, dims); } finally { this.mem = mem; }
     if (!this.immediate) {
       let results = null;
       if (this.sampler !== null) {
+        // from the staged values: two results bound to one destination must still differ here
         results = {};
-        params.forEach((p, k) => { if (p.kind === 'scalar' && p.mode === 'out') { const v = bound[k].frame.vars[bound[k].slot]; results[p.name] = typeof v === 'number' ? v : fp.toNumber(v); } });
+        for (const p of params) if (staged.has(p.name)) { const { value } = staged.get(p.name); results[p.name] = typeof value === 'number' ? value : fp.toNumber(value); }
       }
       this.leave(name, copy, results);
     }
@@ -589,6 +592,7 @@ export class VM {
       ref.frame.vars[ref.slot] = value;
       if (this.tracing && ref.name !== null) this.noteVar(ref.frame, ref.name);
     }
+    return staged;
   }
 
   // ------------------------------------------------------------------- run

@@ -728,6 +728,13 @@ export class DeckRun {
     this.vm.root = root;
     if (job.samples) { this.sampler = new Sampler(this); this.vm.sampler = this.sampler; }
 
+    // the drum starts empty, and exists (layout, zero counters) even if loading faults; loading the
+    // inputs touches nothing, so accounting starts after it (API §10.7)
+    if (job.store) {
+      const bufs = session.memDecls.filter((d) => d.kind !== 'scalar').map((d) => this.arrays.get(d.name).buf);
+      this.drum = new Store(job.store, this.vm, bufs, opts.storeSink || null);
+    }
+
     // inputs
     try {
       for (const [name, val] of Object.entries(test.inputs)) this.loadValue(name, val);
@@ -736,12 +743,7 @@ export class DeckRun {
       throw e;
     }
     this.loaded = this.snapshot();
-    // the drum starts empty; loading the inputs touched nothing (API §10.7)
-    if (job.store) {
-      const bufs = session.memDecls.filter((d) => d.kind !== 'scalar').map((d) => this.arrays.get(d.name).buf);
-      this.drum = new Store(job.store, this.vm, bufs, opts.storeSink || null);
-      this.vm.mem = this.drum;
-    }
+    if (this.drum) this.vm.mem = this.drum;
 
     // driver
     const ctx = this.makeCtx();

@@ -1511,8 +1511,12 @@ numbers are stored as `null`. Any other return value is a diagnostic error.
 
 **What `measure` receives (noninterference, platform review 6).**
 - `test`: a deep-frozen copy of the deck, made once per deck run on first use, in which typed
-  arrays have become frozen plain arrays. A helper that caches on the deck object must use a
-  `WeakMap` (the copy cannot take new properties).
+  arrays have become frozen plain arrays. Nothing of the live deck is reachable through it: a
+  `Map`, `Set`, `Date` or class instance on the deck becomes a detached `structuredClone` copy
+  (left out if it cannot be cloned), and a cycle is cut (left out). Functions on the deck are
+  kept as they are: they are the job's own code, and what they close over is the author's
+  business. A helper that caches on the deck object must use a `WeakMap` (the copy cannot take
+  new properties).
 - `mem`: memory as plain copies (as `check` sees it), built lazily and freshly for each call: an
   array is copied when `measure` first reads it. Mutating it changes nothing.
 - `info`: `{ p, dims, cycles, steps, calls, returns, finished, fault, failure, loaded, state,
@@ -1838,7 +1842,7 @@ natives: {
 | `lo`, `hi` | `uniform` only: finite, each exactly representable at the precision of the job (checked at the first draw: else the run throws an `Error`), `lo < hi` | 0, 1 |
 | `mu`, `sigma` | `normal` only: finite, `sigma ≥ 0` | 0, 1 |
 | `cost` | cycles per number drawn: finite, ≥ 0 | 1 |
-| `key` | the run-state key (namespace): natives with one key share one stream | `'draw'` |
+| `key` | the run-state key (namespace): natives with one key share one stream; not a property every object has (`'constructor'`, `'__proto__'`, …) | `'draw'` |
 | `seed` | text mixed into each deck's seed | `''` |
 
 Options are checked when `drawNative` is called (an `Error` for a bad value), except
@@ -1945,13 +1949,15 @@ the author's to keep pure.
 `svd(A, { maxSweeps = 60 } = {}) → { U, s, V }` for any real m × n matrix (float64, `number[][]`),
 without forming AᵀA: one-sided Jacobi rotations on the columns of A (of Aᵀ when m < n). No square
 of an entry is ever formed (column norms are computed scaled, and each rotation from the cosine
-between normalised columns), so tiny entries do not underflow; a matrix whose largest entry
-exceeds 2⁵⁰⁰ is first divided by a power of two near it (exact). Entries must be finite (else an
-`Error`).
+between normalised columns, a compensated dot product), so tiny entries do not underflow; a
+matrix whose largest entry is above 2⁵⁰⁰ or below 2⁻⁵⁰⁰ is first scaled by a power of two near it
+(exact), so subnormal matrices work too. Two columns count as orthogonal when that cosine is at
+most 4ε, whatever m is (zero rows change nothing). Entries must be finite (else an `Error`).
 
 - k = min(m, n). `s`: the k singular values, descending, ≥ 0. `V`: n × k with orthonormal columns.
   `U`: m × k with orthonormal columns; uᵢ = Avᵢ / sᵢ where sᵢ > m·ε·s₁, and the columns for
-  smaller sᵢ (rank-deficient A) complete an orthonormal set. ‖A − U·diag(s)·Vᵀ‖ is about
+  smaller sᵢ (rank-deficient A) complete an orthonormal set (each from the coordinate vector
+  least represented in the columns so far, orthogonalised twice: O(m·n·k) work). ‖A − U·diag(s)·Vᵀ‖ is about
   10⁻¹⁵·‖A‖.
 - Accuracy: every sᵢ to about 10⁻¹⁵·s₁ (an absolute bound). Beyond that, one-sided Jacobi keeps
   the small singular values to high **relative** accuracy when A = B·D with D diagonal and B's

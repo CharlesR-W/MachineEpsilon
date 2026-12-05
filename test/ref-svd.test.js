@@ -113,6 +113,32 @@ test('svd: constructed spectra, zero, empty, non-finite', () => {
   assert.throws(() => svd([[1, NaN]]), /non-finite/);
 });
 
+test('svd: review regressions: subnormal entries, zero rows, fast completion, thin zero U', () => {
+  // all-subnormal matrices are scaled up first: they converge, and U stays orthonormal
+  const sub = svd([[1e-320, 1e-320], [0, 1e-320]]);
+  orthonormalCols(sub.U, 1e-15, 'subnormal U');
+  assert.ok(sub.s[0] > sub.s[1] && sub.s[1] > 0);
+  const tiny = svd([[Number.MIN_VALUE], [Number.MIN_VALUE]]);
+  orthonormalCols(tiny.U, 1e-15, 'MIN_VALUE U');
+  // zero rows change nothing: the angular test does not grow with m
+  for (const m of [2, 256]) {
+    const A = Array.from({ length: m }, (_, i) => (i === 0 ? [1, 5e-14] : i === 1 ? [0, 1] : [0, 0]));
+    const r = svd(A);
+    assert.ok(Math.abs(r.s[0] - (1 + 2.5e-14)) <= 1e-15 && Math.abs(r.s[1] - (1 - 2.5e-14)) <= 1e-15, `m ${m}: ${r.s}`);
+    orthonormalCols(r.U, 1e-15, `zero rows ${m}`);
+  }
+  // completing U for a rank-1 128 × 128 matrix is O(m·n·r), not O(m⁴)
+  const P = Array.from({ length: 128 }, (_, i) => Array.from({ length: 128 }, (_, j) => (i === 0 && j === 0 ? 1 : 0)));
+  const t = performance.now();
+  const r = svd(P);
+  assert.ok(performance.now() - t < 1000, 'rank-1 128 × 128 took over a second');
+  orthonormalCols(r.U, 1e-15, 'rank-1 U');
+  // the zero matrix's U is built thin (m × n), never m × m
+  const z = svd(Array.from({ length: 20000 }, () => [0]));
+  assert.equal(z.U.length, 20000);
+  assert.deepEqual([z.U[0], z.U[1], z.s, z.V], [[1], [0], [0], [[1]]]);
+});
+
 test('serialisable generator: the same stream as makeRng, and copyable mid-stream', () => {
   const r = makeRng('seed text'), st = rngState('seed text');
   for (let i = 0; i < 50; i++) assert.equal(rngNext(st), r.next());

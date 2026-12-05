@@ -193,3 +193,18 @@ test('validateChapters: track ids on track chapters only; after names existing o
     'job j: after names chapter 3, which does not exist',
   ]);
 });
+
+test("review: operatorNative copies apply's result before computing shadows; drawNative keys", () => {
+  const scratch = new Float64Array(1);
+  const op = operatorNative({ apply: (t, x) => { scratch[0] = 3000 * x[0] - 999.9 * x[1]; return scratch; }, cost: 1, shape: ['m', 'n'] });
+  const j = {
+    id: 'op2', precision: 4, features: ['vector'], dims: ['n', 'm'], natives: { op },
+    routines: [{ name: 'f', params: [vec('x', 'inout', ['n']), vec('y', 'inout', ['m'])] }],
+    memory: [vec('x', 'inout', ['n']), vec('y', 'inout', ['m'])],
+    tests: () => [{ name: 'd', dims: { n: 2, m: 1 }, inputs: { x: [0, 0] } }], check: () => true,
+  };
+  const run = new JobSession(j, { f: 'x[0] = 1 / 3\nx[1] = 1\nop(x, y)\n' }).startDeck(0);
+  run.run();
+  assert.equal(run.memory().arrays.find((a) => a.name === 'y').value(0), 0); // 3000·0.3333 − 999.9·1 = 0
+  for (const key of ['constructor', 'toString', '__proto__']) assert.throws(() => drawNative({ kind: 'sign', key }), /key must be/);
+});

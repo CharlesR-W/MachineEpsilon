@@ -268,43 +268,67 @@ export function symEig(A, { tol = 1e-15, maxSweeps = 100 } = {}) {
 /** column j of a matrix */
 export function column(A, j) { return A.map((row) => row[j]); }
 
+// x·2^k exactly (unless the result itself over- or underflows), for any k with |k| ≤ 2100
+function mul2(x, k) { const h = Math.trunc(k / 2); return x * 2 ** h * 2 ** (k - h); }
+// Dekker's split and Knuth's TwoSum: the compensated dot product (Ogita, Rump and Oishi's Dot2),
+// accurate to about ε·|x·y| + n²ε²·Σ|xᵢyᵢ|. Inputs here are at most about 1 in size.
+const SPLIT = 134217729; // 2^27 + 1
+function dot2(x, y) {
+  let s = 0, c = 0;
+  for (let i = 0; i < x.length; i++) {
+    const a = x[i], b = y[i], p = a * b;
+    const ta = SPLIT * a, ah = ta - (ta - a), al = a - ah;
+    const tb = SPLIT * b, bh = tb - (tb - b), bl = b - bh;
+    const pe = ((ah * bh - p) + ah * bl + al * bh) + al * bl;
+    const t = s + p, z = t - s, se = (s - (t - z)) + (p - z);
+    s = t; c += pe + se;
+  }
+  return s + c;
+}
+
 /**
  * Singular value decomposition of any real m × n matrix (API.md §10.12), without forming AᵀA:
  * one-sided Jacobi (Hestenes) rotations on the columns of A (of Aᵀ when m < n), on a copy scaled by
- * its largest |entry|. Returns { U (m × k), s (k, descending, ≥ 0), V (n × k) }, k = min(m, n),
- * with A ≈ U·diag(s)·Vᵀ and orthonormal columns in U and V.
+ * a power of two near its largest |entry| when that is far from 1. Returns { U (m × k), s (k,
+ * descending, ≥ 0), V (n × k) }, k = min(m, n), with A ≈ U·diag(s)·Vᵀ and orthonormal columns in
+ * U and V.
  */
 export function svd(A, { maxSweeps = 60 } = {}) {
   const m = A.length, n = m ? A[0].length : 0;
   if (m === 0 || n === 0) return { U: Array.from({ length: m }, () => []), s: [], V: Array.from({ length: n }, () => []) };
   if (m < n) { const r = svd(transpose(A), { maxSweeps }); return { U: r.V, s: r.s, V: r.U }; }
-  let scl = 0;
+  let big = 0;
   for (const row of A) for (const v of row) {
     if (!Number.isFinite(v)) throw new Error(`svd: the matrix has a non-finite entry (${v})`);
-    scl = Math.max(scl, Math.abs(v));
+    big = Math.max(big, Math.abs(v));
   }
-  if (scl === 0) return { U: identity(m).map((r) => r.slice(0, n)), s: new Array(n).fill(0), V: identity(n) };
-  // Only a matrix with entries near the overflow threshold is scaled, by an exact power of two;
-  // tiny entries need no scaling, because no square of an entry is ever formed: column norms are
-  // computed scaled, and the rotation from the cosine between the normalised columns.
-  if (scl < 2 ** 500) scl = 1;
-  else scl = 2 ** Math.min(1023, Math.floor(Math.log2(scl)));
+  const unit = (j, len) => { const e = new Array(len).fill(0); if (j < len) e[j] = 1; return e; };
+  if (big === 0) return { U: Array.from({ length: m }, (_, i) => unit(i, n)), s: new Array(n).fill(0), V: Array.from({ length: n }, (_, i) => unit(i, n)) };
+  // A matrix with entries near the overflow threshold, or all of them tiny (subnormal entries lose
+  // digits in every rotation), is scaled by an exact power of two; others are used as they are.
+  // No square of an entry is formed: column norms are computed scaled, and the rotation from the
+  // cosine between the normalised columns.
+  const e = big >= 2 ** 500 || big < 2 ** -500 ? Math.floor(Math.log2(big)) : 0;
   // columns of the (scaled) copy, and of V, as Float64Arrays
-  const W = Array.from({ length: n }, (_, j) => Float64Array.from(A, (row) => row[j] / scl));
+  const W = Array.from({ length: n }, (_, j) => Float64Array.from(A, (row) => mul2(row[j], -e)));
   const Vc = Array.from({ length: n }, (_, j) => { const v = new Float64Array(n); v[j] = 1; return v; });
-  const tol = Number.EPSILON * m;
   const norm = (x) => {
-    let big = 0; for (let i = 0; i < x.length; i++) big = Math.max(big, Math.abs(x[i]));
-    if (big === 0) return 0;
-    let s = 0; for (let i = 0; i < x.length; i++) { const r = x[i] / big; s += r * r; }
-    return big * Math.sqrt(s);
+    let mx = 0; for (let i = 0; i < x.length; i++) mx = Math.max(mx, Math.abs(x[i]));
+    if (mx === 0) return 0;
+    let s = 0; for (let i = 0; i < x.length; i++) { const r = x[i] / mx; s += r * r; }
+    return mx * Math.sqrt(s);
   };
   const rot = (x, y, c, s) => { for (let i = 0; i < x.length; i++) { const a = x[i], b = y[i]; x[i] = c * a - s * b; y[i] = s * a + c * b; } };
+  // Two columns count as orthogonal when the cosine between them is at most 4ε. The cosine is the
+  // compensated dot product of the normalised columns, whose error is at most about 2ε whatever
+  // m is (the normalisation's rounding), so the angular test does not depend on the matrix's size.
+  const angTol = 4 * Number.EPSILON;
   // A column at or below the noise level m·ε·‖A‖_F (what is left of a column after cancellation in a
   // rank-deficient matrix) may never settle at right angles to the others: pairs with such a column
   // are still rotated, but do not hold up convergence for more than three extra sweeps.
   const fro = W.reduce((h, w) => Math.hypot(h, norm(w)), 0);
-  const noise = tol * fro;
+  const noise = Number.EPSILON * m * fro;
+  const up = new Float64Array(m), uq = new Float64Array(m);
   let converged = false, quietSweeps = 0;
   for (let sweep = 0; sweep < maxSweeps && !converged; sweep++) {
     let significant = false, any = false;
@@ -312,9 +336,9 @@ export function svd(A, { maxSweeps = 60 } = {}) {
       const wp = W[p], wq = W[q];
       const np = norm(wp), nq = norm(wq);
       if (np === 0 || nq === 0) continue;
-      let cos = 0;
-      for (let i = 0; i < m; i++) cos += (wp[i] / np) * (wq[i] / nq);
-      if (cos === 0 || Math.abs(cos) <= tol) continue;
+      for (let i = 0; i < m; i++) { up[i] = wp[i] / np; uq[i] = wq[i] / nq; }
+      const cos = dot2(up, uq);
+      if (Math.abs(cos) <= angTol) continue;
       any = true;
       if (Math.min(np, nq) > noise) significant = true;
       // zeta = (‖wq‖² − ‖wp‖²) / (2 wp·wq), from ratios only
@@ -330,26 +354,27 @@ export function svd(A, { maxSweeps = 60 } = {}) {
   if (!converged) throw new Error(`svd: no convergence in ${maxSweeps} sweeps`);
   const norms = W.map(norm);
   const order = [...Array(n).keys()].sort((i, j) => norms[j] - norms[i] || i - j);
-  const s = order.map((j) => norms[j] * scl);
+  const s = order.map((j) => mul2(norms[j], e));
   // U: normalised columns; a column whose singular value is negligible (≤ m·eps·s₁, rank
-  // deficiency) is replaced by a unit vector orthogonal to the others (Gram–Schmidt, twice)
+  // deficiency) is replaced by a unit vector orthogonal to the others
   const negligible = norms[order[0]] * Number.EPSILON * m;
   const Ucols = [];
   for (const j of order) Ucols.push(norms[j] > negligible ? W[j].map((v) => v / norms[j]) : null);
   const kept = Ucols.filter(Boolean);
+  // squared row norms of the kept columns: coordinate i is farthest from their span where this is
+  // least (its residual norm is then at least √((m − r)/m) for r columns)
+  const rowSq = new Float64Array(m);
+  for (const w of kept) for (let i = 0; i < m; i++) rowSq[i] += w[i] * w[i];
   for (let k = 0; k < n; k++) {
     if (Ucols[k]) continue;
-    // the coordinate vector farthest from the span of the columns so far (its residual norm is at
-    // least √((m − r)/m) for r columns), orthogonalised twice
-    let best = null, bestNorm = -1;
-    for (let e = 0; e < m; e++) {
-      const u = new Float64Array(m); u[e] = 1;
-      for (let pass = 0; pass < 2; pass++) for (const w of kept) { let d = 0; for (let i = 0; i < m; i++) d += w[i] * u[i]; for (let i = 0; i < m; i++) u[i] -= d * w[i]; }
-      const nu = norm(u);
-      if (nu > bestNorm) { best = u; bestNorm = nu; }
-    }
-    for (let i = 0; i < m; i++) best[i] /= bestNorm;
-    Ucols[k] = best; kept.push(best);
+    let ei = 0;
+    for (let i = 1; i < m; i++) if (rowSq[i] < rowSq[ei]) ei = i;
+    const u = new Float64Array(m); u[ei] = 1;
+    for (let pass = 0; pass < 2; pass++) for (const w of kept) { let d = 0; for (let i = 0; i < m; i++) d += w[i] * u[i]; for (let i = 0; i < m; i++) u[i] -= d * w[i]; }
+    const nu = norm(u);
+    for (let i = 0; i < m; i++) u[i] /= nu;
+    Ucols[k] = u; kept.push(u);
+    for (let i = 0; i < m; i++) rowSq[i] += u[i] * u[i];
   }
   return {
     U: Array.from({ length: m }, (_, i) => Ucols.map((u) => u[i])),
