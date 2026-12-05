@@ -1892,7 +1892,7 @@ const HELP_TOL = 1e-3;
 /** The rounding allowance: 10⁻⁵·||A|·|x||, twice what rounding the exact x to 6 digits can leave. */
 const HELP_ROUND = 1e-5;
 const HELP_PER = 1200;
-const HELP_LABEL = 'the length of b − A·x, in % of the length of b plus 1/100 of the length of |A|·|x|,';
+const HELP_LABEL = 'the length of b − A·x, in % of the length of b plus 1/100 of the length of u (the card\'s u[i] = sum of |A[i, j]·x[j]|),';
 
 /** Conjugate directions steered by the helper (design §2.7, 0-based). */
 const HELPSOLVE_SECD = `x[:] = 0
