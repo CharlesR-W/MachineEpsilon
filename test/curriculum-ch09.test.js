@@ -1010,4 +1010,26 @@ test('RANKING: the step limit is on the card, and no sweep order follows the lon
   assert.match(job.notes.tips.find((t) => t.id === 'steps').html.replace(/\s+/g, ' '), /takes 89 million steps on <em>random, n = 1000<\/em>: go through each list once a round/);
 });
 
+test('RANKING: one deck has citations in a ring and a paper citing nothing, where taking papers out in turn stops short', () => {
+  const job = byId.ranking;
+  // a ring: following citations from some paper comes back to it; and a paper that cites nothing
+  const hasBoth = (d) => {
+    const { rowstart, col } = d.inputs, n = d.dims.n;
+    const cites = (i) => col.slice(rowstart[i], rowstart[i + 1]);
+    const state = new Array(n).fill(0);
+    let ring = false;
+    const visit = (i) => { state[i] = 1; for (const c of cites(i)) { if (state[c] === 1) ring = true; else if (state[c] === 0) visit(c); } state[i] = 2; };
+    for (let i = 0; i < n; i++) if (state[i] === 0) visit(i);
+    return ring && [...Array(n).keys()].some((i) => cites(i).length === 0);
+  };
+  const decks = decksOf(job);
+  assert.deepEqual(decks.filter(hasBoth).map((d) => d.name), ['two cite each other']);
+  const r = runJob(job, job.solutions['papers taken out in turn, rounds only if none can be'].sources, { library: referenceLibrary });
+  assert.deepEqual(r.decks.filter((d) => !d.ok).map((d) => d.name), ['two cite each other']);
+  // Codex's figures: paper 2's true share is 3/43, and the program gives it about 1/3, 377.78 % high
+  const d = r.decks.find((x) => x.name === 'two cite each other');
+  assert.ok(Math.abs(ch9.rankingShares([0, 1, 2, 2], [1, 0])[2] - 3 / 43) < 1e-15);
+  assert.ok(Math.abs(d.error * 1e-2 - 3.7778) < 1e-3, String(d.error));
+});
+
 // ============================================================================ end of SECTION E tests

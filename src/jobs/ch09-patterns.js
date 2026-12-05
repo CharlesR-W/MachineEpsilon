@@ -3224,6 +3224,9 @@ const RANK_MAX_CITED_E = 200;
 // random, n = 1000 (Codex's variant 101,903,076): over the stated 50,000,000 (as FEWEST), which keeps a
 // runaway loop to a few seconds a deck; the tip says how to fit.
 const RANK_STEPS_E = 5e7;
+// Round 5: papers 0 and 1 cite each other, and paper 2 cites nothing (Codex's three papers).
+const RANK_RING_NAME_E = 'two cite each other';
+const RANK_RING_E = [[1], [0], []];
 const RANK_LABEL_E = 'for the worst paper, the difference from its true share, as a fraction of that share,';
 
 /**
@@ -3321,6 +3324,36 @@ for j in range(n):
     tot += s[j]
 s[:] = s / tot
 `;
+/** Papers that no remaining paper cites are taken out one by one, each handing 0.85·s[i]/c[i] on (exact when no
+ * citations go round in a ring), then the shares are scaled to 1; the rounds run only when no paper could be taken
+ * out at all (Codex, round 5): a ring left behind after some papers are taken out is treated as finished. */
+const SHARES_PEELED_E = `t[:] = 0
+for i in range(n):
+    for k in range(rowstart[i], rowstart[i + 1]):
+        t[col[k]] += 1
+s[:] = 1
+removed = 0
+more = 1
+while more == 1:
+    more = 0
+    for q in range(n):
+        i = n - 1 - q
+        if t[i] == 0:
+            t[i] = -1
+            removed += 1
+            more = 1
+            c = rowstart[i + 1] - rowstart[i]
+            for k in range(rowstart[i], rowstart[i + 1]):
+                s[col[k]] += 0.85 * s[i] / c
+                t[col[k]] -= 1
+if removed == 0:
+${SHARES.trimEnd().split('\n').map((l) => `    ${l}`).join('\n')}
+else:
+    tot = 0.0
+    for j in range(n):
+        tot += s[j]
+    s[:] = s / tot
+`;
 /** Pass 0.85 along the citations, add 0.15/n, then divide by the total every round: the total is 1, but the lost share goes to every paper in proportion to its own share. */
 const SHARES_RESCALED = SHARES_LEAKY.replace('    e = 0.0\n', '    tot = 0.0\n    for j in range(n):\n        tot += t[j]\n    t[:] = t / tot\n    e = 0.0\n');
 
@@ -3407,7 +3440,10 @@ list once a round, adding each citing paper's part to the paper it cites.` },
     const p = Array.from({ length: 300 }, (_, i) => i); rng.shuffle(p);
     const chain = Array.from({ length: 300 }, () => []);
     for (let t = 1; t < 300; t++) chain[p[t]] = [p[t - 1]];
-    return [...first, deck('a long chain', chain), big];
+    const chainDeck = deck('a long chain', chain);
+    // round 5: citations that go round in a ring, and a paper that cites nothing; drawn last, so the others keep their numbers
+    const ring = deck(RANK_RING_NAME_E, RANK_RING_E);
+    return [...first.slice(0, 2), ring, ...first.slice(2), chainDeck, big];
   },
   check(test, mem, info) {
     const { rowstart, col } = info.loaded, n = rowstart.length - 1, truth = rankingTruthE(test, rowstart, col);
@@ -3434,7 +3470,7 @@ list once a round, adding each citing paper's part to the paper it cites.` },
       };
     },
   }],
-  par: { cycles: 438199, size: 19, error: 0.0081 },
+  par: { cycles: 438583, size: 19, error: 0.0081 },
   solutions: {
     intended: { sources: { shares: SHARES }, expect: 'pass' },
     naive: { sources: { shares: SHARES_LEAKY }, expect: 'fail', failsOn: 'papers citing nothing' },
@@ -3443,6 +3479,7 @@ list once a round, adding each citing paper's part to the paper it cites.` },
     'loses the share, then scales to 1': { sources: { shares: SHARES_SCALED }, expect: 'pass' },
     'loses the share, rescales every round': { sources: { shares: SHARES_RESCALED }, expect: 'fail', failsOn: 'papers citing nothing' },
     'ten sweeps, last paper first': { sources: { shares: SHARES_SWEEPS_E }, expect: 'fail', failsOn: 'a long chain' },
+    'papers taken out in turn, rounds only if none can be': { sources: { shares: SHARES_PEELED_E }, expect: 'fail', failsOn: RANK_RING_NAME_E },
   },
 };
 
