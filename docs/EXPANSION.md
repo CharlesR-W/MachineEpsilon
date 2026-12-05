@@ -64,8 +64,8 @@ def backsolve(U, b, x):      # n = len(b)        <- read-only signature line, sh
   and `dot(u, v)` as before. Storing into a whole array is `x[:] = …`; assigning to the bare
   name of an array parameter is a compile error that says so.
 - **Swap** is `a, b = b, a` (scalars, elements, slices).
-- **Scalar results are returned**: `return s`, `return lam, k`; called as `s = inner(x, y)` or
-  `lam, k = dominant(A, v)`. A call is still a statement of its own (not nested in an
+- **Scalar results are returned**: `return s`, `return c, s`; called as `s = inner(x, y)` or
+  `lam = dominant(A, v, w)`. A call is still a statement of its own (not nested in an
   expression), so stepping and cost are unchanged. Array results are written in place.
 - Integer `//` and `%` replace `div` and `mod`. `len(v)`. `sqrt abs sign min max`. `and or not`.
   `acc` stays a reserved register. `#` comments.

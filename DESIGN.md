@@ -57,54 +57,64 @@ Later machines (Mark II: 4 digits, Mark III: 6, Mark IV: 8) are per-job settings
 | real `+ - *`, real comparison, `max`/`min` of reals | 1 |
 | real `/` | 4 |
 | `sqrt` | 8 |
-| integer arithmetic, `abs`, unary minus, `sign`, assignment, `swap`, indexing, control flow | 0 |
+| integer arithmetic (including `//` and `%`), `abs`, unary minus, `sign`, `len`, assignment, swap (`a, b = b, a`), indexing, control flow | 0 |
 
 Division and square root being dear is period-accurate and creates a real
 trade-off (multiply by a stored reciprocal: faster, one more rounding).
 
 ### 2.3 Syntax
 
-Line-oriented, indentation-delimited blocks, `#` comments, 1-based indexing.
+Python with NumPy-style arrays, cut down to what the machine does (§7.14; the
+specification is `src/engine/API.md` §6). Line-oriented, `:` and indentation for
+blocks, `#` comments, 0-based indexing. The player writes a routine's body; the
+screen shows its generated signature line above it.
 
-```
-# elimination without pivoting
-for k = 1 to n-1
-  for i = k+1 to n
-    m = A[i,k] / A[k,k]
-    for j = k to n
-      A[i,j] = A[i,j] - m * A[k,j]
-    b[i] -= m * b[k]
+```python
+def eliminate(A, b, x):      # n = len(b); changes A, b; writes x   (shown, not typed)
+    # elimination without pivoting
+    for k in range(n - 1):
+        for i in range(k + 1, n):
+            m = A[i, k] / A[k, k]
+            for j in range(k, n):
+                A[i, j] = A[i, j] - m * A[k, j]
+            b[i] -= m * b[k]
+    backsolve(A, b, x)
 ```
 
 Statements
-- assignment `lhs = expr`, and `+= -= *= /=`; lhs is a name, `v[i]`, `A[i,j]`, or a slice
-- `for i = a to b` / `for i = a downto b` (empty range runs zero times; bounds evaluated once)
-- `while cond`
-- `if cond` / `else if cond` / `else`
-- `swap lhs, lhs`
-- `break`, `return`
-- routine call as a statement: `name(arg, ...)`
+- assignment `lhs = expr`, and `+= -= *= /=`; lhs is a variable, `v[i]`, `A[i, j]`, or a slice
+- `for i in range(stop)` / `range(start, stop)` / `range(start, stop, step)`
+  (empty range runs zero times; arguments evaluated once)
+- `while cond:`
+- `if cond:` / `elif cond:` / `else:`
+- swap `a, b = b, a`
+- `break`, `continue`, `pass`, `return`, `return s`, `return c, s`
+- routine call as a statement: `name(arg, ...)`, or `s = name(arg, ...)` for a
+  routine that returns results
 
 Expressions
 - int literal `3`, real literal `0.5`, `1e-3`
-- `+ - * /`, unary `-`, parentheses
-- `sqrt(x)`, `abs(x)`, `sign(x)` (±1, `sign(0) = 1`), `max(a,b)`, `min(a,b)`
+- `+ - * /`, `//` and `%` (ints only, floored), unary `-`, parentheses
+- `sqrt(x)`, `abs(x)`, `sign(x)` (±1, `sign(0) == 1`), `max(a, b)`, `min(a, b)`, `len(v)`
 - comparisons `< <= > >= == !=`; `and`, `or`, `not`
 - predefined ints: the dimensions named by the job (`n`, `m`, ...)
 
-Types: int ∘ int → int for `+ - *`; `/` is always real; mixed → real (the int is
-rounded to p digits). Index and loop-bound expressions must be ints.
+Types: int ∘ int → int for `+ - * // %`; `/` is always real; mixed → real (the
+int is rounded to p digits). Index and `range` arguments must be ints.
 Variables are created on first assignment and are local to the routine.
 
 ### 2.4 Vector unit (feature `vector`, unlocked at Chapter 2)
 
-- Slices: `v[a:b]`, `A[i, a:b]`, `A[a:b, j]`, with `:` for the full range.
+- Slices, half-open and 0-based: `v[a:b]` is entries a … b−1; `A[i, a:b]`,
+  `A[a:b, j]`; an omitted bound means the start or the end, so `:` alone is the
+  full range. A bound out of range faults (no clamping, no negative bounds).
   `A[a:b, c:d]` is allowed only as a call argument.
 - Vector expressions: `vec ± vec` (equal lengths or fault), `scalar * vec`,
   `vec * scalar`, `vec / scalar`, `-vec`.
 - `dot(u, v)` → real, accumulated left to right in p digits.
-- `slice = vecexpr`, `slice = scalar` (fill), compound forms, `swap slice, slice`.
-  The right side is fully evaluated before anything is stored.
+- `slice = vecexpr`, `slice = scalar` (fill), compound forms (also on a bare
+  vector name, `x -= t * y`), swaps `x[:], y[:] = y[:], x[:]`. The right side is
+  fully evaluated before anything is stored.
 - Cost is identical per element to the scalar loop. The unit buys SIZE and
   legibility, not TIME.
 
@@ -120,9 +130,10 @@ it to p digits. This is what makes iterative refinement possible.
 - All arrays are strided views over a flat buffer, so slices and sub-matrices
   are passed to routines by reference at no cost.
 - A routine has a declared parameter list (see §4). Array parameters bind by
-  reference; `in` scalars by value; `out` scalars must be given a variable name
-  and are written back on return. Dimension symbols are bound from the actual
-  argument shapes; an inconsistent shape is a fault. No recursion.
+  reference; `in` scalars by value; `out` scalars are the routine's results,
+  handed back by `return s` and received by the caller as `s = name(...)`.
+  Dimension symbols are bound from the actual argument shapes; an inconsistent
+  shape is a fault. No recursion.
 - `in` arrays are read-only inside the routine.
 - Faults: divide by zero, sqrt of a negative, non-finite value, index out of
   range, type error, shape mismatch, write to a read-only array, cycle cap
@@ -157,6 +168,9 @@ technical-drawing rules. Original look; no borrowed assets.
   amber to red (no correct digits), log scale from 10^-p to 1.
 - **Immediate line**: executes one statement against the paused state, for
   experiments by hand.
+- **Signature line**: above each routine's editor, a read-only line generated
+  from the job, such as `def eliminate(A, b, x):` with the note
+  `n = len(b); changes A, b; writes x` (§7.14).
 - **Job select**: a wall chart of chapters; solved jobs show their three figures;
   lines show which library routines feed which jobs.
 - **Manual**: an in-fiction reference for the order code (the only place syntax
@@ -438,3 +452,38 @@ zero; overflow above 10^300 faults. Job 0.2 exports `inner` (not `dot`, which
 is the vector unit's built-in). Library routines never allocate: a routine that
 needs scratch takes it as a parameter. `sign(x)` is a machine-only integer
 observation with no shadow.
+
+**7.14 The order code becomes Python-like.** At the owner's request the order
+code changed from its first, BASIC-like surface (`for i = 1 to n`, `downto`,
+`swap`, `div`/`mod`, 1-based indices, results written into `out` arguments) to
+a Python/NumPy-like one, indexed from 0. Only the surface changed. The machine
+is the one of §2 and §7.2–§7.13: decimal arithmetic and rounding, costs, faults,
+shadows, steps, scoring and every job's `par` are as before, and a faithful
+conversion of a program gives the same figures deck by deck (the test suite
+holds every listed solution and Bureau routine to figures frozen on the old
+code; API §6.15 lists what old programs in general may do differently). The
+specification is `src/engine/API.md` §6; §2.3–§2.6 above have been converted
+to it.
+
+The main decisions:
+- The player writes only the body. A generated, read-only line above the editor
+  shows the signature with its dimensions (`def eliminate(A, b, x):`,
+  `n = len(b); changes A, b; writes x`); it is not saved, counted or numbered.
+- Scalar results are returned (`return s`) and received as `s = inner(x, y)`;
+  a call is still a statement of its own. The final `return s` of a body is free
+  (no step, no SIZE), so a converted routine costs what it did.
+- Indices count from 0 everywhere: in the order code, and in the JavaScript a job
+  author writes (natives, drivers, deck data, memory inspection). Only source line
+  and column numbers count from 1; line 1 is the body's first line.
+- Slices are half-open, `v[a:b]` with omitted bounds; a bound out of range faults
+  instead of being clamped, and a negative index or bound faults instead of
+  counting from the end.
+- `//` and `%` are integer-only and floored, as in Python, and replace `div` and
+  `mod`.
+- Where the machine deliberately differs from Python (`sign(0) == 1`, slices swap
+  by value, no truth values, ints bounded to ±10⁹, …) the difference is listed in
+  API §6.14 and in the manual, and every rejected Python habit has a message that
+  says what to write.
+- Old saves are not converted: each old routine is kept as comments above an
+  empty body, its recorded figures marked as from the old code, and library pins
+  are set aside until the player pins again.

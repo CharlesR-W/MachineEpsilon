@@ -205,6 +205,7 @@ test('keys: button hints and the Keyboard list', () => {
 const ORDER = ['add', 'total', 'product', 'table', 'small-difference', 'ledger', 'triangle', 'lower', 'eliminate', 'zero'];
 const INFO = { order: ORDER, syntax: { add: ['statements'], total: ['for'], product: ['compound-assign'], table: ['matrix-index'], 'small-difference': ['sqrt-divide'], triangle: ['downto'], eliminate: ['calls'] } };
 const slot = (sources = null, result = null) => ({ sources, result });
+const oldNotice = '# Written in the old order code, which counted from 1. Kept as comments; write the routine below.';
 const v1job = (o = {}) => ({ slot: 0, slots: [slot(o.sources, o.result), slot(), slot()], memos: o.memos || [], solved: !!o.solved, skipped: !!o.skipped, ...(o.accepted ? { accepted: o.accepted } : {}) });
 
 function v1save() {    // paused in Chapter 1: ch0 done (ledger skipped over), TRIANGLE accepted, LOWER in progress
@@ -234,11 +235,14 @@ test('migration: a version-1 save paused in Chapter 1 keeps its place and has no
   assert.deepEqual(s.ui.syntaxSeen, ['statements', 'for', 'compound-assign', 'matrix-index', 'sqrt-divide', 'downto']);
   assert.equal(s.jobs.total.notes.hints, 2);                        // opened memos become opened hints
   assert.equal(s.jobs.lower.notes.hints, 1);
-  assert.equal(s.jobs.lower.slots[0].sources.forsolve, '# draft\nx[1] = b[1]\n');     // drafts are kept
+  assert.equal(s.jobs.lower.slots[0].sources.forsolve, oldNotice + '\n# # draft\n# x[1] = b[1]\n#\n\n');     // drafts are kept as comments
+  assert.equal(s.jobs.total.accepted.oldCode, true);
+  assert.equal(s.jobs.total.slots[0].result.oldCode, true);
   assert.equal(s.jobs.product.slots[0].result.stale, true);         // PRODUCT's decks changed
   assert.equal(s.jobs.product.accepted.stale, true);
   assert.equal(s.jobs.total.accepted.stale, undefined);
-  assert.equal(s.library.product.version, 1);
+  assert.deepEqual(s.library, {});
+  assert.equal(s.archivedLibrary.product.version, 1);
   assert.equal(s.last, 'lower');
   assert.deepEqual(s.settings, { sound: true, speed: blank().settings.speed, view: 'drift', showAllControls: false, guidedSteps: true, theme: 'auto' });
   assert.equal(s.jobs.total.ran, true);
@@ -261,7 +265,7 @@ test('migration: ADD is counted as done even when this build has no such job; a 
   const info = { order: ORDER.filter((id) => id !== 'add'), syntax: {} };
   const s = normalize(v1save(), info);
   assert.equal(s.jobs.add.solved, true);
-  assert.equal(s.library.product.figures, null);                    // measured on PRODUCT's old decks
+  assert.equal(s.archivedLibrary.product.figures, null);            // measured on PRODUCT's old decks
   const hint = normalize({ version: 1, jobs: { total: v1job({ memos: [0] }) } }, INFO);
   assert.equal(hint.jobs.add.solved, true);
   assert.equal(hint.ui.reached, ORDER.indexOf('total'));
@@ -271,20 +275,20 @@ test('migration: a draft in the old last chapter survives, and the chapters inse
   const order = [...ORDER, 'survey', 'dominant', 'relax', 'rank-one'];
   const jobs = {};
   for (const id of order.slice(1, order.indexOf('dominant'))) jobs[id] = v1job({ solved: true });
-  const s = normalize({ version: 1, jobs: { ...jobs, 'rank-one': v1job({ sources: { update: '# draft\n' } }) }, last: 'rank-one' }, { order, syntax: {} });
+  const s = normalize({ version: 1, jobs: { ...jobs, 'rank-one': v1job({ sources: { update: '# draft\nx[1] = 0\n' } }) }, last: 'rank-one' }, { order, syntax: {} });
   assert.equal(s.jobs.dominant, undefined);
   assert.equal(s.jobs.relax, undefined);
-  assert.equal(s.jobs['rank-one'].slots[0].sources.update, '# draft\n');
+  assert.equal(s.jobs['rank-one'].slots[0].sources.update, oldNotice + '\n# # draft\n# x[1] = 0\n#\n\n');
   assert.equal(s.last, 'rank-one');
   assert.equal(s.ui.reached, order.indexOf('rank-one'));      // controls up to the job they were in
 });
 
-test('a version-2 save round-trips; a broken file is refused', () => {
+test('a version-3 save round-trips; a broken file is refused', () => {
   const s = normalize(v1save(), INFO);
   s.ui.unlocked.push('breakpoints'); s.jobs.lower.notes = { step: 2, tips: ['k0'], hints: 1, texts: ['one', 'one'], fresh: ['fast'] }; s.jobs.lower.view = { deck: 3, checked: 'abc' }; s.settings.showAllControls = true;
   const again = normalize(JSON.parse(JSON.stringify(s)), INFO);
   assert.deepEqual(again, s);
-  assert.throws(() => normalize({ version: 3, jobs: {} }, INFO), /version/);
+  assert.throws(() => normalize({ version: 4, jobs: {} }, INFO), /version/);
   assert.throws(() => normalize({ version: 2 }, INFO), /job records/);
   assert.throws(() => normalize({ version: 2, jobs: { total: { slots: [] } } }, INFO), /job total/);
   assert.throws(() => normalize(null, INFO));

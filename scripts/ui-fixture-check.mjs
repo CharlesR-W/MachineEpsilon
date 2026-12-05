@@ -36,7 +36,7 @@ await t.shot('20-fixture-add-step1-1920', BIG);
 await page.setViewportSize(SMALL);
 
 // a wrong program: the tip for it appears, and the step does not move
-await t.program('c = a - b');
+await t.program('c = a - b\nreturn c\n');
 await wait(300);
 ok(/Steps · 1 of 3/.test(await text('.nbox.steps h3')), 'step 1 waits for the right statement');
 await run();
@@ -47,7 +47,7 @@ ok(await count('.notes [data-tip]') === 0, 'a tip can be dismissed');
 
 await page.click('.CodeMirror');
 await page.keyboard.press('Control+A');
-await page.keyboard.type('c = a + b');
+await page.keyboard.type('c = a + b\nreturn c');      // typed: Enter keeps the indentation (none here)
 await wait(700);
 ok(/Steps · 2 of 3/.test(await text('.nbox.steps h3')), 'typing the statement completes step 1');
 eq(await coach(), 'Step 2 → run', 'the coach mark moves to RUN');
@@ -74,7 +74,7 @@ ok(/^New → /.test(await coach() || ''), '0.1: one of them carries the coach ma
 await page.click('.notes [data-unlock="decks"] .x');
 ok(await count('.notes [data-unlock="decks"]') === 0 && await S(async () => (await import('./src/ui/store.js')).ui().introduced.includes('decks')), 'a dismissed unlock note is gone for good');
 ok(/decks/.test(await S(() => document.querySelector('[data-ui="decks"]').title)), 'its sentence stays as the tooltip');
-await t.program('for i = 1 to n\n  s = s + x[i]\n');
+await t.program('for i in range(n):\n    s = s + x[i]\nreturn s\n');
 await run();
 let st = await t.status();
 ok(st.kind === 'bad' && /failed/.test(st.text) && /line 2/.test(st.text), `a fault is reported in the status line with its line (${st.text})`);
@@ -82,7 +82,7 @@ ok(await count('.line-fault') === 1, 'the faulting line is marked');
 ok(await count('.notes [data-tip="unset-s"]') === 1, 'the tip for an unassigned variable appears');
 await t.shot('22-fixture-total-fault-tip-1366');
 // passes the first deck only
-await t.program('s = 10\n');
+await t.program('s = 10\nreturn s\n');
 await run();
 st = await t.status();
 ok(st.kind === 'bad' && /Deck 2/.test(st.text) && /loaded now, as it ended/.test(st.text), `a later deck fails: it is named and loaded (${st.text})`);
@@ -209,6 +209,6 @@ await S(async () => { (await import('./src/ui/store.js')).setSetting('guidedStep
 await t.job('add');
 ok(await count('.nbox.steps') === 0 && await count('.notes [data-tip]') === 0, 'Guided steps off: no steps and no tips');
 ok(await count('.notes [data-syntax]') >= 1, 'syntax boxes stay');
-ok(await S(() => localStorage.getItem('machine-epsilon.save.v2') === null && localStorage.getItem('machine-epsilon.fixture-save.v2') !== null), 'the test jobs keep their own save and leave the real one alone');
+ok(await S(async () => { const v = (await import('./src/ui/save-format.js')).VERSION; return localStorage.getItem(`machine-epsilon.save.v${v}`) === null && localStorage.getItem(`machine-epsilon.fixture-save.v${v}`) !== null; }), 'the test jobs keep their own save and leave the real one alone');
 
 await t.done();

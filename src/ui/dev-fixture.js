@@ -33,9 +33,9 @@ const ADD = {
   }),
   hints: [],
   notes: {
-    syntax: [{ id: 'assign', manual: 'names', html: 'A statement gives a variable a value. Arithmetic is written as on paper.', code: 'c = a + b' }],
+    syntax: [{ id: 'assign', manual: 'names', html: 'A statement gives a variable a value. Return the sum to store it in memory.', code: 'c = a + b\nreturn c' }],
     steps: [
-      { html: 'Type <code>c = a + b</code> in the editor.', point: 'editor', done: { on: 'edit', source: 'c\\s*=\\s*a\\s*\\+\\s*b' } },
+      { html: 'Type <code>c = a + b</code>, then <code>return c</code> on the next line.', point: 'editor', done: { on: 'edit', source: 'c\\s*=\\s*a\\s*\\+\\s*b\\s+return\\s+c\\b' } },
       { html: 'Press RUN.', point: 'run', done: { on: 'checked', accepted: true } },
       { html: 'Memory shows <code>c</code> = {c}. The exact sum is 3.755; EPSILON keeps 3 significant digits.', done: { on: 'next' }, button: { label: 'Next job', goto: 'next-job' } },
     ],
@@ -50,26 +50,26 @@ const ADD = {
   },
   limits: { cyclesPerTest: 1e3 },
   par: { cycles: 2, size: 1, error: 0.2 },
-  solutions: { intended: { sources: { add: 'c = a + b\n' }, expect: 'pass' } },
+  solutions: { intended: { sources: { add: 'c = a + b\nreturn c\n' }, expect: 'pass' } },
 };
 
 const TOTAL = {
   id: 'total', chapter: 0, order: 1, title: 'TOTAL', precision: 3, features: [], library: [], dims: ['n'],
   brief: card({
-    ret: '<code>s</code> = x[1] + x[2] + &hellip; + x[n].',
+    ret: '<code>s</code> = x[0] + x[1] + &hellip; + x[n - 1].',
     given: '<code>x</code>, a column of <code>n</code> numbers.',
-    accept: '|s &minus; exact sum| &le; 0.05 &times; (|x[1]| + &hellip; + |x[n]|).',
+    accept: '|s &minus; exact sum| &le; 0.05 &times; (|x[0]| + &hellip; + |x[n - 1]|).',
     acceptPlain: '<code>s</code> must be within 5 % of the exact sum, measured against the sum of the sizes of the numbers.',
     from: 'Stores Department, monthly returns',
     body: '<p>Please add up the column on the attached card.</p>',
   }),
-  hints: ['<p>Set <code>s</code> to 0, then add the numbers to it one at a time with a <code>for</code> loop.</p>', '<p><code>for i = 1 to n</code>, then an indented line <code>s = s + x[i]</code>.</p>'],
+  hints: ['<p>Set <code>s</code> to 0, then add the numbers to it one at a time with a <code>for</code> loop.</p>', '<p><code>for i in range(n):</code>, then an indented line <code>s = s + x[i]</code>. After the loop, write <code>return s</code>.</p>'],
   notes: {
-    syntax: [{ id: 'for', manual: 'control', html: 'A <code>for</code> loop repeats the indented lines under it.', code: 's = 0\nfor i = 1 to n\n  s = s + x[i]' }],
+    syntax: [{ id: 'for', manual: 'control', html: 'A <code>for</code> loop repeats the indented lines under it.', code: 's = 0\nfor i in range(n):\n  s = s + x[i]\nreturn s' }],
     steps: [],
     tips: [{ id: 'unset-s', on: 'fault', kind: 'unassigned', html: '<code>s</code> has no value until you assign one. Set it to 0 before the loop.' }],
   },
-  routines: [{ name: 'total', params: [V('x', 'in'), S('s', 'out')], starter: '# s = x[1] + x[2] + ... + x[n]\n' }],
+  routines: [{ name: 'total', params: [V('x', 'in'), S('s', 'out')], starter: '# s = x[0] + x[1] + ... + x[n - 1]\n' }],
   tests(rng) {
     const d = [{ name: 'by hand', dims: { n: 4 }, inputs: { x: [1, 2, 3, 4] } }];
     for (let k = 0; k < 3; k++) { const n = rng.int(3, 8); d.push({ name: `random ${k + 1}`, dims: { n }, inputs: { x: rng.vector(n, -9, 9) } }); }
@@ -82,20 +82,20 @@ const TOTAL = {
   },
   limits: { cyclesPerTest: 1e4 },
   par: { cycles: 19, size: 3, error: 0.02 },
-  solutions: { intended: { sources: { total: 's = 0\nfor i = 1 to n\n  s += x[i]\n' }, expect: 'pass' } },
+  solutions: { intended: { sources: { total: 's = 0\nfor i in range(n):\n  s += x[i]\nreturn s\n' }, expect: 'pass' } },
 };
 
 // the worked example of INTERFACES.md §6
 const PRODUCT = {
   id: 'product', chapter: 0, order: 2, title: 'PRODUCT', precision: 3, features: [], library: [], dims: ['n'],
   brief: card({
-    ret: '<code>s</code> = x[1]&middot;y[1] + x[2]&middot;y[2] + &hellip; + x[n]&middot;y[n].',
+    ret: '<code>s</code> = x[0]&middot;y[0] + x[1]&middot;y[1] + &hellip; + x[n - 1]&middot;y[n - 1].',
     given: '<code>x</code> and <code>y</code>, two vectors of <code>n</code> numbers each.',
-    accept: '|s &minus; exact value| &le; 0.02 &times; (|x[1]&middot;y[1]| + &hellip; + |x[n]&middot;y[n]|).',
+    accept: '|s &minus; exact value| &le; 0.02 &times; (|x[0]&middot;y[0]| + &hellip; + |x[n - 1]&middot;y[n - 1]|).',
     acceptPlain: '<code>s</code> must be within 2 % of the exact value, measured against the sum of the sizes of the products.',
     from: 'Stores Department, valuation',
     body: '<p>Two columns: quantities held, and the price of each item. We need the value of the stock.</p>',
-    acceptedNote: 'Later jobs can call this as <code>dot(x, y, s)</code>.',
+    acceptedNote: 'Later jobs can call this as <code>s = inner(x, y)</code>.',
     reference: { 'three items': { s: '8.634' } },
   }),
   hints: ['<p>Like TOTAL, with a product inside the loop.</p>'],
@@ -110,7 +110,7 @@ const PRODUCT = {
     ],
     tips: [{ id: 'unset-s', on: 'fault', kind: 'unassigned', html: '<code>s</code> has no value until you assign one. Set it to 0 before the loop.' }],
   },
-  routines: [{ name: 'dot', params: [V('x', 'in'), V('y', 'in'), S('s', 'out')], starter: '' }],
+  routines: [{ name: 'inner', params: [V('x', 'in'), V('y', 'in'), S('s', 'out')], starter: '' }],
   tests(rng) {
     const d = [{ name: 'three items', dims: { n: 3 }, inputs: { x: [2.5, 1.2, 3], y: [1.11, 4.05, 0.333] } }];
     for (let k = 0; k < 3; k++) { const n = rng.int(3, 8); d.push({ name: `random ${k + 1}`, dims: { n }, inputs: { x: rng.vector(n, -9, 9), y: rng.vector(n, -9, 9) } }); }
@@ -124,7 +124,7 @@ const PRODUCT = {
   },
   limits: { cyclesPerTest: 1e4 },
   par: { cycles: 40, size: 3, error: 0.1 },
-  solutions: { intended: { sources: { dot: 's = 0\nfor i = 1 to n\n  s += x[i] * y[i]\n' }, expect: 'pass' } },
+  solutions: { intended: { sources: { inner: 's = 0\nfor i in range(n):\n  s += x[i] * y[i]\nreturn s\n' }, expect: 'pass' } },
 };
 
 const TABLE = {
@@ -146,7 +146,7 @@ const TABLE = {
   },
   limits: { cyclesPerTest: 1e4 },
   par: { cycles: 30, size: 2, error: 0.4 },
-  solutions: { intended: { sources: { table: 'for i = 1 to n\n  y[i] = 1.1 * x[i]\n' }, expect: 'pass' } },
+  solutions: { intended: { sources: { table: 'for i in range(n):\n  y[i] = 1.1 * x[i]\n' }, expect: 'pass' } },
 };
 
 const SMALLDIFF = {
@@ -158,7 +158,7 @@ const SMALLDIFF = {
     from: 'Survey Office', body: '<p>The excess of the hypotenuse over the long side.</p>',
   }),
   hints: ['<p>Subtracting two nearly equal numbers loses digits. Multiply and divide by &radic;(x&sup2; + 1) + x.</p>'],
-  routines: [{ name: 'excess', params: [S('x', 'in'), S('e', 'out')], starter: 'e = sqrt(x * x + 1) - x\n' }],
+  routines: [{ name: 'excess', params: [S('x', 'in'), S('e', 'out')], starter: 'e = sqrt(x * x + 1) - x\nreturn e\n' }],
   tests() { return [{ name: 'x = 2', dims: {}, inputs: { x: 2 } }, { name: 'x = 40', dims: {}, inputs: { x: 40 } }]; },
   check(t, mem, info) {
     const x = info.loaded.x, want = 1 / (Math.sqrt(x * x + 1) + x);
@@ -167,7 +167,7 @@ const SMALLDIFF = {
   },
   limits: { cyclesPerTest: 1e3 },
   par: { cycles: 15, size: 1, error: 0.3 },
-  solutions: { intended: { sources: { excess: 'e = 1 / (sqrt(x * x + 1) + x)\n' }, expect: 'pass' } },
+  solutions: { intended: { sources: { excess: 'e = 1 / (sqrt(x * x + 1) + x)\nreturn e\n' }, expect: 'pass' } },
 };
 
 function upper(rng, n) {
@@ -191,7 +191,7 @@ const TRIANGLE = {
   check(t, mem, info) { return { quantity: ref.scaledResidual(info.loaded.U, mem.x, info.loaded.b), tolerance: 1e-2, label: 'scaled residual' }; },
   limits: { cyclesPerTest: 1e5 },
   par: { cycles: 4200, size: 5, error: 0.12 },
-  solutions: { intended: { sources: { backsolve: 'for i = n downto 1\n  s = b[i]\n  for j = i+1 to n\n    s = s - U[i,j] * x[j]\n  x[i] = s / U[i,i]\n' }, expect: 'pass' } },
+  solutions: { intended: { sources: { backsolve: 'for i in range(n - 1, -1, -1):\n  s = b[i]\n  for j in range(i + 1, n):\n    s = s - U[i,j] * x[j]\n  x[i] = s / U[i,i]\n' }, expect: 'pass' } },
 };
 
 const ELIMINATE = {
@@ -217,7 +217,7 @@ const ELIMINATE = {
   check(t, mem, info) { return { quantity: ref.scaledResidual(info.loaded.A, mem.x, info.loaded.b), tolerance: 2e-2, label: 'scaled residual' }; },
   limits: { cyclesPerTest: 1e5 },
   par: { cycles: 900, size: 9, error: 0.3 },
-  solutions: { intended: { sources: { gauss: 'for k = 1 to n-1\n  p = k\n  for i = k+1 to n\n    if abs(A[i,k]) > abs(A[p,k])\n      p = i\n  for j = 1 to n\n    swap A[k,j], A[p,j]\n  swap b[k], b[p]\n  for i = k+1 to n\n    m = A[i,k] / A[k,k]\n    for j = k to n\n      A[i,j] -= m * A[k,j]\n    b[i] -= m * b[k]\nbacksolve(A, b, x)\n' }, expect: 'pass' } },
+  solutions: { intended: { sources: { gauss: 'for k in range(n - 1):\n  p = k\n  for i in range(k + 1, n):\n    if abs(A[i,k]) > abs(A[p,k]):\n      p = i\n  for j in range(n):\n    A[k,j], A[p,j] = A[p,j], A[k,j]\n  b[k], b[p] = b[p], b[k]\n  for i in range(k + 1, n):\n    m = A[i,k] / A[k,k]\n    for j in range(k, n):\n      A[i,j] -= m * A[k,j]\n    b[i] -= m * b[k]\nbacksolve(A, b, x)\n' }, expect: 'pass' } },
 };
 
 // a field job with a native operator, to exercise the field view and heat map
@@ -240,9 +240,9 @@ const RELAX = {
       cost: (io) => 5 * io.dims.n,
       run(io) {
         const { x, y } = io.args;
-        const at = (g, i, j, k) => (i < 0 || j < 0 || i >= N || j >= N ? 0 : x[g](i * N + j + 1));
+        const at = (g, i, j) => (i < 0 || j < 0 || i >= N || j >= N ? 0 : x[g](i * N + j));
         for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
-          const k = i * N + j + 1;
+          const k = i * N + j;
           const f = (g) => 4 * x[g](k) - at(g, i - 1, j) - at(g, i + 1, j) - at(g, i, j - 1) - at(g, i, j + 1);
           y.set(k, f('get'), f('shadow'));
         }
@@ -263,7 +263,7 @@ const RELAX = {
   },
   limits: { cyclesPerTest: 5e7 },
   par: { cycles: 1e6, size: 4, error: 0.5 },
-  solutions: { intended: { sources: { relax: 'for it = 1 to 400\n  apply(u, r)\n  r = f - r\n  u += r / 4.0\n' }, expect: 'pass' } },
+  solutions: { intended: { sources: { relax: 'for it in range(400):\n  apply(u, r)\n  r[:] = f - r\n  u += r / 4.0\n' }, expect: 'pass' } },
 };
 
 // a 256x256 matrix, to keep the heat map honest
@@ -276,7 +276,7 @@ const BIG = {
   check() { return { ok: true }; },
   limits: { cyclesPerTest: 1e7 },
   par: { cycles: 131072, size: 3, error: 0 },
-  solutions: { intended: { sources: { big: 'for i = 1 to n\n  for j = 1 to n\n    A[i,j] = A[i,j] * 1.01 - 0.5\n' }, expect: 'pass' } },
+  solutions: { intended: { sources: { big: 'for i in range(n):\n  for j in range(n):\n    A[i,j] = A[i,j] * 1.01 - 0.5\n' }, expect: 'pass' } },
 };
 
 export const jobs = [ADD, TOTAL, PRODUCT, TABLE, SMALLDIFF, TRIANGLE, ELIMINATE, RELAX, BIG];

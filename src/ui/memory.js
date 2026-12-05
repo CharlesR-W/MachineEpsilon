@@ -80,7 +80,7 @@ function readArray(A, p, prev) {
 function textLen(A, p) {
   let L = p + 2;
   if (A.rows * A.cols > 400) return L;
-  for (let i = 1; i <= A.rows; i++) for (let j = 1; j <= A.cols; j++) L = Math.max(L, A.text(i, j).length);
+  for (let i = 0; i < A.rows; i++) for (let j = 0; j < A.cols; j++) L = Math.max(L, A.text(i, j).length);
   return Math.min(L, p + 8);
 }
 
@@ -359,7 +359,7 @@ export class MemoryPanel {
       } else if (this.reads.has(key)) {                  // read: teal outline
         ctx.strokeStyle = css(T['teal-line']); ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(x + 1, y + 1, w - 2, h - 2, 3); ctx.stroke();
       }
-      const i = A.kind === 'matrix' ? r + 1 : k + 1, j = A.kind === 'matrix' ? c + 1 : 1;     // a vector lying flat runs along c
+      const i = A.kind === 'matrix' ? r : k, j = A.kind === 'matrix' ? c : 0;     // 0-based; a vector lying flat runs along c
       ctx.fillStyle = css(ink);
       ctx.fillText(A.text(i, j).replace('-', '−'), x + w - (B.fs >= 14 ? 8 : 5), y + h / 2 + 1);
     }
@@ -431,8 +431,9 @@ export class MemoryPanel {
     const A = h.B.A, k = h.k;
     const D = this.data.get(A.name);
     let i, j, label;
-    if (A.kind === 'matrix') { i = Math.floor(k / A.cols) + 1; j = k % A.cols + 1; label = `${A.name}[${i}, ${j}]`; }
-    else { i = k + 1; j = 1; label = `${A.name}[${i}]`; if (h.B.field) label += `   (row ${Math.floor(k / h.B.cols) + 1}, column ${k % h.B.cols + 1})`; }
+    // indices as the order code writes them: 0-based, x[0], A[2, 0]
+    if (A.kind === 'matrix') { i = Math.floor(k / A.cols); j = k % A.cols; label = `${A.name}[${i}, ${j}]`; }
+    else { i = k; j = 0; label = `${A.name}[${i}]`; if (h.B.field) label += `   (row ${Math.floor(k / h.B.cols)}, column ${k % h.B.cols})`; }
     tt.innerHTML = `<div class="tt-h">${label}</div>` + (A.exists(i, j)
       ? cellRows(A.text(i, j), A.type, D.sh[k], D.dr[k], this.p)
       : '<div class="tt-note">Not stored. Reading this cell stops the machine.</div>');

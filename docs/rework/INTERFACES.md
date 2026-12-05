@@ -252,23 +252,23 @@ Authoring JSON in JS: regex backslashes are doubled, e.g. `source: '\\S'`.
 
 | Job | Syntax id | Covers | `manual` |
 |---|---|---|---|
-| 0.0 `add` | `statements` | one statement per line, `=`, `v[1]` first entry, `+` | `names` |
-| 0.1 `total` | `for` | `for … to`, indentation blocks, `#`, variables on assignment, unset `out` | `control` |
+| 0.0 `add` | `statements` | one statement per line, `=`, `v[0]` first entry (arrays count from 0), `+`, `return s` | `names` |
+| 0.1 `total` | `for` | `for i in range(n):`, colon and indentation blocks, `#`, variables on assignment | `control` |
 | 0.2 `product` | `compound-assign` | `+= -= *= /=` | `names` |
 | 0.3 `table` | `matrix-index` | `A[i, j]`, nested loops, no array creation, `out` arrays not cleared | `arrays` |
 | 0.4 `small-difference` | `sqrt-divide` | `sqrt`, `/`, no power operator, int/real literals | `builtins` |
-| 1.1 `triangle` | `downto` | `downto`, empty ranges, index expressions | `control` |
+| 1.1 `triangle` | `downto` | `range(start, stop, step)`, counting down with `range(n - 1, -1, -1)`, empty ranges, index expressions (the id keeps its old name) | `control` |
 | 1.3 `eliminate` | `calls` | calling a routine, `inout` | `calls` |
-| 1.4 `zero` | `if-while-swap` | `if`/`else`, `while`, comparisons, `swap` | `control` |
+| 1.4 `zero` | `if-while-swap` | `if`/`elif`/`else:`, `while`, comparisons, swap `a, b = b, a` | `control` |
 | 1.5 `small-pivot` | `abs-max-min` | `abs`, `max`, `min` | `builtins` |
 | 1.6 `standing-order` | `int-scratch` | integer arrays, array-valued index, scratch arrays | `arrays` |
 | 2.1 `band` | `vector-unit` | slices, vector arithmetic, `dot` | `vector` |
 | 3.1 `residue` | `acc` | `acc` | `acc` |
-| 3.2 `refine` | `break-logic` | `break`, `and`/`or`/`not`, `else if` | `control` |
+| 3.2 `refine` | `break-logic` | `break`, `and`/`or`/`not`, `elif` | `control` |
 | 3.3 `suspect` | `sign` | `sign` | `builtins` |
 | 5.1 `dominant` | `while-real` | real `while` tests and a counter cap | `control` |
 | 6.1 `relax` | `return` | `return` | `control` |
-| 6.1 `relax` | `div-mod` | `div`, `mod` | `builtins` |
+| 6.1 `relax` | `div-mod` | `//`, `%` (the id keeps its old name) | `builtins` |
 
 0.0's id is `add` (title ADD, chapter 0, `order: 0`). The 0.1 item ends its `html` with "The
 manual (F1) lists the whole order code." (the `manual` unlock has no note of its own).
@@ -423,14 +423,14 @@ ids, conditions and arithmetic are binding. Deck `three items` per ONB §7.2: ta
 export const product = {
   id: 'product', chapter: 0, order: 2, title: 'PRODUCT',
   brief: card({
-    ret: `<code>s</code> = x[1]&middot;y[1] + x[2]&middot;y[2] + &hellip; + x[n]&middot;y[n].`,
-    given: `<code>x</code> and <code>y</code>, two vectors of <code>n</code> numbers each (1 &le; n &le; 20), none larger than 1000 in size.`,
-    accept: `|s &minus; exact value| &le; ${DOT_TOL} &times; (|x[1]&middot;y[1]| + &hellip; + |x[n]&middot;y[n]|).`,
+    ret: `Return <code>s</code> = x[0]&middot;y[0] + x[1]&middot;y[1] + &hellip; + x[n &minus; 1]&middot;y[n &minus; 1].`,
+    given: `<code>x</code> and <code>y</code>, two vectors of <code>n</code> numbers each (1 &le; n &le; 20; <code>n</code> is the length of <code>x</code>), none larger than 1000 in size.`,
+    accept: `|s &minus; exact value| &le; ${DOT_TOL} &times; (|x[0]&middot;y[0]| + &hellip; + |x[n &minus; 1]&middot;y[n &minus; 1]|).`,
     acceptPlain: `<code>s</code> must be within 2 % of the exact value, measured against the sum of the sizes of the products.`,
-    note: `Once accepted, this routine is filed in the library as <code>inner(x, y, s)</code>.`,
+    note: `Once accepted, this routine is filed in the library as <code>s = inner(x, y)</code>.`,
     from: 'Stores Department, valuation',
     body: `<p>Two columns: quantities held, and the price of each item. We need the value of the stock.</p>`,
-    acceptedNote: `Later jobs can call this as <code>inner(x, y, s)</code>.`,
+    acceptedNote: `Later jobs can call this as <code>s = inner(x, y)</code>.`,
     reference: { 'three items': { s: '8.634' } },          // optional; hand-written deck only
     // no `budget`: PRODUCT's only limit is the cyclesPerTest guard
   }),
@@ -439,7 +439,7 @@ export const product = {
     syntax: [
       { id: 'compound-assign', manual: 'names',
         html: `<code>+=</code>, <code>-=</code>, <code>*=</code> and <code>/=</code> are shorthand: <code>t += a</code> means <code>t = t + a</code>.`,
-        code: `t += 2 * x[i]        # the same as  t = t + 2 * x[i]` },
+        code: `t = 0\nfor i in range(n):\n    t += 2 * x[i]        # the same as  t = t + 2 * x[i]\nreturn t` },
     ],
     steps: [
       { html: `Write the routine, then press STEP instead of RUN.`,

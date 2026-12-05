@@ -1,46 +1,54 @@
-// Parser and static-check tests.
+// Parser and static-check tests for the Python-style order code (API.md §6).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parse, analyze, countStatements, LangError } from '../src/engine/index.js';
+import { parse, analyze, countStatements, LangError, RESERVED } from '../src/engine/index.js';
 
 function parseErr(src, opts) {
   try { parse(src, opts); } catch (e) { assert.ok(e instanceof LangError, 'expected LangError, got ' + e); return e; }
   assert.fail('expected a parse error for:\n' + src);
 }
 
-test('parses the design example into an AST with line numbers', () => {
+test('parses blocks, range loops and line numbers', () => {
   const src = `# elimination without pivoting
-for k = 1 to n-1
-  for i = k+1 to n
-    m = A[i,k] / A[k,k]
-    for j = k to n
-      A[i,j] = A[i,j] - m * A[k,j]
-    b[i] -= m * b[k]
+for k in range(n - 1):
+    for i in range(k + 1, n):
+        m = A[i, k] / A[k, k]
+        for j in range(k, n):
+            A[i, j] = A[i, j] - m * A[k, j]
+        b[i] -= m * b[k]
 `;
   const ast = parse(src);
   assert.equal(ast.length, 1);
   const f = ast[0];
-  assert.equal(f.type, 'for'); assert.equal(f.line, 2); assert.equal(f.var, 'k'); assert.equal(f.down, false);
+  assert.equal(f.type, 'for'); assert.equal(f.line, 2); assert.equal(f.var, 'k');
+  assert.equal(f.from, null); assert.equal(f.to.op, '-'); assert.equal(f.step, null);
   const inner = f.body[0];
-  assert.equal(inner.line, 3);
+  assert.equal(inner.line, 3); assert.equal(inner.from.op, '+');
   assert.equal(inner.body.length, 3);
   assert.equal(inner.body[0].type, 'assign');
-  assert.equal(inner.body[0].expr.op, '/');
   assert.equal(inner.body[2].op, '-=');
   assert.equal(inner.body[2].line, 7);
   assert.equal(countStatements(ast), 6);
+  const down = parse('for i in range(n - 1, -1, -1):\n    x[i] = 0\n')[0];
+  assert.equal(down.step.type, 'neg');
 });
 
-test('precedence, unary minus, literals, if/else if/else, swap, calls', () => {
+test('precedence, //, %, unary minus, literals, if/elif/else, swap, calls, break/continue/pass', () => {
   const ast = parse(`x = -a + b * c / d - 1e-3
-if x > 0 and not y <= 2 or z == 1
-  swap v[i], v[j]
-else if x < 0
-  solve(A, b, x)
-else
-  return
-while i != 3
-  break
+if x > 0 and not y <= 2 or z == 1:
+    v[i], v[j] = v[j], v[i]
+elif x < 0:
+    solve(A, b, x)
+else:
+    return
+while i != 3:
+    k = i // 2 + i % 2
+    if k > 1:
+        continue
+    pass
+    break
+c, s = turn(x, y, k)
+t = inner(x, y)
 `);
   const e = ast[0].expr;
   assert.equal(e.op, '-'); assert.equal(e.right.type, 'real'); assert.equal(e.right.text, '1e-3');
@@ -52,108 +60,247 @@ while i != 3
   assert.equal(ast[1].elseBody[0].type, 'return');
   assert.equal(ast[1].branches[0].body[0].type, 'swap');
   assert.equal(ast[1].branches[1].body[0].type, 'call');
-  assert.equal(ast[2].body[0].type, 'break');
-  // 1 assign + if + else-if + swap + call + return + while + break
-  assert.equal(countStatements(ast), 8);
+  const w = ast[2].body;
+  assert.equal(w[0].expr.left.op, '//'); assert.equal(w[0].expr.right.op, '%');
+  assert.equal(w[1].branches[0].body[0].type, 'continue'); assert.equal(w[2].type, 'pass'); assert.equal(w[3].type, 'break');
+  assert.equal(ast[3].type, 'call'); assert.deepEqual(ast[3].targets.map((t) => t.name), ['c', 's']);
+  assert.equal(ast[4].type, 'call'); assert.equal(ast[4].targets.length, 1);
+  // assign + if + elif + swap + call + return + while + k= + if + continue + break + call + call (else and pass are free)
+  assert.equal(countStatements(ast), 13);
 });
 
-test('slices parse', () => {
-  const ast = parse(`v[2:n] = A[i, :] + A[1:n-1, j]
-solve(A[k:n, k:n], b)`);
+test('slices parse, with omitted bounds', () => {
+  const ast = parse(`v[2:n] = A[i, :] + A[1:n - 1, j]
+solve(A[k:n, k:], b)
+w[:k] = v[k + 1:]`);
   const t = ast[0].target;
   assert.equal(t.parts[0].type, 'range');
   assert.equal(ast[0].expr.left.parts[1].type, 'all');
   assert.equal(ast[1].args[0].parts.length, 2);
+  assert.equal(ast[1].args[0].parts[1].hi, null);
+  assert.equal(ast[2].target.parts[0].lo, null);
+  assert.equal(ast[2].expr.parts[0].hi, null);
 });
 
-test('tabs and uniform indentation are accepted', () => {
-  const ast = parse('  for i = 1 to 3\n\tx = i\n');
-  assert.equal(ast[0].body.length, 1);
+test('tabs and uniform indentation are accepted; the body may be indented as under a def', () => {
+  const ast = parse('\tfor i in range(3):\n\t\tx = i\n\t\ty = x\n');
+  assert.equal(ast[0].body.length, 2);
+  assert.equal(parse('    s = 0\n    return s\n').length, 2);
+  // a tab is 8 columns, as in Python
+  assert.equal(parse('if 1 == 1:\n\tx = 1\n\tif 2 == 2:\n\t    y = 2\n')[0].branches[0].body[1].branches[0].body.length, 1);
+  assert.match(parseErr('if 1 == 1:\n        x = 1\n\ty = 2\n').message, /mixes tabs and spaces/);
+  // mixed tabs and spaces that Python accepts mean what they mean in Python: s += 2 is inside the inner if
+  const mixed = parse('s = 0\nif 1 == 1:\n    \tif 0 == 1:\n    \t\ts += 1\n   \t \ts += 2\n');
+  assert.equal(mixed[1].branches[0].body[0].branches[0].body.length, 2);
+  // a mixture whose meaning depends on the tab width is refused, as Python's TabError
+  assert.match(parseErr('if 1 == 1:\n        x = 1\n\ty = 2\n').message, /mixes tabs and spaces.*indent with spaces only/);
+  // closed blocks do not constrain later ones (Python compares with the open levels only)
+  assert.equal(parse('if 1 == 1:\n\tx = 1\nif 1 == 1:\n    y = 2\n').length, 2);
 });
 
-test('parse errors carry line, column and a readable message', () => {
-  let e = parseErr('x = 1\n  y = 2');
-  assert.equal(e.line, 2); assert.match(e.message, /unexpected indentation/);
-  e = parseErr('for i = 1 to n\nx = 1');
-  assert.equal(e.line, 1); assert.match(e.message, /indented block after this 'for'/);
-  e = parseErr('y = A[i][j]');
-  assert.match(e.message, /A\[i, j\]/); assert.equal(e.line, 1);
-  e = parseErr('if x = 1\n  y = 2');
-  assert.match(e.message, /'=='/);
-  e = parseErr('if x > 1:\n  y = 2');
-  assert.match(e.message, /remove the ':'/);
-  e = parseErr('y = x ^ 2');
-  assert.match(e.message, /no power operator/); assert.equal(e.col, 7);
-  e = parseErr('elif x > 0\n  y = 1');
-  assert.match(e.message, /else if/);
-  e = parseErr('for i in 1 to n\n  y = 1');
-  assert.match(e.message, /for i = a to b/);
-  e = parseErr('for i = 1 til n\n  y = 1');
-  assert.match(e.message, /expected 'to' or 'downto'/);
-  e = parseErr('if a < b < c\n  y = 1');
-  assert.match(e.message, /cannot be chained/);
-  e = parseErr('x = 10000000000');
-  assert.match(e.message, /too large/);
-  e = parseErr('x = (1 + 2');
-  assert.match(e.message, /close the parenthesis/);
-  e = parseErr('else\n  x = 1');
-  assert.match(e.message, /without a matching 'if'/);
-  e = parseErr('x == 1');
-  assert.match(e.message, /use '=' to assign/);
-  e = parseErr('x = 1\nend');
-  assert.match(e.message, /blocks end by indentation/);
-  e = parseErr('for i = 1 to 3\n    x = 1\n  y = 2');
-  assert.equal(e.line, 3);
-  e = parseErr('x = 1 2');
-  assert.equal(e.col, 7); assert.match(e.message, /unexpected '2'/);
+test('names that are JavaScript object properties are ordinary names', () => {
+  assert.deepEqual(errs('constructor = 1\ntoString = 2\nhasOwnProperty = constructor + toString\nreturn hasOwnProperty', { params: [P('s', 'scalar', 'out')] }), []);
+});
+
+test('SIZE: else lines, pass and the final return are free; other returns count', () => {
+  assert.equal(countStatements(parse('s = 0\nfor i in range(n):\n    s += v[i]\nreturn s\n')), 3);
+  assert.equal(countStatements(parse('s = 0\nreturn s\npass\n')), 1);                  // pass after the final return
+  assert.equal(countStatements(parse('return v[0] + v[1]\n')), 1);                      // computes something: counted
+  assert.equal(countStatements(parse('return 1, 0\n')), 1);                             // literals: counted
+  assert.equal(countStatements(parse('if a > 0:\n    return a\nreturn b\n')), 2);      // the early return counts
+  assert.equal(countStatements(parse('for i in range(n):\n    x[i] = 0\nreturn\n')), 2); // a bare final return
+  assert.equal(countStatements(parse('if a > 0:\n    pass\nelse:\n    b = 1\n')), 2);
+  assert.equal(countStatements(parse('return acc\n')), 0);
+  assert.equal(countStatements(parse('x = 7\nreturn +x\n')), 2);                       // +x is an expression
+});
+
+test('parse errors carry line, column and a message that says what to write', () => {
+  const cases = [
+    ['x = 1\n  y = 2', /unexpected indentation/, 2],
+    ['for i in range(n):\nx = 1', /indented block after this 'for' line/, 1],
+    ['y = A[i][j]', /A\[i, j\]/, 1],
+    ['if x = 1:\n  y = 2', /'=='/],
+    ['if x > 1\n  y = 2', /end the if line with ':'/],
+    ['while k < n\n  k += 1', /end the while line with ':'/],
+    ['for i in range(n)\n  x = 1', /end the for line with ':'/],
+    ['if x > 1: y = 2', /put the block on the next line/],
+    ['y = x ^ 2', /no power operator/],
+    ['y = x ** 2', /no power operator '\*\*'/],
+    ['x **= 2', /no power operator/],
+    ['y = A @ x', /no matrix product operator/],
+    ['else if x > 0:\n  y = 1', /without a matching 'if'/],
+    ['if a > 0:\n  y = 1\nelse if a < 0:\n  y = 2', /write elif/],
+    ['for i = 1 to n\n  y = 1', /write for i in range\(n\):.*count from 0/],
+    ['for x in v:\n  y = 1', /for loops count with range/],
+    ['for i, x in enumerate(v):\n  y = 1', /one counter/],
+    ['for i in range():\n  y = 1', /range takes one, two or three numbers/],
+    ['for i in range(1, 2, 3, 4):\n  y = 1', /range takes one, two or three/],
+    ['for i in range(n):\n  y = 1\nelse:\n  y = 2', /for … else is not in the order code/],
+    ['while k < n:\n  k += 1\nelse:\n  y = 2', /while … else is not in the order code/],
+    ['if a < b < c:\n  y = 1', /cannot be chained/],
+    ['x = 10000000000', /too large/],
+    ['x = (1 + 2', /not closed.*one line/],
+    ['x = (1 +\n 2)', /not closed/],
+    ['x = 1 + \\', /no line continuation/],
+    ['x = 1; y = 2', /one statement on each line/],
+    ['x == 1', /use '=' to assign/],
+    ['x = 1\nend', /blocks end by indentation/],
+    ['for i in range(3):\n    x = 1\n  y = 2', /indented less|unexpected indentation/],
+    ['x = 1 2', /unexpected '2'/],
+    ['x = y = 0', /one assignment per line/],
+    ['a, b = 1, 2', /one assignment per line.*swap/],
+    ['a, b = b, a + b', /one assignment per line/],
+    ['a = 1, 2', /no tuples/],
+    ['k //= 2', /write k = k \/\/ …/],
+    ['k %= 2', /write k = k % …/],
+    ['swap a, b', /write a swap as a, b = b, a/],
+    ['x = [0] * n', /arrays cannot be created/],
+    ['x = [1, 2]', /arrays cannot be created/],
+    ['x = np.zeros(n)', /arrays cannot be created/],
+    ['y = np.sqrt(x)', /sqrt is built in/],
+    ['y = math.sqrt(x)', /sqrt is built in/],
+    ['y = np.linalg.norm(x)', /no modules/],
+    ['y = x.shape', /arrays have no attributes/],
+    ['y = A.T', /no transpose/],
+    ['x[a:b:c] = 0', /no step/],
+    ['y = x[::-1]', /no step/],
+    ['s = "abc"', /no strings/],
+    ["s = 'abc'", /no strings/],
+    ['def f(x):\n  return x', /def line is given above/],
+    ['import numpy as np', /nothing to import/],
+    ['from math import sqrt', /nothing to import/],
+    ['class A:', /no classes/],
+    ['lambda x: x', /no lambdas/],
+    ['global k', /no global variables/],
+    ['try:', /no try/],
+    ['assert x > 0', /no assert/],
+    ['del x', /no del/],
+    ['yield x', /no yield/],
+    ['raise x', /no raise/],
+    ['with x:', /'with' is not/],
+    ['while True:\n  k += 1', /there is no True/],
+    ['x = None', /there is no None/],
+    ['if x is y:\n  k = 1', /no 'is'/],
+    ['if x in v:\n  k = 1', /no lists to search/],
+    ['y = a if c else b', /no conditional expressions/],
+    ['y = 1_000', /not a number the machine reads/],
+    ['y = 0x1F', /not a number the machine reads/],
+    ['y = 2j', /not a number the machine reads/],
+    ['print(x)', /there is no print/],
+    ['let s = 0', /need no declaration.*s = 0/],
+    ['i++', /write i \+= 1/],
+    ['f(x=1)', /arguments have no names/],
+    ['if a > 0 && b > 0:\n  y = 1', /write 'and'/],
+    ['x = y +', /expected a value/],
+    ['s += inner(x, y)', /call stands alone/],
+    ['inner(x, y) + 1', /call stands alone/],
+    ['y = range(3)', /range\(…\) is used only in a for line/],
+    ['return s,', /expected a value/],
+  ];
+  for (const [src, re, line] of cases) {
+    const e = parseErr(src);
+    assert.match(e.message, re, src);
+    if (line) assert.equal(e.line, line, src);
+  }
+  const e = parseErr('y = x ^ 2');
+  assert.equal(e.col, 7);
 });
 
 const P = (name, kind, mode = 'inout', shape, type = 'real', mask) => ({ name, kind, mode, shape: shape || (kind === 'matrix' ? ['n', 'n'] : kind === 'vector' ? ['n'] : []), type, mask });
-function check(src, { params = [], features = ['vector', 'acc'], disabled = [], callables = new Map() } = {}) {
+function check(src, { params = [], features = ['vector', 'acc'], disabled = [], callables = new Map(), name = 'main' } = {}) {
   const ast = parse(src);
-  return analyze(ast, { name: 'main', params, features: new Set(features), disabled: new Set(disabled), callables });
+  return analyze(ast, { name, params, features: new Set(features), disabled: new Set(disabled), callables });
 }
 function errs(src, opts) { return check(src, opts).errors.map((e) => `${e.line}:${e.message}`); }
 
-test('static checks: names, routines, argument counts', () => {
-  const callables = new Map([['solve', { params: [P('A', 'matrix', 'in'), P('b', 'vector', 'in'), P('x', 'vector', 'out')] }],
-    ['norm', { params: [P('v', 'vector', 'in'), P('s', 'scalar', 'out')] }]]);
-  const params = [P('A', 'matrix'), P('b', 'vector'), P('x', 'vector'), P('k', 'scalar', 'in', [], 'int')];
-  assert.match(errs('y = z + 1', { params })[0], /^1:unknown name 'z': it is not a parameter/);
-  assert.match(errs('frobnicate(A)', { params })[0], /unknown routine 'frobnicate'/);
-  assert.match(errs('solve(A, b)', { params, callables })[0], /solve takes 3 arguments \(A, b, x\), not 2/);
-  assert.deepEqual(errs('solve(A, b, x)\nnorm(x, s)\ny = s', { params, callables }), []);
-  assert.match(errs('norm(x, 2.0)', { params, callables })[0], /out parameter; pass a variable name/);
-  assert.match(errs('norm(A, s)', { params, callables })[0], /must be a vector/);
-  assert.match(errs('y = solve(A, b, x)', { params, callables })[0], /is a routine; call it on its own line/);
-  assert.match(errs('y = b(1)', { params, callables })[0], /square brackets/);
-  assert.match(errs('n = 3', { params })[0], /array size and cannot be changed/);
-  assert.match(errs('sqrt = 3', { params })[0], /built-in function/);
-  assert.match(errs('break', { params })[0], /only allowed inside a loop/);
-  assert.deepEqual(errs('while k > 0\n  if k == 2\n    break\n  k = k - 1', { params }), []);
-  assert.match(errs('y = A[1]', { params })[0], /index it like A\[i, j\]/);
-  assert.match(errs('y = b[1, 2]', { params })[0], /index it like b\[i\]/);
-  assert.match(errs('if b[1]\n  y = 1', { params })[0], /condition must be a comparison/);
-  assert.match(errs('y = b[1] > 0', { params })[0], /cannot be stored/);
-  assert.match(errs('y = b', { params })[0], /vector cannot be stored in a single number/);
-  assert.match(errs('y = A', { params })[0], /is a matrix/);
-  assert.match(errs('y = sqrt(1, 2)', { params })[0], /takes 1 argument/);
-  assert.match(errs('y = foo(1)', { params })[0], /unknown function/);
-  assert.match(errs('for n = 1 to 3\n  y = 1', { params })[0], /array size and cannot be a loop variable/);
+const CALLABLES = new Map([
+  ['solve', { params: [P('A', 'matrix', 'in'), P('b', 'vector', 'in'), P('x', 'vector', 'out')] }],
+  ['norm', { params: [P('v', 'vector', 'in'), P('s', 'scalar', 'out')] }],
+  ['turn', { params: [P('x', 'vector', 'inout'), P('y', 'vector', 'inout'), P('k', 'scalar', 'in', [], 'int'), P('c', 'scalar', 'out'), P('s', 'scalar', 'out')] }],
+]);
+const PARAMS = [P('A', 'matrix'), P('b', 'vector'), P('x', 'vector'), P('k', 'scalar', 'in', [], 'int')];
+
+test('static checks: names, routines, calls with results', () => {
+  const o = { params: PARAMS, callables: CALLABLES };
+  assert.match(errs('y = z + 1', o)[0], /^1:unknown name 'z': it is not a parameter/);
+  assert.match(errs('frobnicate(A)', o)[0], /unknown routine 'frobnicate'/);
+  assert.match(errs('solve(A, b)', o)[0], /solve takes 3 arguments \(A, b, x\), not 2/);
+  assert.deepEqual(errs('solve(A, b, x)\nt = norm(x)\ny = t\nc, s = turn(b, x, k)', o), []);
+  assert.match(errs('norm(x)', o)[0], /norm returns s: keep it, as in s = norm\(…\)/);
+  assert.match(errs('c = turn(b, x, k)', o)[0], /turn returns 2 values \(c, s\), so write 2 names/);
+  assert.match(errs('t = solve(A, b, x)', o)[0], /solve returns nothing/);
+  assert.match(errs('acc = norm(x)', o)[0], /'acc' cannot receive a routine's result; write t = norm\(…\), then acc = t/);
+  assert.match(errs('x[0] = norm(x)', o)[0], /results go into variables/);
+  assert.match(errs('b = norm(x)', o)[0], /results go into variables, not arrays/);
+  assert.match(errs('n = norm(x)', o)[0], /dimension/);
+  assert.match(errs('y = 2 * norm(x)', o)[0], /call norm on a line of its own: write t = norm\(…\)/);
+  assert.match(errs('if norm(x) > 0:\n    y = 1', o)[0], /call norm on a line of its own/);
+  assert.match(errs('t = norm(A)', o)[0], /must be a vector/);
+  assert.match(errs('y = solve', o)[0], /'solve' is a routine; call it on a line of its own/);
+  assert.match(errs('y = b(1)', o)[0], /square brackets/);
+  assert.match(errs('n = 3', o)[0], /dimension \(an array size\) and cannot be changed/);
+  assert.match(errs('sqrt = 3', o)[0], /built-in function/);
+  assert.match(errs('break', o)[0], /only allowed inside a loop/);
+  assert.match(errs('continue', o)[0], /'continue' is only allowed inside a loop/);
+  assert.deepEqual(errs('while k > 0:\n    if k == 2:\n        break\n    k = k - 1', o), []);
+  assert.match(errs('y = A[1]', o)[0], /'A' is a matrix: write A\[i, j\] for one entry, or A\[i, :\] for row i/);
+  assert.match(errs('y = A[1]', { ...o, features: [] })[0], /write A\[i, j\] for one entry$/);
+  assert.match(errs('y = b[1, 2]', o)[0], /index it like b\[i\]/);
+  assert.match(errs('if b[1]:\n    y = 1', o)[0], /condition must be a comparison: write it out, like if x != 0:/);
+  assert.match(errs('y = b[1] > 0', o)[0], /cannot be stored/);
+  assert.match(errs('y = b', o)[0], /a variable holds one number, not an array; to copy into another array write z\[:\] = b/);
+  assert.match(errs('y = b[0:3]', o)[0], /a variable holds one number/);
+  assert.match(errs('y = A', o)[0], /matrix cannot be assigned/);
+  assert.match(errs('y = sqrt(1, 2)', o)[0], /takes 1 argument/);
+  assert.match(errs('y = max(b)', o)[0], /max takes two numbers/);
+  assert.match(errs('y = min(1, 2, 3)', o)[0], /takes 2 arguments/);
+  assert.match(errs('y = foo(1)', o)[0], /unknown function/);
+  assert.match(errs('for n in range(3):\n    y = 1', o)[0], /dimension .* cannot be a loop variable/);
+  assert.match(errs('solve(A, b, x)', { ...o, name: 'solve' })[0], /cannot call itself/);
+  assert.match(errs('for norm in range(3):\n    y = 1', o)[0], /'norm' is a routine and cannot be a loop variable/);
+  assert.match(errs('y = len(+A)', o)[0], /len takes an array or a slice/);
 });
 
-test('static checks: vectors, slices, matrices', () => {
-  const params = [P('A', 'matrix'), P('b', 'vector'), P('x', 'vector'), P('U', 'matrix', 'in')];
+test('static checks: python names that are not here', () => {
+  const o = { params: PARAMS, callables: CALLABLES };
+  assert.match(errs('q = div(k, 2)', o)[0], /there is no div\(a, b\): write a \/\/ b/);
+  assert.match(errs('q = mod(k, 2)', o)[0], /write a % b/);
+  assert.match(errs('y = pow(k, 2)', o)[0], /multiply instead/);
+  assert.match(errs('y = int(b[0])', o)[0], /a real never becomes an integer/);
+  assert.match(errs('y = float(k)', o)[0], /becomes a real by itself/);
+  assert.match(errs('y = round(b[0])', o)[0], /there is no round/);
+  assert.match(errs('y = sum(b)', o)[0], /add the entries in a loop/);
+  assert.match(errs('y = sqr(b[1])', o)[0], /did you mean 'sqrt'/);
+  assert.match(errs('y = len(b)\nz = len(A)\nw = len(A[0, :])', o).join(), /^$/);
+  assert.match(errs('y = len(k)', o)[0], /len takes an array or a slice/);
+  assert.match(errs('y = len(A[0:2, 0:2])', o)[0], /len takes a vector or a matrix's name/);
+  assert.match(errs('y = len(b + x)', o)[0], /len takes an array or a slice/);
+});
+
+test('static checks: arrays, slices, vectors, swaps', () => {
+  const params = [P('A', 'matrix'), P('b', 'vector'), P('x', 'vector'), P('U', 'matrix', 'in'), P('c', 'vector', 'in')];
   const callables = new Map([['blk', { params: [P('M', 'matrix', 'inout', ['m', 'm'])] }]]);
-  assert.deepEqual(errs('x[1:n] = b[1:n] + 2 * A[1, :]\ny = dot(x, b)\nx = b\nblk(A[1:2, 1:2])', { params, callables }), []);
-  assert.match(errs('y = A[1:2, 1:2]', { params })[0], /sub-matrix .* can only be passed to a routine/);
-  assert.match(errs('x = b * b', { params })[0], /use dot\(u, v\)/);
-  assert.match(errs('x = b + 1', { params })[0], /add a vector and a number/);
-  assert.match(errs('y = dot(x[1], b)', { params })[0], /dot takes two vectors/);
-  assert.match(errs('swap x[1], b', { params })[0], /cannot swap a number with a vector/);
-  assert.match(errs('U[1,1] = 2', { params })[0], /read-only/);
-  assert.match(errs('blk(U)', { params, callables })[0], /'U' is read-only here, but blk may write/);
-  assert.match(errs('A = 0', { params })[0], /whole matrix/);
+  const o = { params, callables };
+  assert.deepEqual(errs('x[1:n] = b[1:n] + 2 * A[1, :]\ny = dot(x, b)\nx[:] = b\nblk(A[1:3, 1:3])\nx /= 2.0\nx += b\nx[:] = 0\nx[0:2] += 1.0', o), []);
+  assert.match(errs('x = b', o)[0], /'x' is an array: to store into every entry write x\[:\] = … \(writing x = … would not change the array\)/);
+  assert.match(errs('x = 0', o)[0], /x\[:\] = …/);
+  assert.match(errs('x = b', { ...o, features: [] })[0], /store into its entries one at a time, like x\[i\] = …/);
+  assert.match(errs('A = 0', o)[0], /'A' is a matrix: assign its entries one at a time/);
+  assert.match(errs('A += 1', o)[0], /'A' is a matrix/);
+  assert.match(errs('c = b', o)[0], /'c' is read-only/);
+  assert.match(errs('y = A[1:2, 1:2]', o)[0], /sub-matrix .* can only be passed to a routine/);
+  assert.match(errs('x[:] = b * b', o)[0], /use dot\(u, v\)/);
+  assert.match(errs('x[:] = b + 1', o)[0], /add a vector and a number: write a loop over the entries, like w\[i\] = v\[i\] \+ s \(or v\[:\] \+= s to change v itself\)/);
+  assert.match(errs('x[:] = 1.0 - b', o)[0], /subtract a vector and a number: .*w\[i\] = s - v\[i\]$/);
+  assert.match(errs('x[:] = b // 2', o)[0], /takes two whole numbers, not vectors/);
+  assert.match(errs('x *= b', o)[0], /element by element/);
+  assert.match(errs('y = dot(x[1], b)', o)[0], /dot takes two vectors/);
+  assert.match(errs('x[1], b = b, x[1]', o)[0], /cannot swap a number with a vector/);
+  assert.match(errs('x, b = b, x', o)[0], /write x\[:\], b\[:\] = b\[:\], x\[:\]/);
+  assert.deepEqual(errs('x[:], b[:] = b[:], x[:]\nA[0, :], A[1, :] = A[1, :], A[0, :]\nx[0], b[1] = b[1], x[0]\nt = 0\nk2 = 1\nt, k2 = k2, t', o), []);
+  assert.match(errs('U[1, 1] = 2', o)[0], /read-only/);
+  assert.match(errs('blk(U)', o)[0], /'U' is read-only here, but blk may write/);
+  assert.match(errs('return x', o)[0], /returns nothing/);
 });
 
 test('feature gating and disabled built-ins', () => {
@@ -161,61 +308,45 @@ test('feature gating and disabled built-ins', () => {
   const nov = { params, features: [] };
   assert.match(errs('x[1:2] = b[1:2]', nov)[0], /needs the vector unit/);
   assert.match(errs('y = dot(x, b)', nov)[0], /needs the vector unit/);
-  assert.match(errs('x = b', nov)[0], /needs the vector unit/);
-  assert.match(errs('y = b', nov)[0], /is an array; use one entry at a time, like b\[i\]/);
+  assert.match(errs('x /= 2.0', nov)[0], /needs the vector unit/);
+  assert.match(errs('y = b', nov)[0], /a variable holds one number/);
   assert.match(errs('acc = 1', nov)[0], /accumulator 'acc' is not available/);
   assert.match(errs('y = acc', nov)[0], /accumulator 'acc' is not available/);
   assert.match(errs('y = sqrt(2.0)', { params, disabled: ['sqrt'] })[0], /'sqrt' is disabled in this job/);
   assert.deepEqual(errs('acc = 1\nacc += b[1] * x[1]\ny = acc', { params }), []);
-  assert.match(errs('swap acc, y\ny = 1', { params })[0], /cannot be swapped/);
+  assert.match(errs('y = 1\nacc, y = y, acc', { params })[0], /cannot be swapped/);
 });
 
-test('compile errors that teach: the fix, with the line\'s own names', () => {
+test('returns: results are handed back by return, checked statically', () => {
   const outS = [P('v', 'vector', 'in'), P('s', 'scalar', 'out')];
-  assert.match(errs('s = v[1]\nreturn s', { params: outS })[0], /^2:return takes no value: s is an out parameter.*Remove 's' after return/);
-  assert.match(errs('t = v[1]\nreturn t * 2', { params: outS })[0], /Write s = t \* 2 instead, then .return. alone/);
-  assert.match(errs('return v[1]', { params: [...outS, P('r', 'scalar', 'out')] })[0], /Assign the result to an out parameter/);
-  assert.equal(parse('if n > 0\n  return').length, 1);           // a bare return still compiles
-  assert.deepEqual(errs('if v[1] > 0\n  return\ns = 1', { params: outS }), []);
-  let e;
-  e = parseErr('for i in range(n):\n  s = s + v[i]');
-  assert.match(e.message, /write 'for i = 1 to n'/);
-  e = parseErr('for k in range(n - 1)\n  s = 1');
-  assert.match(e.message, /write 'for k = 1 to n - 1'/);
-  e = parseErr('for k in range(1, n)\n  s = 1');
-  assert.match(e.message, /write 'for k = a to b'/);
-  e = parseErr('y = x ** 2');
-  assert.match(e.message, /no power operator '\*\*'/); assert.equal(e.col, 7);
-  e = parseErr('if a > 0 && b > 0\n  y = 1');
-  assert.match(e.message, /write 'and'/);
-  e = parseErr('let s = 0');
-  assert.match(e.message, /need no declaration.*s = 0/);
-  e = parseErr('i++');
-  assert.match(e.message, /write i \+= 1/);
-  e = parseErr('v[k + 1]++');
-  assert.match(e.message, /write v\[k \+ 1\] \+= 1/);
-  assert.equal(parse('done', { allowExpr: true })[0].type, 'expr');  // block-end words are names on the immediate line
-  e = parseErr('break = 0');
-  assert.doesNotMatch(e.message, /one assignment per line/);
-  e = parseErr('if x > 0 then\n  y = 1');
-  assert.match(e.message, /remove 'then'/);
-  e = parseErr('for i = 1 to n step 2\n  y = 1');
-  assert.match(e.message, /while loop/);
-  e = parseErr('x = y = 0');
-  assert.match(e.message, /one assignment per line/);
+  const two = [P('v', 'vector', 'in'), P('c', 'scalar', 'out'), P('s', 'scalar', 'out')];
+  assert.deepEqual(errs('t = v[0]\nreturn t', { params: outS }), []);
+  assert.deepEqual(errs('if v[0] > 0:\n    return v[0]\nreturn 0', { params: outS }), []);
+  assert.match(errs('s = v[0]', { params: outS, name: 'total' })[0], /total must hand back s: end it with return s/);
+  assert.match(errs('s = v[0]\nreturn', { params: outS, name: 'total' })[0], /total returns s: write return s/);
+  assert.match(errs('return 1', { params: two, name: 'turn' })[0], /turn returns 2 values \(c, s\), not 1: write return c, s/);
+  assert.match(errs('return v', { params: outS })[0], /a result is one number/);
+  assert.match(errs('t = s + 1\nreturn t', { params: outS, name: 'total' })[0], /'s' has no value: nothing in this routine assigns to it. s is the routine's result, so compute it in a variable, as in s = 0, and hand it back with return s/);
+  assert.match(errs('return 1', { params: [P('x', 'vector', 'out')], name: 'backsolve' })[0], /backsolve returns nothing: its results are written into x/);
+  const ast = parse('s = 0\nreturn s\n');
+  analyze(ast, { name: 'm', params: outS, features: new Set(), disabled: new Set(), callables: new Map() });
+  assert.equal(ast[1].final, true);
+  const ast2 = parse('if v[0] > 0:\n    return 1\nreturn v[0] * 2\n');
+  analyze(ast2, { name: 'm', params: outS, features: new Set(), disabled: new Set(), callables: new Map() });
+  assert.ok(!ast2[1].final);
 });
 
 test('static checks suggest names and list what exists', () => {
   const params = [P('A', 'matrix'), P('v', 'vector', 'in'), P('total', 'scalar', 'out')];
   const callables = new Map([['backsolve', { params: [P('U', 'matrix', 'in'), P('b', 'vector', 'in'), P('x', 'vector', 'out')] }]]);
-  assert.match(errs('totl = v[1]\ntotal = totl + tota', { params })[0], /unknown name 'tota'.*did you mean 'total'/);
-  assert.match(errs('y = a[1, 1]', { params })[0], /did you mean 'A'/);
-  assert.match(errs('y = len(v)', { params })[0], /there is no len\(\); the length of v is n/);
-  assert.match(errs('y = pow(v[1], 2)', { params })[0], /multiply instead/);
-  assert.match(errs('y = sqr(v[1])', { params })[0], /did you mean 'sqrt'/);
-  assert.match(errs('backsolv(A, v, v)', { params, callables })[0], /unknown routine 'backsolv'; did you mean 'backsolve'\?. This job may call backsolve/);
-  assert.match(errs('print(total)', { params })[0], /there is no print/);
-  assert.match(errs('y = sqr(v[1])', { params, disabled: ['sqrt'] })[0], /^1:unknown function 'sqr'; the functions are abs,/);
-  assert.match(errs('total = backsolve + 1', { params, callables })[0], /'backsolve' is a routine; call it on its own line/);
-  assert.match(errs('y = totl[1]\ntotal = 1', { params })[0], /unknown array 'totl'; your routine can use only/);
+  assert.match(errs('totl = v[1]\ntot = totl + totk\nreturn tot', { params })[0], /unknown name 'totk'.*did you mean 'totl'/);
+  assert.match(errs('y = a[1, 1]\nreturn y', { params })[0], /did you mean 'A'/);
+  assert.match(errs('backsolv(A, v, v)\nreturn 0', { params, callables })[0], /unknown routine 'backsolv'; did you mean 'backsolve'\?. This job may call backsolve/);
+  assert.match(errs('y = sqr(v[1])\nreturn y', { params, disabled: ['sqrt'] })[0], /^1:unknown function 'sqr'; the functions are abs,/);
+  assert.match(errs('y = totl[1]\nreturn 1', { params })[0], /unknown array 'totl'; your routine can use only the arrays in its def line/);
+});
+
+test('reserved words include keywords, rejected Python words, built-ins, acc and range', () => {
+  for (const w of ['if', 'elif', 'lambda', 'def', 'True', 'None', 'is', 'sqrt', 'len', 'dot', 'acc', 'range']) assert.ok(RESERVED.has(w), w);
+  assert.ok(!RESERVED.has('lam'));
 });

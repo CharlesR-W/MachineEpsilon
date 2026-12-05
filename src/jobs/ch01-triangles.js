@@ -5,12 +5,12 @@ import { card, round, rowError, upperOf, unitLowerOf, verdict, vector, matrix } 
 const P = 3;
 /** One acceptance figure for every solve in the chapter. */
 const TOL = 0.03;
-const BALANCE = `for every i, |b[i] &minus; (A[i,1]x[1] + &hellip; + A[i,n]x[n])| &le; ${TOL} &times;
-(|A[i,1]x[1]| + &hellip; + |A[i,n]x[n]| + |b[i]|)`;
+const BALANCE = `for every i, |b[i] &minus; (A[i, 0]x[0] + &hellip; + A[i, n&minus;1]x[n&minus;1])| &le; ${TOL} &times;
+(|A[i, 0]x[0]| + &hellip; + |A[i, n&minus;1]x[n&minus;1]| + |b[i]|)`;
 /** The plain sentence for BALANCE, with M the matrix's name. */
 const balancePlain = (M = 'A') => `In every equation, the two sides of ${M}&middot;x = b may differ
 by at most 3 % of the sum of the sizes of that equation's terms (|b[i]| and each
-|${M}[i,j]&middot;x[j]|).`;
+|${M}[i, j]&middot;x[j]|).`;
 const LABEL = 'in the worst equation, the difference between the two sides, in % of the sum of the sizes of its terms,';
 const OLD_X = `<code>x</code> may hold old numbers when your routine starts: write every entry.`;
 
@@ -73,14 +73,15 @@ function randDominant(rng, n, whole = false) {
 function unrolledResolve(maxN) {
   const out = [];
   for (let N = 1; N <= maxN; N++) {
-    const L = (t, d = 1) => out.push('  '.repeat(d) + t);
-    out.push(`if n == ${N}`);
-    for (let i = 1; i <= N; i++) { for (let j = 1; j <= N; j++) L(`a${i}${j} = A[${i},${j}]`); L(`c${i} = b[${i}]`); }
+    // The scalar names keep the old 1-based numbering (a11 holds A[0, 0]); only addresses shift.
+    const L = (t, d = 1) => out.push('    '.repeat(d) + t);
+    out.push(`if n == ${N}:`);
+    for (let i = 1; i <= N; i++) { for (let j = 1; j <= N; j++) L(`a${i}${j} = A[${i - 1}, ${j - 1}]`); L(`c${i} = b[${i - 1}]`); }
     for (let k = 1; k < N; k++) {
       for (let i = k + 1; i <= N; i++) {
-        L(`if abs(a${i}${k}) > abs(a${k}${k})`);
-        for (let j = k; j <= N; j++) L(`swap a${k}${j}, a${i}${j}`, 2);
-        L(`swap c${k}, c${i}`, 2);
+        L(`if abs(a${i}${k}) > abs(a${k}${k}):`);
+        for (let j = k; j <= N; j++) L(`a${k}${j}, a${i}${j} = a${i}${j}, a${k}${j}`, 2);
+        L(`c${k}, c${i} = c${i}, c${k}`, 2);
       }
       for (let i = k + 1; i <= N; i++) {
         L(`m = a${i}${k} / a${k}${k}`);
@@ -90,8 +91,8 @@ function unrolledResolve(maxN) {
     }
     for (let i = N; i >= 1; i--) {
       L(`s = c${i}`);
-      for (let j = i + 1; j <= N; j++) L(`s = s - a${i}${j} * x[${j}]`);
-      L(`x[${i}] = s / a${i}${i}`);
+      for (let j = i + 1; j <= N; j++) L(`s = s - a${i}${j} * x[${j - 1}]`);
+      L(`x[${i - 1}] = s / a${i}${i}`);
     }
   }
   return out.join('\n') + '\n';
@@ -146,85 +147,85 @@ const systemParams = () => [matrix('A', 'inout'), vector('b', 'inout'), vector('
 // ----------------------------------------------------------------------------- sources
 
 export const SRC = {
-  backsolve: `for i = n downto 1
-  s = b[i]
-  for j = i+1 to n
-    s = s - U[i,j] * x[j]
-  x[i] = s / U[i,i]
+  backsolve: `for i in range(n - 1, -1, -1):
+    s = b[i]
+    for j in range(i + 1, n):
+        s = s - U[i, j] * x[j]
+    x[i] = s / U[i, i]
 `,
-  lowersolve: `for i = 1 to n
-  s = b[i]
-  for j = 1 to i-1
-    s = s - L[i,j] * x[j]
-  x[i] = s
+  lowersolve: `for i in range(n):
+    s = b[i]
+    for j in range(i):
+        s = s - L[i, j] * x[j]
+    x[i] = s
 `,
-  eliminate: `for k = 1 to n-1
-  for i = k+1 to n
-    m = A[i,k] / A[k,k]
-    for j = k+1 to n
-      A[i,j] = A[i,j] - m * A[k,j]
-    b[i] = b[i] - m * b[k]
+  eliminate: `for k in range(n - 1):
+    for i in range(k + 1, n):
+        m = A[i, k] / A[k, k]
+        for j in range(k + 1, n):
+            A[i, j] = A[i, j] - m * A[k, j]
+        b[i] = b[i] - m * b[k]
 backsolve(A, b, x)
 `,
-  zsolve: `for k = 1 to n-1
-  q = k
-  while A[q,k] == 0
-    q = q + 1
-  if q != k
-    for j = k to n
-      swap A[k,j], A[q,j]
-    swap b[k], b[q]
-  for i = k+1 to n
-    m = A[i,k] / A[k,k]
-    for j = k+1 to n
-      A[i,j] = A[i,j] - m * A[k,j]
-    b[i] = b[i] - m * b[k]
+  zsolve: `for k in range(n - 1):
+    q = k
+    while A[q, k] == 0:
+        q = q + 1
+    if q != k:
+        for j in range(k, n):
+            A[k, j], A[q, j] = A[q, j], A[k, j]
+        b[k], b[q] = b[q], b[k]
+    for i in range(k + 1, n):
+        m = A[i, k] / A[k, k]
+        for j in range(k + 1, n):
+            A[i, j] = A[i, j] - m * A[k, j]
+        b[i] = b[i] - m * b[k]
 backsolve(A, b, x)
 `,
-  gsolve: `for k = 1 to n-1
-  q = k
-  for i = k+1 to n
-    if abs(A[i,k]) > abs(A[q,k])
-      q = i
-  if q != k
-    for j = k to n
-      swap A[k,j], A[q,j]
-    swap b[k], b[q]
-  for i = k+1 to n
-    m = A[i,k] / A[k,k]
-    for j = k+1 to n
-      A[i,j] = A[i,j] - m * A[k,j]
-    b[i] = b[i] - m * b[k]
+  gsolve: `for k in range(n - 1):
+    q = k
+    for i in range(k + 1, n):
+        if abs(A[i, k]) > abs(A[q, k]):
+            q = i
+    if q != k:
+        for j in range(k, n):
+            A[k, j], A[q, j] = A[q, j], A[k, j]
+        b[k], b[q] = b[q], b[k]
+    for i in range(k + 1, n):
+        m = A[i, k] / A[k, k]
+        for j in range(k + 1, n):
+            A[i, j] = A[i, j] - m * A[k, j]
+        b[i] = b[i] - m * b[k]
 backsolve(A, b, x)
 `,
-  factor: `for k = 1 to n
-  p[k] = k
-for k = 1 to n-1
-  q = k
-  for i = k+1 to n
-    if abs(A[i,k]) > abs(A[q,k])
-      q = i
-  if q != k
-    for j = 1 to n
-      swap A[k,j], A[q,j]
-    swap p[k], p[q]
-  for i = k+1 to n
-    A[i,k] = A[i,k] / A[k,k]
-    for j = k+1 to n
-      A[i,j] = A[i,j] - A[i,k] * A[k,j]
+  factor: `for k in range(n):
+    p[k] = k
+for k in range(n - 1):
+    q = k
+    for i in range(k + 1, n):
+        if abs(A[i, k]) > abs(A[q, k]):
+            q = i
+    if q != k:
+        for j in range(n):
+            A[k, j], A[q, j] = A[q, j], A[k, j]
+        p[k], p[q] = p[q], p[k]
+    for i in range(k + 1, n):
+        A[i, k] = A[i, k] / A[k, k]
+        for j in range(k + 1, n):
+            A[i, j] = A[i, j] - A[i, k] * A[k, j]
 `,
-  solve: `for i = 1 to n
-  x[i] = b[p[i]]
+  solve: `for i in range(n):
+    x[i] = b[p[i]]
 lowersolve(A, x, w)
 backsolve(A, w, x)
 `,
-  ssolve: `for i = 1 to n
-  big = abs(b[i])
-  for j = 1 to n
-    big = max(big, abs(A[i,j]))
-  for j = 1 to n
-    A[i,j] = A[i,j] / big
-  b[i] = b[i] / big
+  ssolve: `for i in range(n):
+    big = abs(b[i])
+    for j in range(n):
+        big = max(big, abs(A[i, j]))
+    for j in range(n):
+        A[i, j] = A[i, j] / big
+    b[i] = b[i] / big
 gsolve(A, b, x)
 `,
 };
@@ -232,97 +233,97 @@ gsolve(A, b, x)
 // The Bureau's sealed stand-ins (job.reference): correct, but plainer and slower than SRC.
 export const BUREAU = {
   backsolve: `# Bureau standard routine: tests each entry for zero, sums the known terms, then takes them from b
-for i = n downto 1
-  s = 0
-  for j = i+1 to n
-    if U[i,j] != 0
-      s = s + U[i,j] * x[j]
-  x[i] = (b[i] - s) / U[i,i]
+for i in range(n - 1, -1, -1):
+    s = 0
+    for j in range(i + 1, n):
+        if U[i, j] != 0:
+            s = s + U[i, j] * x[j]
+    x[i] = (b[i] - s) / U[i, i]
 `,
   lowersolve: `# Bureau standard routine: tests every entry for zero before multiplying
-for i = 1 to n
-  s = b[i]
-  for j = 1 to i-1
-    if L[i,j] != 0
-      s = s - L[i,j] * x[j]
-  x[i] = s
+for i in range(n):
+    s = b[i]
+    for j in range(i):
+        if L[i, j] != 0:
+            s = s - L[i, j] * x[j]
+    x[i] = s
 `,
   eliminate: `# Bureau standard routine: divides by the pivot afresh for every entry
-for k = 1 to n-1
-  for i = k+1 to n
-    for j = k+1 to n
-      A[i,j] = A[i,j] - A[i,k] / A[k,k] * A[k,j]
-    b[i] = b[i] - A[i,k] / A[k,k] * b[k]
+for k in range(n - 1):
+    for i in range(k + 1, n):
+        for j in range(k + 1, n):
+            A[i, j] = A[i, j] - A[i, k] / A[k, k] * A[k, j]
+        b[i] = b[i] - A[i, k] / A[k, k] * b[k]
 backsolve(A, b, x)
 `,
   zsolve: `# Bureau standard routine: takes the first nonzero pivot and divides by it afresh for every entry
-for k = 1 to n-1
-  q = k
-  while A[q,k] == 0
-    q = q + 1
-  if q != k
-    for j = k to n
-      swap A[k,j], A[q,j]
-    swap b[k], b[q]
-  for i = k+1 to n
-    for j = k+1 to n
-      A[i,j] = A[i,j] - A[i,k] / A[k,k] * A[k,j]
-    b[i] = b[i] - A[i,k] / A[k,k] * b[k]
+for k in range(n - 1):
+    q = k
+    while A[q, k] == 0:
+        q = q + 1
+    if q != k:
+        for j in range(k, n):
+            A[k, j], A[q, j] = A[q, j], A[k, j]
+        b[k], b[q] = b[q], b[k]
+    for i in range(k + 1, n):
+        for j in range(k + 1, n):
+            A[i, j] = A[i, j] - A[i, k] / A[k, k] * A[k, j]
+        b[i] = b[i] - A[i, k] / A[k, k] * b[k]
 backsolve(A, b, x)
 `,
   gsolve: `# Bureau standard routine: compares sizes by their squares and divides by the pivot afresh for every entry
-for k = 1 to n-1
-  q = k
-  for i = k+1 to n
-    if A[i,k] * A[i,k] > A[q,k] * A[q,k]
-      q = i
-  if q != k
-    for j = k to n
-      swap A[k,j], A[q,j]
-    swap b[k], b[q]
-  for i = k+1 to n
-    for j = k+1 to n
-      A[i,j] = A[i,j] - A[i,k] / A[k,k] * A[k,j]
-    b[i] = b[i] - A[i,k] / A[k,k] * b[k]
+for k in range(n - 1):
+    q = k
+    for i in range(k + 1, n):
+        if A[i, k] * A[i, k] > A[q, k] * A[q, k]:
+            q = i
+    if q != k:
+        for j in range(k, n):
+            A[k, j], A[q, j] = A[q, j], A[k, j]
+        b[k], b[q] = b[q], b[k]
+    for i in range(k + 1, n):
+        for j in range(k + 1, n):
+            A[i, j] = A[i, j] - A[i, k] / A[k, k] * A[k, j]
+        b[i] = b[i] - A[i, k] / A[k, k] * b[k]
 backsolve(A, b, x)
 `,
   factor: `# Bureau standard routine: tests each multiplier for zero before working its row
-for k = 1 to n
-  p[k] = k
-for k = 1 to n-1
-  q = k
-  for i = k+1 to n
-    if abs(A[i,k]) > abs(A[q,k])
-      q = i
-  if q != k
-    for j = 1 to n
-      swap A[k,j], A[q,j]
-    swap p[k], p[q]
-  for i = k+1 to n
-    if A[i,k] != 0
-      A[i,k] = A[i,k] / A[k,k]
-      for j = k+1 to n
-        A[i,j] = A[i,j] - A[i,k] * A[k,j]
+for k in range(n):
+    p[k] = k
+for k in range(n - 1):
+    q = k
+    for i in range(k + 1, n):
+        if abs(A[i, k]) > abs(A[q, k]):
+            q = i
+    if q != k:
+        for j in range(n):
+            A[k, j], A[q, j] = A[q, j], A[k, j]
+        p[k], p[q] = p[q], p[k]
+    for i in range(k + 1, n):
+        if A[i, k] != 0:
+            A[i, k] = A[i, k] / A[k, k]
+            for j in range(k + 1, n):
+                A[i, j] = A[i, j] - A[i, k] * A[k, j]
 `,
   solve: `# Bureau standard routine: puts b in pivot order, then calls the two triangle routines
-for i = 1 to n
-  x[i] = b[p[i]]
+for i in range(n):
+    x[i] = b[p[i]]
 lowersolve(A, x, w)
 backsolve(A, w, x)
 `,
   ssolve: `# Bureau standard routine: scales each row by a power of ten, found by counting places, then calls gsolve
-for i = 1 to n
-  big = abs(b[i])
-  for j = 1 to n
-    big = max(big, abs(A[i,j]))
-  f = 1
-  while f < big
-    f = f * 10
-  while f > 10 * big
-    f = f / 10
-  for j = 1 to n
-    A[i,j] = A[i,j] / f
-  b[i] = b[i] / f
+for i in range(n):
+    big = abs(b[i])
+    for j in range(n):
+        big = max(big, abs(A[i, j]))
+    f = 1
+    while f < big:
+        f = f * 10
+    while f > 10 * big:
+        f = f / 10
+    for j in range(n):
+        A[i, j] = A[i, j] / f
+    b[i] = b[i] / f
 gsolve(A, b, x)
 `,
 };
@@ -334,7 +335,7 @@ export const triangle = {
   brief: card({
     ret: `Solve U&middot;x = b for <code>x</code>, where U is upper triangular.`,
     given: `<code>U</code>, an upper triangular matrix of <code>n</code> rows: only the entries on
-and above the diagonal are stored, and no diagonal entry U[i,i] is zero. <code>b</code>, a vector
+and above the diagonal are stored, and no diagonal entry U[i, i] is zero. <code>b</code>, a vector
 of <code>n</code> numbers. n &le; 8, and every number is zero or between 10<sup>&minus;8</sup> and
 10<sup>6</sup> in size. ${OLD_X}`,
     accept: BALANCE.replace(/A\[/g, 'U['),
@@ -349,20 +350,23 @@ equation has one unknown, the one above it two, and so on up. Please finish the 
   }),
   hints: [
     `<p>Look at the deck <em>two rows</em>: U = [[2, 3], [0, 4]] and b = [8, 8]. Its second
-equation is 4&middot;x[2] = 8. That equation has only one unknown, so x[2] = 8 / 4 = 2.</p>`,
-    `<p>With x[2] known, the first equation, 2&middot;x[1] + 3&middot;x[2] = 8, has one unknown
-left: x[1] = (8 &minus; 3&middot;2) / 2 = 1. This works for any n: the last equation gives x[n],
-and each equation above it then has one new unknown.</p>`,
-    `<p>Work from row n up to row 1 (<code>for i = n downto 1</code>). At row i, start with
-s = b[i], subtract U[i,j]&middot;x[j] for each j from i+1 to n, then set x[i] = s / U[i,i]. Set the
-running total before adding to it: on <em>old numbers in x</em>, x starts as 5, 5, 5.</p>`,
+equation is 4&middot;x[1] = 8. That equation has only one unknown, so x[1] = 8 / 4 = 2.</p>`,
+    `<p>With x[1] known, the first equation, 2&middot;x[0] + 3&middot;x[1] = 8, has one unknown
+left: x[0] = (8 &minus; 3&middot;2) / 2 = 1. This works for any n: the last equation gives
+x[n &minus; 1], and each equation above it then has one new unknown.</p>`,
+    `<p>Work from row n &minus; 1 up to row 0 (<code>for i in range(n - 1, -1, -1):</code>). At
+row i, start with s = b[i], subtract U[i, j]&middot;x[j] for each j from i + 1 to n &minus; 1, then
+set x[i] = s / U[i, i]. Set the running total before adding to it: on <em>old numbers in x</em>, x
+starts as 5, 5, 5.</p>`,
   ],
   notes: {
     syntax: [
       { id: 'downto', manual: 'control',
-        html: `<code>for i = n downto 1</code> counts down. An empty range (<code>for j = 4 to 3</code>)
-runs zero times. Index expressions such as <code>x[i+1]</code> are allowed.`,
-        code: `c = 0\nfor i = n downto 1          # n, n-1, …, 1\n  for j = i+1 to n          # runs zero times when i = n\n    c = c + U[i, j]` },
+        html: `<code>range(start, stop, step)</code> counts from <code>start</code> in steps of
+<code>step</code> and stops before <code>stop</code>, so <code>range(n - 1, -1, -1)</code> counts
+down from n &minus; 1 to 0. An empty range (<code>range(4, 3)</code>) runs zero times. Index
+expressions such as <code>x[i + 1]</code> are allowed.`,
+        code: `c = 0\nfor i in range(n - 1, -1, -1):     # n - 1, n - 2, …, 0\n    for j in range(i + 1, n):        # runs zero times when i = n - 1\n        c = c + U[i, j]` },
     ],
     tips: [
       { id: 'old-x', on: 'run', deck: 'old numbers in x', passed: false,
@@ -370,8 +374,8 @@ runs zero times. Index expressions such as <code>x[i+1]</code> are allowed.`,
 <code>x</code> before setting it, those numbers get into the answer. Set x[i] (or a separate running
 total) before adding to it.` },
       { id: 'below-diagonal', on: 'fault', kind: 'index',
-        html: `Only the entries on and above the diagonal of <code>U</code> exist: U[i,j] with
-j &ge; i. Every index runs from 1 to n.` },
+        html: `Only the entries on and above the diagonal of <code>U</code> exist: U[i, j] with
+j &ge; i. Every index runs from 0 to n &minus; 1.` },
     ],
   },
   precision: P, features: [], library: [], dims: ['n'],
@@ -398,19 +402,19 @@ j &ge; i. Every index runs from 1 to n.` },
   solutions: {
     intended: { sources: { backsolve: SRC.backsolve }, expect: 'pass' },
     'top down': {
-      sources: { backsolve: `for i = 1 to n\n  s = b[i]\n  for j = i+1 to n\n    s = s - U[i,j] * x[j]\n  x[i] = s / U[i,i]\n` },
+      sources: { backsolve: `for i in range(n):\n    s = b[i]\n    for j in range(i + 1, n):\n        s = s - U[i, j] * x[j]\n    x[i] = s / U[i, i]\n` },
       expect: 'fail', failsOn: 'two rows',
     },
     'by columns': {
-      sources: { backsolve: `for i = 1 to n\n  x[i] = b[i]\nfor j = n downto 1\n  x[j] = x[j] / U[j,j]\n  for i = 1 to j-1\n    x[i] = x[i] - U[i,j] * x[j]\n` },
+      sources: { backsolve: `for i in range(n):\n    x[i] = b[i]\nfor j in range(n - 1, -1, -1):\n    x[j] = x[j] / U[j, j]\n    for i in range(j):\n        x[i] = x[i] - U[i, j] * x[j]\n` },
       expect: 'pass',
     },
     'divides by at least 1': {
-      sources: { backsolve: SRC.backsolve.replace('x[i] = s / U[i,i]', 'x[i] = s / (sign(U[i,i]) * max(1, abs(U[i,i])))') },
+      sources: { backsolve: SRC.backsolve.replace('x[i] = s / U[i, i]', 'x[i] = s / (sign(U[i, i]) * max(1, abs(U[i, i])))') },
       expect: 'fail', failsOn: 'small and large entries',
     },
     'by columns, trusting a blank sheet': {
-      sources: { backsolve: `for j = n downto 1\n  x[j] = (b[j] - x[j]) / U[j,j]\n  for i = 1 to j-1\n    x[i] = x[i] + U[i,j] * x[j]\n` },
+      sources: { backsolve: `for j in range(n - 1, -1, -1):\n    x[j] = (b[j] - x[j]) / U[j, j]\n    for i in range(j):\n        x[i] = x[i] + U[i, j] * x[j]\n` },
       expect: 'fail', failsOn: 'old numbers in x',
     },
   },
@@ -424,7 +428,7 @@ export const lower = {
     ret: `Solve L&middot;x = b for <code>x</code>, where L is lower triangular and every diagonal entry
 of L counts as 1.`,
     given: `<code>L</code>, a lower triangular matrix of <code>n</code> rows. The entries below the
-diagonal are coefficients. Each diagonal coefficient is 1, whatever number is stored at L[i,i].
+diagonal are coefficients. Each diagonal coefficient is 1, whatever number is stored at L[i, i].
 <code>b</code>, a vector of <code>n</code> numbers. n &le; 8, and every number is zero or between
 10<sup>&minus;8</sup> and 10<sup>6</sup> in size. ${OLD_X}`,
     accept: `${BALANCE.replace(/A\[/g, 'L[')}, with every L[i,i] taken as 1`,
@@ -439,14 +443,14 @@ exactly 1. The diagonal places of the matrix hold numbers from another calculati
     acceptedNote: `Later jobs can call this as <code>lowersolve(L, b, x)</code>.`,
   }),
   hints: [
-    `<p>On the deck <em>two rows</em>, the numbers stored at L[1,1] and L[2,2] are 0. A routine
-that divides by L[i,i] stops there with <em>division by zero</em>.</p>`,
-    `<p>The card says each diagonal coefficient is 1, whatever number is stored at L[i,i]. So
-equation i reads L[i,1]&middot;x[1] + &hellip; + L[i,i&minus;1]&middot;x[i&minus;1] + x[i] = b[i],
-and there is nothing to divide by. Do not read L[i,i] at all.</p>`,
-    `<p>Solve from the top down, the reverse of TRIANGLE: x[1] first, then x[2], and so on. For
-i from 1 to n, start with s = b[i], subtract L[i,j]&middot;x[j] for each j from 1 to i&minus;1, and
-set x[i] = s.</p>`,
+    `<p>On the deck <em>two rows</em>, the numbers stored at L[0, 0] and L[1, 1] are 0. A routine
+that divides by L[i, i] stops there with <em>division by zero</em>.</p>`,
+    `<p>The card says each diagonal coefficient is 1, whatever number is stored at L[i, i]. So
+equation i reads L[i, 0]&middot;x[0] + &hellip; + L[i, i&minus;1]&middot;x[i&minus;1] + x[i] = b[i],
+and there is nothing to divide by. Do not read L[i, i] at all.</p>`,
+    `<p>Solve from the top down, the reverse of TRIANGLE: x[0] first, then x[1], and so on. For
+i from 0 to n &minus; 1, start with s = b[i], subtract L[i, j]&middot;x[j] for each j from 0 to
+i &minus; 1, and set x[i] = s.</p>`,
   ],
   notes: {
     tips: [
@@ -479,15 +483,15 @@ total) before adding to it.` },
   solutions: {
     intended: { sources: { lowersolve: SRC.lowersolve }, expect: 'pass' },
     'divides by the diagonal': {
-      sources: { lowersolve: `for i = 1 to n\n  s = b[i]\n  for j = 1 to i-1\n    s = s - L[i,j] * x[j]\n  x[i] = s / L[i,i]\n` },
+      sources: { lowersolve: `for i in range(n):\n    s = b[i]\n    for j in range(i):\n        s = s - L[i, j] * x[j]\n    x[i] = s / L[i, i]\n` },
       expect: 'fail', failsOn: 'two rows',
     },
     'by columns': {
-      sources: { lowersolve: `for i = 1 to n\n  x[i] = b[i]\nfor j = 1 to n\n  for i = j+1 to n\n    x[i] = x[i] - L[i,j] * x[j]\n` },
+      sources: { lowersolve: `for i in range(n):\n    x[i] = b[i]\nfor j in range(n):\n    for i in range(j + 1, n):\n        x[i] = x[i] - L[i, j] * x[j]\n` },
       expect: 'pass',
     },
     'by columns, trusting a blank sheet': {
-      sources: { lowersolve: `for j = 1 to n\n  x[j] = b[j] - x[j]\n  for i = j+1 to n\n    x[i] = x[i] + L[i,j] * x[j]\n` },
+      sources: { lowersolve: `for j in range(n):\n    x[j] = b[j] - x[j]\n    for i in range(j + 1, n):\n        x[i] = x[i] + L[i, j] * x[j]\n` },
       expect: 'fail', failsOn: 'old numbers in x',
     },
   },
@@ -500,8 +504,8 @@ export const eliminate = {
   brief: card({
     ret: `Solve A&middot;x = b for <code>x</code>.`,
     given: `<code>A</code>, an <code>n</code> by <code>n</code> matrix (n &le; 8) in which each
-diagonal entry is larger in size than all the other entries of its row put together: |A[i,i]| &gt;
-the sum of |A[i,j]| over j &ne; i. <code>b</code>, a vector of <code>n</code> numbers. No number is
+diagonal entry is larger in size than all the other entries of its row put together: |A[i, i]| &gt;
+the sum of |A[i, j]| over j &ne; i. <code>b</code>, a vector of <code>n</code> numbers. No number is
 larger than 100 in size. You may change <code>A</code> and <code>b</code>. ${OLD_X}`,
     accept: BALANCE,
     acceptPlain: `${balancePlain('A')} A and b are the ones sent, before your routine changed them.`,
@@ -517,12 +521,12 @@ together. You may write over A and b; we have copies.</p>`,
 diagonal). The job is to turn A&middot;x = b into such a system with the same solution, and then
 call <code>backsolve</code>.</p>`,
     `<p>Subtracting a multiple of one equation from another does not change the solution. On
-<em>two equations</em> (2&middot;x[1] + x[2] = 3 and x[1] + 3&middot;x[2] = 4), subtract 1/2 times
-the first equation from the second. The second becomes 2.5&middot;x[2] = 2.5, with no x[1]. Make
-the same subtraction in b: b[2] becomes 4 &minus; 1.5 = 2.5.</p>`,
-    `<p>For k from 1 to n&minus;1, and for each row i below row k: compute the multiplier
-m = A[i,k] / A[k,k] (how many times to subtract row k), subtract m times row k from row i in
-columns k+1 to n, and subtract m&middot;b[k] from b[i]. Then call <code>backsolve(A, b, x)</code>.
+<em>two equations</em> (2&middot;x[0] + x[1] = 3 and x[0] + 3&middot;x[1] = 4), subtract 1/2 times
+the first equation from the second. The second becomes 2.5&middot;x[1] = 2.5, with no x[0]. Make
+the same subtraction in b: b[1] becomes 4 &minus; 1.5 = 2.5.</p>`,
+    `<p>For k from 0 to n &minus; 2, and for each row i below row k: compute the multiplier
+m = A[i, k] / A[k, k] (how many times to subtract row k), subtract m times row k from row i in
+columns k + 1 to n &minus; 1, and subtract m&middot;b[k] from b[i]. Then call <code>backsolve(A, b, x)</code>.
 It reads only the entries on and above the diagonal, so the numbers left below the diagonal do not
 matter.</p>`,
   ],
@@ -555,11 +559,11 @@ You may change <code>A</code> and <code>b</code> here (they are <code>inout</cod
   solutions: {
     intended: { sources: { eliminate: SRC.eliminate }, expect: 'pass' },
     'forgets b': {
-      sources: { eliminate: SRC.eliminate.replace('    b[i] = b[i] - m * b[k]\n', '') },
+      sources: { eliminate: SRC.eliminate.replace('        b[i] = b[i] - m * b[k]\n', '') },
       expect: 'fail', failsOn: 'two equations',
     },
     'clears above as well': {
-      sources: { eliminate: `for k = 1 to n\n  for i = 1 to n\n    if i != k\n      m = A[i,k] / A[k,k]\n      for j = k+1 to n\n        A[i,j] = A[i,j] - m * A[k,j]\n      b[i] = b[i] - m * b[k]\nfor i = 1 to n\n  x[i] = b[i] / A[i,i]\n` },
+      sources: { eliminate: `for k in range(n):\n    for i in range(n):\n        if i != k:\n            m = A[i, k] / A[k, k]\n            for j in range(k + 1, n):\n                A[i, j] = A[i, j] - m * A[k, j]\n            b[i] = b[i] - m * b[k]\nfor i in range(n):\n    x[i] = b[i] / A[i, i]\n` },
       expect: 'pass',
     },
   },
@@ -586,23 +590,25 @@ and the equations are in no particular order. Each system has exactly one soluti
   }),
   hints: [
     `<p>On the deck <em>zero in the corner</em> (A = [[0, 1], [1, 1]]), the first step divides by
-A[1,1], which is 0, so the machine stops with <em>division by zero</em>. The number you divide by
-at step k, A[k,k], is called the pivot. Row 2 has a nonzero entry, 1, in column 1.</p>`,
+A[0, 0], which is 0, so the machine stops with <em>division by zero</em>. The number you divide by
+at step k, A[k, k], is called the pivot. Row 1 (the second row) has a nonzero entry, 1, in
+column 0.</p>`,
     `<p>You may swap two rows of A, together with the matching two entries of b, at any point.
-This does not change the solution. So when the pivot A[k,k] is zero, you can swap row k with a
+This does not change the solution. So when the pivot A[k, k] is zero, you can swap row k with a
 lower row that has a nonzero entry in column k.</p>`,
-    `<p>At each step k, before eliminating: if A[k,k] is 0, look down column k for the first row
-q below k with A[q,k] not 0. Swap rows k and q of A (columns k to n are enough) and swap b[k] with
-b[q]. This can be needed at any step, not only the first. On <em>zero appears later</em> (A =
-[[1, 2, 3], [2, 4, 1], [1, 1, 1]]), A[2,2] becomes 0 after the first step.</p>`,
+    `<p>At each step k, before eliminating: if A[k, k] is 0, look down column k for the first row
+q below k with A[q, k] not 0. Swap rows k and q of A (columns k to n &minus; 1 are enough) and swap
+b[k] with b[q]. This can be needed at any step, not only the first. On <em>zero appears later</em>
+(A = [[1, 2, 3], [2, 4, 1], [1, 1, 1]]), A[1, 1] becomes 0 after the first step.</p>`,
   ],
   notes: {
     syntax: [
       { id: 'if-while-swap', manual: 'control',
-        html: `<code>if</code> and <code>while</code> take a condition and an indented block, with no
-colon. <code>else</code> takes only a block. Comparisons are <code>== != &lt; &lt;= &gt; &gt;=</code>.
-<code>swap</code> exchanges two entries and costs nothing.`,
-        code: `while b[1] > 1.0          # halve b[1] until it is 1 or less\n  b[1] = b[1] / 2\nif b[1] != b[2]\n  swap b[1], b[2]` },
+        html: `<code>if</code> and <code>while</code> take a condition, then a colon and an indented
+block, as <code>for</code> does. <code>else:</code> takes only a block, and <code>elif</code> means
+"else if". Comparisons are <code>== != &lt; &lt;= &gt; &gt;=</code>. <code>a, b = b, a</code>
+exchanges two entries and costs nothing.`,
+        code: `while b[0] > 1.0:          # halve b[0] until it is 1 or less\n    b[0] = b[0] / 2\nif b[0] != b[1]:\n    b[0], b[1] = b[1], b[0]` },
     ],
   },
   precision: P, features: [], library: ['backsolve'], dims: ['n'],
@@ -611,7 +617,7 @@ colon. <code>else</code> takes only a block. Comparisons are <code>== != &lt; &l
     const decks = [
       { name: 'zero in the corner', dims: { n: 2 }, inputs: { A: [[0, 1], [1, 1]], b: [2, 3] } },
       { name: 'zero appears later', dims: { n: 3 }, inputs: { A: [[1, 2, 3], [2, 4, 1], [1, 1, 1]], b: [6, 7, 3] } },
-      { name: 'two zeros in column 1', dims: { n: 3 }, inputs: { A: [[0, 2, 1], [0, 1, 3], [2, 1, 1]], b: [3, 4, 4] } },
+      { name: 'two zeros in column 0', dims: { n: 3 }, inputs: { A: [[0, 2, 1], [0, 1, 3], [2, 1, 1]], b: [3, 4, 4] } },
     ];
     for (let k = 1; k <= 3; k++) {
       const n = rng.int(3, 6);
@@ -631,12 +637,12 @@ colon. <code>else</code> takes only a block. Comparisons are <code>== != &lt; &l
     intended: { sources: { zsolve: SRC.zsolve }, expect: 'pass' },
     naive: { sources: { zsolve: SRC.eliminate }, expect: 'fail', failsOn: 'zero in the corner' },
     'only the first column': {
-      sources: { zsolve: SRC.eliminate.replace('for k = 1 to n-1\n', 'if A[1,1] == 0\n  q = 2\n  while A[q,1] == 0\n    q = q + 1\n  for j = 1 to n\n    swap A[1,j], A[q,j]\n  swap b[1], b[q]\nfor k = 1 to n-1\n') },
+      sources: { zsolve: SRC.eliminate.replace('for k in range(n - 1):\n', 'if A[0, 0] == 0:\n    q = 1\n    while A[q, 0] == 0:\n        q = q + 1\n    for j in range(n):\n        A[0, j], A[q, j] = A[q, j], A[0, j]\n    b[0], b[q] = b[q], b[0]\nfor k in range(n - 1):\n') },
       expect: 'fail', failsOn: 'zero appears later',
     },
     'next row only': {
-      sources: { zsolve: SRC.zsolve.replace('  while A[q,k] == 0\n    q = q + 1\n', '  if A[k,k] == 0\n    q = k + 1\n') },
-      expect: 'fail', failsOn: 'two zeros in column 1',
+      sources: { zsolve: SRC.zsolve.replace('    while A[q, k] == 0:\n        q = q + 1\n', '    if A[k, k] == 0:\n        q = k + 1\n') },
+      expect: 'fail', failsOn: 'two zeros in column 0',
     },
     'largest in the column': { sources: { zsolve: SRC.gsolve }, expect: 'pass' },
   },
@@ -665,27 +671,27 @@ right.</p>`,
   }),
   hints: [
     `<p>Load <em>tiny corner</em> (A = [[0.0001, 1], [1, 1]] and b = [1, 2]; the exact solution is
-close to x = [1, 1]) and STEP through it. The pivot A[1,1] is 0.0001, so the multiplier for row 2
-is 1 / 0.0001 = 10000. A[2,2] becomes 1 &minus; 10000 = &minus;9999, stored as &minus;10000, and
-b[2] becomes 2 &minus; 10000 = &minus;9998, also stored as &minus;10000. The 1 and the 2 of the
-original row 2 are lost, and the result is x = [0, 1].</p>`,
+close to x = [1, 1]) and STEP through it. The pivot A[0, 0] is 0.0001, so the multiplier for row 1
+is 1 / 0.0001 = 10000. A[1, 1] becomes 1 &minus; 10000 = &minus;9999, stored as &minus;10000, and
+b[1] becomes 2 &minus; 10000 = &minus;9998, also stored as &minus;10000. The 1 and the 2 of the
+original row 1 are lost, and the result is x = [0, 1].</p>`,
     `<p>A pivot that is small next to the entries below it gives a large multiplier. Subtracting a
 large multiple of row k from a lower row rounds away that row's own entries, so the computed x
-solves a different system. A fixed threshold such as "swap when |A[k,k]| &lt; 0.01" does not fix
+solves a different system. A fixed threshold such as "swap when |A[k, k]| &lt; 0.01" does not fix
 this: on <em>tiny everywhere</em> every entry is 0.001 or less, so the threshold calls every pivot
 small, and on <em>large everywhere</em> every entry is 10 or more, so it calls every pivot large.
-What matters is the size of A[k,k] compared with the entries below it
+What matters is the size of A[k, k] compared with the entries below it
 in column k.</p>`,
-    `<p>At each step k, look down column k from row k to row n, find the row q with the largest
-|A[q,k]|, and swap rows k and q (in A and in b) before eliminating. Then no multiplier is larger
-than 1 in size.</p>`,
+    `<p>At each step k, look down column k from row k to row n &minus; 1, find the row q with the
+largest |A[q, k]|, and swap rows k and q (in A and in b) before eliminating. Then no multiplier is
+larger than 1 in size.</p>`,
   ],
   notes: {
     syntax: [
       { id: 'abs-max-min', manual: 'builtins',
         html: `<code>abs(x)</code> is the size of <code>x</code>, and costs nothing.
 <code>max(a, b)</code> and <code>min(a, b)</code> cost 1 cycle for reals.`,
-        code: `big = 0\nfor i = 1 to n\n  big = max(big, abs(b[i]))    # the largest |b[i]|` },
+        code: `big = 0\nfor i in range(n):\n    big = max(big, abs(b[i]))    # the largest |b[i]|` },
     ],
   },
   precision: P, features: [], library: ['backsolve'], dims: ['n'],
@@ -713,15 +719,15 @@ than 1 in size.</p>`,
     intended: { sources: { gsolve: SRC.gsolve }, expect: 'pass' },
     naive: { sources: { gsolve: SRC.zsolve }, expect: 'fail', failsOn: 'tiny corner' },
     'exchange below a threshold': {
-      sources: { gsolve: SRC.zsolve.replace('  while A[q,k] == 0\n', '  while abs(A[q,k]) < 0.01\n') },
+      sources: { gsolve: SRC.zsolve.replace('    while A[q, k] == 0:\n', '    while abs(A[q, k]) < 0.01:\n') },
       expect: 'fail', failsOn: 'tiny everywhere',
     },
     'exchange when below 2': {
-      sources: { gsolve: SRC.gsolve.replace('  q = k\n  for i = k+1 to n\n    if abs(A[i,k]) > abs(A[q,k])\n      q = i\n',
-        '  q = k\n  if abs(A[k,k]) < 2\n    for i = k+1 to n\n      if abs(A[i,k]) > abs(A[q,k])\n        q = i\n') },
+      sources: { gsolve: SRC.gsolve.replace('    q = k\n    for i in range(k + 1, n):\n        if abs(A[i, k]) > abs(A[q, k]):\n            q = i\n',
+        '    q = k\n    if abs(A[k, k]) < 2:\n        for i in range(k + 1, n):\n            if abs(A[i, k]) > abs(A[q, k]):\n                q = i\n') },
       expect: 'fail', failsOn: 'large everywhere',
     },
-    'swaps whole rows': { sources: { gsolve: SRC.gsolve.replace('for j = k to n', 'for j = 1 to n') }, expect: 'pass' },
+    'swaps whole rows': { sources: { gsolve: SRC.gsolve.replace('for j in range(k, n):', 'for j in range(n):') }, expect: 'pass' },
   },
 };
 
@@ -768,10 +774,10 @@ entry to zero. Those zeros are never read again, so <code>factor</code> can stor
 in the entry it just zeroed.</p>`,
     `<p>In <code>factor</code>: start with p[k] = k, and whenever you swap rows k and q, swap whole
 rows of A (stored multipliers included) and swap p[k] with p[q]. Store each multiplier
-m = A[i,k] / A[k,k] in A[i,k]. A then holds a unit lower triangle L below the diagonal (with 1s on
+m = A[i, k] / A[k, k] in A[i, k]. A then holds a unit lower triangle L below the diagonal (with 1s on
 the diagonal, not stored) and the triangle U on and above it. The product L&middot;U equals the
 rows of the original A in the order p lists them. In <code>solve</code>: put b in that order
-(b[p[1]], &hellip;, b[p[n]]), solve with L using <code>lowersolve</code>, and then solve with U
+(b[p[0]], &hellip;, b[p[n &minus; 1]]), solve with L using <code>lowersolve</code>, and then solve with U
 using <code>backsolve</code>.</p>`,
   ],
   notes: {
@@ -780,7 +786,7 @@ using <code>backsolve</code>.</p>`,
         html: `This job has two routines, each in its own tab. <code>p</code> holds whole numbers,
 so it can record row exchanges. An entry of <code>p</code> can be used as an index.
 <code>w</code> is scratch space you may use freely.`,
-        code: `for i = 1 to n         # in solve\n  w[i] = b[p[i]]       # w gets b's entries in the order p lists them` },
+        code: `for i in range(n):         # in solve\n    w[i] = b[p[i]]         # w gets b's entries in the order p lists them` },
     ],
     tips: [
       { id: 'cycle-limit', on: 'fault', kind: 'cycle-cap',
@@ -797,7 +803,7 @@ work that depends on b.` },
   tests(rng) {
     const rhsFor = (n) => Array.from({ length: RHS }, () => randVec(rng, n));
     const decks = [
-      { name: 'zero pivot at k = 2', dims: { n: 3 }, inputs: { A: [[4, 2, 3], [2, 1, 1], [1, 3, 4]] },
+      { name: 'zero pivot at k = 1', dims: { n: 3 }, inputs: { A: [[4, 2, 3], [2, 1, 1], [1, 3, 4]] },
         rhs: [[9, 4, 8], [1, 0, 0], [0, 1, 0], [0, 0, 1], [4, 2, 1], [3, 1, 4], [-1, 2, -3], [7.5, 0.5, 2]] },
       { name: 'tiny corner', dims: { n: 2 }, inputs: { A: [[0.0001, 1], [1, 1]] }, rhs: rhsFor(2) },
     ];
@@ -830,19 +836,19 @@ work that depends on b.` },
     intended: { sources: { factor: SRC.factor, solve: SRC.solve }, expect: 'pass' },
     'keeps only the triangle': {
       sources: {
-        factor: SRC.factor.replace('    A[i,k] = A[i,k] / A[k,k]\n    for j = k+1 to n\n      A[i,j] = A[i,j] - A[i,k] * A[k,j]\n',
-          '    m = A[i,k] / A[k,k]\n    A[i,k] = 0\n    for j = k+1 to n\n      A[i,j] = A[i,j] - m * A[k,j]\n'),
-        solve: `for i = 1 to n\n  w[i] = b[p[i]]\nbacksolve(A, w, x)\n`,
+        factor: SRC.factor.replace('        A[i, k] = A[i, k] / A[k, k]\n        for j in range(k + 1, n):\n            A[i, j] = A[i, j] - A[i, k] * A[k, j]\n',
+          '        m = A[i, k] / A[k, k]\n        A[i, k] = 0\n        for j in range(k + 1, n):\n            A[i, j] = A[i, j] - m * A[k, j]\n'),
+        solve: `for i in range(n):\n    w[i] = b[p[i]]\nbacksolve(A, w, x)\n`,
       },
-      expect: 'fail', failsOn: 'zero pivot at k = 2',
+      expect: 'fail', failsOn: 'zero pivot at k = 1',
     },
     'eliminates afresh every time': {
       sources: { factor: '', solve: unrolledResolve(7) },
       expect: 'fail', failsOn: 'random, n = 7',
     },
     'exchanges only the working columns': {
-      sources: { factor: SRC.factor.replace('    for j = 1 to n\n      swap A[k,j], A[q,j]', '    for j = k to n\n      swap A[k,j], A[q,j]'), solve: SRC.solve },
-      expect: 'fail', failsOn: 'zero pivot at k = 2',
+      sources: { factor: SRC.factor.replace('        for j in range(n):\n            A[k, j], A[q, j]', '        for j in range(k, n):\n            A[k, j], A[q, j]'), solve: SRC.solve },
+      expect: 'fail', failsOn: 'zero pivot at k = 1',
     },
   },
 };
@@ -875,14 +881,14 @@ equation.</p>`,
   }),
   hints: [
     `<p>Load <em>different units</em> (A = [[2, 20000], [1, 1]] and b = [20000, 2]) and STEP
-through it. The largest entry in column 1 is the 2 in row 1, so the method from SMALL PIVOT uses
-row 1 to eliminate. Measured against its own row, though, that 2 is tiny: the largest entry of
-row 1 is 20000. The 1 in row 2 is the largest entry of its row.</p>`,
+through it. The largest entry in column 0 is the 2 in row 0, so the method from SMALL PIVOT uses
+row 0 to eliminate. Measured against its own row, though, that 2 is tiny: the largest entry of
+row 0 is 20000. The 1 in row 1 is the largest entry of its row.</p>`,
     `<p>Multiplying an equation by 10,000 does not change the solution, but it makes every entry in
 that row look large. Choosing the largest entry in the column works only when the rows are on
 similar scales, as they were in SMALL PIVOT.</p>`,
     `<p>Either put the rows on similar scales first: divide each row i of A, and b[i], by the
-largest |A[i,j]| in that row, then call <code>gsolve</code>. Or keep the rows as they are, and at
+largest |A[i, j]| in that row, then call <code>gsolve</code>. Or keep the rows as they are, and at
 each step choose the pivot whose size is largest relative to the largest entry in its own
 row.</p>`,
   ],
@@ -914,19 +920,19 @@ row.</p>`,
     naive: { sources: { ssolve: 'gsolve(A, b, x)\n' }, expect: 'fail', failsOn: 'different units' },
     'turn the card over': {
       // reverse the order of the equations, then eliminate without exchanges
-      sources: { ssolve: `i = 1\nj = n\nwhile i < j\n  for c = 1 to n\n    swap A[i,c], A[j,c]\n  swap b[i], b[j]\n  i = i + 1\n  j = j - 1\n` + SRC.eliminate },
+      sources: { ssolve: `i = 0\nj = n - 1\nwhile i < j:\n    for c in range(n):\n        A[i, c], A[j, c] = A[j, c], A[i, c]\n    b[i], b[j] = b[j], b[i]\n    i = i + 1\n    j = j - 1\n` + SRC.eliminate },
       expect: 'fail', failsOn: 'different units, swapped',
     },
     'scale by the right-hand side': {
-      sources: { ssolve: `for i = 1 to n\n  d = abs(b[i])\n  for j = 1 to n\n    A[i,j] = A[i,j] / d\n  b[i] = b[i] / d\ngsolve(A, b, x)\n` },
+      sources: { ssolve: `for i in range(n):\n    d = abs(b[i])\n    for j in range(n):\n        A[i, j] = A[i, j] / d\n    b[i] = b[i] / d\ngsolve(A, b, x)\n` },
       expect: 'fail', failsOn: 'a zero in b',
     },
     'scale by the right-hand side, guarded': {
-      sources: { ssolve: `for i = 1 to n\n  d = abs(b[i])\n  if d == 0\n    d = 1\n  for j = 1 to n\n    A[i,j] = A[i,j] / d\n  b[i] = b[i] / d\ngsolve(A, b, x)\n` },
+      sources: { ssolve: `for i in range(n):\n    d = abs(b[i])\n    if d == 0:\n        d = 1\n    for j in range(n):\n        A[i, j] = A[i, j] / d\n    b[i] = b[i] / d\ngsolve(A, b, x)\n` },
       expect: 'fail', failsOn: 'tiny row, zero in b',
     },
     'pivot relative to its row': {
-      sources: { ssolve: `for k = 1 to n-1\n  q = k\n  best = 0\n  for i = k to n\n    big = 0\n    for j = k to n\n      big = max(big, abs(A[i,j]))\n    r = abs(A[i,k]) / big\n    if r > best\n      best = r\n      q = i\n  for j = k to n\n    swap A[k,j], A[q,j]\n  swap b[k], b[q]\n  for i = k+1 to n\n    m = A[i,k] / A[k,k]\n    for j = k+1 to n\n      A[i,j] = A[i,j] - m * A[k,j]\n    b[i] = b[i] - m * b[k]\nbacksolve(A, b, x)\n` },
+      sources: { ssolve: `for k in range(n - 1):\n    q = k\n    best = 0\n    for i in range(k, n):\n        big = 0\n        for j in range(k, n):\n            big = max(big, abs(A[i, j]))\n        r = abs(A[i, k]) / big\n        if r > best:\n            best = r\n            q = i\n    for j in range(k, n):\n        A[k, j], A[q, j] = A[q, j], A[k, j]\n    b[k], b[q] = b[q], b[k]\n    for i in range(k + 1, n):\n        m = A[i, k] / A[k, k]\n        for j in range(k + 1, n):\n            A[i, j] = A[i, j] - m * A[k, j]\n        b[i] = b[i] - m * b[k]\nbacksolve(A, b, x)\n` },
       expect: 'pass',
     },
   },

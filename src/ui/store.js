@@ -1,9 +1,10 @@
 // store.js — the save: slots, results, notes progress, the library, unlocked controls, settings.
 // Everything lives in one JSON object in localStorage; export/import moves it whole.
-// The shape, validation and the migration from version 1 are in save-format.js.
+// The shape, validation and migrations from older versions are in save-format.js.
 import { blank, blankJob, normalize, SLOTS } from './save-format.js';
 
-let KEY = 'machine-epsilon.save.v2';
+let KEY = 'machine-epsilon.save.v3';
+let KEY_V2 = 'machine-epsilon.save.v2';     // read once for migration, never written
 let KEY_V1 = 'machine-epsilon.save.v1';     // read once for migration, never written
 let generation = 0;     // goes up when the whole save is replaced (load from file, reset)
 /** Screens remember this and stop writing once the save they were built on has been replaced. */
@@ -19,10 +20,10 @@ const listeners = new Set();
 function load() {
   try {
     const cur = localStorage.getItem(KEY);
-    const raw = cur ?? (KEY_V1 ? localStorage.getItem(KEY_V1) : null);
+    const raw = cur ?? (KEY_V2 ? localStorage.getItem(KEY_V2) : null) ?? (KEY_V1 ? localStorage.getItem(KEY_V1) : null);
     if (!raw) return blank();
     const out = normalize(JSON.parse(raw), info);
-    if (cur === null) dirty = true;        // migrated from version 1: write it as version 2
+    if (cur === null) dirty = true;        // migrated from an older key: write it as version 3
     return out;
   } catch (e) { console.warn('the save could not be read; starting a new one', e); return blank(); }
 }
@@ -31,7 +32,9 @@ function load() {
 export function init(campaignInfo, { fixture = false } = {}) {
   info = campaignInfo;
   // the test jobs reuse campaign job ids: they keep their own save and never read the real one
-  if (fixture) { KEY = 'machine-epsilon.fixture-save.v2'; KEY_V1 = null; }
+  KEY = fixture ? 'machine-epsilon.fixture-save.v3' : 'machine-epsilon.save.v3';
+  KEY_V2 = fixture ? 'machine-epsilon.fixture-save.v2' : 'machine-epsilon.save.v2';
+  KEY_V1 = fixture ? null : 'machine-epsilon.save.v1';
   save = load();
   flush();
 }
@@ -108,7 +111,8 @@ export function setView(jobId, patch) { const r = jobRec(jobId); r.view = { deck
 export const libEntry = (jobId) => save.library[jobId] || null;
 export function pin(jobId, entry) {
   const prev = save.library[jobId];
-  save.library[jobId] = { ...entry, version: (prev ? prev.version : 0) + 1, at: Date.now() };
+  const archived = save.archivedLibrary[jobId];
+  save.library[jobId] = { ...entry, version: Math.max(prev ? prev.version : 0, archived ? archived.version : 0) + 1, at: Date.now() };
   changed();
 }
 
@@ -130,7 +134,7 @@ export const last = () => save.last;
 
 // ------------------------------------------------------------ export/import
 export function exportJSON() { flush(); return JSON.stringify(save, null, 1); }
-/** Replace the save with a file's contents (version 1 files are migrated). Throws if unusable. */
+/** Replace the save with a file's contents (version 1 and 2 files are migrated). Throws if unusable. */
 export function importJSON(text) {
   const next = normalize(JSON.parse(text), info);       // throws before anything is replaced
   generation++;

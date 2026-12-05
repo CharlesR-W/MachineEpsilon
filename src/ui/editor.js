@@ -1,9 +1,13 @@
 // editor.js — CodeMirror 5 glue: the order-code mode, one document per routine,
-// breakpoints, the executing line, and compile errors drawn inline.
+// breakpoints, the executing line, and compile errors drawn inline. The editor holds only the
+// routine's body: the job screen draws its def line above it (API §6.10), so line 1 is the
+// body's first line.
 /* global CodeMirror */
 
-const KW = ['for', 'to', 'downto', 'while', 'if', 'else', 'swap', 'break', 'return', 'and', 'or', 'not'];
-const BI = ['sqrt', 'abs', 'sign', 'max', 'min', 'dot'];
+// the order code's keywords (API §6.8) and built-in functions (§6.7; range only in a for header)
+const KW = ['if', 'elif', 'else', 'while', 'for', 'in', 'break', 'continue', 'pass', 'return', 'and', 'or', 'not'];
+const BI = ['sqrt', 'abs', 'sign', 'min', 'max', 'len', 'dot', 'range'];
+export const INDENT = 4;          // one level of indentation, in spaces
 
 let modeDefined = false;
 export function defineMode() {
@@ -17,13 +21,68 @@ export function defineMode() {
       { regex: new RegExp(`(?:${BI.join('|')})(?=\\s*\\()`), token: 'builtin' },
       { regex: /[A-Za-z_][A-Za-z0-9_]*(?=\s*\()/, token: 'def' },
       { regex: /(?:\d+\.\d*|\.\d+|\d+)(?:[eE][+-]?\d+)?/, token: 'number' },
-      { regex: /[-+*/=<>!]=?|:/, token: 'operator' },
+      { regex: /\/\/=?|[-+*/%=<>!]=?|:/, token: 'operator' },
       { regex: /[[\](),]/, token: 'bracket' },
       { regex: /[A-Z][A-Za-z0-9_]*/, token: 'variable-2' },
       { regex: /[a-z_][A-Za-z0-9_]*/, token: 'variable' },
     ],
     meta: { lineComment: '#' },
   });
+}
+
+/** A line without its comment (the order code has no strings, so # always starts one). */
+export function stripComment(line) { const k = line.indexOf('#'); return k < 0 ? line : line.slice(0, k); }
+/** The column a line's indentation reaches, a tab counting to the next multiple of 4 (API §6.2). */
+function indentCol(line) {
+  let c = 0;
+  for (const ch of /^[ \t]*/.exec(line)[0]) c = ch === '\t' ? c - (c % INDENT) + INDENT : c + 1;
+  return c;
+}
+
+/**
+ * Enter: the new line starts at this line's indentation; one level deeper after a line that opens
+ * a block (its code ends with ':'), one level shallower after return, break, continue or pass.
+ */
+function newline(cm) {
+  if (cm.isReadOnly()) return CodeMirror.Pass;
+  const befores = [];
+  const ins = cm.listSelections().map((r) => {
+    const from = CodeMirror.cmpPos(r.anchor, r.head) < 0 ? r.anchor : r.head;
+    const before = cm.getLine(from.line).slice(0, from.ch);
+    befores.push(before);
+    let col = indentCol(before);
+    const c = stripComment(before).trimEnd();
+    if (c.endsWith(':')) col += INDENT;
+    else if (/^\s*(return|break|continue|pass)\b/.test(c)) col = Math.max(0, col - INDENT);
+    return '\n' + ' '.repeat(col);
+  });
+  cm.operation(() => {
+    cm.replaceSelections(ins, 'end');
+    // a statement split in two: its second part starts at the new indentation, not after it
+    // (a break inside a line's leading blanks keeps the line's own indentation)
+    cm.listSelections().forEach((r, k) => {
+      if (!/\S/.test(befores[k])) return;
+      const rest = cm.getLine(r.head.line).slice(r.head.ch), lead = /^[ \t]*/.exec(rest)[0].length;
+      if (lead && /\S/.test(rest)) cm.replaceRange('', r.head, { line: r.head.line, ch: r.head.ch + lead });
+    });
+  });
+}
+
+/** Tab: spaces to the next multiple of 4; with a selection, indent every line it touches. */
+function tab(cm) {
+  if (cm.isReadOnly()) return CodeMirror.Pass;
+  if (cm.somethingSelected()) { cm.indentSelection('add'); return; }
+  const cur = cm.getCursor(), col = CodeMirror.countColumn(cm.getLine(cur.line), cur.ch, INDENT);
+  cm.replaceSelection(' '.repeat(INDENT - (col % INDENT)), 'end');
+}
+
+/** Backspace in a line's leading spaces goes back to the previous level of indentation. */
+function backspace(cm) {
+  if (cm.somethingSelected() || cm.isReadOnly() || cm.listSelections().length > 1) return CodeMirror.Pass;
+  const cur = cm.getCursor(), before = cm.getLine(cur.line).slice(0, cur.ch);
+  if (!/^ +$/.test(before)) return CodeMirror.Pass;
+  cm.replaceRange('', { line: cur.line, ch: Math.floor((before.length - 1) / INDENT) * INDENT }, cur, '+delete');
+  return undefined;
 }
 
 /**
@@ -37,19 +96,14 @@ export class CodeEditor {
     defineMode();
     this.opts = opts;
     this.cm = CodeMirror(host, {
-      mode: 'ordercode', theme: 'default', lineNumbers: true, indentUnit: 2, tabSize: 4, indentWithTabs: false,
+      mode: 'ordercode', theme: 'default', lineNumbers: true, indentUnit: INDENT, tabSize: INDENT, indentWithTabs: false,
       gutters: ['gutter-bp', 'CodeMirror-linenumbers'], styleActiveLine: true, matchBrackets: true,
       extraKeys: {
-        Tab: (cm) => { if (cm.somethingSelected()) cm.indentSelection('add'); else cm.replaceSelection('  ', 'end'); },
+        Tab: tab,
         'Shift-Tab': (cm) => cm.indentSelection('subtract'),
+        Backspace: backspace,
         'Ctrl-/': 'toggleComment', 'Cmd-/': 'toggleComment',
-        Enter: (cm) => {
-          // keep the indentation; indent once more after a block opener
-          const cur = cm.getCursor(), line = cm.getLine(cur.line).slice(0, cur.ch);
-          let ind = /^\s*/.exec(line)[0];
-          if (/^\s*(for|while|if|else)\b/.test(line) && !/#/.test(line.split(/\b(for|while|if|else)\b/)[0])) ind += '  ';
-          cm.replaceSelection('\n' + ind, 'end');
-        },
+        Enter: newline,
       },
       lineWiseCopyCut: true, viewportMargin: 50, spellcheck: false,
     });

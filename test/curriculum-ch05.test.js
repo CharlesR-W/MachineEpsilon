@@ -64,17 +64,17 @@ test('FAST: the desk solves (A − sigma·I)x = b, and answers even on an exact 
   const n = deck.inputs.A.length;
   // ask the desk once with a shift away from the spectrum, and copy the answer into v
   const sigma = values(deck.inputs.A).at(-1) + 1;
-  const src = `shifted(${sigma}, s, v)\nlambda = 0\n`;
+  const src = `shifted(${sigma}, s, v)\nlam = 0\nreturn lam\n`;
   const session = new JobSession(job, { polish: src }, { library: referenceLibrary });
   const dr = session.startDeck(0);
   dr.run();
   const v = dr.arrays.get('v');
-  const x = Array.from({ length: n }, (_, i) => v.value(i + 1));
+  const x = Array.from({ length: n }, (_, i) => v.value(i));
   const back = ref.matvec(deck.inputs.A.map((row, i) => row.map((a, j) => a - (i === j ? sigma : 0))), x);
   assert.ok(ref.relError(back, deck.inputs.s) < 1e-6, `desk answer does not solve the system (${ref.relError(back, deck.inputs.s)})`);
   // a diagonal table, shifted by its own first entry, has no inverse: the desk moves sigma a hair and answers
   const diag = { ...job, tests: () => [{ name: 'diagonal', dims: { n: 2 }, inputs: { A: [[2, 0], [0, 5]], s: [1, 0.1] } }] };
-  const r = runJob(diag, { polish: 'shifted(2, s, v)\nlambda = 2\nv = v / sqrt(dot(v, v))\n' }, { library: referenceLibrary });
+  const r = runJob(diag, { polish: 'shifted(2, s, v)\nlam = 2\nv[:] = v / sqrt(dot(v, v))\nreturn lam\n' }, { library: referenceLibrary });
   assert.ok(!r.decks[0].fault, 'the desk faulted on an exact eigenvalue');
   assert.equal(r.passed, true, 'one nudged solve from a good sketch gives the shape');
 });
@@ -142,16 +142,14 @@ test('Chapter 5: no deck is a zero table, and a zero plate demands exactly zero 
   const zero = (src) => runJob({ ...jobById['no-shear'], tests: () => [{ name: 'zero', inputs: { a: 0, b: 0, d: 0 } }] },
     { axes: src }, { library: referenceLibrary }).passed;
   assert.equal(zero(jobById['no-shear'].solutions.intended.sources.axes), true, 'the exact turn is rejected');
-  assert.equal(zero('c = 0.8\ns = 0.6\n'), true, 'any turn leaves a zero plate unsheared');
+  assert.equal(zero('c = 0.8\ns = 0.6\nreturn c, s\n'), true, 'any turn leaves a zero plate unsheared');
 });
 
 test('Chapter 5: a MIRROR that only just meets its card still serves THREE DIAGONALS and SPECTRUM, LARGER', () => {
   // the length by bisection, stopped at 4e-5 and taking the upper end: MIRROR passes it at about 0.88 of its tolerance
-  // (MIRROR's tolerance is now 5e-5; this is also filed as MIRROR's 'length by halving' solution)
-  const base = jobById.mirror.solutions.intended.sources.mirror;
-  assert.ok(base.includes('s = sqrt(dot(x, x))'), 'MIRROR’s reference no longer has the line this test replaces');
-  const rough = base.replace('s = sqrt(dot(x, x))', 'g = dot(x, x)\nl = abs(x[1])\nfor i = 2 to n\n  l = max(l, abs(x[i]))\nh = l * n\n'
-    + 'while h - l > 0.00004 * l\n  z = (h + l) / 2\n  if z * z > g\n    h = z\n  else\n    l = z\ns = h');
+  // (MIRROR's tolerance is now 5e-5); it is filed as MIRROR's 'length by halving' solution
+  const rough = jobById.mirror.solutions['length by halving']?.sources.mirror;
+  assert.ok(typeof rough === 'string', 'MIRROR no longer files the length by halving');
   assert.equal(runJob(jobById.mirror, { mirror: rough }, { library: referenceLibrary }).passed, true, 'MIRROR rejects the rough length');
   for (const id of ['three-diagonals', 'spectrum-larger']) {
     const r = runJob(jobById[id], jobById[id].solutions.intended.sources, { library: libraryWith({ mirror: rough }) });

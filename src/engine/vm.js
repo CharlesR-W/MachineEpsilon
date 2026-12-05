@@ -6,7 +6,7 @@
 
 import * as fp from './fp.js';
 import { Real, MachineFault } from './fp.js';
-import { parse, analyze, parseShapeEntry, countStatements, LangError, INT_LIMIT, BUILTINS } from './lang.js';
+import { parse, analyze, parseShapeEntry, countStatements, finalReturn, LangError, INT_LIMIT, routineResults } from './lang.js';
 
 export { MachineFault };
 
@@ -44,8 +44,8 @@ export class Buffer {
       }
     }
   }
-  /** 1-based base coordinates of flat index k */
-  coords(k) { return this.kind === 'matrix' ? [Math.floor(k / this.cols) + 1, (k % this.cols) + 1] : [k + 1]; }
+  /** 0-based base coordinates of flat index k */
+  coords(k) { return this.kind === 'matrix' ? [Math.floor(k / this.cols), k % this.cols] : [k]; }
   label(k) { return `${this.name}[${this.coords(k).join(', ')}]`; }
 }
 
@@ -70,37 +70,48 @@ export class View {
 }
 
 function idxText(i) { return typeof i === 'number' ? String(i) : fp.toText(i); }
-const INDEX_REAL = (i) => `an index must be an integer, but this one is the real ${idxText(i)}. '/' always gives a real, so use div(a, b) for a whole-number quotient`;
+const INDEX_REAL = (i) => `an index must be an integer, but this one is the real ${idxText(i)}. '/' always gives a real, so use // for a whole-number quotient`;
 const entries = (n) => `${n} entr${n === 1 ? 'y' : 'ies'}`;
+const NEGATIVE = (label, last) => ` A negative index does not count from the end here: the last entry is ${last}`;
 
 function addr1(V, i) {
   if (typeof i !== 'number') fault('type', INDEX_REAL(i));
   if (V.n0 === 0) fault('index', `${V.label}[${i}] is out of range: ${V.label} is empty (it has no entries)`);
-  if (i < 1) fault('index', `${V.label}[${i}] is out of range: arrays count from 1, so the first entry is ${V.label}[1]`);
-  if (i > V.n0) fault('index', `${V.label}[${i}] is out of range: ${V.label} has ${entries(V.n0)}${V.n0 > 0 ? `, ${V.label}[1] to ${V.label}[${V.n0}]` : ''}`);
-  const k = V.off + (i - 1) * V.s0;
+  if (i < 0 || i >= V.n0) {
+    fault('index', `${V.label}[${i}] is out of range: ${V.label} has ${entries(V.n0)}, ${V.label}[0] to ${V.label}[${V.n0 - 1}].${i < 0 ? NEGATIVE(V.label, `${V.label}[len(${V.label}) - 1]`) : ''}`);
+  }
+  const k = V.off + i * V.s0;
   if (V.buf.exists !== null && V.buf.exists[k] === 0) fault('index', `${V.label}[${i}] does not exist (it is ${V.buf.label(k)}, outside the stored ${V.buf.mask} triangle)`);
   return k;
 }
 function addr2(V, i, j) {
   if (typeof i !== 'number' || typeof j !== 'number') fault('type', INDEX_REAL(typeof i !== 'number' ? i : j));
   if (V.n0 === 0 || V.n1 === 0) fault('index', `${V.label}[${i}, ${j}] is out of range: ${V.label} is empty (it has no entries)`);
-  if (i < 1 || j < 1) fault('index', `${V.label}[${i}, ${j}] is out of range: rows and columns count from 1, so the first entry is ${V.label}[1, 1]`);
-  if (i > V.n0 || j > V.n1) fault('index', `${V.label}[${i}, ${j}] is out of range: ${V.label} has ${V.n0} row${V.n0 === 1 ? '' : 's'} and ${V.n1} column${V.n1 === 1 ? '' : 's'}`);
+  if (i < 0 || j < 0 || i >= V.n0 || j >= V.n1) {
+    fault('index', `${V.label}[${i}, ${j}] is out of range: ${V.label} has ${V.n0} row${V.n0 === 1 ? '' : 's'} (0 to ${V.n0 - 1}) and ${V.n1} column${V.n1 === 1 ? '' : 's'} (0 to ${V.n1 - 1}).${i < 0 || j < 0 ? ' A negative index does not count from the end here: the last row is len(' + V.label + ') - 1' : ''}`);
+  }
   const d = i - j;
   if (d < V.dlo || d > V.dhi) {
     const lower = V.dlo > -Infinity;
     fault('index', `${V.label}[${i}, ${j}] does not exist here: it lies outside the ${lower ? 'lower' : 'upper'} triangular part of ${V.label}, the only part this routine may use`);
   }
-  const k = V.off + (i - 1) * V.s0 + (j - 1) * V.s1;
+  const k = V.off + i * V.s0 + j * V.s1;
   if (V.buf.exists !== null && V.buf.exists[k] === 0) fault('index', `${V.label}[${i}, ${j}] does not exist: only the ${V.buf.mask} triangle of ${V.buf.name} is stored${V.label === V.buf.name ? `, the entries with row ${V.buf.mask === 'lower' ? '≥' : '≤'} column` : ''}`);
   return k;
 }
 
-function rangeOf(lo, hi, n, label, which) {
-  if (typeof lo !== 'number' || typeof hi !== 'number') fault('type', `slice bounds must be integers, but ${idxText(typeof lo !== 'number' ? lo : hi)} is a real`);
-  if (hi < lo) return null; // empty
-  if (lo < 1 || hi > n) fault('index', `slice ${lo}:${hi} is out of range for ${which ? `the${which} of ${label}` : label}: indices run from 1 to ${n}`);
+/**
+ * Bounds of a half-open slice [lo, hi) of an axis of length n (lo, hi: values or null for an
+ * omitted bound). Bounds are checked whether or not the slice is empty. Returns [lo, hi].
+ */
+function sliceBounds(lo, hi, n, label, which) {
+  if (lo === null) lo = 0;
+  if (hi === null) hi = n;
+  if (typeof lo !== 'number' || typeof hi !== 'number') fault('type', `slice bounds must be integers, but ${idxText(typeof lo !== 'number' ? lo : hi)} is a real. '/' always gives a real, so use // for a whole-number quotient`);
+  if (lo < 0 || hi < 0 || lo > n || hi > n) {
+    const what = which ? `the${which} of ${label}` : label;
+    fault('index', `slice ${lo}:${hi} is out of range for ${what}: ${which ? `there are ${n}${which}` : `${label} has ${entries(n)}`}, so slice bounds run from 0 to ${n}.${lo < 0 || hi < 0 ? (which ? ' A negative slice bound does not count from the end here.' : ` A negative slice bound does not count from the end here: all but the last entry is ${label}[:len(${label}) - 1]`) : ''}`);
+  }
   return [lo, hi];
 }
 
@@ -121,7 +132,9 @@ export class Frame {
 }
 
 class Op {
-  constructor(line, step) { this.line = line; this.step = step; this.next = -1; this.alt = -1; this.exec = null; this.kind = ''; }
+  // step: charges a step (and counts for caps); stop: a debugger stopping point (every step op is
+  // one; the final return is one without a step, API §6.9)
+  constructor(line, step, stop = step) { this.line = line; this.step = step; this.stop = stop; this.next = -1; this.alt = -1; this.exec = null; this.kind = ''; }
 }
 
 // ----------------------------------------------------------------- program
@@ -326,7 +339,7 @@ export class VM {
     if (V.isMatrix) fault('shape', `${V.label} is a matrix; a vector was expected here`);
     for (let t = 0; t < n; t++) {
       const k = V.off + t * V.s0;
-      if (V.buf.exists !== null && V.buf.exists[k] === 0) fault('index', `${V.label}[${t + 1}] does not exist (only the ${V.buf.mask} triangle of ${V.buf.name} is stored)`);
+      if (V.buf.exists !== null && V.buf.exists[k] === 0) fault('index', `${V.label}[${t}] does not exist (only the ${V.buf.mask} triangle of ${V.buf.name} is stored)`);
       out[t] = this.read(V, k);
     }
     return out;
@@ -335,7 +348,7 @@ export class VM {
     if (V.readonly) fault('read-only', `${V.label} is read-only here: it is an 'in' array, so this routine cannot change it`);
     for (let t = 0; t < V.n0; t++) {
       const k = V.off + t * V.s0;
-      if (V.buf.exists !== null && V.buf.exists[k] === 0) fault('index', `${V.label}[${t + 1}] does not exist (only the ${V.buf.mask} triangle of ${V.buf.name} is stored)`);
+      if (V.buf.exists !== null && V.buf.exists[k] === 0) fault('index', `${V.label}[${t}] does not exist (only the ${V.buf.mask} triangle of ${V.buf.name} is stored)`);
     }
     for (let t = 0; t < V.n0; t++) this.store(V, V.off + t * V.s0, vals[t]);
     this.steps += V.n0;
@@ -396,16 +409,11 @@ export class VM {
     for (let k = 0; k < params.length; k++) {
       const p = params[k];
       if (p.kind !== 'scalar') { f.arrays[routine.arraySlot.get(p.name)] = bound[k]; continue; }
-      const slot = routine.varSlot.get(p.name);
+      const slot = p.mode === 'in' ? routine.varSlot.get(p.name) : -1;
       if (p.mode === 'in') f.vars[slot] = bound[k];
       else {
-        const ref = bound[k];
         if (!f.outs) f.outs = [];
-        f.outs.push({ slot, ref, name: p.name, type: p.type || 'real' });
-        if (p.mode === 'inout') {
-          const v = ref.frame.vars[ref.slot];
-          f.vars[slot] = v === undefined ? undefined : this.coerceScalar(v, p, name);
-        }
+        f.outs.push({ ref: bound[k], name: p.name, type: p.type || 'real' });
       }
     }
     for (const [d, slot] of routine.dimSlot) {
@@ -427,46 +435,61 @@ export class VM {
     }
     return typeof v === 'number' ? this.conv(v, this.p) : v;
   }
-  doReturn(f) {
+  /**
+   * End a routine activation. `values`: the returned values in result order (null: the end of the
+   * body or a bare return). Every value is checked and converted before any reaches the caller.
+   */
+  doReturn(f, values = null) {
     if (f.outs) {
-      for (const o of f.outs) {
-        let v = f.vars[o.slot];
-        if (v === undefined) fault('unassigned', `out parameter '${o.name}' of ${f.routine.name} was never given a value; assign ${o.name} before the routine ends`);
-        if (o.type === 'int') { if (typeof v !== 'number') fault('type', `out parameter '${o.name}' of ${f.routine.name} must be an integer, got ${fp.toText(v)}`); }
-        else if (typeof v === 'number') v = this.conv(v, this.p);
-        o.ref.frame.vars[o.ref.slot] = v;
+      const name = f.routine.name, outs = f.outs;
+      if (values === null) fault('unassigned', `${name} ended without returning ${outs.map((o) => o.name).join(', ')}: end it with return ${outs.map((o) => o.name).join(', ')}`);
+      const vals = outs.map((o, k) => {
+        const v = values[k];
+        if (o.type === 'int') { if (typeof v !== 'number') fault('type', `${name} returns ${o.name} as a whole number, but this value is the real ${fp.toText(v)}`); return v; }
+        return typeof v === 'number' ? this.conv(v, this.p) : v;
+      });
+      // results reach the caller only once the return's own work is within the caps (API §6.9)
+      this.checkCaps();
+      outs.forEach((o, k) => {
+        o.ref.frame.vars[o.ref.slot] = vals[k];
         if (this.tracing) this.noteVar(o.ref.frame, o.ref.name);
-      }
+      });
     }
     // the job's routine is returning: keep its variables for display (DeckRun.endFrame)
     if (this.stack.length === 1 && !this.returned) this.returned = { routine: f.routine.name, scalars: this.frameScalars(f) };
     this.stack.pop();
   }
+  /** The cycle and step caps (checked between statements, after natives, before results are published). */
+  checkCaps() {
+    if (this.cycles > this.cycleCap) fault('cycle-cap', CYCLE_CAP(this.cycleCap));
+    if (this.steps > this.stepCap) fault('step-cap', STEP_CAP(this.stepCap));
+  }
   runNative(name, native, params, bound, dims, caller, line) {
     const vm = this;
     const args = {};
+    const staged = new Map(), outNames = [];
     params.forEach((p, k) => {
       const b = bound[k];
       if (p.kind === 'scalar') {
         const view = (v) => (v === undefined ? { value: undefined, shadow: undefined }
           : { value: typeof v === 'number' ? v : fp.toNumber(v), shadow: typeof v === 'number' ? v : v.s });
         if (p.mode === 'in') { args[p.name] = view(b); return; }
-        // out / inout: a handle with the current value (undefined for out until set) and set()
+        // a result: a handle with set(); the value is staged and reaches the caller when run ends
         const handle = {
-          ...view(p.mode === 'inout' ? b.frame.vars[b.slot] : undefined),
+          ...view(undefined),
           set(value, shadow = value) {
             let r;
             if ((p.type || 'real') === 'int') {
               if (!Number.isInteger(value) || Math.abs(value) > INT_LIMIT) fault('type', `native ${name} gave its int parameter '${p.name}' the value ${value}`);
               r = value;
             } else { r = fp.fromValue(value, vm.p); r.s = shadow; }
-            b.frame.vars[b.slot] = r;
+            staged.set(p.name, { ref: b, value: r });
             handle.value = typeof r === 'number' ? r : fp.toNumber(r);
             handle.shadow = typeof r === 'number' ? r : r.s;
-            if (vm.tracing) vm.noteVar(b.frame, b.name);
           },
         };
         args[p.name] = handle;
+        outNames.push(p.name);
         return;
       }
       args[p.name] = nativeArray(vm, b);
@@ -474,10 +497,16 @@ export class VM {
     const io = { args, dims: Object.fromEntries(dims), p: this.p, test: this.test, fault: (msg) => fault('native', msg) };
     const cost = typeof native.cost === 'function' ? native.cost(io) : (native.cost || 0);
     native.run(io);
+    for (const n of outNames) if (!staged.has(n)) fault('native', `native ${name} did not give a value for ${n}`);
     this.cycles += cost;
-    // caps apply here too, so natives called directly by a driver are bounded
-    if (this.cycles > this.cycleCap) fault('cycle-cap', CYCLE_CAP(this.cycleCap));
-    if (this.steps > this.stepCap) fault('step-cap', STEP_CAP(this.stepCap));
+    // caps apply here too, so natives called directly by a driver are bounded; results are
+    // published only after them (API §6.9). Array writes made by run are not undone by a fault.
+    this.checkCaps();
+    for (const n of outNames) {
+      const { ref, value } = staged.get(n);
+      ref.frame.vars[ref.slot] = value;
+      if (this.tracing) this.noteVar(ref.frame, ref.name);
+    }
     return null;
   }
 
@@ -489,7 +518,8 @@ export class VM {
    * call stack empties ('done'), on a fault ('fault'), when deadline (ms, from
    * performance.now()) passes, or at a breakpoint. Returns 'paused' | 'done' | 'fault'.
    */
-  run(maxSteps = Infinity, deadline = Infinity, breakpoints = null) {
+  /** stopAtFirst: a breakpoint on the first statement stops too (the run is not resuming from it). */
+  run(maxSteps = Infinity, deadline = Infinity, breakpoints = null, stopAtFirst = false) {
     const stack = this.stack;
     let n = 0;
     this.ran = 0;
@@ -500,16 +530,16 @@ export class VM {
     while (stack.length > 0) {
       const f = stack[stack.length - 1];
       const op = f.code[f.pc];
-      if (op.step) {
+      if (op.stop) {
         if (n >= maxSteps) return 'paused';
-        if (n > 0 && breakpoints !== null && breakpoints.has(f.routine.name + ':' + op.line)) return 'paused';
+        if ((n > 0 || stopAtFirst) && breakpoints !== null && breakpoints.has(f.routine.name + ':' + op.line)) return 'paused';
         if (this.steps + this.cycles >= nextCheck) {
           if (now() > deadline) return 'paused';
           nextCheck = this.steps + this.cycles + WORK_PER_CHECK;
         }
         n++;
         this.ran = n;
-        this.steps++;
+        if (op.step) this.steps++;
         this.statements++;
         if (this.tracing) this.beginStep(op);
       }
@@ -624,18 +654,12 @@ export class VM {
     if (!f) return { ok: false, error: new LangError('nothing to run against', 1, 1) };
     let ast;
     try {
-      const routinesHere = f.routine.info.callables || new Map();
-      ast = parse(src, { allowExpr: true, routines: new Set(routinesHere.keys()) });
-      // a routine sharing a built-in's name (e.g. dot): an argument count that does not fit the routine means the built-in
-      const s0 = ast[0];
-      if (ast.length === 1 && s0.type === 'call' && s0.name in BUILTINS && routinesHere.get(s0.name).params.length !== s0.args.length) {
-        ast = parse(src, { allowExpr: true });
-      }
+      ast = parse(src, { allowExpr: true });
     } catch (e) { if (e instanceof LangError) return { ok: false, error: e }; throw e; }
     if (ast.length !== 1) return { ok: false, error: new LangError(ast.length ? 'type one statement at a time' : 'nothing to run', 1, 1) };
     const s = ast[0];
     if (s.body || s.branches) return { ok: false, error: new LangError('the immediate line takes one simple statement or expression (no loops or ifs)', 1, s.col) };
-    if (s.type === 'break' || s.type === 'return') return { ok: false, error: new LangError(`'${s.type}' cannot be used on the immediate line`, 1, s.col) };
+    if (['break', 'continue', 'return', 'pass'].includes(s.type)) return { ok: false, error: new LangError(`'${s.type}' cannot be used on the immediate line: it takes one simple statement or expression`, 1, s.col) };
     const r = f.routine;
     const extraScalars = new Set([...r.varSlot.keys(), ...(f.extra ? f.extra.keys() : [])]);
     const info = r.info;
@@ -644,7 +668,7 @@ export class VM {
     const an = analyze(ast, {
       name: r.name, params,
       features: new Set(info.features || []), disabled: new Set(info.disabled || []),
-      callables, extraScalars,
+      callables, extraScalars, immediate: true,
       extraArrays: r.extraArrays, extraDims: r.dimNames,
     });
     if (an.errors.length) return { ok: false, error: an.errors[0] };
@@ -760,10 +784,10 @@ function cmpResult(op, c) {
   }
 }
 
-/** a mod b with the sign of b (floored), for div/mod; ints only, b = 0 faults */
+/** a % b with the sign of b (floored), for // and %; ints only, b = 0 faults */
 function intMod(name, a, b) {
-  if (typeof a !== 'number' || typeof b !== 'number') fault('type', `${name} takes integers, but ${fp.toText(typeof a !== 'number' ? a : b)} is a real`);
-  if (b === 0) fault('divide-by-zero', `${name}(${a}, 0): division by zero`);
+  if (typeof a !== 'number' || typeof b !== 'number') fault('type', `${name} takes whole numbers only, but ${fp.toText(typeof a !== 'number' ? a : b)} is a real. There is no whole-number quotient of reals; for real division use /`);
+  if (b === 0) fault('divide-by-zero', `division by zero: ${a} ${name} 0`);
   let r = a % b;
   if (r !== 0 && (r < 0) !== (b < 0)) r += b;
   return r === 0 ? 0 : r;
@@ -838,18 +862,21 @@ function compileRoutine(vm, info) {
     dimNames: new Set(), extraArrays: null,
   };
   for (const p of info.params) {
-    if (p.kind === 'scalar') { r.varSlot.set(p.name, r.nSlots++); r.roles.set(p.name, p.mode === 'in' ? 'in' : p.mode); }
+    if (p.kind === 'scalar') { if (p.mode === 'in') { r.varSlot.set(p.name, r.nSlots++); r.roles.set(p.name, 'in'); } }
     else r.arraySlot.set(p.name, r.nArrays++);
   }
   for (const d of info.analysis.dims) { r.dimSlot.set(d, r.nSlots); r.varSlot.set(d, r.nSlots++); r.roles.set(d, 'dim'); r.dimNames.add(d); }
   for (const l of info.analysis.locals) if (!r.varSlot.has(l)) r.varSlot.set(l, r.nSlots++);
+  // the provisional preview of each result (API §6.9): the variable the final return names
+  const fin = finalReturn(info.ast);
+  r.preview = fin && fin.values.length ? fin.values.map((v) => (v.type === 'name' ? v.name : null)) : null;
   const c = new Compiler(vm, r, null);
   const ops = [];
   c.block(info.ast, ops, null);
   const lastLine = lastLineOf(info.ast) || 1;
   const ret = new Op(lastLine, false);
   ret.kind = 'return';
-  ret.exec = (f) => { vm.doReturn(f); return 0; };
+  ret.exec = (f) => { vm.doReturn(f, null); return 0; };
   ops.push(ret);
   link(ops);
   r.code = ops;
@@ -905,16 +932,20 @@ class Compiler {
       case 'assign': return this.assign(s, ops);
       case 'swap': return this.swap(s, ops);
       case 'call': return this.call(s, ops);
-      case 'break': {
+      case 'break': case 'continue': {
         const op = new Op(s.line, true);
         op.exec = () => op.next;
-        loop.breaks.push(op);
+        (s.type === 'break' ? loop.breaks : loop.continues).push(op);
         ops.push(op);
         return;
       }
+      case 'pass': return;
       case 'return': {
-        const op = new Op(s.line, true);
-        op.exec = (f) => { vm.doReturn(f); return 0; };
+        // the final return (API §6.9) is the routine's ending: no step, but the debugger stops on it
+        const op = new Op(s.line, !s.final, true);
+        const vals = s.values.map((v) => this.sx(v, false));
+        if (vals.length) op.exec = (f) => { const v = vals.map((g) => g(f)); vm.doReturn(f, v); return 0; };
+        if (!vals.length) op.exec = (f) => { if (f.outs) throw new Error('internal: bare return with results'); vm.doReturn(f, []); return 0; };
         ops.push(op);
         return;
       }
@@ -923,7 +954,7 @@ class Compiler {
         const C = this.cond(s.cond);
         test.exec = (f) => (C(f) ? test.next : test.alt);
         ops.push(test);
-        const L = { breaks: [] };
+        const L = { breaks: [], continues: [] };
         this.block(s.body, ops, L);
         const back = new Op(s.line, false); back.kind = 'jump';
         back.next = ops.indexOf(test);
@@ -931,37 +962,41 @@ class Compiler {
         ops.push(back);
         test.alt = ops.length;
         for (const b of L.breaks) b.next = ops.length;
+        for (const c of L.continues) c.next = back.next;
         return;
       }
       case 'for': {
-        const From = this.sx(s.from, false), To = this.sx(s.to, false);
-        const vslot = this.varSlot(s.var), cslot = this.newHidden(), hslot = this.newHidden();
-        const down = s.down, name = s.var;
+        const From = s.from ? this.sx(s.from, false) : () => 0, To = this.sx(s.to, false), Step = s.step ? this.sx(s.step, false) : () => 1;
+        const vslot = this.varSlot(s.var), cslot = this.newHidden(), hslot = this.newHidden(), sslot = this.newHidden();
+        const name = s.var;
         const init = new Op(s.line, true);
         init.exec = (f) => {
-          const lo = From(f), hi = To(f);
-          if (typeof lo !== 'number' || typeof hi !== 'number') fault('type', `loop bounds must be integers, but ${describeValue(typeof lo !== 'number' ? lo : hi).text} is a real. '/' always gives a real, so use div(a, b) for a whole-number quotient`);
-          if (down ? lo < hi : lo > hi) return init.alt;
-          f.vars[cslot] = lo; f.vars[hslot] = hi; f.vars[vslot] = lo;
+          const lo = From(f), hi = To(f), st = Step(f);
+          for (const v of [lo, hi, st]) if (typeof v !== 'number') fault('type', `range takes whole numbers, but ${describeValue(v).text} is a real. '/' always gives a real, so use // for a whole-number quotient`);
+          if (st === 0) fault('type', `range step must not be 0`);
+          if (st > 0 ? lo >= hi : lo <= hi) return init.alt;
+          f.vars[cslot] = lo; f.vars[hslot] = hi; f.vars[sslot] = st; f.vars[vslot] = lo;
           if (vm.tracing) vm.noteVar(f, name);
           return init.next;
         };
         ops.push(init);
-        const L = { breaks: [] };
+        const L = { breaks: [], continues: [] };
         const bodyStart = ops.length;
         this.block(s.body, ops, L);
         const nxt = new Op(s.line, true);
         nxt.exec = (f) => {
-          const c = f.vars[cslot] + (down ? -1 : 1);
-          if (down ? c < f.vars[hslot] : c > f.vars[hslot]) return nxt.alt;
+          const st = f.vars[sslot], c = f.vars[cslot] + st;
+          if (st > 0 ? c >= f.vars[hslot] : c <= f.vars[hslot]) return nxt.alt;
           f.vars[cslot] = c; f.vars[vslot] = c;
           if (vm.tracing) vm.noteVar(f, name);
           return bodyStart;
         };
         nxt.next = bodyStart;
+        const nxtIndex = ops.length;
         ops.push(nxt);
         init.alt = ops.length; nxt.alt = ops.length;
         for (const b of L.breaks) b.next = ops.length;
+        for (const c of L.continues) c.next = nxtIndex;
         return;
       }
       case 'if': {
@@ -1100,12 +1135,16 @@ class Compiler {
     const op = new Op(s.line, true);
     op.kind = 'call';
     const sig = this.r.info.callables.get(s.name);
-    const argFns = sig.params.map((p, k) => {
-      const a = s.args[k];
+    let ai = 0, ti = 0;
+    const argFns = sig.params.map((p) => {
+      if (p.kind === 'scalar' && p.mode === 'out') {
+        const t = s.targets[ti++];
+        const slot = this.varSlot(t.name), name = t.name;
+        return (f) => ({ frame: f, slot, name });
+      }
+      const a = s.args[ai++];
       if (p.kind !== 'scalar') return this.viewRef(a);
-      if (p.mode === 'in') return this.sx(a, false);
-      const slot = this.varSlot(a.name), name = a.name;
-      return (f) => ({ frame: f, slot, name });
+      return this.sx(a, false);
     });
     const name = s.name;
     op.exec = (f) => {
@@ -1119,45 +1158,51 @@ class Compiler {
   // ------------------------------------------------------ array references
   /** closure (f) => View for a bare array name or a slice expression */
   viewRef(node) {
-    const vm = this.vm;
     const slot = this.r.arraySlot.get(node.name);
     if (slot === undefined) throw new Error('internal: no array ' + node.name);
     if (node.type === 'name') return (f) => f.arrays[slot];
     const parts = node.parts.map((p) => (p.type === 'at' ? { t: 'at', e: this.sx(p.expr, false) }
-      : p.type === 'range' ? { t: 'range', lo: this.sx(p.lo, false), hi: this.sx(p.hi, false) } : { t: 'all' }));
+      : p.type === 'range' ? { t: 'range', lo: p.lo ? this.sx(p.lo, false) : null, hi: p.hi ? this.sx(p.hi, false) : null } : { t: 'all' }));
     const label = node.name;
     return (f) => {
       const V = f.arrays[slot];
       if (!V.isMatrix) {
         const p0 = parts[0];
         if (p0.t === 'all') return V;
-        const rg = rangeOf(p0.lo(f), p0.hi(f), V.n0, V.label, '');
-        if (!rg) return new View(V.buf, V.off, 0, V.s0, 1, 1, false, V.readonly, -Infinity, Infinity, `${label}[slice]`);
-        return new View(V.buf, V.off + (rg[0] - 1) * V.s0, rg[1] - rg[0] + 1, V.s0, 1, 1, false, V.readonly, -Infinity, Infinity, `${label}[${rg[0]}:${rg[1]}]`);
+        const [lo, hi] = sliceBounds(p0.lo ? p0.lo(f) : null, p0.hi ? p0.hi(f) : null, V.n0, V.label, '');
+        if (hi <= lo) return new View(V.buf, V.off, 0, V.s0, 1, 1, false, V.readonly, -Infinity, Infinity, `${label}[${lo}:${hi}]`);
+        return new View(V.buf, V.off + lo * V.s0, hi - lo, V.s0, 1, 1, false, V.readonly, -Infinity, Infinity, `${label}[${lo}:${hi}]`);
       }
       const [p0, p1] = parts;
+      // [first, last (inclusive), fixed index?] or null when empty
       const ev = (p, n, which) => {
-        if (p.t === 'at') { const i = p.e(f); if (typeof i !== 'number') fault('type', INDEX_REAL(i)); if (i < 1 || i > n) fault('index', `index ${i} is out of range for the${which} of ${V.label}: they are numbered 1 to ${n}`); return [i, i, true]; }
-        if (p.t === 'all') return n === 0 ? null : [1, n, false];
-        const rg = rangeOf(p.lo(f), p.hi(f), n, V.label, which);
-        return rg ? [rg[0], rg[1], false] : null;
+        if (p.t === 'at') {
+          const i = p.e(f);
+          if (typeof i !== 'number') fault('type', INDEX_REAL(i));
+          if (i < 0 || i >= n) fault('index', `index ${i} is out of range for the${which} of ${V.label}: they are numbered 0 to ${n - 1}.${i < 0 ? ' A negative index does not count from the end here.' : ''}`);
+          return [i, i, true];
+        }
+        if (p.t === 'all') return n === 0 ? null : [0, n - 1, false];
+        const [lo, hi] = sliceBounds(p.lo ? p.lo(f) : null, p.hi ? p.hi(f) : null, n, V.label, which);
+        return hi > lo ? [lo, hi - 1, false] : null;
       };
       const R = ev(p0, V.n0, ' rows'), C = ev(p1, V.n1, ' columns');
       const isRowFixed = R && R[2], isColFixed = C && C[2];
+      const txt = (X) => (X[0] === X[1] && X[2] ? `${X[0]}` : `${X[0]}:${X[1] + 1}`);
       if (isRowFixed || isColFixed) {
         // a vector view (row or column slice)
         if (!R || !C) return new View(V.buf, V.off, 0, 1, 1, 1, false, V.readonly, -Infinity, Infinity, `${label}[slice]`);
         // check the view-level triangle restriction over the whole slice
         const dmin = R[0] - C[1], dmax = R[1] - C[0];
-        if (dmin < V.dlo || dmax > V.dhi) fault('index', `${label}[${R[0]}${R[0] !== R[1] ? ':' + R[1] : ''}, ${C[0]}${C[0] !== C[1] ? ':' + C[1] : ''}] reaches outside the part of ${label} this routine may use (its ${V.dlo > -Infinity ? 'lower' : 'upper'} triangular part)`);
-        const off = V.off + (R[0] - 1) * V.s0 + (C[0] - 1) * V.s1;
-        if (isRowFixed) return new View(V.buf, off, C[1] - C[0] + 1, V.s1, 1, 1, false, V.readonly, -Infinity, Infinity, `${label}[${R[0]}, ${C[0]}:${C[1]}]`);
-        return new View(V.buf, off, R[1] - R[0] + 1, V.s0, 1, 1, false, V.readonly, -Infinity, Infinity, `${label}[${R[0]}:${R[1]}, ${C[0]}]`);
+        if (dmin < V.dlo || dmax > V.dhi) fault('index', `${label}[${txt(R)}, ${txt(C)}] reaches outside the part of ${label} this routine may use (its ${V.dlo > -Infinity ? 'lower' : 'upper'} triangular part)`);
+        const off = V.off + R[0] * V.s0 + C[0] * V.s1;
+        if (isRowFixed) return new View(V.buf, off, C[1] - C[0] + 1, V.s1, 1, 1, false, V.readonly, -Infinity, Infinity, `${label}[${R[0]}, ${txt(C)}]`);
+        return new View(V.buf, off, R[1] - R[0] + 1, V.s0, 1, 1, false, V.readonly, -Infinity, Infinity, `${label}[${txt(R)}, ${C[0]}]`);
       }
       if (!R || !C) return new View(V.buf, V.off, R ? R[1] - R[0] + 1 : 0, V.s0, C ? C[1] - C[0] + 1 : 0, V.s1, true, V.readonly, -Infinity, Infinity, `${label}[slice]`);
       const shift = R[0] - C[0];
-      return new View(V.buf, V.off + (R[0] - 1) * V.s0 + (C[0] - 1) * V.s1, R[1] - R[0] + 1, V.s0, C[1] - C[0] + 1, V.s1, true, V.readonly,
-        V.dlo - shift, V.dhi - shift, `${label}[${R[0]}:${R[1]}, ${C[0]}:${C[1]}]`);
+      return new View(V.buf, V.off + R[0] * V.s0 + C[0] * V.s1, R[1] - R[0] + 1, V.s0, C[1] - C[0] + 1, V.s1, true, V.readonly,
+        V.dlo - shift, V.dhi - shift, `${label}[${txt(R)}, ${txt(C)}]`);
     };
   }
 
@@ -1229,6 +1274,7 @@ class Compiler {
           return b.isReal ? new Real(b.m[k], b.e[k], b.s[k]) : b.iv[k];
         };
       }
+      case 'pos': return this.sx(node.expr, wide);
       case 'neg': {
         const E = this.sx(node.expr, wide);
         return (f) => { const v = E(f); return typeof v === 'number' ? (v === 0 ? 0 : -v) : fp.neg(v); };
@@ -1239,6 +1285,8 @@ class Compiler {
           case '+': return (f) => { const a = L(f), b = R(f); if (typeof a === 'number' && typeof b === 'number') { const r = a + b; if (r > INT_LIMIT || r < -INT_LIMIT) intOverflow(a, '+', b); return r; } return vm.rop('+', a, b, P); };
           case '-': return (f) => { const a = L(f), b = R(f); if (typeof a === 'number' && typeof b === 'number') { const r = a - b; if (r > INT_LIMIT || r < -INT_LIMIT) intOverflow(a, '-', b); return r; } return vm.rop('-', a, b, P); };
           case '*': return (f) => { const a = L(f), b = R(f); if (typeof a === 'number' && typeof b === 'number') { const r = a * b; if (r > INT_LIMIT || r < -INT_LIMIT) intOverflow(a, '*', b); return r === 0 ? 0 : r; } return vm.rop('*', a, b, P); };
+          case '//': return (f) => { const a = L(f), b = R(f); const r = intMod('//', a, b); const q = (a - r) / b; return q === 0 ? 0 : q; };
+          case '%': return (f) => intMod('%', L(f), R(f));
           default: return (f) => vm.rop('/', L(f), R(f), P);
         }
       }
@@ -1248,6 +1296,7 @@ class Compiler {
           const U = this.vx(node.args[0], wide), W = this.vx(node.args[1], wide);
           return (f) => dotProduct(vm, U(f), W(f), P);
         }
+        if (name === 'len') { const VR = this.viewRef(node.args[0]); return (f) => VR(f).n0; }
         const args = node.args.map((a) => this.sx(a, wide));
         const A = args[0], B = args[1];
         switch (name) {
@@ -1256,8 +1305,6 @@ class Compiler {
           case 'sign': return (f) => { const v = A(f); return (typeof v === 'number' ? v : v.m) >= 0 ? 1 : -1; };
           case 'max': return (f) => vm.maxmin('max', A(f), B(f), P);
           case 'min': return (f) => vm.maxmin('min', A(f), B(f), P);
-          case 'div': return (f) => { const a = A(f), b = B(f); const r = intMod('div', a, b); const q = (a - r) / b; return q === 0 ? 0 : q; };
-          case 'mod': return (f) => intMod('mod', A(f), B(f));
           default: throw new Error('internal: builtin ' + name);
         }
       }
@@ -1274,6 +1321,7 @@ class Compiler {
         const VR = this.viewRef(node);
         return (f) => vm.readVec(VR(f));
       }
+      case 'pos': return this.vx(node.expr, wide);
       case 'neg': {
         const E = this.vx(node.expr, wide);
         return (f) => E(f).map((v) => (typeof v === 'number' ? (v === 0 ? 0 : -v) : fp.neg(v)));

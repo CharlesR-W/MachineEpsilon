@@ -115,63 +115,64 @@ export function leastSquares(A, b) {
 // ----------------------------------------------------------------------------- sources
 
 export const SRC = {
-  survey: `for j = 1 to n
-  for k = 1 to n
-    G[j,k] = dot(A[:,j], A[:,k])
-  z[j] = dot(A[:,j], b)
+  survey: `for j in range(n):
+    for k in range(n):
+        G[j, k] = dot(A[:, j], A[:, k])
+    z[j] = dot(A[:, j], b)
 gsolve(G, z, x)
 `,
-  squareup: `for k = 1 to n
-  Q[:,k] = A[:,k]
-  for i = 1 to k-1
-    R[i,k] = dot(Q[:,i], A[:,k])
-    Q[:,k] = Q[:,k] - R[i,k] * Q[:,i]
-  R[k,k] = sqrt(dot(Q[:,k], Q[:,k]))
-  Q[:,k] = Q[:,k] / R[k,k]
+  squareup: `for k in range(n):
+    Q[:, k] = A[:, k]
+    for i in range(k):
+        R[i, k] = dot(Q[:, i], A[:, k])
+        Q[:, k] -= R[i, k] * Q[:, i]
+    R[k, k] = sqrt(dot(Q[:, k], Q[:, k]))
+    Q[:, k] /= R[k, k]
 `,
-  orthonorm: `for k = 1 to n
-  Q[:,k] = A[:,k]
-  for i = 1 to k-1
-    R[i,k] = dot(Q[:,i], Q[:,k])
-    Q[:,k] = Q[:,k] - R[i,k] * Q[:,i]
-  R[k,k] = sqrt(dot(Q[:,k], Q[:,k]))
-  Q[:,k] = Q[:,k] / R[k,k]
+  orthonorm: `for k in range(n):
+    Q[:, k] = A[:, k]
+    for i in range(k):
+        R[i, k] = dot(Q[:, i], Q[:, k])
+        Q[:, k] -= R[i, k] * Q[:, i]
+    R[k, k] = sqrt(dot(Q[:, k], Q[:, k]))
+    Q[:, k] /= R[k, k]
 `,
-  curve: `for i = 1 to m
-  A[i,1] = 1
-  for j = 2 to n
-    A[i,j] = A[i,j-1] * t[i]
+  curve: `for i in range(m):
+    A[i, 0] = 1
+    for j in range(1, n):
+        A[i, j] = A[i, j - 1] * t[i]
 orthonorm(A, Q, R)
-w = y
-for j = 1 to n
-  z[j] = dot(Q[:,j], w)
-  w = w - z[j] * Q[:,j]
-for i = n downto 1
-  d = z[i]
-  for j = i+1 to n
-    d = d - R[i,j] * c[j]
-  c[i] = d / R[i,i]
+w[:] = y
+for j in range(n):
+    z[j] = dot(Q[:, j], w)
+    w -= z[j] * Q[:, j]
+for i in range(n - 1, -1, -1):
+    d = z[i]
+    for j in range(i + 1, n):
+        d -= R[i, j] * c[j]
+    c[i] = d / R[i, i]
 `,
   mirror: `s = sqrt(dot(x, x))
-alpha = -sign(x[1]) * s
-v[1:n] = x[1:n]
-v[1] = x[1] - alpha
+alpha = -sign(x[0]) * s
+v[:] = x
+v[0] = x[0] - alpha
 beta = 2 / dot(v, v)
+return alpha, beta
 `,
 };
 
 /** Gram–Schmidt with the whole removal done twice (a sound alternative in 4.2 and 4.3). */
-const TWICE = `for k = 1 to n
-  Q[:,k] = A[:,k]
-  for i = 1 to k
-    R[i,k] = 0
-  for pass = 1 to 2
-    for i = 1 to k-1
-      d = dot(Q[:,i], Q[:,k])
-      R[i,k] = R[i,k] + d
-      Q[:,k] = Q[:,k] - d * Q[:,i]
-  R[k,k] = sqrt(dot(Q[:,k], Q[:,k]))
-  Q[:,k] = Q[:,k] / R[k,k]
+const TWICE = `for k in range(n):
+    Q[:, k] = A[:, k]
+    for i in range(k + 1):
+        R[i, k] = 0
+    for sweep in range(2):
+        for i in range(k):
+            d = dot(Q[:, i], Q[:, k])
+            R[i, k] += d
+            Q[:, k] -= d * Q[:, i]
+    R[k, k] = sqrt(dot(Q[:, k], Q[:, k]))
+    Q[:, k] /= R[k, k]
 `;
 
 // ----------------------------------------------------------------------------- 4.1 SURVEY
@@ -206,7 +207,8 @@ export const survey = {
   id: 'survey', chapter: 4, order: 1, title: 'SURVEY',
   brief: card({
     ret: `Find <code>x</code> (n numbers) that makes the sum of the squares of the misfits as small as
-possible, where each misfit is b[i] &minus; (A[i,1]x[1] + &hellip; + A[i,n]x[n]) for i = 1 to m.`,
+possible, where each misfit is b[i] &minus; (A[i, 0]x[0] + &hellip; + A[i, n &minus; 1]x[n &minus; 1]) for
+i = 0 to m &minus; 1.`,
     given: `<code>A</code>, m rows by n columns (n &lt; m &le; 12, n &le; 5), not all zero.
 <code>b</code>, m numbers, not all zero. Every number is zero or between 10<sup>&minus;3</sup> and
 100 in size. No column of A is close to a combination of the others: |A&middot;y| &ge;
@@ -222,20 +224,20 @@ square A). Once accepted, this routine is filed in the library as
 <code>survey(A, b, x, G, z)</code>.`,
     from: 'County Surveyor, triangulation office',
     body: `<p>We always take more observations than there are unknowns, and they never quite
-agree. Each row of A and b is one observation, A[i,1]x[1] + &hellip; + A[i,n]x[n] = b[i], true
+agree. Each row of A and b is one observation, A[i, 0]x[0] + &hellip; + A[i, n &minus; 1]x[n &minus; 1] = b[i], true
 only up to a small misfit. We want the x that fits all the observations best.</p>`,
   }),
   hints: [
     `<p>Look at the deck <em>one length, 4 readings</em>. A is a column of four 1s and b holds
-four measurements of one length: 10.24, 10.41, 10.33 and 10.18. There is one unknown, x[1], and
-the misfits are b[i] &minus; x[1]. The acceptance test requires that their sum (the dot product with the column of 1s) be 0, to
-within the tolerance. It is exactly 0 when x[1] is the average of the readings, 10.29. A routine
+four measurements of one length: 10.24, 10.41, 10.33 and 10.18. There is one unknown, x[0], and
+the misfits are b[i] &minus; x[0]. The acceptance test requires that their sum (the dot product with the column of 1s) be 0, to
+within the tolerance. It is exactly 0 when x[0] is the average of the readings, 10.29. A routine
 that solves only the first n rows returns 10.24 and fails.</p>`,
     `<p>The acceptance test is a set of n equations, one for each column j:
-A[:,j]&middot;(b &minus; A&middot;x) = 0. Each is linear in x[1], &hellip;, x[n]. Written out,
-equation j is (A[:,j]&middot;A[:,1])&middot;x[1] + &hellip; + (A[:,j]&middot;A[:,n])&middot;x[n] =
-A[:,j]&middot;b. So the best x solves an n by n system of equations.</p>`,
-    `<p>For j and k from 1 to n, set G[j,k] = A[:,j]&middot;A[:,k] and z[j] = A[:,j]&middot;b.
+A[:, j]&middot;(b &minus; A&middot;x) = 0. Each is linear in x[0], &hellip;, x[n &minus; 1]. Written out,
+equation j is (A[:, j]&middot;A[:, 0])&middot;x[0] + &hellip; + (A[:, j]&middot;A[:, n &minus; 1])&middot;x[n &minus; 1] =
+A[:, j]&middot;b. So the best x solves an n by n system of equations.</p>`,
+    `<p>For j and k from 0 to n &minus; 1, set G[j, k] = A[:, j]&middot;A[:, k] and z[j] = A[:, j]&middot;b.
 Then call <code>gsolve(G, z, x)</code>. These n equations are called the normal equations:
 <em>normal</em> means at right angles, and their solution leaves the misfits at right angles to
 every column of A.</p>`,
@@ -272,29 +274,29 @@ every column of A.</p>`,
   par: { cycles: 1679, size: 5, error: 0.274 },
   reference: {
     survey: `# Bureau standard routine: scales every column to length 1 before forming the normal equations
-for j = 1 to n
-  z[j] = sqrt(dot(A[:,j], A[:,j]))
-for j = 1 to n
-  for k = 1 to n
-    G[j,k] = dot(A[:,j], A[:,k]) / (z[j] * z[k])
-for j = 1 to n
-  x[j] = dot(A[:,j], b) / z[j]
-for j = 1 to n
-  z[j] = x[j]
+for j in range(n):
+    z[j] = sqrt(dot(A[:, j], A[:, j]))
+for j in range(n):
+    for k in range(n):
+        G[j, k] = dot(A[:, j], A[:, k]) / (z[j] * z[k])
+for j in range(n):
+    x[j] = dot(A[:, j], b) / z[j]
+for j in range(n):
+    z[j] = x[j]
 gsolve(G, z, x)
-for j = 1 to n
-  x[j] = x[j] / sqrt(dot(A[:,j], A[:,j]))
+for j in range(n):
+    x[j] /= sqrt(dot(A[:, j], A[:, j]))
 `,
   },
   solutions: {
     intended: { sources: { survey: SRC.survey }, expect: 'pass' },
     naive: {
       // solve the first n observations exactly and ignore the rest
-      sources: { survey: `for j = 1 to n\n  for k = 1 to n\n    G[j,k] = A[j,k]\n  z[j] = b[j]\ngsolve(G, z, x)\n` },
+      sources: { survey: `for j in range(n):\n    for k in range(n):\n        G[j, k] = A[j, k]\n    z[j] = b[j]\ngsolve(G, z, x)\n` },
       expect: 'fail', failsOn: 'one length, 4 readings',
     },
     'double-length sums': {
-      sources: { survey: `for j = 1 to n\n  for k = 1 to n\n    acc = dot(A[:,j], A[:,k])\n    G[j,k] = acc\n  acc = dot(A[:,j], b)\n  z[j] = acc\ngsolve(G, z, x)\n` },
+      sources: { survey: `for j in range(n):\n    for k in range(n):\n        acc = dot(A[:, j], A[:, k])\n        G[j, k] = acc\n    acc = dot(A[:, j], b)\n    z[j] = acc\ngsolve(G, z, x)\n` },
       expect: 'pass',
     },
   },
@@ -363,14 +365,14 @@ direction from the new ones.</p>`,
   hints: [
     `<p>Look at the deck <em>two columns</em>: A has columns (3, 4, 0) and (7, 1, 12). Scaling
 each column to length 1 is not enough, because their dot product is 3&middot;7 + 4&middot;1 = 25,
-so they are not at right angles. Take Q[:,1] to be the first column scaled to length 1: (0.6, 0.8, 0), with R[1,1] = 5. Q[:,2] has to be built from the second column with its part along
-Q[:,1] removed.</p>`,
+so they are not at right angles. Take Q[:, 0] to be the first column scaled to length 1: (0.6, 0.8, 0), with R[0, 0] = 5. Q[:, 1] has to be built from the second column with its part along
+Q[:, 0] removed.</p>`,
     `<p>For a column a and a vector q of length 1, the part of a along q is (q&middot;a)&middot;q,
 and a &minus; (q&middot;a)&middot;q is at right angles to q. On <em>two columns</em>,
 q&middot;a = 0.6&middot;7 + 0.8&middot;1 = 5 and a &minus; 5q = (4, &minus;3, 12), which has length
-13. So R[1,2] = 5, R[2,2] = 13 and Q[:,2] = (4, &minus;3, 12) / 13. With three or more columns,
+13. So R[0, 1] = 5, R[1, 1] = 13 and Q[:, 1] = (4, &minus;3, 12) / 13. With three or more columns,
 remove from each column its part along every earlier column of Q, not only the last one.</p>`,
-    `<p>This is the Gram&ndash;Schmidt process. For k = 1 to n: start from A[:,k]. For each
+    `<p>This is the Gram&ndash;Schmidt process. For k = 0 to n &minus; 1: start from A[:,k]. For each
 i &lt; k, set R[i,k] = Q[:,i]&middot;A[:,k] and subtract R[i,k]&middot;Q[:,i]. Then R[k,k] is the
 length of what is left, and Q[:,k] is what is left divided by R[k,k]. Assign every R[i,k] that you use; do not add to the old number in it.</p>`,
   ],
@@ -402,43 +404,43 @@ instead of assigning it, the 7 stays in the sum.` },
   par: { cycles: 2015, size: 7, error: 0.0209 },
   reference: {
     squareup: `# Bureau standard routine: takes the earlier columns away twice over, then checks each length
-for k = 1 to n
-  Q[:,k] = A[:,k]
-  for i = 1 to k
-    R[i,k] = 0
-  for pass = 1 to 2
-    for i = 1 to k-1
-      d = dot(Q[:,i], Q[:,k])
-      R[i,k] = R[i,k] + d
-      Q[:,k] = Q[:,k] - d * Q[:,i]
-  R[k,k] = sqrt(dot(Q[:,k], Q[:,k]))
-  Q[:,k] = Q[:,k] / R[k,k]
-  t = sqrt(dot(Q[:,k], Q[:,k]))
-  if abs(t - 1) > 0.000005
-    Q[:,k] = Q[:,k] / t
-    R[k,k] = R[k,k] * t
+for k in range(n):
+    Q[:, k] = A[:, k]
+    for i in range(k + 1):
+        R[i, k] = 0
+    for sweep in range(2):
+        for i in range(k):
+            d = dot(Q[:, i], Q[:, k])
+            R[i, k] += d
+            Q[:, k] -= d * Q[:, i]
+    R[k, k] = sqrt(dot(Q[:, k], Q[:, k]))
+    Q[:, k] /= R[k, k]
+    t = sqrt(dot(Q[:, k], Q[:, k]))
+    if abs(t - 1) > 0.000005:
+        Q[:, k] /= t
+        R[k, k] *= t
 `,
   },
   solutions: {
     intended: { sources: { squareup: SRC.squareup }, expect: 'pass' },
     naive: {
       // lengths only: every column scaled to 1, nothing taken away
-      sources: { squareup: `for k = 1 to n\n  for i = 1 to k-1\n    R[i,k] = 0\n  R[k,k] = sqrt(dot(A[:,k], A[:,k]))\n  Q[:,k] = A[:,k] / R[k,k]\n` },
+      sources: { squareup: `for k in range(n):\n    for i in range(k):\n        R[i, k] = 0\n    R[k, k] = sqrt(dot(A[:, k], A[:, k]))\n    Q[:, k] = A[:, k] / R[k, k]\n` },
       expect: 'fail', failsOn: 'two columns',
     },
     'takes away only the last': {
-      sources: { squareup: `for k = 1 to n\n  Q[:,k] = A[:,k]\n  for i = 1 to k-1\n    R[i,k] = 0\n  if k > 1\n    R[k-1,k] = dot(Q[:,k-1], A[:,k])\n    Q[:,k] = Q[:,k] - R[k-1,k] * Q[:,k-1]\n  R[k,k] = sqrt(dot(Q[:,k], Q[:,k]))\n  Q[:,k] = Q[:,k] / R[k,k]\n` },
+      sources: { squareup: `for k in range(n):\n    Q[:, k] = A[:, k]\n    for i in range(k):\n        R[i, k] = 0\n    if k > 0:\n        R[k - 1, k] = dot(Q[:, k - 1], A[:, k])\n        Q[:, k] -= R[k - 1, k] * Q[:, k - 1]\n    R[k, k] = sqrt(dot(Q[:, k], Q[:, k]))\n    Q[:, k] /= R[k, k]\n` },
       expect: 'fail', failsOn: 'three columns',
     },
     'measures against the old columns': {
       // takes away multiples of the original columns rather than of the new ones
-      sources: { squareup: `for k = 1 to n\n  Q[:,k] = A[:,k]\n  for i = 1 to k-1\n    R[i,k] = dot(A[:,i], A[:,k]) / dot(A[:,i], A[:,i])\n    Q[:,k] = Q[:,k] - R[i,k] * A[:,i]\n  R[k,k] = sqrt(dot(Q[:,k], Q[:,k]))\n  Q[:,k] = Q[:,k] / R[k,k]\n` },
+      sources: { squareup: `for k in range(n):\n    Q[:, k] = A[:, k]\n    for i in range(k):\n        R[i, k] = dot(A[:, i], A[:, k]) / dot(A[:, i], A[:, i])\n        Q[:, k] -= R[i, k] * A[:, i]\n    R[k, k] = sqrt(dot(Q[:, k], Q[:, k]))\n    Q[:, k] /= R[k, k]\n` },
       expect: 'fail', failsOn: 'three columns',
     },
     'measured on what is left': { sources: { squareup: SRC.orthonorm }, expect: 'pass' },
     'all of it twice': { sources: { squareup: TWICE }, expect: 'pass' },
     'R left uncleared': {
-      sources: { squareup: SRC.squareup.replace('    R[i,k] = dot(Q[:,i], A[:,k])\n', '    R[i,k] = R[i,k] + dot(Q[:,i], A[:,k])\n') },
+      sources: { squareup: SRC.squareup.replace('        R[i, k] = dot(Q[:, i], A[:, k])\n', '        R[i, k] += dot(Q[:, i], A[:, k])\n') },
       expect: 'fail', failsOn: 'old numbers in Q and R',
     },
   },
@@ -465,15 +467,15 @@ nearly in line with each other.</p>`,
     `<p>Run the deck <em>three nearly parallel</em> with the method of the SQUARE UP hints (each
 R[i,k] measured on the original column A[:,k]). Its columns are
 (1, e, 0, 0), (1, 0, e, 0) and (1, 0, 0, e) with e = 0.0041. When the run ends, type
-<code>dot(Q[:,2], Q[:,3])</code> on the immediate line. Columns at right angles give 0; here
+<code>dot(Q[:, 1], Q[:, 2])</code> on the immediate line. Columns at right angles give 0; here
 the result is about &minus;0.11.</p>`,
-    `<p>The third column is almost entirely made of its parts along Q[:,1] and Q[:,2]. What
+    `<p>The third column is almost entirely made of its parts along Q[:, 0] and Q[:, 1]. What
 remains after you subtract them is a small difference of large numbers, so the rounding in the
 6th digit of each part is large compared with the remainder. Also, each part is measured on the
-original column A[:,3], as if Q[:,1] and Q[:,2] were exactly at right angles. In 6 digits they
+original column A[:, 2], as if Q[:, 0] and Q[:, 1] were exactly at right angles. In 6 digits they
 are not, and no later step corrects the error.</p>`,
     `<p>Measure each part on what is left, not on the original column. Start with
-Q[:,k] = A[:,k]. For i = 1 to k &minus; 1, set R[i,k] = Q[:,i]&middot;Q[:,k] (the dot product with
+Q[:,k] = A[:,k]. For i = 0 to k &minus; 1, set R[i,k] = Q[:,i]&middot;Q[:,k] (the dot product with
 the current remainder) and then subtract R[i,k]&middot;Q[:,i] from Q[:,k]. Finish as in SQUARE UP: R[k,k] is the length
 of what is left, and Q[:,k] is what is left divided by R[k,k]. In exact arithmetic
 this gives the same R as before. In 6 digits, each step also removes the error that the earlier steps left behind. This is the modified Gram&ndash;Schmidt process. Doing the whole removal a second
@@ -501,21 +503,21 @@ time also works, at twice the cost.</p>`,
   par: { cycles: 6201, size: 7, error: 0.1 },
   reference: {
     orthonorm: `# Bureau standard routine: the whole removal done twice, then each length checked again
-for k = 1 to n
-  Q[:,k] = A[:,k]
-  for i = 1 to k
-    R[i,k] = 0
-  for pass = 1 to 2
-    for i = 1 to k-1
-      d = dot(Q[:,i], Q[:,k])
-      R[i,k] = R[i,k] + d
-      Q[:,k] = Q[:,k] - d * Q[:,i]
-  R[k,k] = sqrt(dot(Q[:,k], Q[:,k]))
-  Q[:,k] = Q[:,k] / R[k,k]
-  t = sqrt(dot(Q[:,k], Q[:,k]))
-  if abs(t - 1) > 0.000005
-    Q[:,k] = Q[:,k] / t
-    R[k,k] = R[k,k] * t
+for k in range(n):
+    Q[:, k] = A[:, k]
+    for i in range(k + 1):
+        R[i, k] = 0
+    for sweep in range(2):
+        for i in range(k):
+            d = dot(Q[:, i], Q[:, k])
+            R[i, k] += d
+            Q[:, k] -= d * Q[:, i]
+    R[k, k] = sqrt(dot(Q[:, k], Q[:, k]))
+    Q[:, k] /= R[k, k]
+    t = sqrt(dot(Q[:, k], Q[:, k]))
+    if abs(t - 1) > 0.000005:
+        Q[:, k] /= t
+        R[k, k] *= t
 `,
   },
   solutions: {
@@ -524,7 +526,7 @@ for k = 1 to n
     'all of it twice': { sources: { orthonorm: TWICE }, expect: 'pass' },
     'double-length measures': {
       // the parts measured in the accumulator: the measurement is exact, the trouble is not there
-      sources: { orthonorm: SRC.squareup.replace('    R[i,k] = dot(Q[:,i], A[:,k])\n', '    acc = dot(Q[:,i], A[:,k])\n    R[i,k] = acc\n') },
+      sources: { orthonorm: SRC.squareup.replace('        R[i, k] = dot(Q[:, i], A[:, k])\n', '        acc = dot(Q[:, i], A[:, k])\n        R[i, k] = acc\n') },
       expect: 'fail', failsOn: 'three nearly parallel',
     },
   },
@@ -565,12 +567,13 @@ export const curve = {
   id: 'curve', chapter: 4, order: 4, title: 'CURVE',
   brief: card({
     ret: `Find <code>c</code> (n numbers), the coefficients of the polynomial
-c[1] + c[2]&middot;t + c[3]&middot;t<sup>2</sup> + &hellip; + c[n]&middot;t<sup>n&minus;1</sup>.
+c[0] + c[1]&middot;t + c[2]&middot;t<sup>2</sup> + &hellip; + c[n &minus; 1]&middot;t<sup>n&minus;1</sup>.
 Choose c to make the sum of the squares of the misfits as small as possible, where each misfit is
-y[i] &minus; (polynomial at t[i]) for i = 1 to m.`,
-    given: `<code>t</code>, m points evenly spaced from t[1] = &minus;1 to t[m] = 1.
+y[i] &minus; (polynomial at t[i]) for i = 0 to m &minus; 1.`,
+    given: `<code>t</code>, m points evenly spaced from t[0] = &minus;1 to t[m &minus; 1] = 1.
 <code>y</code>, m readings, not all zero, each zero or between 10<sup>&minus;3</sup> and
-10<sup>3</sup> in size. n &le; 8 and n + 2 &le; m &le; 16. The best polynomial misses no reading
+10<sup>3</sup> in size. n is the number of coefficients (the length of <code>c</code>): n &le; 8
+and n + 2 &le; m &le; 16. The best polynomial misses no reading
 by more than 1/100 of the largest |y[i]|. <code>c</code> may hold old numbers when your routine starts: write every entry. Scratch arrays for your own use: <code>A</code> and <code>Q</code> (m by n),
 <code>R</code> and <code>G</code> (n by n), <code>w</code> (m numbers) and <code>z</code>
 (n numbers).`,
@@ -590,7 +593,7 @@ spaced settings across the instrument's range, which we have scaled to run from 
 The coefficients go into the printed tables.</p>`,
   }),
   hints: [
-    `<p>Suppose you filled A with the powers of t (A[i,j] = t[i]<sup>j&minus;1</sup>) and called
+    `<p>Suppose you filled A with the powers of t (A[i, j] = t[i]<sup>j</sup>) and called
 <code>survey</code>. Then the deck <em>degree 7, 12 readings</em> fails: it holds 12 readings of
 20&middot;e<sup>t</sup> to be fitted with 8 coefficients, and c comes out wrong by more than the 0.1 % allowed (about 0.6 % with ordinary sums, and
 worse with sums in <code>acc</code>). The columns 1, t, t<sup>2</sup>, &hellip;, t<sup>7</sup> at points between
@@ -600,10 +603,11 @@ PARALLEL.</p>`,
 sensitive to rounding than the fit itself: rounding G to 6 digits can change the 3rd digit of c,
 and sometimes the 2nd. Use Q and R instead. If A = Q&middot;R and the columns of Q have length 1 and are at right angles, the sum of the squared misfits is smallest when R&middot;c = z, where
 z[j] = Q[:,j]&middot;y. R is upper triangular, so R&middot;c = z is solved by working upward from
-c[n], as in TRIANGLE.</p>`,
+c[n &minus; 1], as in TRIANGLE.</p>`,
     `<p>Fill A with the powers of t and call <code>orthonorm(A, Q, R)</code>. Then compute z by
 treating y as one more column: remove its parts one at a time, each measured on what is left.
-Set w = y; for j = 1 to n, set z[j] = Q[:,j]&middot;w and then w = w &minus; z[j]&middot;Q[:,j].
+Copy y into the scratch vector w (<code>w[:] = y</code>). Then for j = 0 to n &minus; 1, set
+z[j] = Q[:,j]&middot;w and subtract z[j]&middot;Q[:,j] from w.
 (Computing z[j] = Q[:,j]&middot;y from the original y loses accuracy, for the reason in NEARLY
 PARALLEL.) Finally solve R&middot;c = z, either by working upward or with
 <code>backsolve(R, z, c)</code>. This is least squares by QR factorisation.</p>`,
@@ -634,36 +638,36 @@ PARALLEL.) Finally solve R&middot;c = z, either by working upward or with
   par: { cycles: 17289, size: 14, error: 0.0863 },
   reference: {
     curve: `# Bureau standard routine: works out every power of t afresh
-for i = 1 to m
-  for j = 1 to n
-    p = 1
-    for q = 2 to j
-      p = p * t[i]
-    A[i,j] = p
+for i in range(m):
+    for j in range(n):
+        p = 1
+        for q in range(j):
+            p *= t[i]
+        A[i, j] = p
 orthonorm(A, Q, R)
-w = y
-for j = 1 to n
-  z[j] = dot(Q[:,j], w)
-  w = w - z[j] * Q[:,j]
-for i = n downto 1
-  d = z[i]
-  for j = i+1 to n
-    d = d - R[i,j] * c[j]
-  c[i] = d / R[i,i]
+w[:] = y
+for j in range(n):
+    z[j] = dot(Q[:, j], w)
+    w -= z[j] * Q[:, j]
+for i in range(n - 1, -1, -1):
+    d = z[i]
+    for j in range(i + 1, n):
+        d -= R[i, j] * c[j]
+    c[i] = d / R[i, i]
 `,
   },
   solutions: {
     intended: { sources: { curve: SRC.curve }, expect: 'pass' },
     naive: {
-      sources: { curve: `for i = 1 to m\n  A[i,1] = 1\n  for j = 2 to n\n    A[i,j] = A[i,j-1] * t[i]\nsurvey(A, y, c, G, z)\n` },
+      sources: { curve: `for i in range(m):\n    A[i, 0] = 1\n    for j in range(1, n):\n        A[i, j] = A[i, j - 1] * t[i]\nsurvey(A, y, c, G, z)\n` },
       expect: 'fail', failsOn: 'degree 7, 12 readings',
     },
     'parts measured on the original': {
-      sources: { curve: SRC.curve.replace('w = y\n', '').replace('  z[j] = dot(Q[:,j], w)\n  w = w - z[j] * Q[:,j]\n', '  z[j] = dot(Q[:,j], y)\n') },
+      sources: { curve: SRC.curve.replace('w[:] = y\n', '').replace('    z[j] = dot(Q[:, j], w)\n    w -= z[j] * Q[:, j]\n', '    z[j] = dot(Q[:, j], y)\n') },
       expect: 'fail', failsOn: 'degree 7, 12 readings',
     },
     'normal equations at double length': {
-      sources: { curve: `for i = 1 to m\n  A[i,1] = 1\n  for j = 2 to n\n    A[i,j] = A[i,j-1] * t[i]\nfor j = 1 to n\n  for k = 1 to n\n    acc = dot(A[:,j], A[:,k])\n    G[j,k] = acc\n  acc = dot(A[:,j], y)\n  z[j] = acc\ngsolve(G, z, c)\n` },
+      sources: { curve: `for i in range(m):\n    A[i, 0] = 1\n    for j in range(1, n):\n        A[i, j] = A[i, j - 1] * t[i]\nfor j in range(n):\n    for k in range(n):\n        acc = dot(A[:, j], A[:, k])\n        G[j, k] = acc\n    acc = dot(A[:, j], y)\n    z[j] = acc\ngsolve(G, z, c)\n` },
       expect: 'fail', failsOn: 'degree 7, 12 readings',
     },
   },
@@ -675,10 +679,10 @@ const MIRROR_TOL = 5e-5;
 
 function mirrorCheck(test, mem, info) {
   const x = info.loaded.x, v = mem.v, { alpha, beta } = mem;
-  if (alpha === undefined || beta === undefined) return { ok: false, message: 'alpha or beta has no value: assign both' };
+  if (alpha === undefined || beta === undefined) return { ok: false, message: 'mirror did not return alpha and beta: end it with return alpha, beta' };
   const vv = ref.dot(v, v);
   if (!(vv > 0)) return { ok: false, message: 'every entry of v is 0, so v does not describe a mirror' };
-  if (!(Math.abs(v[0]) >= 1e-100 * ref.norm2(v))) return { ok: false, label: '|v[1]| / |v|', message: '|v[1]| is less than 10⁻¹⁰⁰·|v|: TRIANGLE BY MIRRORS divides by v[1], so this v cannot be used' };
+  if (!(Math.abs(v[0]) >= 1e-100 * ref.norm2(v))) return { ok: false, label: '|v[0]| / |v|', message: '|v[0]| is less than 10⁻¹⁰⁰·|v|: TRIANGLE BY MIRRORS divides by v[0], so this v cannot be used' };
   const nx = ref.norm2(x);
   const vx = ref.dot(v, x);
   const hx = x.map((xi, i) => xi - beta * v[i] * vx - (i === 0 ? alpha : 0));
@@ -692,16 +696,17 @@ export const mirror = {
   brief: card({
     ret: `Find <code>v</code>, <code>beta</code> and <code>alpha</code> such that the mirror
 H&middot;y = y &minus; beta&middot;v&middot;(v&middot;y) sends x to (alpha, 0, &hellip;, 0), with
-beta&middot;(v&middot;v) = 2 and |v[1]| &ge; 10<sup>&minus;100</sup>&middot;|v|.`,
+beta&middot;(v&middot;v) = 2 and |v[0]| &ge; 10<sup>&minus;100</sup>&middot;|v|. Store v in the
+array <code>v</code> and return alpha and beta (end with <code>return alpha, beta</code>).`,
     given: `<code>x</code>, n numbers (2 &le; n &le; 10), not all zero, each zero or between
 10<sup>&minus;30</sup> and 10<sup>30</sup> in size. <code>v</code> may hold old numbers when your routine starts: write every entry.`,
-    accept: `|v[1]| &ge; 10<sup>&minus;100</sup>&middot;|v|; |beta&middot;(v&middot;v)/2 &minus; 1|
+    accept: `|v[0]| &ge; 10<sup>&minus;100</sup>&middot;|v|; |beta&middot;(v&middot;v)/2 &minus; 1|
 &le; ${MIRROR_TOL}; and |H&middot;x &minus; (alpha, 0, &hellip;, 0)| &le; ${MIRROR_TOL} &times; |x|,
 computed from the x loaded and the v, alpha and beta returned, where ${LENGTH}.`,
     acceptPlain: `beta&middot;(v&middot;v) must be 2, and H must send x to (alpha, 0, &hellip;, 0),
-each to within 0.005 %; v[1] must not be 0 or vanishingly small compared with the rest of v.`,
+each to within 0.005 %; v[0] must not be 0 or vanishingly small compared with the rest of v.`,
     note: `Once accepted, this routine is filed in the library as
-<code>mirror(x, v, alpha, beta)</code>. TRIANGLE BY MIRRORS divides by v[1], which is why v[1]
+<code>alpha, beta = mirror(x, v)</code>. TRIANGLE BY MIRRORS divides by v[0], which is why v[0]
 must not be tiny.`,
     from: 'Royal Observatory, instrument workshop',
     body: `<p>We are setting heliostats. Each has a plane mirror that must turn the incoming ray,
@@ -715,14 +720,14 @@ can only go to (5, 0) or (&minus;5, 0): alpha is 5 or &minus;5. H&middot;x is x 
 v, so v must point along x &minus; (alpha, 0). For alpha = 5 that gives v = (&minus;2, 4); for
 alpha = &minus;5, v = (8, 4). Then beta = 2/(v&middot;v). Both are correct mirrors for this
 deck.</p>`,
-    `<p>Now step through <em>near the axis, x[1] &gt; 0</em> (x = (2, 0.003, 0.004)) with DRIFT
-on. If you always send x to (+|x|, 0, 0), then v[1] = x[1] &minus; |x| = 2 &minus; 2.00000625.
-This subtracts two nearly equal numbers, as in SMALL DIFFERENCE: in 6 digits v[1] comes out as
-&minus;0.00001 instead of &minus;0.00000625. Compare <em>near the axis, x[1] &lt; 0</em>
-(x = (&minus;2, 0.003, 0.004)), where the same choice gives v[1] = &minus;2 &minus; 2.00000625,
+    `<p>Now step through <em>near the axis, x[0] &gt; 0</em> (x = (2, 0.003, 0.004)) with DRIFT
+on. If you always send x to (+|x|, 0, 0), then v[0] = x[0] &minus; |x| = 2 &minus; 2.00000625.
+This subtracts two nearly equal numbers, as in SMALL DIFFERENCE: in 6 digits v[0] comes out as
+&minus;0.00001 instead of &minus;0.00000625. Compare <em>near the axis, x[0] &lt; 0</em>
+(x = (&minus;2, 0.003, 0.004)), where the same choice gives v[0] = &minus;2 &minus; 2.00000625,
 two numbers of the same sign added, with no cancellation.</p>`,
-    `<p>Choose the end of the axis away from x: alpha = &minus;sign(x[1])&middot;|x|. Then
-v[1] = x[1] &minus; alpha adds two numbers of the same sign, so nothing cancels, even when x lies
+    `<p>Choose the end of the axis away from x: alpha = &minus;sign(x[0])&middot;|x|. Then
+v[0] = x[0] &minus; alpha adds two numbers of the same sign, so nothing cancels, even when x lies
 exactly on the axis. The other entries of v are those of x, and beta = 2/(v&middot;v). This is
 Householder's choice (1958).</p>`,
   ],
@@ -730,9 +735,9 @@ Householder's choice (1958).</p>`,
     tips: [
       { id: 'divide-by-zero', on: 'fault', kind: 'divide-by-zero',
         html: `Division by zero. Look at the divisor on the line where the machine stopped. If it is
-v&middot;v, then every entry of v is 0: x lies on the first axis, and x[1] &minus; alpha cancelled
-to 0. If it is x[1] or abs(x[1]), x[1] is 0 on this deck; <code>sign(x[1])</code> gives 1 when
-x[1] is 0.` },
+v&middot;v, then every entry of v is 0: x lies on the first axis, and x[0] &minus; alpha cancelled
+to 0. If it is x[0] or abs(x[0]), x[0] is 0 on this deck; <code>sign(x[0])</code> gives 1 when
+x[0] is 0.` },
     ],
   },
   precision: P, features: ['vector', 'acc'], library: [], dims: ['n'],
@@ -741,13 +746,13 @@ x[1] is 0.` },
     const decks = [
       { name: 'x = (3, 4)', dims: { n: 2 }, inputs: { x: [3, 4] } },
       { name: 'x = (-2, 1, 2)', dims: { n: 3 }, inputs: { x: [-2, 1, 2] } },
-      { name: 'near the axis, x[1] > 0', dims: { n: 3 }, inputs: { x: [2, 0.003, 0.004] } },
-      { name: 'near the axis, x[1] < 0', dims: { n: 3 }, inputs: { x: [-2, 0.003, 0.004] } },
+      { name: 'near the axis, x[0] > 0', dims: { n: 3 }, inputs: { x: [2, 0.003, 0.004] } },
+      { name: 'near the axis, x[0] < 0', dims: { n: 3 }, inputs: { x: [-2, 0.003, 0.004] } },
       { name: 'on the axis', dims: { n: 4 }, inputs: { x: [5, 0, 0, 0], v: [0, 0.5, 0, 0] } },
-      { name: 'x[1] = 0', dims: { n: 3 }, inputs: { x: [0, 3, 4] } },
+      { name: 'x[0] = 0', dims: { n: 3 }, inputs: { x: [0, 3, 4] } },
       { name: 'entries near 10⁻²⁵', dims: { n: 3 }, inputs: { x: [3e-25, -1.2e-24, 4e-25] } },
       { name: 'entries near 10²⁷', dims: { n: 4 }, inputs: { x: [-2e27, 1e26, 0, 7.5e27] } },
-      { name: 'x[1] = 0.0812, rest tiny', dims: { n: 10 }, inputs: { x: [0.0812, 3e-30, 0, -2.5e-29, 0, 0, 1e-30, 0, 0, 0] } },
+      { name: 'x[0] = 0.0812, rest tiny', dims: { n: 10 }, inputs: { x: [0.0812, 3e-30, 0, -2.5e-29, 0, 0, 1e-30, 0, 0, 0] } },
     ];
     for (let k = 1; k <= 4; k++) {
       const n = rng.int(2, 6);
@@ -766,54 +771,55 @@ x[1] is 0.` },
   par: { cycles: 452, size: 5, error: 0.402 },
   reference: {
     mirror: `# Bureau standard routine: divides every entry by the largest before taking the length
-g = abs(x[1])
-for i = 2 to n
-  g = max(g, abs(x[i]))
-for i = 1 to n
-  v[i] = x[i] / g
+g = abs(x[0])
+for i in range(1, n):
+    g = max(g, abs(x[i]))
+for i in range(n):
+    v[i] = x[i] / g
 s = g * sqrt(dot(v, v))
-alpha = -sign(x[1]) * s
-v[1:n] = x[1:n]
-v[1] = x[1] - alpha
+alpha = -sign(x[0]) * s
+v[:] = x
+v[0] = x[0] - alpha
 beta = 2 / dot(v, v)
+return alpha, beta
 `,
   },
   solutions: {
     intended: { sources: { mirror: SRC.mirror }, expect: 'pass' },
     naive: {
-      sources: { mirror: `s = sqrt(dot(x, x))\nalpha = s\nv[1:n] = x[1:n]\nv[1] = x[1] - s\nbeta = 2 / dot(v, v)\n` },
-      expect: 'fail', failsOn: 'near the axis, x[1] > 0',
+      sources: { mirror: `s = sqrt(dot(x, x))\nalpha = s\nv[:] = x\nv[0] = x[0] - s\nbeta = 2 / dot(v, v)\nreturn alpha, beta\n` },
+      expect: 'fail', failsOn: 'near the axis, x[0] > 0',
     },
     'always the far end the other way': {
-      sources: { mirror: `s = sqrt(dot(x, x))\nalpha = -s\nv[1:n] = x[1:n]\nv[1] = x[1] + s\nbeta = 2 / dot(v, v)\n` },
-      expect: 'fail', failsOn: 'near the axis, x[1] < 0',
+      sources: { mirror: `s = sqrt(dot(x, x))\nalpha = -s\nv[:] = x\nv[0] = x[0] + s\nbeta = 2 / dot(v, v)\nreturn alpha, beta\n` },
+      expect: 'fail', failsOn: 'near the axis, x[0] < 0',
     },
     'short cut on the axis': {
-      sources: { mirror: `t = dot(x[2:n], x[2:n])\nif t == 0\n  v[1] = 2 * x[1]\n  alpha = -x[1]\n  beta = 2 / (v[1] * v[1])\n  return\n` + SRC.mirror },
+      sources: { mirror: `t = dot(x[1:], x[1:])\nif t == 0:\n    v[0] = 2 * x[0]\n    alpha = -x[0]\n    beta = 2 / (v[0] * v[0])\n    return alpha, beta\n` + SRC.mirror },
       expect: 'fail', failsOn: 'on the axis',
     },
     'turned across the second axis': {
-      // a true mirror, but v[1] = 0 on the axis: MIRRORS could not file it (a composition regression)
-      sources: { mirror: `t = dot(x[2:n], x[2:n])\nif t == 0\n  v[:] = 0\n  v[2] = 1\n  beta = 2\n  alpha = x[1]\n  return\n` + SRC.mirror },
+      // a true mirror, but v[0] = 0 on the axis: MIRRORS could not file it (a composition regression)
+      sources: { mirror: `t = dot(x[1:], x[1:])\nif t == 0:\n    v[:] = 0\n    v[1] = 1\n    beta = 2\n    alpha = x[0]\n    return alpha, beta\n` + SRC.mirror },
       expect: 'fail', failsOn: 'on the axis',
     },
     'turned nearly across the second axis': {
-      // v[1] not zero, but too small to file: β·v[1]² would vanish (a composition regression)
-      sources: { mirror: `t = dot(x[2:n], x[2:n])\nif t == 0\n  v[:] = 0\n  v[1] = 1e-200\n  v[2] = 1\n  beta = 2\n  alpha = x[1]\n  return\n` + SRC.mirror },
+      // v[0] not zero, but too small to file: β·v[0]² would vanish (a composition regression)
+      sources: { mirror: `t = dot(x[1:], x[1:])\nif t == 0:\n    v[:] = 0\n    v[0] = 1e-200\n    v[1] = 1\n    beta = 2\n    alpha = x[0]\n    return alpha, beta\n` + SRC.mirror },
       expect: 'fail', failsOn: 'on the axis',
     },
     'sign by division': {
-      sources: { mirror: SRC.mirror.replace('-sign(x[1]) * s', '-(x[1] / abs(x[1])) * s') },
-      expect: 'fail', failsOn: 'x[1] = 0',
+      sources: { mirror: SRC.mirror.replace('-sign(x[0]) * s', '-(x[0] / abs(x[0])) * s') },
+      expect: 'fail', failsOn: 'x[0] = 0',
     },
     'naive at double length': {
       // the cancelling subtraction done in the 12-digit accumulator: sound, but still no mirror on the axis
-      sources: { mirror: `acc = dot(x, x)\nacc = x[1] - sqrt(acc)\nv[1:n] = x[1:n]\nv[1] = acc\nalpha = sqrt(dot(x, x))\nbeta = 2 / dot(v, v)\n` },
+      sources: { mirror: `acc = dot(x, x)\nacc = x[0] - sqrt(acc)\nv[:] = x\nv[0] = acc\nalpha = sqrt(dot(x, x))\nbeta = 2 / dot(v, v)\nreturn alpha, beta\n` },
       expect: 'fail', failsOn: 'on the axis',
     },
     'double length, axis handled': {
       // a sound alternative: the lost figures are recovered by the accumulator
-      sources: { mirror: `acc = dot(x, x)\ns = acc\nacc = x[1] - sqrt(acc)\nv[1:n] = x[1:n]\nv[1] = acc\nalpha = sqrt(s)\nif v[1] == 0\n  v[1] = x[1] + alpha\n  alpha = -alpha\nbeta = 2 / dot(v, v)\n` },
+      sources: { mirror: `acc = dot(x, x)\ns = acc\nacc = x[0] - sqrt(acc)\nv[:] = x\nv[0] = acc\nalpha = sqrt(s)\nif v[0] == 0:\n    v[0] = x[0] + alpha\n    alpha = -alpha\nbeta = 2 / dot(v, v)\nreturn alpha, beta\n` },
       expect: 'pass',
     },
     // Two mirrors that only just meet the card: every job that calls mirror must still pass with them
@@ -821,34 +827,35 @@ beta = 2 / dot(v, v)
     'beta a shade small': { sources: { mirror: SRC.mirror.replace('beta = 2 / dot(v, v)', 'beta = 1.99996 / dot(v, v)') }, expect: 'pass' },
     'length by halving': {
       sources: { mirror: SRC.mirror.replace('s = sqrt(dot(x, x))', `g = dot(x, x)
-l = abs(x[1])
-for i = 2 to n
-  l = max(l, abs(x[i]))
+l = abs(x[0])
+for i in range(1, n):
+    l = max(l, abs(x[i]))
 h = l * n
-while h - l > 0.00004 * l
-  z = (h + l) / 2
-  if z * z > g
-    h = z
-  else
-    l = z
+while h - l > 0.00004 * l:
+    z = (h + l) / 2
+    if z * z > g:
+        h = z
+    else:
+        l = z
 s = h`) },
       expect: 'pass',
     },
     'near end without cancelling': {
-      // v[1] = x1 - |x| rewritten as -(x2^2 + ... + xn^2) / (x1 + |x|) when x1 > 0 (Parlett)
-      sources: { mirror: `t = dot(x[2:n], x[2:n])
-s = sqrt(x[1] * x[1] + t)
-v[1:n] = x[1:n]
-if x[1] <= 0
-  alpha = s
-  v[1] = x[1] - s
-else if t == 0
-  alpha = -s
-  v[1] = x[1] + s
-else
-  alpha = s
-  v[1] = -t / (x[1] + s)
+      // v[0] = x[0] - |x| rewritten as -(x[1]^2 + ... + x[n-1]^2) / (x[0] + |x|) when x[0] > 0 (Parlett)
+      sources: { mirror: `t = dot(x[1:], x[1:])
+s = sqrt(x[0] * x[0] + t)
+v[:] = x
+if x[0] <= 0:
+    alpha = s
+    v[0] = x[0] - s
+elif t == 0:
+    alpha = -s
+    v[0] = x[0] + s
+else:
+    alpha = s
+    v[0] = -t / (x[0] + s)
 beta = 2 / dot(v, v)
+return alpha, beta
 ` },
       expect: 'pass',
     },
@@ -898,16 +905,16 @@ function mirrorsCheck(test, mem, info) {
   return worstOf(parts);
 }
 
-SRC.mirrors = `for j = 1 to n
-  mirror(A[j:m, j], v[j:m], alpha, bj)
-  for k = j+1 to n
-    d = bj * dot(v[j:m], A[j:m, k])
-    A[j:m, k] = A[j:m, k] - d * v[j:m]
-  d = bj * dot(v[j:m], b[j:m])
-  b[j:m] = b[j:m] - d * v[j:m]
-  A[j, j] = alpha
-  A[j+1:m, j] = v[j+1:m] / v[j]
-  beta[j] = bj * v[j] * v[j]
+SRC.mirrors = `for j in range(n):
+    alpha, bj = mirror(A[j:, j], v[j:])
+    for k in range(j + 1, n):
+        d = bj * dot(v[j:], A[j:, k])
+        A[j:, k] -= d * v[j:]
+    d = bj * dot(v[j:], b[j:])
+    b[j:] -= d * v[j:]
+    A[j, j] = alpha
+    A[j + 1:, j] = v[j + 1:] / v[j]
+    beta[j] = bj * v[j] * v[j]
 `;
 
 function mirrorsDeck(rng, name, m, n) {
@@ -924,13 +931,13 @@ function mirrorsDeck(rng, name, m, n) {
 export const mirrors = {
   id: 'mirrors', chapter: 4, order: 6, title: 'TRIANGLE BY MIRRORS',
   brief: card({
-    ret: `Overwrite <code>A</code> with R = H<sub>n</sub>&middot;&hellip;&middot;H<sub>2</sub>&middot;H<sub>1</sub>&middot;A
-(upper triangular) on and above the diagonal and the mirrors H<sub>1</sub>, &hellip;, H<sub>n</sub>
+    ret: `Overwrite <code>A</code> with R = H<sub>n&minus;1</sub>&middot;&hellip;&middot;H<sub>1</sub>&middot;H<sub>0</sub>&middot;A
+(upper triangular) on and above the diagonal and the mirrors H<sub>0</sub>, &hellip;, H<sub>n&minus;1</sub>
 below it; put each mirror's &beta; in <code>beta</code>; overwrite <code>b</code> with
-H<sub>n</sub>&middot;&hellip;&middot;H<sub>1</sub>&middot;b. Mirror j is H<sub>j</sub>&middot;y =
+H<sub>n&minus;1</sub>&middot;&hellip;&middot;H<sub>0</sub>&middot;b. Mirror j is H<sub>j</sub>&middot;y =
 y &minus; &beta;<sub>j</sub>&middot;u<sub>j</sub>&middot;(u<sub>j</sub>&middot;y), where
-u<sub>j</sub> is 0 above row j and u<sub>j</sub>[j] = 1. Store u<sub>j</sub>[j+1], &hellip;,
-u<sub>j</sub>[m] in A[j+1:m, j] (the 1 is not stored) and &beta;<sub>j</sub> in beta[j]. A
+u<sub>j</sub> is 0 above row j and u<sub>j</sub>[j] = 1. Store u<sub>j</sub>[j + 1], &hellip;,
+u<sub>j</sub>[m &minus; 1] in A[j + 1:, j] (the 1 is not stored) and &beta;<sub>j</sub> in beta[j]. A
 column that needs no mirror may use &beta;<sub>j</sub> = 0.`,
     given: `<code>A</code>, m rows by n columns (n &lt; m &le; 10, n &le; 6). <code>b</code>, m
 numbers. Every number is zero or between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size. The
@@ -939,7 +946,7 @@ a matrix B, then |B&middot;y| &ge; |y| / ${MIRRORS_APART} for every vector y of 
 (${LENGTH}). <code>beta</code> and the scratch vector <code>v</code> (m numbers) may
 hold old numbers when your routine starts.`,
     accept: `The Bureau rebuilds the mirrors from the A and beta that you return and forms
-Q = H<sub>1</sub>&middot;H<sub>2</sub>&middot;&hellip;&middot;H<sub>n</sub> (m by m). With R the
+Q = H<sub>0</sub>&middot;H<sub>1</sub>&middot;&hellip;&middot;H<sub>n&minus;1</sub> (m by m). With R the
 part of the returned A on and above the diagonal: |Q<sup>T</sup>Q &minus; I| &le; ${MIRRORS_TOL},
 |A &minus; Q&middot;R| &le; ${MIRRORS_TOL} &times; |A| and |b returned &minus; Q<sup>T</sup>b|
 &le; ${MIRRORS_TOL} &times; |b| (exactly 0 if b is all zero), for the A and b loaded.
@@ -947,7 +954,8 @@ Q<sup>T</sup>Q is the matrix of dot products Q[:,i]&middot;Q[:,j]; I is the iden
 ${FROB}.`,
     acceptPlain: `The stored mirrors must be true mirrors, Q&middot;R must rebuild A, and the returned
 b must equal the loaded b sent through the same mirrors, each to within 0.04 %.`,
-    note: `You may call <code>mirror(x, v, alpha, beta)</code> (MIRROR). Once accepted, this
+    note: `You may call <code>mirror</code> (MIRROR), as in <code>alpha, bj = mirror(A[j:, j], v[j:])</code>; its
+results go into plain variables, since <code>beta</code> here is an array. Once accepted, this
 routine is filed in the library as <code>mirrors(A, beta, b, v)</code>.`,
     from: 'Royal Observatory, computing room',
     body: `<p>Our reductions need matrices brought to upper triangular form by a sequence of plane
@@ -956,30 +964,33 @@ in A's own storage.</p>`,
   }),
   hints: [
     `<p>Work the deck <em>by hand, two columns</em> in pencil. A has columns (3, 4, 0) and
-(1, 2, 5), and b = (1, 1, 1). Mirror 1 must send A's first column to (alpha, 0, 0): that is the
-MIRROR job, so <code>mirror</code> can make it. Then column 2, and b, must go through the same
-mirror. What remains is the same problem on rows 2 to 3 of column 2. If this deck fails, check
-that column 2 and b changed, and that the numbers stored below the diagonal are scaled as the
-card says.</p>`,
+(1, 2, 5), and b = (1, 1, 1). The first mirror, H<sub>0</sub>, must send A's first column to (alpha, 0, 0): that is the
+MIRROR job, so <code>mirror</code> can make it. Then the second column, and b, must go through the same
+mirror. What remains is the same problem on rows 1 and 2 of the second column, A[1:, 1]. If this
+deck fails, check that the second column and b changed, and that the numbers stored below the
+diagonal are scaled as the card says.</p>`,
     `<p>You never need the m by m matrix H. H&middot;y = y &minus; &beta;&middot;u&middot;(u&middot;y)
 costs one dot product and one vector subtraction. Mirror j has u zero above row j, so it changes
-only rows j to m of each column. Pass rows j to m of column j of A to <code>mirror</code>, along with rows j to m of the scratch
-vector v to hold its result.</p>`,
+only rows j to m &minus; 1 of each column. Pass rows j to m &minus; 1 of column j of A to
+<code>mirror</code>, along with rows j to m &minus; 1 of the scratch vector v to hold the v it
+writes.</p>`,
     `<p>A mirror depends only on the direction of its vector: if u is multiplied by a number
 &lambda;, the same mirror needs &beta; divided by &lambda;<sup>2</sup>. So divide the v that
-<code>mirror</code> returns by its first entry v[j] (MIRROR's card promises it is not tiny), and
-multiply its beta by v[j]<sup>2</sup>. For each column j: call <code>mirror</code>; apply the
-mirror to columns j + 1 to n of A and to b, using v and beta as returned; then put alpha in
-A[j,j], v[j+1:m] / v[j] below it, and beta&middot;v[j]<sup>2</sup> in beta[j]. This is the
-Householder QR factorisation.</p>`,
+<code>mirror</code> writes by its first entry v[j] (MIRROR's card promises it is not tiny), and
+multiply the beta it returns by v[j]<sup>2</sup>. For each column j: call <code>mirror</code>;
+apply the mirror to columns j + 1 to n &minus; 1 of A and to b, using v and beta as they came
+from <code>mirror</code>; then put alpha in A[j, j], v[j + 1:] / v[j] below it, and
+beta&middot;v[j]<sup>2</sup> in beta[j]. This is the Householder QR factorisation.</p>`,
   ],
   notes: {
     syntax: [
       { id: 'mirrors:part-of-array', manual: 'calls',
-        html: `You can pass part of an array to a routine, such as <code>b[2:m]</code> or
-<code>A[j:m, j]</code> (rows j to m of column j). The routine works on those entries of your
-array, so anything it writes there changes your array.`,
-        code: `mirror(b[2:m], v[2:m], alpha, bj)    # uses rows 2 to m of b; writes rows 2 to m of v` },
+        html: `You can pass part of an array to a routine, such as <code>b[1:]</code> or
+<code>A[j:, j]</code> (rows j to m &minus; 1 of column j). The routine works on those entries of
+your array, so anything it writes there changes your array. A routine that returns results is
+called on a line of its own, with one variable on the left for each result, in order:
+<code>mirror</code> returns alpha and then beta, here kept in <code>alpha</code> and <code>bj</code>.`,
+        code: `alpha, bj = mirror(b[1:], v[1:])    # uses b[1] to b[m - 1]; writes v[1:]` },
     ],
   },
   precision: P, features: ['vector', 'acc'], library: ['mirror'], dims: ['m', 'n'],
@@ -1003,62 +1014,62 @@ array, so anything it writes there changes your array.`,
   par: { cycles: 2624, size: 10, error: 0.131 },
   reference: {
     mirrors: `# Bureau standard routine: works out 2 / (v·v) afresh for every column it turns
-for j = 1 to n
-  mirror(A[j:m, j], v[j:m], alpha, bj)
-  for k = j+1 to n
-    d = 2 * dot(v[j:m], A[j:m, k]) / dot(v[j:m], v[j:m])
-    A[j:m, k] = A[j:m, k] - d * v[j:m]
-  d = 2 * dot(v[j:m], b[j:m]) / dot(v[j:m], v[j:m])
-  b[j:m] = b[j:m] - d * v[j:m]
-  A[j, j] = alpha
-  for i = j+1 to m
-    A[i, j] = v[i] / v[j]
-  beta[j] = 2 * v[j] * v[j] / dot(v[j:m], v[j:m])
+for j in range(n):
+    alpha, bj = mirror(A[j:, j], v[j:])
+    for k in range(j + 1, n):
+        d = 2 * dot(v[j:], A[j:, k]) / dot(v[j:], v[j:])
+        A[j:, k] -= d * v[j:]
+    d = 2 * dot(v[j:], b[j:]) / dot(v[j:], v[j:])
+    b[j:] -= d * v[j:]
+    A[j, j] = alpha
+    for i in range(j + 1, m):
+        A[i, j] = v[i] / v[j]
+    beta[j] = 2 * v[j] * v[j] / dot(v[j:], v[j:])
 `,
   },
   solutions: {
     intended: { sources: { mirrors: SRC.mirrors }, expect: 'pass' },
     naive: {
       // mirror's v stored as it comes, without rescaling to a leading 1
-      sources: { mirrors: SRC.mirrors.replace('  A[j+1:m, j] = v[j+1:m] / v[j]\n  beta[j] = bj * v[j] * v[j]\n', '  A[j+1:m, j] = v[j+1:m]\n  beta[j] = bj\n') },
+      sources: { mirrors: SRC.mirrors.replace('    A[j + 1:, j] = v[j + 1:] / v[j]\n    beta[j] = bj * v[j] * v[j]\n', '    A[j + 1:, j] = v[j + 1:]\n    beta[j] = bj\n') },
       expect: 'fail', failsOn: 'by hand, two columns',
     },
     'first column only': {
-      sources: { mirrors: SRC.mirrors.replace('  for k = j+1 to n\n    d = bj * dot(v[j:m], A[j:m, k])\n    A[j:m, k] = A[j:m, k] - d * v[j:m]\n', '') },
+      sources: { mirrors: SRC.mirrors.replace('    for k in range(j + 1, n):\n        d = bj * dot(v[j:], A[j:, k])\n        A[j:, k] -= d * v[j:]\n', '') },
       expect: 'fail', failsOn: 'by hand, two columns',
     },
     'b left alone': {
-      sources: { mirrors: SRC.mirrors.replace('  d = bj * dot(v[j:m], b[j:m])\n  b[j:m] = b[j:m] - d * v[j:m]\n', '') },
+      sources: { mirrors: SRC.mirrors.replace('    d = bj * dot(v[j:], b[j:])\n    b[j:] -= d * v[j:]\n', '') },
       expect: 'fail', failsOn: 'by hand, two columns',
     },
     'b through the stored mirror, unscaled': {
       // a correct factorisation, but b sent through the rescaled vector with the unscaled beta
-      sources: { mirrors: `for j = 1 to n
-  mirror(A[j:m, j], v[j:m], alpha, bj)
-  for k = j+1 to n
-    d = bj * dot(v[j:m], A[j:m, k])
-    A[j:m, k] = A[j:m, k] - d * v[j:m]
-  A[j, j] = alpha
-  A[j+1:m, j] = v[j+1:m] / v[j]
-  beta[j] = bj * v[j] * v[j]
-  d = bj * (b[j] + dot(A[j+1:m, j], b[j+1:m]))
-  b[j] = b[j] - d
-  b[j+1:m] = b[j+1:m] - d * A[j+1:m, j]
+      sources: { mirrors: `for j in range(n):
+    alpha, bj = mirror(A[j:, j], v[j:])
+    for k in range(j + 1, n):
+        d = bj * dot(v[j:], A[j:, k])
+        A[j:, k] -= d * v[j:]
+    A[j, j] = alpha
+    A[j + 1:, j] = v[j + 1:] / v[j]
+    beta[j] = bj * v[j] * v[j]
+    d = bj * (b[j] + dot(A[j + 1:, j], b[j + 1:]))
+    b[j] -= d
+    b[j + 1:] -= d * A[j + 1:, j]
 ` },
       expect: 'fail', failsOn: 'by hand, two columns',
     },
     'b through the stored mirror': {
-      sources: { mirrors: `for j = 1 to n
-  mirror(A[j:m, j], v[j:m], alpha, bj)
-  for k = j+1 to n
-    d = bj * dot(v[j:m], A[j:m, k])
-    A[j:m, k] = A[j:m, k] - d * v[j:m]
-  A[j, j] = alpha
-  A[j+1:m, j] = v[j+1:m] / v[j]
-  beta[j] = bj * v[j] * v[j]
-  d = beta[j] * (b[j] + dot(A[j+1:m, j], b[j+1:m]))
-  b[j] = b[j] - d
-  b[j+1:m] = b[j+1:m] - d * A[j+1:m, j]
+      sources: { mirrors: `for j in range(n):
+    alpha, bj = mirror(A[j:, j], v[j:])
+    for k in range(j + 1, n):
+        d = bj * dot(v[j:], A[j:, k])
+        A[j:, k] -= d * v[j:]
+    A[j, j] = alpha
+    A[j + 1:, j] = v[j + 1:] / v[j]
+    beta[j] = bj * v[j] * v[j]
+    d = beta[j] * (b[j] + dot(A[j + 1:, j], b[j + 1:]))
+    b[j] -= d
+    b[j + 1:] -= d * A[j + 1:, j]
 ` },
       expect: 'pass',
     },
@@ -1083,8 +1094,8 @@ function rowsError(got, want, x, y) {
 
 function turnCheck(test, mem, info) {
   const { c, s } = mem;
-  if (c === undefined || s === undefined) return { ok: false, message: 'c or s has no value: turn must assign both' };
-  const L = info.loaded, k = test.inputs.k - 1;
+  if (c === undefined || s === undefined) return { ok: false, message: 'turn did not return c and s: end it with return c, s' };
+  const L = info.loaded, k = test.inputs.k;
   const a = L.x[k], b = L.y[k];
   const turned = (x, y) => [x.map((v, j) => c * v + s * y[j]), x.map((v, j) => -s * v + c * y[j])];
   const [x1, y1] = turned(L.x, L.y), [u1, w1] = turned(L.u, L.w);
@@ -1100,23 +1111,24 @@ function turnCheck(test, mem, info) {
 
 SRC.turn = `a = x[k]
 b = y[k]
-if b == 0
-  c = 1
-  s = 0
-else if abs(b) > abs(a)
-  t = a / b
-  s = 1 / sqrt(1 + t * t)
-  c = t * s
-else
-  t = b / a
-  c = 1 / sqrt(1 + t * t)
-  s = t * c
+if b == 0:
+    c = 1
+    s = 0
+elif abs(b) > abs(a):
+    t = a / b
+    s = 1 / sqrt(1 + t * t)
+    c = t * s
+else:
+    t = b / a
+    c = 1 / sqrt(1 + t * t)
+    s = t * c
 rotate(x, y, c, s)
+return c, s
 `;
-SRC.rotate = `for j = 1 to n
-  t = x[j]
-  x[j] = c * t + s * y[j]
-  y[j] = c * y[j] - s * t
+SRC.rotate = `for j in range(n):
+    t = x[j]
+    x[j] = c * t + s * y[j]
+    y[j] = c * y[j] - s * t
 `;
 
 function turnDeck(name, x, y, k, u, w) { return { name, dims: { n: x.length }, inputs: { x, y, k, u, w } }; }
@@ -1124,15 +1136,15 @@ function turnDeck(name, x, y, k, u, w) { return { name, dims: { n: x.length }, i
 export const turn = {
   id: 'turn', chapter: 4, order: 7, title: 'TURN',
   brief: card({
-    ret: `Write two routines: <code>turn(x, y, k, c, s)</code> chooses c and s with c<sup>2</sup> +
-s<sup>2</sup> = 1 to make y[k] zero and applies that turn to x and y; <code>rotate(x, y, c, s)</code>
-applies a given turn to x and y. The turn replaces each pair (x[j], y[j]) by
+    ret: `Write two routines: <code>turn(x, y, k)</code> chooses c and s with c<sup>2</sup> +
+s<sup>2</sup> = 1 to make y[k] zero, applies that turn to x and y, and returns c and s (end it
+with <code>return c, s</code>); <code>rotate(x, y, c, s)</code> applies a given turn to x and y. The turn replaces each pair (x[j], y[j]) by
 (c&middot;x[j] + s&middot;y[j], &minus;s&middot;x[j] + c&middot;y[j]).`,
     given: `Four vectors <code>x</code>, <code>y</code>, <code>u</code>, <code>w</code> of n
-numbers each (1 &le; n &le; 12), and an integer <code>k</code> (1 &le; k &le; n). Every number is
-zero or between 10<sup>&minus;200</sup> and 10<sup>200</sup> in size. The machine runs
-<code>turn(x, y, k, c, s)</code> first, then <code>rotate(u, w, c, s)</code> with the c and s
-that turn returned.`,
+numbers each (1 &le; n &le; 12), and an integer <code>k</code> (0 &le; k &le; n &minus; 1), the
+index of the entry to make zero. Every number is zero or between 10<sup>&minus;200</sup> and
+10<sup>200</sup> in size. The machine runs <code>c, s = turn(x, y, k)</code> first, then
+<code>rotate(u, w, c, s)</code> with the c and s that turn returned.`,
     accept: `|c<sup>2</sup> + s<sup>2</sup> &minus; 1| &le; ${TURN_TOL};
 |&minus;s&middot;x[k] + c&middot;y[k]| &le; ${TURN_TOL} &times; &radic;(x[k]<sup>2</sup> +
 y[k]<sup>2</sup>); and every entry of the turned x and y within ${TURN_TOL} &times;
@@ -1141,7 +1153,7 @@ all for the vectors loaded.`,
     acceptPlain: `c<sup>2</sup> + s<sup>2</sup> must be 1, the new y[k] must be 0, and every turned
 entry must be right, each to within 0.01 % of the sizes of the numbers involved.`,
     note: `Once accepted, these routines are filed in the library as
-<code>turn(x, y, k, c, s)</code> and <code>rotate(x, y, c, s)</code>. <code>turn</code> may call
+<code>c, s = turn(x, y, k)</code> and <code>rotate(x, y, c, s)</code>. <code>turn</code> may call
 <code>rotate</code>.`,
     from: 'Royal Observatory, computing room',
     body: `<p>Another way of making zeros, two rows at a time. Our numbers run from the very large
@@ -1151,11 +1163,11 @@ to the very small.</p>`,
     `<p>Draw (x[k], y[k]) as a point in the plane. The turn sends it to
 (c&middot;x[k] + s&middot;y[k], &minus;s&middot;x[k] + c&middot;y[k]). The second number is 0 when
 (c, s) points the same way as (x[k], y[k]): c = x[k]/r and s = y[k]/r, with
-r = &radic;(x[k]<sup>2</sup> + y[k]<sup>2</sup>). On the deck <em>x[1] = 3, y[1] = 4</em> that
+r = &radic;(x[k]<sup>2</sup> + y[k]<sup>2</sup>). On the deck <em>x[0] = 3, y[0] = 4</em> that
 gives c = 0.6 and s = 0.8. In <code>rotate</code>, keep the old x[j] in a variable before you
 overwrite it: the new y[j] needs the old x[j].</p>`,
     `<p>If the machine stops with <em>overflow</em> on <em>entries near 10¹⁹⁹</em>
-(x[1] = 3&times;10<sup>199</sup>, y[1] = 4&times;10<sup>199</sup>), look at x[k]&middot;x[k]: it is
+(x[0] = 3&times;10<sup>199</sup>, y[0] = 4&times;10<sup>199</sup>), look at x[k]&middot;x[k]: it is
 about 10<sup>399</sup>, and the Mark III cannot hold numbers much above 10<sup>300</sup>. On
 <em>entries near 10⁻¹⁹⁹</em> the squares are below 10<sup>&minus;300</sup> and become 0, so r
 comes out as 0: the division faults, or a test for r = 0 picks the wrong turn. In both decks r itself is an ordinary number
@@ -1188,23 +1200,23 @@ entries.` },
   },
   tests(rng) {
     const decks = [
-      turnDeck('x[1] = 3, y[1] = 4', [3, 1, 2], [4, 2, -1], 1, [1, 0, 2], [0, 1, 2]),
-      turnDeck('k = 2', [1, -5, 2, 0], [2, 12, 1, 3], 2, [1, 1, 1, 1], [2, -2, 2, -2]),
-      turnDeck('y[k] is already 0', [2, 7], [5, 0], 2, [1, 2], [3, 4]),
-      turnDeck('x[k] = y[k] = 0', [0, 4, 1], [0, 3, 2], 1, [1, 1, 0], [0, 1, 1]),
-      turnDeck('x[k] = 0', [0, 1, 2], [-3, 4, 5], 1, [1, 2, 3], [4, 5, 6]),
-      turnDeck('entries near 10¹⁹⁹', [3e199, 1e198, -2e199], [4e199, 5e197, 1e199], 1, [1e199, 2e199, 0], [-3e198, 0, 4e199]),
-      turnDeck('entries near 10⁻¹⁹⁹', [6e-200, 2e-199, 0], [-8e-200, 1e-199, 5e-200], 1, [2e-199, 0, 1e-199], [1e-199, 3e-199, 0]),
-      turnDeck('n = 1', [-7], [24], 1, [1], [2]),
-      turnDeck('n = 12, k = 12', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1], 12, [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0], [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1]),
-      turnDeck('entries 10⁻¹⁵⁰ to 10¹⁵⁰', [1e150, 2, 3e-150], [-3e-150, 5, 7e150], 3, [1, 1e100, 1e-100], [2e-100, 3, 4e100]),
+      turnDeck('x[0] = 3, y[0] = 4', [3, 1, 2], [4, 2, -1], 0, [1, 0, 2], [0, 1, 2]),
+      turnDeck('k = 1', [1, -5, 2, 0], [2, 12, 1, 3], 1, [1, 1, 1, 1], [2, -2, 2, -2]),
+      turnDeck('y[k] is already 0', [2, 7], [5, 0], 1, [1, 2], [3, 4]),
+      turnDeck('x[k] = y[k] = 0', [0, 4, 1], [0, 3, 2], 0, [1, 1, 0], [0, 1, 1]),
+      turnDeck('x[k] = 0', [0, 1, 2], [-3, 4, 5], 0, [1, 2, 3], [4, 5, 6]),
+      turnDeck('entries near 10¹⁹⁹', [3e199, 1e198, -2e199], [4e199, 5e197, 1e199], 0, [1e199, 2e199, 0], [-3e198, 0, 4e199]),
+      turnDeck('entries near 10⁻¹⁹⁹', [6e-200, 2e-199, 0], [-8e-200, 1e-199, 5e-200], 0, [2e-199, 0, 1e-199], [1e-199, 3e-199, 0]),
+      turnDeck('n = 1', [-7], [24], 0, [1], [2]),
+      turnDeck('n = 12, k = 11', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1], 11, [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0], [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1]),
+      turnDeck('entries 10⁻¹⁵⁰ to 10¹⁵⁰', [1e150, 2, 3e-150], [-3e-150, 5, 7e150], 2, [1, 1e100, 1e-100], [2e-100, 3, 4e100]),
     ];
     for (let k = 1; k <= 4; k++) {
       const n = rng.int(2, 8);
       const e = rng.int(-150, 150);
       const fig = () => r6(rng.uniform(-9.99, 9.99) * 10 ** (e + rng.int(-3, 3)));
       const row = () => Array.from({ length: n }, fig);
-      decks.push(turnDeck(randName(k, { n }), row(), row(), rng.int(1, n), row(), row()));
+      decks.push(turnDeck(randName(k, { n }), row(), row(), rng.int(1, n) - 1, row(), row()));
     }
     return decks;
   },
@@ -1214,51 +1226,52 @@ entries.` },
   reference: {
     turn: `# Bureau standard routine: scales by the sum of the two sizes, then divides by the length
 h = abs(x[k]) + abs(y[k])
-if h == 0
-  c = 1
-  s = 0
-else
-  a = x[k] / h
-  b = y[k] / h
-  r = sqrt(a * a + b * b)
-  c = a / r
-  s = b / r
+if h == 0:
+    c = 1
+    s = 0
+else:
+    a = x[k] / h
+    b = y[k] / h
+    r = sqrt(a * a + b * b)
+    c = a / r
+    s = b / r
 rotate(x, y, c, s)
+return c, s
 `,
     rotate: `# Bureau standard routine: brings c and s back to length 1 before every use
 r = sqrt(c * c + s * s)
 cc = c / r
 ss = s / r
-for j = 1 to n
-  t = x[j]
-  x[j] = cc * t + ss * y[j]
-  y[j] = cc * y[j] - ss * t
+for j in range(n):
+    t = x[j]
+    x[j] = cc * t + ss * y[j]
+    y[j] = cc * y[j] - ss * t
 `,
   },
   solutions: {
     intended: { sources: { turn: SRC.turn, rotate: SRC.rotate }, expect: 'pass' },
     naive: {
-      sources: { turn: `r = sqrt(x[k] * x[k] + y[k] * y[k])\nc = x[k] / r\ns = y[k] / r\nrotate(x, y, c, s)\n`, rotate: SRC.rotate },
+      sources: { turn: `r = sqrt(x[k] * x[k] + y[k] * y[k])\nc = x[k] / r\ns = y[k] / r\nrotate(x, y, c, s)\nreturn c, s\n`, rotate: SRC.rotate },
       expect: 'fail', failsOn: 'entries near 10¹⁹⁹',
     },
     'turned in place': {
-      sources: { turn: SRC.turn, rotate: `x[1:n] = c * x[1:n] + s * y[1:n]\ny[1:n] = c * y[1:n] - s * x[1:n]\n` },
-      expect: 'fail', failsOn: 'x[1] = 3, y[1] = 4',
+      sources: { turn: SRC.turn, rotate: `x[:] = c * x + s * y\ny[:] = c * y - s * x\n` },
+      expect: 'fail', failsOn: 'x[0] = 3, y[0] = 4',
     },
     'guarded for nothing to turn': {
-      sources: { turn: `r = sqrt(x[k] * x[k] + y[k] * y[k])\nif r == 0\n  c = 1\n  s = 0\nelse\n  c = x[k] / r\n  s = y[k] / r\nrotate(x, y, c, s)\n`, rotate: SRC.rotate },
+      sources: { turn: `r = sqrt(x[k] * x[k] + y[k] * y[k])\nif r == 0:\n    c = 1\n    s = 0\nelse:\n    c = x[k] / r\n    s = y[k] / r\nrotate(x, y, c, s)\nreturn c, s\n`, rotate: SRC.rotate },
       expect: 'fail', failsOn: 'entries near 10⁻¹⁹⁹',
     },
     'divided by the larger, unguarded': {
-      sources: { turn: SRC.turn.replace('if b == 0\n  c = 1\n  s = 0\nelse if abs(b) > abs(a)', 'if abs(b) > abs(a)'), rotate: SRC.rotate },
+      sources: { turn: SRC.turn.replace('if b == 0:\n    c = 1\n    s = 0\nelif abs(b) > abs(a):', 'if abs(b) > abs(a):'), rotate: SRC.rotate },
       expect: 'fail', failsOn: 'x[k] = y[k] = 0',
     },
     'scaled by the sum': {
-      sources: { turn: `h = abs(x[k]) + abs(y[k])\nif h == 0\n  c = 1\n  s = 0\nelse\n  a = x[k] / h\n  b = y[k] / h\n  r = sqrt(a * a + b * b)\n  c = a / r\n  s = b / r\nrotate(x, y, c, s)\n`, rotate: SRC.rotate },
+      sources: { turn: `h = abs(x[k]) + abs(y[k])\nif h == 0:\n    c = 1\n    s = 0\nelse:\n    a = x[k] / h\n    b = y[k] / h\n    r = sqrt(a * a + b * b)\n    c = a / r\n    s = b / r\nrotate(x, y, c, s)\nreturn c, s\n`, rotate: SRC.rotate },
       expect: 'pass',
     },
     'vector unit with a spare figure each': {
-      sources: { turn: SRC.turn, rotate: `for j = 1 to n\n  t = x[j]\n  x[j] = c * x[j] + s * y[j]\n  y[j] = c * y[j] - s * t\n` },
+      sources: { turn: SRC.turn, rotate: `for j in range(n):\n    t = x[j]\n    x[j] = c * x[j] + s * y[j]\n    y[j] = c * y[j] - s * t\n` },
       expect: 'pass',
     },
   },
@@ -1280,12 +1293,12 @@ function staircaseCheck(test, mem, info) {
   ]);
 }
 
-SRC.staircase = `for i = 1 to n
-  Q[i, :] = 0
-  Q[i, i] = 1
-for k = 1 to n-1
-  turn(H[k, k:n], H[k+1, k:n], 1, c, s)
-  rotate(Q[1:k+1, k], Q[1:k+1, k+1], c, s)
+SRC.staircase = `for i in range(n):
+    Q[i, :] = 0
+    Q[i, i] = 1
+for k in range(n - 1):
+    c, s = turn(H[k, k:], H[k + 1, k:], 0)
+    rotate(Q[:k + 2, k], Q[:k + 2, k + 1], c, s)
 `;
 
 function stairDeck(rng, k, n) {
@@ -1294,13 +1307,13 @@ function stairDeck(rng, k, n) {
 }
 
 /** The control: a general triangularisation by turns, every entry below the diagonal, Q built as it goes. */
-const ALL_BELOW = `for i = 1 to n
-  Q[i, 1:n] = 0
-  Q[i, i] = 1
-for k = 1 to n-1
-  for i = k+1 to n
-    turn(H[k, k:n], H[i, k:n], 1, c, s)
-    rotate(Q[:, k], Q[:, i], c, s)
+const ALL_BELOW = `for i in range(n):
+    Q[i, :] = 0
+    Q[i, i] = 1
+for k in range(n - 1):
+    for i in range(k + 1, n):
+        c, s = turn(H[k, k:], H[i, k:], 0)
+        rotate(Q[:, k], Q[:, i], c, s)
 `;
 
 export const staircase = {
@@ -1318,7 +1331,7 @@ diagonal; and at most 20n<sup>2</sup> + 60 cycles. Q<sup>T</sup>Q is the matrix 
 Q[:,i]&middot;Q[:,j]; I is the identity matrix; ${FROB}.`,
     acceptPlain: `The columns of Q must have length 1 and be at right angles, and Q&middot;R must
 rebuild H, each to within 0.01 %, inside the cycle limit.`,
-    note: `You may call <code>turn(x, y, k, c, s)</code> and <code>rotate(x, y, c, s)</code>
+    note: `You may call <code>c, s = turn(x, y, k)</code> and <code>rotate(x, y, c, s)</code>
 (TURN). Once accepted, this routine is filed in the library as <code>staircase(H, Q)</code>.`,
     from: 'Royal Observatory, computing room',
     body: `<p>Matrices of a special shape: nothing below the diagonal except the line just under it, so the entries come down the left side like a staircase. They come in long runs, and we can
@@ -1330,14 +1343,14 @@ diagonal one by one goes over the cycle limit of 2,940. Count the entries below 
 are not already 0: there are only n &minus; 1 of them, one per column, at H[k+1,k].</p>`,
     `<p>Call <code>turn</code> on rows k and k + 1 so that H[k+1,k] becomes 0. That clears column k
 in one turn. The parts of those two rows to the left of column k are already 0 and stay 0, so
-pass only H[k, k:n] and H[k+1, k:n] to <code>turn</code>, with place 1 (the first entry of each of
-those slices). Do this for k = 1 to n &minus; 1.</p>`,
+pass only H[k, k:] and H[k + 1, k:] to <code>turn</code>, with index 0 (the first entry of each of
+those slices). Do this for k = 0 to n &minus; 2.</p>`,
     `<p>Write G<sub>k</sub> for turn k as an n by n matrix (it acts on rows k and k + 1). Then
-G<sub>n&minus;1</sub>&middot;&hellip;&middot;G<sub>1</sub>&middot;H = R, and Q is the product of the
+G<sub>n&minus;2</sub>&middot;&hellip;&middot;G<sub>0</sub>&middot;H = R, and Q is the product of the
 turns, transposed, in order: Q =
-G<sub>1</sub><sup>T</sup>&middot;G<sub>2</sub><sup>T</sup>&middot;&hellip;&middot;G<sub>n&minus;1</sub><sup>T</sup>.
-Start Q as the identity matrix (1 on the diagonal, 0 elsewhere). After turn k, call <code>rotate</code> on columns k and k + 1 of Q with the same c and s. Before turn k only rows 1 to k + 1 of
-those two columns can be nonzero, so rotating Q[1:k+1, k] and Q[1:k+1, k+1] is enough. These
+G<sub>0</sub><sup>T</sup>&middot;G<sub>1</sub><sup>T</sup>&middot;&hellip;&middot;G<sub>n&minus;2</sub><sup>T</sup>.
+Start Q as the identity matrix (1 on the diagonal, 0 elsewhere). After turn k, call <code>rotate</code> on columns k and k + 1 of Q with the same c and s. Before turn k only rows 0 to k + 1 of
+those two columns can be nonzero, so rotating Q[:k + 2, k] and Q[:k + 2, k + 1] is enough. These
 turns are Givens rotations.</p>`,
   ],
   notes: {
@@ -1353,7 +1366,7 @@ below the diagonal are not already 0, so one turn per column is enough.` },
     const decks = [
       { name: 'three by three', dims: { n: 3 }, inputs: { H: [[3, 1, 2], [4, 2, -1], [0, 5, 1]] }, cycleCap: stairCap(3) },
       { name: 'already triangular', dims: { n: 3 }, inputs: { H: [[2, 1, 1], [0, 3, 1], [0, 0, 4]] }, cycleCap: stairCap(3) },
-      { name: 'H[1,1] = 0', dims: { n: 4 }, inputs: { H: [[0, 1, 2, 3], [2, 1, 0, 1], [0, 3, 0, 2], [0, 0, 1, 1]] }, cycleCap: stairCap(4) },
+      { name: 'H[0, 0] = 0', dims: { n: 4 }, inputs: { H: [[0, 1, 2, 3], [2, 1, 0, 1], [0, 3, 0, 2], [0, 0, 1, 1]] }, cycleCap: stairCap(4) },
       { name: 'old numbers in Q', dims: { n: 3 }, inputs: { H: [[1, 2, 3], [1, 2, 3], [0, 1, 2]], Q: [[7, 7, 7], [7, 7, 7], [7, 7, 7]] }, cycleCap: stairCap(3) },
       { name: 'H all zero', dims: { n: 3 }, inputs: { H: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], Q: [[7, 7, 7], [7, 7, 7], [7, 7, 7]] }, cycleCap: stairCap(3) },
     ];
@@ -1365,21 +1378,21 @@ below the diagonal are not already 0, so one turn per column is enough.` },
   par: { cycles: 3637, size: 6, error: 0.309 },
   reference: {
     staircase: `# Bureau standard routine: turns the whole of each column of Q, zeros and all
-for i = 1 to n
-  Q[i, :] = 0
-  Q[i, i] = 1
-for k = 1 to n-1
-  turn(H[k, k:n], H[k+1, k:n], 1, c, s)
-  rotate(Q[:, k], Q[:, k+1], c, s)
+for i in range(n):
+    Q[i, :] = 0
+    Q[i, i] = 1
+for k in range(n - 1):
+    c, s = turn(H[k, k:], H[k + 1, k:], 0)
+    rotate(Q[:, k], Q[:, k + 1], c, s)
 `,
   },
   solutions: {
     intended: { sources: { staircase: SRC.staircase }, expect: 'pass' },
     naive: { sources: { staircase: ALL_BELOW }, expect: 'fail', failsOn: 'random 1, n = 12' },
-    'whole columns of Q': { sources: { staircase: SRC.staircase.replace('rotate(Q[1:k+1, k], Q[1:k+1, k+1], c, s)', 'rotate(Q[:, k], Q[:, k+1], c, s)') }, expect: 'pass' },
-    'Q left as found': { sources: { staircase: SRC.staircase.replace('  Q[i, :] = 0\n', '') }, expect: 'fail', failsOn: 'old numbers in Q' },
+    'whole columns of Q': { sources: { staircase: SRC.staircase.replace('rotate(Q[:k + 2, k], Q[:k + 2, k + 1], c, s)', 'rotate(Q[:, k], Q[:, k + 1], c, s)') }, expect: 'pass' },
+    'Q left as found': { sources: { staircase: SRC.staircase.replace('    Q[i, :] = 0\n', '') }, expect: 'fail', failsOn: 'old numbers in Q' },
     'Q turned the wrong way': {
-      sources: { staircase: SRC.staircase.replace('rotate(Q[1:k+1, k], Q[1:k+1, k+1], c, s)', 'rotate(Q[k, 1:n], Q[k+1, 1:n], c, s)') },
+      sources: { staircase: SRC.staircase.replace('rotate(Q[:k + 2, k], Q[:k + 2, k + 1], c, s)', 'rotate(Q[k, :], Q[k + 1, :], c, s)') },
       expect: 'fail', failsOn: 'three by three',
     },
   },

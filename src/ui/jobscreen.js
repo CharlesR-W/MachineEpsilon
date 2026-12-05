@@ -1,11 +1,11 @@
 // jobscreen.js — the console for one job: card, notes, decks, program, tape, memory, the
 // transport and the one status line. RUN and FAST check every deck (ONBOARDING §7.3); nothing
 // is judged before it has run (§6). Controls the player has not unlocked are not drawn (§2).
-import { JobSession } from '../engine/index.js';
+import { JobSession, signature } from '../engine/index.js';
 import * as store from './store.js';
 import * as P from './progress.js';
 import { h, esc, fmtErr, fmtInt, fmtNum, toast, finiteOrNull } from './format.js';
-import { CodeEditor } from './editor.js';
+import { CodeEditor, stripComment } from './editor.js';
 import { MemoryPanel, driftLevel, scalarDrift, cellRows, placeTooltip } from './memory.js';
 import { sound } from './audio.js';
 import { isCard } from '../jobs/card.js';
@@ -66,6 +66,10 @@ export class JobScreen {
   get rec() { return store.jobRec(this.job.id); }   // never cache: another tab may replace the save
   get deckName() { return this.session ? this.session.decks[this.deck].name : null; }
   get source() { return this.job.routines.map((r) => this.sources[r.name]).join('\n'); }
+  /** The program as the tutorial matches it: comments removed, so commented-out text satisfies nothing. */
+  get codeOnly() { return this.source.split('\n').map(stripComment).join('\n'); }
+  /** No routine has any code (only blank or comment lines): there is nothing to run or to call an error. */
+  get blank() { return !/\S/.test(this.codeOnly); }
 
   // ================================================================= DOM
   build() {
@@ -109,7 +113,8 @@ export class JobScreen {
     this.tapeEmpty = h('div', { class: 'tape-empty' }, 'Each arithmetic operation is listed here as it runs: the exact result, then the number stored.');
     this.tapeScroll = h('div', { class: 'tape-scroll' }, this.tapeEmpty,
       h('table', { class: 'tape', hidden: true }, h('thead', {}, h('tr', {}, h('th', {}, 'Line'), h('th', { style: { textAlign: 'left' } }, 'Operation'), h('th', {}, 'Exact result'), h('th', {}, 'Stored'), h('th', { class: 'cost' }, 'Cycles'))), this.tapeBody));
-    this.immInput = h('input', { type: 'text', spellcheck: 'false', placeholder: 'Type an expression or a statement and press Enter, e.g. 1.0 + 10000.0', onkeydown: (e) => this.onImmKey(e) });
+    this.immInput = h('input', { type: 'text', spellcheck: 'false', placeholder: `Type an expression and press Enter, e.g. ${immExample(job)}`, onkeydown: (e) => this.onImmKey(e) });
+    this.immInput.title = 'One statement or expression, run on memory as it is now: for example A[0, 0] * 2, x[0:3], dot(x, y), or t = inner(x, y) to call a routine.';
     const tapePanel = h('section', { class: 'panel tape-panel', 'data-ui': 'tape' },
       h('header', {}, h('h3', {}, 'Tape'), h('span', { class: 'meta' }, 'every arithmetic operation of the last statements')),
       this.tapeScroll,
@@ -342,11 +347,17 @@ export class JobScreen {
   }
 
   // ================================================================= tutorial events
-  tutorCtx() { return { source: this.source, view: this.view, loadedDeck: this.deckName }; }
-  /** Values for {placeholders} and step variants: the scalar outputs of the deck in memory. */
+  tutorCtx() { return { source: this.codeOnly, view: this.view, loadedDeck: this.deckName }; }
+  /**
+   * Values for {placeholders} and step variants: the results of the deck in memory, as returned.
+   * A provisional value (the routine has not returned yet) counts as no value.
+   */
   tutorVars() {
     const outs = {}, outValues = {};
-    for (const s of this.outputs()) { outs[s.name] = s.type === null ? null : s.text.replace('-', '−'); outValues[s.name] = s.type === null ? undefined : s.value; }
+    for (const s of this.outputs()) {
+      const none = s.type === null || s.provisional;
+      outs[s.name] = none ? null : s.text.replace('-', '−'); outValues[s.name] = none ? undefined : s.value;
+    }
     return { outs, outValues, failedDeck: this.tutorial.failedDeck };
   }
   saveTutorial() { store.setNotes(this.job.id, this.tutorial.saved()); }
@@ -494,9 +505,11 @@ export class JobScreen {
       el.append(tab(r.name, n ? h('span', { class: 'err' }, `✕ ${n}`) : null));
     }
     for (const name of libs) el.append(tab(name, h('small', {}, 'library, read only'), ' lib'));
-    const routine = job.routines.find((r) => r.name === this.editor.current);
-    this.sigEl.innerHTML = routine ? `${el.hidden ? '<span class="lead">Your routine</span>' : ''}<span>${sigHTML(routine)}</span>`
-      : `<span><b>${esc(this.editor.current)}</b> <i>is a library routine. Change it in its own job.</i></span>`;
+    // the def line of the routine on screen (API §6.10): for a library routine, from the job that declares it
+    const name = this.editor.current, own = job.routines.some((r) => r.name === name);
+    const owner = own ? job : P.campaign.exporter.get(name);
+    this.sigEl.innerHTML = sigHTML(owner, name) + (own ? '' : `<span class="sig-lib">${owner ? `Change it in ${esc(P.jobNo(owner))} ${esc(owner.title)}.` : 'Change it in its own job.'}</span>`);
+    this.sigEl.title = own ? 'The def line comes from the job and cannot be changed. Write the routine\'s body below it.' : 'A library routine, shown read only.';
   }
 
   /** Show a library routine of the player's own, read only. */
@@ -568,6 +581,8 @@ export class JobScreen {
     clearTimeout(this.errTimer); this.errTimer = 0;
     this.flushCompile();
     if (!this.session) return false;
+    // an empty routine is not an error (a routine with results does not compile without its return)
+    if (this.blank) { this.editor.clearErrors(); this.errorsShown = false; this.renderTabs(); if (this.status && this.status.compile) this.setReady(); return false; }
     this.errorsShown = true;
     this.editor.showErrors(this.session.errors);
     this.renderTabs();
@@ -588,7 +603,8 @@ export class JobScreen {
       try {
         if (this.session.ok) this.run = this.session.startDeck(this.deck, { tracing: true });
         else {                 // the program does not compile: still show the deck's inputs
-          const blank = Object.fromEntries(this.job.routines.map((r) => [r.name, '']));
+          // the smallest body that compiles: nothing, or a return of the results (it never runs)
+          const blank = Object.fromEntries(this.job.routines.map((r) => [r.name, blankBody(this.job, r.name)]));
           this.run = new JobSession(this.job, blank, { library: P.libraryFor(this.job).map }).startDeck(this.deck, { tracing: false });
           this.display = true;
         }
@@ -604,7 +620,7 @@ export class JobScreen {
   }
 
   setReady() {
-    const empty = this.session && this.session.ok && this.session.size === 0;
+    const empty = this.session && (this.blank || (this.session.ok && this.session.size === 0));
     // while a guided step is current the step says what to do; the status line must not say otherwise
     const t = this.tutorial, step = t && t.guided && !t.done && t.current.point !== 'run' ? t.step + 1 : 0;
     this.setStatus('ready', step ? `Ready. Follow step ${step} on the left.`
@@ -642,6 +658,7 @@ export class JobScreen {
   runnable() {
     this.flushCompile();
     if (!this.session) return false;
+    if (this.blank) { this.setStatus('bad', 'The routine is empty: write it in the editor first.'); sound('reject'); return false; }
     if (!this.session.ok) { this.showErrors(); sound('reject'); return false; }
     if (this.session.size === 0) { this.setStatus('bad', 'The routine is empty: write it in the editor first.'); sound('reject'); return false; }
     return !!this.run;
@@ -766,8 +783,12 @@ export class JobScreen {
       if (n > TRACE_EACH_MAX) {
         // untraced bulk, then a short traced burst so the panel still shows activity
         run.setTracing(false);
-        if (this.resumeKey && bps.has(this.resumeKey)) { run.run({ maxSteps: 1 }); this.resumeKey = null; }
-        run.run({ maxSteps: n - 24, ms: FRAME_MS - 2, breakpoints: bps.size ? bps : null });
+        // one engine call: it passes the breakpoint it resumes from and stops at every later one,
+        // including the first line of a later driver call
+        const k0 = run.vm.active ? posKey(run.vm.position()) : null;
+        if (k0 !== null && bps.has(k0) && k0 !== this.resumeKey) hitBp = true;
+        else run.run({ maxSteps: n - 24, ms: FRAME_MS - 2, breakpoints: bps.size ? bps : null });
+        this.resumeKey = null;
         run.setTracing(true);
         if (!run.finished && bps.has(posKey(run.vm.position()))) hitBp = true;
         n = 24;
@@ -1031,7 +1052,7 @@ export class JobScreen {
     // other slots, and the version in the library
     const rec = this.rec, N = store.SLOT_NAMES, lib = store.libEntry(job.id);
     const cols = [{ label: `Slot ${N[this.slot]} (this one)`, f: result }];
-    for (let k = 0; k < 3; k++) { const sr = rec.slots[k].result; if (k !== this.slot && sr && sr.passed && !sr.stale && P.visible('slots')) cols.push({ label: `Slot ${N[k]}`, f: sr }); }
+    for (let k = 0; k < 3; k++) { const sr = rec.slots[k].result; if (k !== this.slot && sr && sr.passed && !sr.stale && P.visible('slots')) cols.push({ label: `Slot ${N[k]}${sr.oldCode ? ' (old code)' : ''}`, f: sr }); }
     if (outcome.canPin && lib && lib.figures) cols.push({ label: 'In your library', f: lib.figures });
     if (cols.length > 1) {
       const t = h('table', { 'data-ui-gate': outcome.canPin ? 'pin' : 'slots' }, h('tr', {}, h('th', {}, ''), ...cols.map((c) => h('th', {}, c.label)), (lim.cycles != null || lim.size != null) ? h('th', {}, 'Limit') : null));
@@ -1210,7 +1231,7 @@ export class JobScreen {
   lastFigures() {
     if (this.last) return this.last.result;
     const r = this.rec.slots[this.slot].result;
-    return r && !r.stale && r.hash === store.hashSources(this.sources) && P.versionsCurrent(r.libVersions) ? r : null;
+    return r && !r.stale && !r.oldCode && r.hash === store.hashSources(this.sources) && P.versionsCurrent(r.libVersions) ? r : null;
   }
   renderFigures() {
     const run = this.run, sess = this.session, lim = this.job.limits || {}, par = this.job.par || {};
@@ -1282,16 +1303,34 @@ export class JobScreen {
     }
   }
 
-  /** Scalar outputs of the job as memory shows them now: live from the routine while it runs. */
+  /**
+   * Scalar outputs of the job as memory holds them now. While the routine runs, a result it has not
+   * returned yet is its provisional preview (API §6.9: `provisional: true`, `from` the variable that
+   * the final return names) or, without one, waiting (`type: null`, `waiting: true`).
+   */
   outputs() {
     const run = this.run;
     if (!run) return [];
     const names = memoryDecls(this.job).filter((d) => d.kind === 'scalar' && (d.mode === 'out' || d.mode === 'inout')).map((d) => d.name);
-    const mem = run.memory().scalars, fr = run.vm.stack.length ? run.frame(0) : null;
-    return names.map((n) => {
-      const live = fr && fr.scalars.find((s) => s.name === n && s.role !== 'local' && s.type !== null);
-      return live || mem.find((s) => s.name === n) || { name: n, type: null, text: '—' };
-    });
+    const mem = run.memory().scalars, pv = this.previews();
+    return names.map((n) => pv[n] || mem.find((s) => s.name === n) || { name: n, type: null, text: '—' });
+  }
+  /** The results of the running routine, by memory scalar: provisional values, or waiting. Empty when none runs. */
+  previews() {
+    const run = this.run, out = {};
+    if (!run || this.display || run.finished || !run.vm.stack.length) return out;
+    const pv = run.previews(), fr = run.frame(0), f0 = run.vm.stack[0];
+    // which variable previews which memory scalar: the final return's name in that result's place,
+    // matched to the call's result bindings in the same order as DeckRun.previews() does
+    const names = (f0.routine && f0.routine.preview) || [], source = new Map();
+    (f0.outs || []).forEach((o, k) => { if (o && o.ref && names[k]) source.set(o.ref.name, names[k]); });
+    for (const [n, v] of Object.entries(pv)) {
+      const from = source.get(n) || null;
+      if (v === undefined) { out[n] = { name: n, role: 'result', type: null, value: null, text: '—', shadow: null, from, waiting: true }; continue; }
+      const s = fr.scalars.find((x) => x.name === from && x.type !== null);
+      out[n] = { ...(s || { type: 'real', value: v, text: fmtNum(v, this.job.precision), shadow: v }), name: n, role: 'result', from, provisional: true };
+    }
+    return out;
   }
 
   /** Variables as cells under the arrays (ONBOARDING §6.2): one list, read from the routine's frame. */
@@ -1309,6 +1348,18 @@ export class JobScreen {
       list = fr.scalars.map((s) => ({ ...s }));
       acc = fr.acc;
       if (depth > 0 || fr.routine !== this.job.routines[0].name) title = `in ${fr.routine}`;
+      // the routine's results, which exist only once it returns: shown first, marked as not final
+      if (depth === 0) {
+        const res = [];
+        for (const r of Object.values(this.previews())) {
+          // the variable of the result's name carries the mark when the final return gives it; any
+          // other result (previewed from another variable, or waiting) gets a cell of its own
+          const same = list.find((s) => s.name === r.name && s.name === r.from);
+          if (same) same.result = r.waiting ? 'waiting' : 'so-far';
+          else res.push({ ...r, result: r.waiting ? 'waiting' : 'so-far' });
+        }
+        list.unshift(...res);
+      }
     } else {
       const mem = run.memory();
       list = mem.scalars.map((s) => ({ ...s, role: (decls.find((d) => d.name === s.name) || {}).mode || 'memory' }));
@@ -1326,16 +1377,22 @@ export class JobScreen {
       else if (s.type === 'int') cls += ' int';
       else if (this.view === 'drift') { d = scalarDrift(s.value, s.shadow); const L = driftLevel(d, p); cls += Number.isNaN(L) ? ' div' : L ? ` d${L}` : ''; }
       if (wrote.has(s.name) && !s.gone) cls += ' wr';
+      if (s.result) cls += ' prov';
       const c = h('span', { class: cls }, s.type === null ? '—' : s.text.replace('-', '−'));
-      const node = h('span', { class: `var${s.gone ? ' gone' : ''}`, 'data-var': s.name }, s.name, c, tag ? h('small', {}, tag) : null);
+      const node = h('span', { class: `var${s.gone ? ' gone' : ''}${s.result ? ' result' : ''}`, 'data-var': s.name, ...(s.result ? { 'data-result': s.result } : {}) }, s.name, c, tag ? h('small', {}, tag) : null);
+      const note = s.gone ? 'A variable of the routine, as it was when the routine ended.'
+        : s.result === 'so-far' ? `Not a result yet: the routine returns ${esc(s.name)} when it ends. This is the value of ${esc(s.from || s.name)} now, which its last line returns.`
+          : s.result === 'waiting' ? `The routine has not returned ${esc(s.name)} yet.` : '';
       node.addEventListener('mousemove', (e) => {
-        tt.innerHTML = `<div class="tt-h">${esc(s.name)}</div>${cellRows(s.text, s.type, s.shadow, s.type === 'real' ? scalarDrift(s.value, s.shadow) : 0, p)}${s.gone ? '<div class="tt-note">A variable of the routine, as it was when the routine ended.</div>' : ''}`;
+        tt.innerHTML = `<div class="tt-h">${esc(s.name)}</div>${s.result === 'waiting' && s.type === null ? '' : cellRows(s.text, s.type, s.shadow, s.type === 'real' ? scalarDrift(s.value, s.shadow) : 0, p)}${note ? `<div class="tt-note">${note}</div>` : ''}`;
         tt.hidden = false; placeTooltip(tt, e);
       });
       node.addEventListener('mouseleave', () => { tt.hidden = true; });
       return node;
     };
-    for (const s of list) el.append(cell(s, s.role === 'out' || s.role === 'inout' ? 'out' : null));
+    const tagOf = (s) => (s.result === 'so-far' ? 'result so far' : s.result === 'waiting' ? 'not returned yet'
+      : s.role === 'out' || s.role === 'inout' ? 'result' : null);
+    for (const s of list) el.append(cell(s, tagOf(s)));
     if (acc) el.append(cell({ name: 'acc', ...acc }, `${2 * p} digits`));
   }
 
@@ -1401,9 +1458,37 @@ function isRounded(e) {
   return Number.isFinite(a) && Number.isFinite(b) ? a !== b : e.exact !== e.stored;
 }
 
-export function sigHTML(r) {
-  const ps = (r.params || []).map((p) => `<i>${p.mode}</i> ${esc(p.name)}`);
-  return `<b>${esc(r.name)}</b>(${ps.join(', ')})`;
+/**
+ * The read-only def line above a routine's editor, as code: `def eliminate(A, b, x):` and the
+ * note as a comment, `# n = len(b); changes A, b; writes x` (API §6.10). `job` declares the routine.
+ */
+export function sigHTML(job, name) {
+  let s = null;
+  try { s = job ? signature(job, name) : null; } catch (e) { console.warn(e); }
+  if (!s) return `<span class="sig-def"><span class="kw">def</span> <b>${esc(name)}</b>(…):</span>`;
+  const def = esc(s.def).replace(/^def ([A-Za-z_][A-Za-z0-9_]*)/, '<span class="kw">def</span> <b>$1</b>').replace(/: int\b/g, ': <span class="ty">int</span>');
+  return `<span class="sig-def">${def}</span>${s.note ? `<span class="sig-note"># ${esc(s.note)}</span>` : ''}`;
+}
+
+/**
+ * A routine body that compiles, for showing a deck's inputs while the player's program does not:
+ * empty, or `s = 0` and `return s` for a routine with results. It is never run.
+ */
+function blankBody(job, name) {
+  try {
+    const r = signature(job, name).results.map((x) => x.name);
+    return r.length ? `${r.map((n) => `${n} = 0\n`).join('')}return ${r.join(', ')}\n` : '';
+  } catch { return ''; }
+}
+
+/** An example for the immediate line in this job's own names: A[0, 0] * 2, x[0:3], or plain arithmetic. */
+function immExample(job) {
+  const mem = memoryDecls(job);
+  const mat = mem.find((d) => d.kind === 'matrix'), vec = mem.find((d) => d.kind === 'vector');
+  const vu = (job.features || []).includes('vector');
+  if (mat) return `${mat.name}[0, 0] * 2`;
+  if (vec) return vu ? `${vec.name}[0:3]` : `${vec.name}[0] * 2`;
+  return '1.0 + 10000.0';
 }
 
 function memoryDecls(job) {

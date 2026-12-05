@@ -20,7 +20,7 @@ function randomName(decks, what) {
   return name;
 }
 
-const unsetMessage = (name) => `${name} has no value: the routine never set it`;
+const unsetMessage = (name) => `the routine did not return ${name}`;
 
 // ---------------------------------------------------------------- 0.0 ADD (guided)
 
@@ -29,44 +29,46 @@ const ADD_TOL = 0.02;
 export const add = {
   id: 'add', chapter: 0, order: 0, title: 'ADD',
   brief: card({
-    ret: `Set <code>s</code> to v[1] + v[2] + v[3] + v[4].`,
-    given: `<code>v</code>, a vector of 4 numbers. <code>s</code> has no value until your program sets it.`,
-    accept: `|s &minus; exact sum| &le; ${ADD_TOL} &times; (|v[1]| + |v[2]| + |v[3]| + |v[4]|).`,
+    ret: `Return <code>s</code>, the sum v[0] + v[1] + v[2] + v[3].`,
+    given: `<code>v</code>, a vector of 4 numbers (so <code>n</code>, the length of <code>v</code>, is 4).`,
+    accept: `|s &minus; exact sum| &le; ${ADD_TOL} &times; (|v[0]| + |v[1]| + |v[2]| + |v[3]|).`,
     acceptPlain: `<code>s</code> must be within 2 % of the exact sum.`,
     from: 'Stores Department, petty cash',
     body: `<p>Four amounts from this week's petty cash book. We need the total.</p>`,
     reference: { 'four numbers': { s: '107.5' } },
   }),
   hints: [
-    `<p>Line 1 of the program adds v[1], v[2] and v[3]. It leaves out v[4], which is 100 on this
+    `<p>Line 1 of the program adds v[0], v[1] and v[2]. It leaves out v[3], which is 100 on this
 deck, so <code>s</code> comes out about 100 too small.</p>`,
-    `<p>Change line 1 to <code>s = v[1] + v[2] + v[3] + v[4]</code> and press RUN.</p>`,
+    `<p>Change line 1 to <code>s = v[0] + v[1] + v[2] + v[3]</code> and press RUN.</p>`,
   ],
   notes: {
     syntax: [
       { id: 'statements', manual: 'names',
-        html: `A program is one statement per line. <code>s = &hellip;</code> stores a result in
-<code>s</code>. <code>v[1]</code> is the first number in <code>v</code>: arrays count from 1.`,
-        code: `s = v[1] + v[2]      # adds the first two numbers of v` },
+        html: `A program is one statement per line. <code>s = &hellip;</code> stores a number in the
+variable <code>s</code>, and <code>return s</code> ends the routine and hands <code>s</code> back as
+its result. <code>v[0]</code> is the first number in <code>v</code>: arrays count from 0, so the
+fourth number is <code>v[3]</code>.`,
+        code: `s = v[0] + v[1]      # adds the first two numbers of v\nreturn s` },
     ],
     steps: [
       { html: `Press RUN. The machine runs your program on the numbers in memory, then checks
 the result against the card.`,
         point: 'run',
         done: { on: 'checked' } },
-      { html: `Not accepted: <code>s</code> is {s}, but the four numbers add up to 107.5. The
-starter's line 1 adds only v[1], v[2] and v[3]. Make line 1 read <code>s = v[1] + v[2] + v[3] +
-v[4]</code> and press RUN again.`,
+      { html: `Not accepted: your routine returned <code>s</code> = {s}, but the four numbers add up
+to 107.5. The starter's line 1 adds only v[0], v[1] and v[2]. Make line 1 read <code>s = v[0] +
+v[1] + v[2] + v[3]</code> and press RUN again.`,
         point: 'editor',
         done: { on: 'checked', accepted: true } },
       { variants: [
         { when: { out: { s: 108 } },
-          html: `Accepted. <code>s</code> holds 108, and the exact sum is 107.5. EPSILON keeps 3
+          html: `Accepted. Your routine returned 108, and the exact sum is 107.5. EPSILON keeps 3
 significant digits and rounds every result to the nearest number it can hold, so 107.5 was stored
 as 108. In every later job, part of the work is to keep this rounding from spoiling the answer.` },
-        { html: `Accepted. <code>s</code> holds {s}, and the exact sum is 107.5. EPSILON keeps 3
+        { html: `Accepted. Your routine returned {s}, and the exact sum is 107.5. EPSILON keeps 3
 significant digits and rounds the result of every addition, so the answer depends on the order of
-the additions: v[4] + v[3] + v[2] + v[1] gives 107. In every later job, part of the work is to keep
+the additions: v[3] + v[2] + v[1] + v[0] gives 107. In every later job, part of the work is to keep
 this rounding from spoiling the answer.` },
       ],
         done: { on: 'next' },
@@ -79,7 +81,7 @@ this rounding from spoiling the answer.` },
   routines: [{
     name: 'add',
     params: [vector('v', 'in'), scalar('s', 'out')],
-    starter: `s = v[1] + v[2] + v[3]\n`,
+    starter: `s = v[0] + v[1] + v[2]\nreturn s\n`,
   }],
   tests() {
     return [{ name: 'four numbers', dims: { n: 4 }, inputs: { v: [1.25, 2.5, 3.75, 100] } }];
@@ -94,9 +96,9 @@ this rounding from spoiling the answer.` },
   limits: { cyclesPerTest: 1e3 },
   par: { cycles: 3, size: 1, error: 0.233 },
   solutions: {
-    intended: { sources: { add: `s = v[1] + v[2] + v[3] + v[4]\n` }, expect: 'pass' },
-    starter: { sources: { add: `s = v[1] + v[2] + v[3]\n` }, expect: 'fail', failsOn: 'four numbers' },
-    'other order': { sources: { add: `s = v[4] + v[3] + v[2] + v[1]\n` }, expect: 'pass' },
+    intended: { sources: { add: `s = v[0] + v[1] + v[2] + v[3]\nreturn s\n` }, expect: 'pass' },
+    starter: { sources: { add: `s = v[0] + v[1] + v[2]\nreturn s\n` }, expect: 'fail', failsOn: 'four numbers' },
+    'other order': { sources: { add: `s = v[3] + v[2] + v[1] + v[0]\nreturn s\n` }, expect: 'pass' },
   },
 };
 
@@ -107,13 +109,12 @@ const TOTAL_TOL = 0.02;
 export const total = {
   id: 'total', chapter: 0, order: 1, title: 'TOTAL',
   brief: card({
-    ret: `Set <code>s</code> to the sum v[1] + v[2] + &hellip; + v[n].`,
+    ret: `Return <code>s</code>, the sum v[0] + v[1] + &hellip; + v[n &minus; 1].`,
     given: `<code>v</code>, a vector of <code>n</code> numbers (1 &le; n &le; 20), none larger than
-1000 in size. <code>n</code> is different on each deck. <code>s</code> has no value until your
-routine sets it.`,
-    accept: `|s &minus; exact sum| &le; ${TOTAL_TOL} &times; (|v[1]| + &hellip; + |v[n]|).`,
-    acceptPlain: `<code>s</code> may differ from the exact sum by at most 2 % of |v[1]| + &hellip; +
-|v[n]|, the sum of the sizes of the numbers.`,
+1000 in size. <code>n</code> is the length of <code>v</code>, and is different on each deck.`,
+    accept: `|s &minus; exact sum| &le; ${TOTAL_TOL} &times; (|v[0]| + &hellip; + |v[n &minus; 1]|).`,
+    acceptPlain: `<code>s</code> may differ from the exact sum by at most 2 % of |v[0]| + &hellip; +
+|v[n &minus; 1]|, the sum of the sizes of the numbers.`,
     from: 'Stores Department, monthly returns',
     body: `<p>Please add up each month's column of numbers. The number of entries changes from
 month to month.</p>`,
@@ -121,35 +122,38 @@ month to month.</p>`,
   hints: [
     `<p>The deck list shows which decks failed and why. Two mistakes are common here. If a deck
 stopped with <em>s has no value</em>, the routine read <code>s</code> before it had a value (as in
-<code>s = s + v[i]</code>). If only <em>the numbers 1 to 4</em> passed, the routine names v[1]
-to v[4], which works only when n = 4.</p>`,
-    `<p>Set <code>s</code> to 0, then add the numbers to it one at a time with a <code>for</code>
-loop from 1 to <code>n</code> (see the example in <em>New in this job</em>).</p>`,
+<code>s = s + v[i]</code>). If only <em>the numbers 1 to 4</em> passed, the routine names v[0]
+to v[3], which works only when n = 4.</p>`,
+    `<p>Set <code>s</code> to 0, then add the numbers to it one at a time with a loop
+<code>for i in range(n):</code> (see the example in <em>New in this job</em>). End with
+<code>return s</code>.</p>`,
   ],
   notes: {
     syntax: [
       { id: 'for', manual: 'control',
         html: `A <code>for</code> loop runs the indented lines under it once for each value of
-<code>i</code>, from 1 up to <code>n</code>. There is no colon. The block ends where the
-indentation ends. <code>#</code> starts a remark. A variable exists once you assign to it, and
-<code>s</code> has no value until your routine sets it. The manual (F1) lists the whole order code.`,
-        code: `# p = v[1] × v[2] × … × v[n]\np = 1\nfor i = 1 to n\n  p = p * v[i]` },
+<code>i</code>. <code>range(n)</code> gives 0, 1, &hellip;, n &minus; 1, which are the indices of
+<code>v</code>. The <code>for</code> line ends with a colon, and the block is the lines indented
+under it: it ends where the indentation ends. <code>#</code> starts a remark. A variable exists
+once you assign to it. The manual (F1) lists the whole order code.`,
+        code: `p = 1\nfor i in range(n):           # i = 0, 1, …, n - 1\n    p = p * v[i]\nreturn p                     # v[0] × v[1] × … × v[n - 1]` },
     ],
     tips: [
       { id: 'unset-s', on: 'fault', kind: 'unassigned',
         html: `<code>s</code> has no value until you assign one. Set it to 0 before the loop.` },
-      { id: 'no-loop', on: 'checked', accepted: false, source: '^(?![\\s\\S]*\\bfor\\b)',
-        html: `Each deck has a different <code>n</code>. A program that names v[1] to v[4] works
-only when n = 4. Use a loop up to <code>n</code>.` },
+      { id: 'no-loop', on: 'checked', accepted: false, source: '^(?![\\s\\S]*\\b(for|while)\\b)',
+        html: `Each deck has a different <code>n</code>. A program that names v[0] to v[3] works
+only when n = 4. Use a loop over <code>range(n)</code>.` },
       { id: 'index-zero', on: 'fault', kind: 'index',
-        html: `Arrays count from 1: the first number is v[1] and the last is v[n].` },
+        html: `Arrays count from 0: the first number is v[0] and the last is v[n &minus; 1].
+<code>range(n)</code> stops before n.` },
     ],
   },
   precision: P, features: [], library: [], dims: ['n'],
   routines: [{
     name: 'total',
     params: [vector('v', 'in'), scalar('s', 'out')],
-    starter: `# s = v[1] + v[2] + ... + v[n]\n`,
+    starter: `# s = v[0] + v[1] + ... + v[n - 1], then: return s\n`,
   }],
   tests(rng) {
     const decks = [
@@ -176,17 +180,18 @@ only when n = 4. Use a loop up to <code>n</code>.` },
   par: { cycles: 61, size: 3, error: 0.096 },
   reference: { total: `# Bureau standard routine: adds the column down, adds it again up as a check footing, and files the downward sum
 s = 0
-for i = 1 to n
-  s = s + v[i]
+for i in range(n):
+    s = s + v[i]
 t = 0
-for i = n downto 1
-  t = t + v[i]
+for i in range(n - 1, -1, -1):
+    t = t + v[i]
+return s
 ` },
   solutions: {
-    intended: { sources: { total: `s = 0\nfor i = 1 to n\n  s = s + v[i]\n` }, expect: 'pass' },
-    'no start value': { sources: { total: `for i = 1 to n\n  s = s + v[i]\n` }, expect: 'fail', failsOn: 'the numbers 1 to 4' },
-    'four terms': { sources: { total: `s = v[1] + v[2] + v[3] + v[4]\n` }, expect: 'fail', failsOn: 'a negative number' },
-    'backwards': { sources: { total: `s = 0\nfor i = n downto 1\n  s += v[i]\n` }, expect: 'pass' },
+    intended: { sources: { total: `s = 0\nfor i in range(n):\n    s = s + v[i]\nreturn s\n` }, expect: 'pass' },
+    'no start value': { sources: { total: `for i in range(n):\n    s = s + v[i]\nreturn s\n` }, expect: 'fail', failsOn: 'the numbers 1 to 4' },
+    'four terms': { sources: { total: `s = v[0] + v[1] + v[2] + v[3]\nreturn s\n` }, expect: 'fail', failsOn: 'a negative number' },
+    'backwards': { sources: { total: `s = 0\nfor i in range(n - 1, -1, -1):\n    s += v[i]\nreturn s\n` }, expect: 'pass' },
   },
 };
 
@@ -197,32 +202,32 @@ const DOT_TOL = 0.02;
 export const product = {
   id: 'product', chapter: 0, order: 2, title: 'PRODUCT',
   brief: card({
-    ret: `Set <code>s</code> to x[1]&middot;y[1] + x[2]&middot;y[2] + &hellip; + x[n]&middot;y[n].`,
+    ret: `Return <code>s</code> = x[0]&middot;y[0] + x[1]&middot;y[1] + &hellip; + x[n &minus; 1]&middot;y[n &minus; 1].`,
     given: `<code>x</code> and <code>y</code>, two vectors of <code>n</code> numbers each (1 &le; n
-&le; 20), none larger than 1000 in size. <code>s</code> has no value until your routine sets it.`,
-    accept: `|s &minus; exact value| &le; ${DOT_TOL} &times; (|x[1]&middot;y[1]| + &hellip; + |x[n]&middot;y[n]|).`,
+&le; 20; <code>n</code> is the length of <code>x</code>), none larger than 1000 in size.`,
+    accept: `|s &minus; exact value| &le; ${DOT_TOL} &times; (|x[0]&middot;y[0]| + &hellip; + |x[n &minus; 1]&middot;y[n &minus; 1]|).`,
     acceptPlain: `<code>s</code> may differ from the exact value by at most 2 % of
-|x[1]&middot;y[1]| + &hellip; + |x[n]&middot;y[n]|, the sum of the sizes of the products.`,
-    note: `Once accepted, this routine is filed in the library as <code>inner(x, y, s)</code>.`,
+|x[0]&middot;y[0]| + &hellip; + |x[n &minus; 1]&middot;y[n &minus; 1]|, the sum of the sizes of the products.`,
+    note: `Once accepted, this routine is filed in the library as <code>s = inner(x, y)</code>.`,
     from: 'Stores Department, valuation',
     body: `<p>Two columns: the quantity held of each item, and its price. We need the value of the
 stock.</p>`,
-    acceptedNote: `Later jobs can call this as <code>inner(x, y, s)</code>.`,
+    acceptedNote: `Later jobs can call this as <code>s = inner(x, y)</code>.`,
     reference: { 'three items': { s: '8.634' } },
   }),
   hints: [
     `<p>This is TOTAL with one change: each term is a product, x[i]&middot;y[i], instead of a
 single number. If a deck stopped with <em>s has no value</em>, set <code>s</code> to 0 before the
 loop, as in TOTAL.</p>`,
-    `<p>Set <code>s</code> to 0. Then, for i from 1 to <code>n</code>, add <code>x[i] * y[i]</code>
-to <code>s</code>.</p>`,
+    `<p>Set <code>s</code> to 0. Then, for each i in <code>range(n)</code>, add <code>x[i] * y[i]</code>
+to <code>s</code>. End with <code>return s</code>.</p>`,
   ],
   notes: {
     syntax: [
       { id: 'compound-assign', manual: 'names',
         html: `<code>+=</code>, <code>-=</code>, <code>*=</code> and <code>/=</code> are shorthand:
 <code>t += a</code> means <code>t = t + a</code>.`,
-        code: `t = 0\nfor i = 1 to n\n  t += 2 * x[i]        # the same as  t = t + 2 * x[i]` },
+        code: `t = 0\nfor i in range(n):\n    t += 2 * x[i]        # the same as  t = t + 2 * x[i]\nreturn t` },
     ],
     steps: [
       { html: `Write the routine, then press STEP instead of RUN. STEP runs one statement and
@@ -275,14 +280,15 @@ the exact result, then the 3-digit number that was stored.`,
   par: { cycles: 88, size: 3, error: 0.139 },
   reference: { inner: `# Bureau standard routine: tests each quantity and each price for zero before multiplying
 s = 0
-for i = 1 to n
-  if x[i] != 0 and y[i] != 0
-    s = s + x[i] * y[i]
+for i in range(n):
+    if x[i] != 0 and y[i] != 0:
+        s = s + x[i] * y[i]
+return s
 ` },
   solutions: {
-    intended: { sources: { inner: `s = 0\nfor i = 1 to n\n  s = s + x[i] * y[i]\n` }, expect: 'pass' },
-    'first term then the rest': { sources: { inner: `s = x[1] * y[1]\nfor i = 2 to n\n  s += x[i] * y[i]\n` }, expect: 'pass' },
-    'no start value': { sources: { inner: `for i = 1 to n\n  s = s + x[i] * y[i]\n` }, expect: 'fail', failsOn: 'three items' },
+    intended: { sources: { inner: `s = 0\nfor i in range(n):\n    s = s + x[i] * y[i]\nreturn s\n` }, expect: 'pass' },
+    'first term then the rest': { sources: { inner: `s = x[0] * y[0]\nfor i in range(1, n):\n    s += x[i] * y[i]\nreturn s\n` }, expect: 'pass' },
+    'no start value': { sources: { inner: `for i in range(n):\n    s = s + x[i] * y[i]\nreturn s\n` }, expect: 'fail', failsOn: 'three items' },
   },
 };
 
@@ -293,14 +299,14 @@ const MATVEC_TOL = 0.02;
 export const table = {
   id: 'table', chapter: 0, order: 3, title: 'TABLE',
   brief: card({
-    ret: `Set <code>y</code> = A&middot;x: for each row i, y[i] = A[i,1]&middot;x[1] + &hellip; +
-A[i,n]&middot;x[n].`,
+    ret: `Set <code>y</code> = A&middot;x: for each row i, y[i] = A[i, 0]&middot;x[0] + &hellip; +
+A[i, n &minus; 1]&middot;x[n &minus; 1].`,
     given: `<code>A</code>, a matrix of <code>m</code> rows and <code>n</code> columns (m, n &le;
 8); <code>x</code>, a vector of <code>n</code> numbers; none larger than 1000 in size.
 <code>y</code> may hold old numbers when your routine starts: write every entry.`,
-    accept: `for every row i, |y[i] &minus; exact value| &le; ${MATVEC_TOL} &times; (|A[i,1]&middot;x[1]| + &hellip; + |A[i,n]&middot;x[n]|).`,
+    accept: `for every row i, |y[i] &minus; exact value| &le; ${MATVEC_TOL} &times; (|A[i, 0]&middot;x[0]| + &hellip; + |A[i, n &minus; 1]&middot;x[n &minus; 1]|).`,
     acceptPlain: `Each y[i] may differ from its exact value by at most 2 % of
-|A[i,1]&middot;x[1]| + &hellip; + |A[i,n]&middot;x[n]|, the sum of the sizes of the products in
+|A[i, 0]&middot;x[0]| + &hellip; + |A[i, n &minus; 1]&middot;x[n &minus; 1]|, the sum of the sizes of the products in
 row i.`,
     note: `Once accepted, this routine is filed in the library as <code>matvec(A, x, y)</code>.`,
     from: 'Ministry of Supply, cost tables',
@@ -313,17 +319,17 @@ product.</p>`,
     `<p>Click the deck <em>old numbers in y</em> to load it, and look at <code>y</code> before
 running anything: it already holds 41, 7.50 and 13. A routine that adds to y[i] without first
 setting it keeps those numbers in its answer.</p>`,
-    `<p>For each row i: set a running total to 0, add A[i,j]&middot;x[j] to it for j from 1 to
-<code>n</code>, and store the total in y[i]. Each row is the PRODUCT job, done on row i of
+    `<p>For each row i: set a running total to 0, add A[i, j]&middot;x[j] to it for j from 0 to
+n &minus; 1, and store the total in y[i]. Each row is the PRODUCT job, done on row i of
 <code>A</code> and on <code>x</code>.</p>`,
   ],
   notes: {
     syntax: [
       { id: 'matrix-index', manual: 'arrays',
-        html: `<code>A[i, j]</code> is the entry in row <code>i</code>, column <code>j</code>. <code>A</code>
-has two dimensions: <code>m</code> rows and <code>n</code> columns. Programs cannot create
+        html: `<code>A[i, j]</code> is the entry in row <code>i</code>, column <code>j</code>, both
+counted from 0. <code>A</code> has two dimensions: <code>m</code> rows and <code>n</code> columns. Programs cannot create
 arrays: every array you may use is shown in memory. `,
-        code: `t = 0\nfor i = 1 to m\n  for j = 1 to n\n    t += A[i, j]           # adds up every entry of A` },
+        code: `t = 0\nfor i in range(m):\n    for j in range(n):\n        t += A[i, j]           # adds up every entry of A` },
     ],
     tips: [
       { id: 'old-y', on: 'run', deck: 'old numbers in y', passed: false,
@@ -368,23 +374,23 @@ arrays: every array you may use is shown in memory. `,
   limits: { cyclesPerTest: 1e4 },
   par: { cycles: 146, size: 5, error: 0.301 },
   reference: { matvec: `# Bureau standard routine: works column by column, passing over any column whose x is zero and the blank ends of the rest
-for i = 1 to m
-  y[i] = 0
-for j = 1 to n
-  if x[j] != 0
-    a = 1
-    while a < m and A[a,j] == 0
-      a = a + 1
-    z = m
-    while z > a and A[z,j] == 0
-      z = z - 1
-    for i = a to z
-      y[i] = y[i] + A[i,j] * x[j]
+for i in range(m):
+    y[i] = 0
+for j in range(n):
+    if x[j] != 0:
+        a = 0
+        while a < m - 1 and A[a, j] == 0:
+            a = a + 1
+        z = m - 1
+        while z > a and A[z, j] == 0:
+            z = z - 1
+        for i in range(a, z + 1):
+            y[i] = y[i] + A[i, j] * x[j]
 ` },
   solutions: {
-    intended: { sources: { matvec: `for i = 1 to m\n  s = 0\n  for j = 1 to n\n    s = s + A[i,j] * x[j]\n  y[i] = s\n` }, expect: 'pass' },
-    'accumulates into y': { sources: { matvec: `for i = 1 to m\n  for j = 1 to n\n    y[i] = y[i] + A[i,j] * x[j]\n` }, expect: 'fail', failsOn: 'old numbers in y' },
-    'clears y first, by columns': { sources: { matvec: `for i = 1 to m\n  y[i] = 0\nfor j = 1 to n\n  for i = 1 to m\n    y[i] += A[i,j] * x[j]\n` }, expect: 'pass' },
+    intended: { sources: { matvec: `for i in range(m):\n    s = 0\n    for j in range(n):\n        s = s + A[i, j] * x[j]\n    y[i] = s\n` }, expect: 'pass' },
+    'accumulates into y': { sources: { matvec: `for i in range(m):\n    for j in range(n):\n        y[i] = y[i] + A[i, j] * x[j]\n` }, expect: 'fail', failsOn: 'old numbers in y' },
+    'clears y first, by columns': { sources: { matvec: `for i in range(m):\n    y[i] = 0\nfor j in range(n):\n    for i in range(m):\n        y[i] += A[i, j] * x[j]\n` }, expect: 'pass' },
   },
 };
 
@@ -396,9 +402,8 @@ const excessExact = (x) => 1 / (Math.sqrt(x * x + 1) + x); // stable in float64 
 export const smallDifference = {
   id: 'small-difference', chapter: 0, order: 4, title: 'SMALL DIFFERENCE',
   brief: card({
-    ret: `Set <code>e</code> to &radic;(x&sup2; + 1) &minus; x.`,
-    given: `<code>x</code>, one number, 0 &le; x &le; 5000. <code>e</code> has no value until your
-routine sets it.`,
+    ret: `Return <code>e</code> = &radic;(x&sup2; + 1) &minus; x.`,
+    given: `<code>x</code>, one number, 0 &le; x &le; 5000.`,
     accept: `|e &minus; exact value| &le; ${EXCESS_TOL} &times; exact value.`,
     acceptPlain: `<code>e</code> must be within 3 % of its exact value.`,
     from: 'County Surveyor\'s Office',
@@ -425,10 +430,11 @@ cancels.</p>`,
         html: `<code>sqrt(x)</code> is the square root. There is no power operator: write
 <code>x * x</code>. <code>/</code> always gives a real. <code>1</code> is an integer and
 <code>1.0</code> a real, and you can mix them freely.`,
-        code: `h = sqrt(x + 2)\nt = 1.5 / h` },
+        code: `h = sqrt(x + 2)\nt = 1.5 / h\nreturn t` },
     ],
     steps: [
-      { html: `Write <code>e</code> exactly as the card gives it, and press RUN.`,
+      { html: `Compute <code>e</code> exactly as the card gives it, end with <code>return e</code>,
+and press RUN.`,
         point: 'run',
         done: { on: 'checked' } },
       { html: `It failed on the deck <em>{failedDeck}</em>, which is shown as it ended. Switch memory
@@ -478,23 +484,24 @@ memory to DRIFT, and STEP through <code>e = sqrt(x * x + 1) - x</code>.` },
   limits: { cyclesPerTest: 1e3 },
   par: { cycles: 165, size: 1, error: 0.101 },
   reference: { excess: `# Bureau standard routine: takes x outside the square root when x > 1, against overflow of x * x
-if x > 1
-  t = 1 / x
-  e = 1 / (x * sqrt(1 + t * t) + x)
-else
-  e = 1 / (sqrt(x * x + 1) + x)
+if x > 1:
+    t = 1 / x
+    e = 1 / (x * sqrt(1 + t * t) + x)
+else:
+    e = 1 / (sqrt(x * x + 1) + x)
+return e
 ` },
   solutions: {
-    intended: { sources: { excess: `e = 1 / (sqrt(x * x + 1) + x)\n` }, expect: 'pass' },
-    naive: { sources: { excess: `e = sqrt(x * x + 1) - x\n` }, expect: 'fail', failsOn: 'x = 40' },
-    'naive, rearranged': { sources: { excess: `t = x * x + 1\nr = sqrt(t)\ne = r - x\n` }, expect: 'fail', failsOn: 'x = 40' },
+    intended: { sources: { excess: `e = 1 / (sqrt(x * x + 1) + x)\nreturn e\n` }, expect: 'pass' },
+    naive: { sources: { excess: `e = sqrt(x * x + 1) - x\nreturn e\n` }, expect: 'fail', failsOn: 'x = 40' },
+    'naive, rearranged': { sources: { excess: `t = x * x + 1\nr = sqrt(t)\ne = r - x\nreturn e\n` }, expect: 'fail', failsOn: 'x = 40' },
     'series, switched too late': {
-      sources: { excess: `if x > 10\n  e = 0.5 / x - 0.125 / (x * x * x)\nelse\n  e = sqrt(x * x + 1) - x\n` },
+      sources: { excess: `if x > 10:\n    e = 0.5 / x - 0.125 / (x * x * x)\nelse:\n    e = sqrt(x * x + 1) - x\nreturn e\n` },
       expect: 'fail', failsOn: 'x = 10',
     },
     'series for large x': {
       // 1/(2x) - 1/(8x^3) is within 1 % of the excess for x > 2, where the direct form is still good
-      sources: { excess: `if x > 2\n  e = 0.5 / x - 0.125 / (x * x * x)\nelse\n  e = sqrt(x * x + 1) - x\n` },
+      sources: { excess: `if x > 2:\n    e = 0.5 / x - 0.125 / (x * x * x)\nelse:\n    e = sqrt(x * x + 1) - x\nreturn e\n` },
       expect: 'pass',
     },
   },
@@ -509,14 +516,14 @@ const unit3 = (x) => 10 ** (Math.floor(Math.log10(x)) - (P - 1));
 export const ledger = {
   id: 'ledger', chapter: 0, order: 5, title: 'LEDGER', optional: true,
   brief: card({
-    ret: `Set <code>s</code> to the sum v[1] + v[2] + &hellip; + v[n].`,
+    ret: `Return <code>s</code>, the sum v[0] + v[1] + &hellip; + v[n &minus; 1].`,
     budget: `At most 6 cycles per number in <code>v</code>: a deck of <code>n</code> numbers is
 stopped after 6n cycles.`,
-    given: `<code>v</code>, a vector of <code>n</code> numbers (n &le; 200), none larger than 1000
-in size. <code>v</code> may be read but not changed, and there are no other arrays.
-<code>s</code> has no value until your routine sets it.`,
+    given: `<code>v</code>, a vector of <code>n</code> numbers (n &le; 200; <code>n</code> is the
+length of <code>v</code>), none larger than 1000 in size. <code>v</code> may be read but not
+changed, and there are no other arrays.`,
     accept: `|s &minus; exact sum| &le; ${LEDGER_TOL} units in the 3rd significant digit of T, where T
-is the larger of |exact sum| and (|v[1]| + &hellip; + |v[n]|) / 10. If every entry is 0,
+is the larger of |exact sum| and (|v[0]| + &hellip; + |v[n &minus; 1]|) / 10. If every entry is 0,
 s must be 0. The deck must take at most 6n cycles.`,
     acceptPlain: `<code>s</code> must be within 2 units of the exact sum in its 3rd significant
 digit: for a sum of 12.7&hellip;, within 0.2. When the entries nearly cancel, the unit is taken from
@@ -592,30 +599,31 @@ loop can do at most 6 cycles of arithmetic per entry.` },
   reference: { ledger: `# Bureau standard routine: carries a correction as Accounts do, skips blank lines, and forms each correction from the larger term
 s = 0
 c = 0
-for i = 1 to n
-  if v[i] != 0
-    y = v[i] - c
-    t = s + y
-    if abs(s) >= abs(y)
-      c = (t - s) - y
-    else
-      c = (t - y) - s
-    s = t
+for i in range(n):
+    if v[i] != 0:
+        y = v[i] - c
+        t = s + y
+        if abs(s) >= abs(y):
+            c = (t - s) - y
+        else:
+            c = (t - y) - s
+        s = t
+return s
 ` },
   solutions: {
-    intended: { sources: { ledger: `s = 0\nc = 0\nfor i = 1 to n\n  y = v[i] - c\n  t = s + y\n  c = (t - s) - y\n  s = t\n` }, expect: 'pass' },
-    naive: { sources: { ledger: `s = 0\nfor i = 1 to n\n  s = s + v[i]\n` }, expect: 'fail', failsOn: 'pence after pounds' },
-    'backwards': { sources: { ledger: `s = 0\nfor i = n downto 1\n  s = s + v[i]\n` }, expect: 'fail', failsOn: 'pence either side' },
+    intended: { sources: { ledger: `s = 0\nc = 0\nfor i in range(n):\n    y = v[i] - c\n    t = s + y\n    c = (t - s) - y\n    s = t\nreturn s\n` }, expect: 'pass' },
+    naive: { sources: { ledger: `s = 0\nfor i in range(n):\n    s = s + v[i]\nreturn s\n` }, expect: 'fail', failsOn: 'pence after pounds' },
+    'backwards': { sources: { ledger: `s = 0\nfor i in range(n - 1, -1, -1):\n    s = s + v[i]\nreturn s\n` }, expect: 'fail', failsOn: 'pence either side' },
     'reversed, with correction': {
-      sources: { ledger: `s = 0\nc = 0\nfor i = n downto 1\n  y = v[i] - c\n  t = s + y\n  c = (t - s) - y\n  s = t\n` },
+      sources: { ledger: `s = 0\nc = 0\nfor i in range(n - 1, -1, -1):\n    y = v[i] - c\n    t = s + y\n    c = (t - s) - y\n    s = t\nreturn s\n` },
       expect: 'pass',
     },
     'correction against the raw entry': {
-      sources: { ledger: `s = 0\nc = 0\nfor i = 1 to n\n  y = v[i] - c\n  t = s + y\n  c = (t - s) - v[i]\n  s = t\n` },
+      sources: { ledger: `s = 0\nc = 0\nfor i in range(n):\n    y = v[i] - c\n    t = s + y\n    c = (t - s) - v[i]\n    s = t\nreturn s\n` },
       expect: 'fail', failsOn: 'pence after pounds',
     },
     'small and large apart': {
-      sources: { ledger: `a = 0\nb = 0\nfor i = 1 to n\n  if abs(v[i]) < 1\n    a = a + v[i]\n  else\n    b = b + v[i]\ns = a + b\n` },
+      sources: { ledger: `a = 0\nb = 0\nfor i in range(n):\n    if abs(v[i]) < 1:\n        a = a + v[i]\n    else:\n        b = b + v[i]\ns = a + b\nreturn s\n` },
       expect: 'fail', failsOn: 'steady takings',
     },
   },
