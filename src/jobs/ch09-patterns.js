@@ -1085,7 +1085,7 @@ A renumbered by p is the matrix B with B[r, s] = A[p[r], p[s]]. The envelope of 
 the sum over its rows r of (r &minus; f<sub>r</sub> + 1), where f<sub>r</sub> is the first column of
 row r holding a nonzero entry: <code>envfactor</code> stores row r of the factor from column
 f<sub>r</sub> to the diagonal, so it needs that many places of w. <code>w</code> has ns places, at
-most 20,000 (40 on <em>a chain</em>, ${n0(7581)} on <em>the centre leaf, n = 325</em>). The other
+most 20,000 (40 on <em>a chain</em>, ${n0(7480)} on <em>the centre leaf, n = 325</em>). The other
 arrays are scratch and start at zero: <code>iw</code>, <code>jw</code>, <code>ka</code> and
 <code>kb</code> (whole numbers, n each), <code>ia</code> (whole numbers, n + 1), <code>ja</code>
 (whole numbers, nz), <code>va</code> (nz numbers), <code>u</code> and <code>v</code> (n numbers
@@ -1166,7 +1166,9 @@ renumbered by p and compares it with ns.` },
       deck('survey net, n = 144', netMatrix(144, netTriangles(rng, 12), rng)),
       deck('survey net, n = 200', netMatrix(200, netTriangles(rng, 10, 20), rng)),
       deck(`feeders, n = ${fe.n}`, netMatrix(fe.n, fe.e, rng)),
-      deck('the centre leaf, n = 325', netMatrix(325, leaf, null)),
+      // unknown 0 is a centre unknown of the grid (old 152, at row 8, column 8), so a numbering that
+      // starts from unknown 0 fails here as v1 does, by 7 % (the far start passes from any start)
+      deck('the centre leaf, n = 325', netMatrix(325, leaf, null), (q) => q[0] === 8 * 18 + 8),
     ];
   },
   check: rnCheck,
@@ -1189,6 +1191,7 @@ renumbered by p and compares it with ns.` },
     naive: { sources: { rsolve: RSOLVE_AS_GIVEN }, expect: 'fail', failsOn: 'a chain' },
     'forward from fewest links': { sources: { rsolve: RN_FEWESTSTART + RN_BREADTH + RN_SOLVE({ forward: true }) }, expect: 'fail', failsOn: 'the exchange again' },
     'reversed, from fewest links': { sources: { rsolve: RN_FEWESTSTART + RN_BREADTH + RN_SOLVE() }, expect: 'fail', failsOn: 'the centre leaf, n = 325' },
+    'reversed, from unknown 0': { sources: { rsolve: 's0 = 0\n' + RN_BREADTH + RN_SOLVE() }, expect: 'fail', failsOn: 'the centre leaf, n = 325' },
     'hides its numbering': { sources: { rsolve: RN_FEWESTSTART + RN_BREADTH + RN_SOLVE({ hide: true }) }, expect: 'fail', failsOn: 'a chain' },
     'links taken fewest first': { sources: { rsolve: RN_FARSTART + RN_BREADTH_FEWEST + RN_SOLVE() }, expect: 'pass' },
   },
