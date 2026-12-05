@@ -2787,6 +2787,25 @@ const RECOVER_UNIT = `for j in range(n):
         lo[j + 1] = y[j + 1]
 `;
 
+/** Unit vectors up to n = 3; above, columns 3 apart, but a last group of fewer than three columns gets only its first column (Codex, round 5). */
+const RECOVER_SHORT_TAIL_E = `if n <= 3:
+${RECOVER_UNIT.trimEnd().split('\n').map((l) => `    ${l}`).join('\n')}
+else:
+    for k in range(3):
+        v[:] = 0
+        for j in range(k, n, 3):
+            if j - j % 3 + 2 < n or j % 3 == 0:
+                v[j] = 1
+        apply(v, y)
+        for j in range(k, n, 3):
+            if j - j % 3 + 2 < n or j % 3 == 0:
+                d[j] = y[j]
+                if j > 0:
+                    up[j - 1] = y[j - 1]
+                if j < n - 1:
+                    lo[j + 1] = y[j + 1]
+`;
+
 export const threeProbes = {
   id: 'three-probes', chapter: 9, order: 10, title: 'THREE PROBES',
   brief: card({
@@ -2858,7 +2877,7 @@ read more than one column of T.` },
     const hand = (rows) => ({ td: rows.map((r, i) => r[i]), tlo: rows.map((r, i) => (i > 0 ? r[i - 1] : 0)), tup: rows.map((r, i) => (i + 1 < rows.length ? r[i + 1] : 0)) });
     const four = Array.from({ length: 4 }, (_, i) => Array.from({ length: 4 }, (__, j) => (Math.abs(i - j) <= 1 ? r6(i + 1 + (j + 1) / 10) : 0)));
     const old = (n) => ({ lo: new Array(n).fill(9), d: new Array(n).fill(9), up: new Array(n).fill(9), v: new Array(n).fill(9), y: new Array(n).fill(9) });
-    return [
+    const [two, three, fourD, twelve, forty, ninety] = [
       deck('two', hand([[3, -1.5], [0.25, 2]])),
       deck('three', sealedTridiagE(rng, 3, 1)),
       deck('four', hand(four)),
@@ -2866,6 +2885,9 @@ read more than one column of T.` },
       deck('forty, wide range', sealedTridiagE(rng, 40, 3)),
       deck('ninety', sealedTridiagE(rng, 90, 2)),
     ];
+    // round 5: n = 5 ends with a group of two columns (3 and 4); drawn last, so the other decks keep their numbers
+    const five = deck('five', sealedTridiagE(rng, 5, 1));
+    return [two, three, fourD, five, twelve, forty, ninety];
   },
   check(test, mem) {
     const n = test.td.length;
@@ -2881,7 +2903,7 @@ read more than one column of T.` },
     }
     return verdict(worst, PROBE_TOL_E, PROBE_LABEL_E, worst > PROBE_TOL_E ? `The worst is ${where}` : '');
   },
-  par: { cycles: 2265, size: 11, error: 0 },
+  par: { cycles: 2340, size: 11, error: 0 },
   solutions: {
     intended: { sources: { recover: RECOVER }, expect: 'pass' },
     naive: { sources: { recover: RECOVER_UNIT }, expect: 'fail', failsOn: 'four' },
@@ -2890,6 +2912,7 @@ read more than one column of T.` },
       expect: 'fail', failsOn: 'three',
     },
     'does not clear v': { sources: { recover: RECOVER.replace('    v[:] = 0\n', '') }, expect: 'fail', failsOn: 'two' },
+    'a last group of two gets one column': { sources: { recover: RECOVER_SHORT_TAIL_E }, expect: 'fail', failsOn: 'five' },
   },
 };
 

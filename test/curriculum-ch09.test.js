@@ -770,6 +770,11 @@ test('THREE PROBES: every deck is inside the card (2 ≤ n ≤ 90, three nonzero
   }
   assert.ok(decks.some((d) => ['lo', 'd', 'up', 'v', 'y'].every((k) => d.inputs[k]?.every((x) => x === 9))), 'a deck with old numbers everywhere');
   assert.ok(decks.some((d) => Math.max(...d.td.map(Math.abs)) > 100 && Math.min(...d.td.map(Math.abs)) < 0.01), 'a deck over the whole range');
+  // round 5: a size above 2 whose last group of columns 3 apart has two columns (n = 5), so a program that reads only
+  // the first column of a short last group fails there and nowhere else
+  assert.ok(decks.some((d) => d.dims.n > 2 && d.dims.n % 3 === 2), 'a deck with n ≡ 2 (mod 3) above 2');
+  const tail = runJob(job, job.solutions['a last group of two gets one column'].sources, { library: referenceLibrary });
+  assert.deepEqual(tail.decks.filter((d) => !d.ok).map((d) => d.name), ['five']);
 });
 
 test('THREE PROBES: the memos give the engine\'s figures', () => {
