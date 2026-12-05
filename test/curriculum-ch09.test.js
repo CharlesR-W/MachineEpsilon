@@ -806,6 +806,9 @@ test('RANKING: the step limit is on the card, and no sweep order follows the lon
   assert.equal(order.length, n);
   const ups = order.slice(1).filter((x, t) => x > order[t]).length;
   assert.ok(ups > n / 3 && ups < (2 * n) / 3, `${ups} rises along the chain`);
+  // the steps tip's 89 million (every list gone through once for each paper, every round, on random, n = 1000) is a
+  // pilot figure (notes-e/r4/steps_pilot.mjs: 88,903,063 steps), too slow to rerun here
+  assert.match(job.notes.tips.find((t) => t.id === 'steps').html.replace(/\s+/g, ' '), /takes 89 million steps on <em>random, n = 1000<\/em>, which fits/);
 });
 
 // ============================================================================ end of SECTION E tests
