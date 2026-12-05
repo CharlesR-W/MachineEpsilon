@@ -173,6 +173,8 @@ test('ENVELOPE: the Bureau stand-ins fit every deck\'s cycle limit', () => {
 // ============================================================================ end of SECTION C tests
 
 // ============================================================================ SECTION D tests (9.7–9.9)
+import { ref as refSecD } from '../src/engine/index.js';
+
 /** Section D's own method names (beyond METHOD_NAMES): allowed only in the last memo and the accepted-panel note. */
 const SECD_NAMES = [/\bshift/i, /jacobi/i, /gauss.?seidel/i, /meijerink/i, /vorst/i, /breakdown/i, /\bM-matri/i];
 const SECD_IDS = ['helper-solve', 'partial-factor', 'breakdown'].filter((id) => byId[id]);
@@ -319,6 +321,46 @@ test('PARTIAL FACTOR: the memos\' figures and the picture are the engine\'s; the
   const short = runJob(job, job.solutions['products on the diagonal only'].sources, { library: referenceLibrary });
   for (const d of short.decks) assert.equal(d.ok, !['three in a ring', 'survey net 12 × 12'].includes(d.name), d.name);
   for (const s of ['0.061', '0.12', '4.04', '0.495', 'columns 1, 3 and 4']) assert.ok(job.hints.join(' ').includes(s), s);
+});
+
+test('BREAKDOWN: every deck is inside the card (symmetric, positive definite, ≤ 20 a row and a column, 10⁻⁶ to 10³) with L\'s pattern sorted', () => {
+  const job = byId.breakdown;
+  for (const d of decksOf(job)) {
+    const A = listDeck(d), n = d.dims.n;
+    assert.ok(n <= 400, d.name);
+    A.forEach((r, i) => r.forEach((v, j) => assert.equal(v, A[j][i], `'${d.name}': not symmetric at ${i}, ${j}`)));
+    assert.ok(Number.isFinite(secdKappa(A)), `'${d.name}': not positive definite`);
+    const { row, col } = ch9.degrees(A);
+    assert.ok(row <= 20 && col <= 20, `'${d.name}': ${row} a row, ${col} a column`);
+    for (const v of d.inputs.val) assert.ok(Math.abs(v) >= 1e-6 && Math.abs(v) <= 1e3, `'${d.name}': ${v}`);
+    for (const v of d.inputs.b) assert.ok(Math.abs(v) >= 0.01 && Math.abs(v) <= 9, `'${d.name}': b ${v}`);
+    secdLowerPattern(d, A);
+  }
+});
+
+test('BREAKDOWN: the partial factor breaks down where the memos say, the shifts are as stated, and the caps come from the composed run', () => {
+  const job = byId.breakdown, decks = decksOf(job);
+  const A4 = listDeck(decks[0]);
+  assert.deepEqual(A4, [[4.7, 4, 1, -1], [4, 4.7, 0, -3], [1, 0, 4.7, 2], [-1, -3, 2, 4.7]]);
+  // float64 pivots of the full factor and of the factor kept to the pattern (memos 1 and 2)
+  const pivots = (keep) => { const L = ch9.zeros(4), piv = [];
+    for (let i = 0; i < 4; i++) for (let j = 0; j <= i; j++) { if (keep && A4[i][j] === 0) continue; let s = A4[i][j]; for (let k = 0; k < j; k++) s -= L[i][k] * L[j][k];
+      if (i === j) { piv.push(s); L[i][i] = Math.sqrt(s); } else L[i][j] = s / L[j][j]; } return { piv, L }; };
+  const kept = pivots(true).piv, full = pivots(false);
+  assert.deepEqual(kept.map((v) => Number(v.toPrecision(6))), [4.7, 1.29574, 4.48723, -0.167853]);
+  assert.equal(full.piv[3].toFixed(3), '0.760'); assert.equal(full.L[2][1].toFixed(3), '-0.748');
+  assert.equal(Math.min(...refSecD.symEig(A4).values).toFixed(2), '0.14');
+  const naive = runJob(job, job.solutions.naive.sources, { library: referenceLibrary });
+  assert.match(naive.decks[0].fault?.message ?? '', /sqrt\(-0\.167830\)/);
+  const shifts = decks.map((d) => ch9.neededShift(listDeck(d)));
+  assert.deepEqual(shifts, [0.008, 0.016, 0.008, 0.008, 0, 0.032, 0]);
+  for (const [name, broke] of [['truss 1', true], ['truss 2', true], ['truss 3', true], ['truss 4', false], ['truss 5', true], ['wide truss 6 × 14', false]]) {
+    assert.equal(naive.decks.find((d) => d.name === name).fault?.kind === 'sqrt-negative', broke, name);
+  }
+  const composed = runJob(job, job.solutions.intended.sources, { library: bureauLibrary });
+  composed.decks.forEach((d, i) => assert.equal(decks[i].cycleCap, Math.ceil(d.cycles / 0.7 / 100) * 100, d.name));
+  for (const s of ['sqrt(-0.167830)', '0.14', '4.48723', '0.760', '-0.167853'.replace('-', '&minus;'), 'c = 0.008', '0.008 to 0.032']) assert.ok(job.hints.join(' ').includes(s), s);
+  assert.ok(cardText(job.brief).includes('1,700') && cardText(job.brief).includes('227,700') && cardText(job.brief).includes('1,176,500'));
 });
 
 // ============================================================================ end of SECTION D tests

@@ -1319,8 +1319,252 @@ for i in range(n):
   },
 };
 
-const SECTION_D = [helperSolve, partialFactor];
-const FAMILY_D = { 'helper-solve': [1920, 1e-3, 1e4], 'partial-factor': [1920, 1e-3, 1e4] };
+// ============================================================================ 9.9 BREAKDOWN
+import { rowScaledError as rowScaledErrorSecD } from './ch02-structure.js';
+
+const BREAK_TOL = 1e-4;
+const BREAK_LABEL = 'in the worst equation, the difference between the two sides, as a fraction of that equation\'s size,';
+
+/**
+ * A pin-jointed truss on an m × mc grid of joints, each moved off the grid by up to `jitter`; bars along
+ * the grid edges and one diagonal (chosen at random) in each square; the joints of column 0 are held.
+ * Two unknowns per free joint (its x and y movement), interleaved. stiff() gives each bar's stiffness.
+ */
+export function truss(rng, m, mc, stiff, jitter = 0.15) {
+  const pts = [];
+  for (let i = 0; i < m; i++) for (let j = 0; j < mc; j++) pts.push([j + jitter * rng.uniform(-1, 1), i + jitter * rng.uniform(-1, 1)]);
+  const id = (i, j) => i * mc + j, free = (k) => k % mc !== 0, dof = new Map();
+  let n = 0;
+  for (let k = 0; k < m * mc; k++) if (free(k)) { dof.set(k, n); n += 2; }
+  const bars = [];
+  for (let i = 0; i < m; i++) for (let j = 0; j < mc; j++) {
+    if (j + 1 < mc) bars.push([id(i, j), id(i, j + 1)]);
+    if (i + 1 < m) bars.push([id(i, j), id(i + 1, j)]);
+    if (i + 1 < m && j + 1 < mc) bars.push(rng.next() < 0.5 ? [id(i, j), id(i + 1, j + 1)] : [id(i, j + 1), id(i + 1, j)]);
+  }
+  const K = zeros(n);
+  for (const [a, b] of bars) {
+    const dx = pts[b][0] - pts[a][0], dy = pts[b][1] - pts[a][1], len = Math.hypot(dx, dy), u = [dx / len, dy / len], k = stiff() / len;
+    for (const [p, sp] of [[a, 1], [b, -1]]) for (const [q, sq] of [[a, 1], [b, -1]]) {
+      if (!free(p) || !free(q)) continue;
+      for (let s = 0; s < 2; s++) for (let t = 0; t < 2; t++) K[dof.get(p) + s][dof.get(q) + t] += sp * sq * k * u[s] * u[t];
+    }
+  }
+  return K.map((r) => r.map((v) => (Math.abs(v) < 1e-6 ? 0 : r6(v))));
+}
+
+/** The smallest of 0, 0.001, 0.002, 0.004, … for which machinePartial of A (diagonal × (1 + α)) exists. */
+export function neededShift(A) {
+  const { lstart, lcol } = lowerLists(A);
+  if (machinePartial(A, lstart, lcol, 0)) return 0;
+  for (let a = 0.001; a < 100; a *= 2) if (machinePartial(A, lstart, lcol, a)) return a;
+  return Infinity;
+}
+
+/** The conjugate-direction loop of HELPER with the helper on L in lval, stopping at |r| ≤ `stop`·|b|. */
+const HELPER_LOOP = (stop = '1e-8') => `x[:] = 0
+r[:] = b
+bb = dot(b, b)
+helper(lstart, lcol, lval, r, z)
+p[:] = z
+rz = dot(r, z)
+for it in range(3000):
+    if dot(r, r) <= ${stop} * bb:
+        return
+    listmul(rowstart, col, val, p, w)
+    alpha = rz / dot(p, w)
+    x[:] = x + alpha * p
+    r[:] = r - alpha * w
+    helper(lstart, lcol, lval, r, z)
+    rn = dot(r, z)
+    p[:] = z + (rn / rz) * p
+    rz = rn
+`;
+/** PARTIAL FACTOR's program on A with its diagonal × (1 + c), stopping the attempt at a pivot ≤ 0 (ok = 0). */
+const SHIFTED_ATTEMPT = (onFail = '                        ok = 0\n                        break\n') => `ok = 0
+c = 0.0
+while ok == 0:
+    ok = 1
+    for i in range(n):
+        if ok == 1:
+            for t in range(lstart[i], lstart[i + 1]):
+                j = lcol[t]
+                s = 0.0
+                for k in range(rowstart[i], rowstart[i + 1]):
+                    if col[k] == j:
+                        s = val[k]
+                if j == i:
+                    d = s
+                    s = s + c * s
+                u = lstart[i]
+                v = lstart[j]
+                while u < t and v < lstart[j + 1] - 1:
+                    if lcol[u] == lcol[v]:
+                        s -= lval[u] * lval[v]
+                        u += 1
+                        v += 1
+                    elif lcol[u] < lcol[v]:
+                        u += 1
+                    else:
+                        v += 1
+                if j == i:
+                    if s <= 0:
+${onFail}                    lval[t] = sqrt(s)
+                else:
+                    lval[t] = s / lval[lstart[j + 1] - 1]
+    if ok == 0:
+        if c == 0:
+            c = 0.001
+        else:
+            c = 2 * c
+`;
+const TRUSSSOLVE = (stop) => SHIFTED_ATTEMPT() + HELPER_LOOP(stop);
+/** A fixed shift: one attempt with c given and no retry (the square root of a pivot ≤ 0 faults). */
+const FIXED_SHIFT = (c, stop) => SHIFTED_ATTEMPT('                        pass\n').replace('c = 0.0\n', `c = ${c}\n`) + HELPER_LOOP(stop);
+/** At a pivot ≤ 0, use the original diagonal entry instead (no retry). */
+const ORIGINAL_DIAGONAL = (stop) => SHIFTED_ATTEMPT('                        s = d\n') + HELPER_LOOP(stop);
+/** At a pivot ≤ 0, use 10⁻⁶ of the original diagonal entry (no retry). */
+const TINY_PIVOT = (stop) => SHIFTED_ATTEMPT('                        s = 0.000001 * d\n') + HELPER_LOOP(stop);
+/** Conjugate directions with no helper at all. */
+const PLAIN_LOOP = (stop) => HELPER_LOOP(stop).replace('helper(lstart, lcol, lval, r, z)\n', 'z[:] = r\n').replace('    helper(lstart, lcol, lval, r, z)\n', '    z[:] = r\n');
+/** The helper z[i] = r[i] / A[i, i]. */
+const DIAG_LOOP = (stop) => HELPER_LOOP(stop).replace('helper(lstart, lcol, lval, r, z)\n', `for i in range(n):
+    for k in range(rowstart[i], rowstart[i + 1]):
+        if col[k] == i:
+            z[i] = r[i] / val[k]
+`).replace('    helper(lstart, lcol, lval, r, z)\n', `    for i in range(n):
+        for k in range(rowstart[i], rowstart[i + 1]):
+            if col[k] == i:
+                z[i] = r[i] / val[k]
+`);
+
+const TWO_JOINTS = [[4.7, 4, 1, -1], [4, 4.7, 0, -3], [1, 0, 4.7, 2], [-1, -3, 2, 4.7]];
+/** Per-deck cycle limits, from the intended run composed with the Bureau's listmul (see the job's comment). */
+const BREAK_CAPS = { 'two joints': 1700, 'truss 1': 309000, 'truss 2': 294200, 'truss 3': 450700, 'truss 4': 227700, 'truss 5': 364700, 'wide truss 6 × 14': 1176500 };
+
+function breakdownDecks(rng) {
+  const deck = (name, A) => {
+    const n = A.length, c = toCSR(A, { rng }), { lstart, lcol } = lowerLists(A);
+    return { name, dims: { n, nz: c.col.length, nl: lcol.length }, inputs: { ...c, lstart, lcol, b: rhs(rng, n), x: new Array(n).fill(9) }, cycleCap: BREAK_CAPS[name] };
+  };
+  const g = makeRngSecD('breakdown trusses');
+  const decks = [deck('two joints', TWO_JOINTS)];
+  const want = [true, true, true, false, true];
+  for (let k = 0; k < want.length; k++) {
+    for (;;) {
+      const A = truss(g, 7, 9, () => (g.next() < 0.15 ? 30 : 1));
+      const { lstart, lcol } = lowerLists(A);
+      if ((machinePartial(A, lstart, lcol, 0) === null) === want[k]) { decks.push(deck(`truss ${k + 1}`, A)); break; }
+    }
+  }
+  decks.push(deck('wide truss 6 × 14', truss(g, 6, 14, () => 10 ** g.uniform(-1.5, 1.5))));
+  return decks;
+}
+
+function breakdownCheck(test, mem, info) {
+  const { rowstart, col, val, b } = info.loaded;
+  if (!mem.x.every(Number.isFinite)) return { ok: false, label: BREAK_LABEL, message: 'x holds a number that is not finite' };
+  return verdict(rowScaledErrorSecD(fromCSR(rowstart, col, val), mem.x, b), BREAK_TOL, BREAK_LABEL);
+}
+
+// Departures from the design (§2.9): the decks are drawn afresh with this file's generator (one diagonal per
+// square, as the design says; the pilot's generator could put two), so the trusses and their figures differ from
+// E8d. The caps are ⌈(intended composed with the Bureau's listmul) / 0.7⌉ per deck, rounded up to a hundred,
+// not 1.15 × intended / 0.7. "Original diagonal at a failed pivot" passes every deck here at stops from
+// 10⁻⁶ to 10⁻⁸ (E8d had it failing truss 5); it is a sound repair and is not listed. "Four joints" is named
+// "two joints": its 4 unknowns are two joints moving across and up. The player writes the attempt inline
+// (a second routine with a result must always be written, so it is not declared).
+export const breakdown = {
+  id: 'breakdown', chapter: 9, order: 9, title: 'BREAKDOWN', after: [6],
+  brief: card({
+    ret: `Solve A&middot;x = b for <code>x</code>, where A is given as lists of its nonzero entries, with
+room for one lower triangular L on the pattern of A's lower half and four spare vectors.`,
+    budget: `Each deck has its own cycle limit, shown with the deck: ${n0(BREAK_CAPS['two joints'])} on
+<em>two joints</em>, and from ${n0(BREAK_CAPS['truss 4'])} to ${n0(BREAK_CAPS['wide truss 6 × 14'])} on
+the trusses.`,
+    given: `${LISTS_GIVEN} A is symmetric and positive definite, n &le; 400, the entries of a row are
+listed in any column order, no row or column of A has more than 20 entries, and every nonzero number is
+between 10<sup>&minus;6</sup> and 10<sup>3</sup> in size. Other entries of A may be positive or
+negative.
+<code>lstart</code> and <code>lcol</code> give the pattern of L: the entries of A on and below the
+diagonal, and the diagonal itself. Row i of L has its entries in columns lcol[k] for k from lstart[i]
+to lstart[i + 1] &minus; 1, and in each row the columns increase, so the last entry of row i is
+L[i, i]. <code>lstart</code> has n + 1 entries and <code>lcol</code> has nl. <code>lval</code> is a
+spare vector of nl entries, one for each entry of L. <code>b</code> has n numbers, each between 0.01
+and 9 in size. <code>x</code> may hold old numbers when your routine starts: write every entry.
+<code>r</code>, <code>p</code>, <code>w</code> and <code>z</code> are spare vectors of n entries, and
+there is no other room.`,
+    accept: `|b[i] &minus; (A[i, 0]x[0] + &hellip; + A[i, n&minus;1]x[n&minus;1])| &le; 10<sup>&minus;4</sup>
+&times; ((|A[i, 0]| + &hellip; + |A[i, n&minus;1]|) &times; (largest |x[j]|) + |b[i]|) for every i`,
+    acceptPlain: `Put <code>x</code> into each equation: the two sides must agree to within
+10<sup>&minus;4</sup> of that equation's size, which is the sum of its |A[i, j]| times the largest
+|x[j]|, plus |b[i]|.`,
+    note: `You may call <code>listmul(rowstart, col, val, x, y)</code> (LISTS: y = A&middot;x),
+<code>partial(rowstart, col, val, lstart, lcol, lval)</code> (PARTIAL FACTOR: lval such that
+L&middot;L<sup>T</sup> = A on the pattern) and the Bureau's <code>helper(lstart, lcol, lval, r, z)</code>,
+which sets z to the solution of L&middot;L<sup>T</sup>&middot;z = r for any L on the pattern whose diagonal
+entries are not zero. ${HELPER_COST_TEXT} r and z must be different vectors.`,
+    from: 'Bridge Office, steel trusses',
+    body: `<p>The Office's trusses are frames of bars pinned together at joints. Each joint can move across
+and up, so it has two unknowns, and the joints at the left end are held fast. In each truss a few braces
+are 30 times stiffer than the other bars. The Office keeps the lists, one partial factor and four
+working vectors on the drum.</p>`,
+    acceptedNote: `Making the diagonal heavier until the incomplete factor exists is called a diagonal
+shift (Manteuffel, 1980). The factor is of a nearby matrix, which is all a helper needs.`,
+  }),
+  hints: [
+    `<p>Call <code>partial</code> and then HELPER's loop, and the deck <em>two joints</em> stops in
+<code>partial</code> with "square root of a negative number: sqrt(-0.167830)". Its A is
+[[4.7, 4, 1, &minus;1], [4, 4.7, 0, &minus;3], [1, 0, 4.7, 2], [&minus;1, &minus;3, 2, 4.7]] (two
+joints, each moving across and up), and it is positive definite: its smallest eigenvalue is 0.14. Work
+out PARTIAL FACTOR's L for it by hand. The numbers under the square roots (the pivots) are 4.7,
+1.29574, 4.48723 and &minus;0.16783.</p>`,
+    `<p>Rounding is not the cause: with every digit kept, the last pivot is &minus;0.167853. A[2, 1] is
+zero, so the pattern has no L[2, 1], but the full factor of A has one: L[2, 1] = (0 &minus;
+L[2, 0]&middot;L[1, 0]) / L[1, 1] = &minus;0.748. Dropping it changes what is subtracted from the later
+pivots, and the full factor's last pivot, 0.760, becomes &minus;0.168. A positive definite A does not
+make L&middot;L<sup>T</sup> on a smaller pattern positive definite. Adding to the diagonal of A before
+the factor makes every pivot larger. The L is then the factor of a slightly different matrix, but
+HELPER's loop still solves A&middot;x = b with <code>listmul</code>: the helper only has to be close.</p>`,
+    `<p>Factor A + c&middot;D, where D holds A's diagonal: compute as <code>partial</code> does, but with
+each A[i, i] taken as (1 + c)&middot;A[i, i]. Start with c = 0. When a pivot comes out &le; 0, stop that
+attempt, set c to 0.001 (or double it if it is already above 0) and factor again from row 0. Then run
+HELPER's loop with <code>helper</code> on that L, stopping when r&middot;r &le; 10<sup>&minus;8</sup>
+b&middot;b. <em>two joints</em> needs c = 0.008, and the trusses that break need 0.008 to 0.032. This
+is the diagonally shifted incomplete factor (Manteuffel's shift).</p>`,
+  ],
+  notes: {
+    tips: [
+      { id: 'not-rounding', on: 'fault', kind: 'sqrt-negative',
+        html: `Every A in this job is positive definite, and on <em>two joints</em> the same pivot comes out
+negative with every digit kept. Work out its pivots by hand, keeping only the entries of the
+pattern.` },
+      { id: 'limit', on: 'fault', kind: 'cycle-cap',
+        html: `Each deck's limit is shown with the deck. One <code>listmul</code> costs 2 cycles for each
+entry of A, and one <code>helper</code> about 30 cycles for each unknown on a truss.` },
+    ],
+  },
+  precision: P, features: ['vector'], library: ['listmul', 'partial'], dims: [], exports: [],
+  routines: [{ name: 'trusssolve', params: [...LIST_PARAMS(), ...L_PATTERN(), vector('b', 'in'), vector('x', 'out'), vector('lval', 'scratch', ['nl']),
+    vector('r', 'scratch'), vector('p', 'scratch'), vector('w', 'scratch'), vector('z', 'scratch')], starter: '' }],
+  natives: { helper: makeHelperNative() },
+  limits: { cyclesStated: true },
+  tests: breakdownDecks,
+  check: breakdownCheck,
+  par: { cycles: 1701687, size: 52, error: 0.0878 },
+  solutions: {
+    intended: { sources: { trusssolve: TRUSSSOLVE('1e-8') }, expect: 'pass' },
+    naive: { sources: { trusssolve: `partial(rowstart, col, val, lstart, lcol, lval)\n${HELPER_LOOP('1e-8')}` }, expect: 'fail', failsOn: 'two joints' },
+    'a tiny pivot where one fails': { sources: { trusssolve: TINY_PIVOT('1e-8') }, expect: 'fail', failsOn: 'truss 1' },
+    'always c = 0.01': { sources: { trusssolve: FIXED_SHIFT('0.01', '1e-8') }, expect: 'fail', failsOn: 'truss 5' },
+    'always c = 0.03': { sources: { trusssolve: FIXED_SHIFT('0.03', '1e-8') }, expect: 'pass' },
+    'no helper': { sources: { trusssolve: PLAIN_LOOP('1e-8') }, expect: 'fail', failsOn: 'truss 1' },
+    'diagonal helper': { sources: { trusssolve: DIAG_LOOP('1e-8') }, expect: 'fail', failsOn: 'truss 1' },
+  },
+};
+
+const SECTION_D = [helperSolve, partialFactor, breakdown];
+const FAMILY_D = { 'helper-solve': [1920, 1e-3, 1e4], 'partial-factor': [1920, 1e-3, 1e4], breakdown: [4000, 1e-6, 1e4] };
 // ============================================================================ end of SECTION D
 
 // ============================================================================ SECTION E: 9.10 THREE PROBES, 9.11 PROBES BY PATTERN, 9.12 RANKING
