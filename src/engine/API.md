@@ -1959,7 +1959,10 @@ most 4ε, whatever m is (zero rows change nothing). Entries must be finite (else
   Avᵢ/sᵢ orthogonalised twice against the columns so far when that keeps at least half its length
   (so a small genuine singular vector keeps its direction), else the coordinate vector least
   represented in those columns, orthogonalised twice (O(m·n·k) work). ‖A − U·diag(s)·Vᵀ‖ is about
-  10⁻¹⁵·‖A‖.
+  10⁻¹⁵·‖A‖, plus at most about the noise level m·ε·‖A‖_F where columns at or below it were
+  completed (several small, mutually non-orthogonal columns in a matrix of thousands of rows: a
+  review found 3·10⁻¹⁴·‖A‖ for 8192 × 33; for m ≤ 45 the noise level itself is below
+  10⁻¹⁴·‖A‖_F).
 - Accuracy: every sᵢ to about 10⁻¹⁵·s₁ (an absolute bound). Beyond that, one-sided Jacobi keeps
   the small singular values to high **relative** accuracy when A = B·D with D diagonal and B's
   columns well conditioned (columns of very different size), where the square roots of the

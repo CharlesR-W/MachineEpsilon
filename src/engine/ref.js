@@ -370,7 +370,7 @@ export function svd(A, { maxSweeps = 60 } = {}) {
   const rowSq = new Float64Array(m);
   for (const w of kept) for (let i = 0; i < m; i++) rowSq[i] += w[i] * w[i];
   const orthogonalise = (u) => {
-    for (let pass = 0; pass < 2; pass++) for (const w of kept) { let d = 0; for (let i = 0; i < m; i++) d += w[i] * u[i]; for (let i = 0; i < m; i++) u[i] -= d * w[i]; }
+    for (let pass = 0; pass < 2; pass++) for (const w of kept) { const d = dot2(w, u); for (let i = 0; i < m; i++) u[i] -= d * w[i]; }
     return norm(u);
   };
   for (let k = 0; k < n; k++) {
