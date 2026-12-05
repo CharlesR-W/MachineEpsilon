@@ -751,8 +751,654 @@ for i in range(n - 1, -1, -1):
 };
 
 // ============================================================================ SECTION B: 9.4 RENUMBER, 9.5 FEWEST NEW ENTRIES
-const SECTION_B = [];
-const FAMILY_B = {};
+// Networks shared by 9.4 and 9.5: a graph's matrix (weights on the links, the diagonal raised above
+// the row's sum), numbered at random. A numbering p is new → old: p[r] is the old index of the
+// unknown numbered r, so the renumbered matrix is B[r][s] = A[p[r]][p[s]].
+// Departures from the design (docs/expansion/track-09.md §2.4, §2.5), with the engine figures, are in
+// the comments at each job.
+
+/** A network matrix: link weights from [0.5, 3] to 3 digits (1 when rng is null); A[i][i] = max(1.02·s, s + 0.2) for the row's link sum s. */
+export function netMatrix(n, edges, rng) {
+  const A = zeros(n);
+  for (const [a, b] of edges) { if (a !== b) { const c = rng ? round(rng.uniform(0.5, 3), 3) : 1; A[a][b] = A[b][a] = -c; } }
+  for (let i = 0; i < n; i++) { const s = A[i].reduce((t, v, j) => (j === i ? t : t - v), 0); A[i][i] = r6(Math.max(1.02 * s, s + 0.2)); }
+  return A;
+}
+const netChain = (n) => Array.from({ length: n - 1 }, (_, i) => [i, i + 1]);
+const netStar = (n) => Array.from({ length: n - 1 }, (_, i) => [0, i + 1]);
+const netWheel = (k) => Array.from({ length: k }, (_, i) => [[k, i], [i, (i + 1) % k]]).flat();
+/** A triangulated survey net, m × mc stations: each square of the grid cut by one diagonal at random. */
+function netTriangles(rng, m, mc = m) {
+  const id = (i, j) => i * mc + j, e = [];
+  for (let i = 0; i < m; i++) for (let j = 0; j < mc; j++) {
+    if (j + 1 < mc) e.push([id(i, j), id(i, j + 1)]);
+    if (i + 1 < m) e.push([id(i, j), id(i + 1, j)]);
+    if (i + 1 < m && j + 1 < mc) e.push(rng.next() < 0.5 ? [id(i, j), id(i + 1, j + 1)] : [id(i, j + 1), id(i + 1, j)]);
+  }
+  return e;
+}
+/** An m × m grid of unknowns, each linked to the ones beside it. */
+function netGrid(m) {
+  const id = (i, j) => i * m + j, e = [];
+  for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) { if (j + 1 < m) e.push([id(i, j), id(i, j + 1)]); if (i + 1 < m) e.push([id(i, j), id(i + 1, j)]); }
+  return e;
+}
+/** A c × c grid of mains with feeder trees (up to `depth` levels, 1 to `branch` children each) hung from every junction. */
+function netFeeders(rng, c, depth, branch) {
+  const e = netGrid(c);
+  let n = c * c;
+  const grow = (parent, d) => { if (d === 0) return; const kids = rng.int(1, branch); for (let t = 0; t < kids; t++) { const v = n++; e.push([parent, v]); grow(v, d - 1); } };
+  for (let k = 0; k < c * c; k++) grow(k, depth);
+  return { n, e };
+}
+/** The same matrix numbered at random; `keep(q)` may refuse a numbering (q new → old), and another is drawn. */
+function netScramble(rng, A, keep = () => true) {
+  const q = A.map((_, i) => i);
+  do rng.shuffle(q); while (!keep(q));
+  return permute(A, q);
+}
+
+/** Each row's links in list order (the diagonal left out), from row lists. */
+function netLinks({ rowstart, col }) {
+  const n = rowstart.length - 1;
+  return Array.from({ length: n }, (_, i) => { const s = []; for (let k = rowstart[i]; k < rowstart[i + 1]; k++) if (col[k] !== i) s.push(col[k]); return s; });
+}
+/** Breadth-first order from s, taking links in list order, or (byFewest) each row's new links sorted stably by their number of links. */
+function netBreadth(nb, s, byFewest = false) {
+  const seen = new Array(nb.length).fill(false), q = [s];
+  seen[s] = true;
+  for (let h = 0; h < q.length; h++) {
+    const fresh = nb[q[h]].filter((j) => !seen[j]);
+    if (byFewest) fresh.sort((a, b) => nb[a].length - nb[b].length);
+    for (const j of fresh) { seen[j] = true; q.push(j); }
+  }
+  return q;
+}
+/** RENUMBER's far start, as its intended program finds it: from 0, repeat breadth-first passes, moving to the farthest unknown with fewest links, until the depth stops growing. */
+function netFarStart(nb) {
+  let s0 = 0, depth = -1;
+  for (let rnd = 0; rnd < nb.length; rnd++) {
+    const lev = new Array(nb.length).fill(0), q = [s0];
+    lev[s0] = 1;
+    for (let h = 0; h < q.length; h++) for (const j of nb[q[h]]) if (!lev[j]) { lev[j] = lev[q[h]] + 1; q.push(j); }
+    const d = lev[q[q.length - 1]];
+    if (d <= depth) break;
+    depth = d;
+    let c = q[q.length - 1];
+    for (const j of q) if (lev[j] === d && nb[j].length < nb[c].length) c = j;
+    s0 = c;
+  }
+  return s0;
+}
+/** The first unknown with fewest links. */
+const netFewestStart = (nb) => nb.reduce((s, l, i) => (l.length < nb[s].length ? i : s), 0);
+/** Numberings p (new → old) of a deck's lists, exactly as the order-code programs below compute them. */
+export const NUMBERINGS = {
+  /** 9.4's intended: breadth-first from the far start, reversed. */
+  far: (nb) => netBreadth(nb, netFarStart(nb)).reverse(),
+  /** The same with each row's new links taken fewest-links first (9.4's passing variant). */
+  farFewest: (nb) => netBreadth(nb, netFarStart(nb), true).reverse(),
+  /** 9.4's v1: breadth-first from the first unknown with fewest links, reversed. */
+  fewestStart: (nb) => netBreadth(nb, netFewestStart(nb)).reverse(),
+  /** v1 not reversed. */
+  forward: (nb) => netBreadth(nb, netFewestStart(nb)),
+};
+export const netNumbering = (lists, kind) => NUMBERINGS[kind](netLinks(lists));
+
+/** The envelope of the lists' matrix renumbered by p: the sum over rows r of (r − first column + 1), the places envfactor needs. */
+export function envelopeOf({ rowstart, col }, p) {
+  const n = p.length, inv = new Array(n);
+  p.forEach((o, r) => { inv[o] = r; });
+  let total = 0;
+  for (let r = 0; r < n; r++) {
+    let f = r;
+    for (let k = rowstart[p[r]]; k < rowstart[p[r] + 1]; k++) f = Math.min(f, inv[col[k]]);
+    total += r - f + 1;
+  }
+  return total;
+}
+
+/** Null when p lists each of 0 … n − 1 once; else the first problem, in the player's words. */
+export function numberingProblem(p, n) {
+  if (!p || p.length !== n) return 'p does not have n entries';
+  const at = new Array(n).fill(-1);
+  for (let r = 0; r < n; r++) {
+    const v = p[r];
+    if (!Number.isInteger(v) || v < 0 || v >= n) return `p[${r}] is ${v}, which is not one of 0 to ${n - 1}`;
+    if (at[v] >= 0) return `p[${at[v]}] and p[${r}] are both ${v}`;
+    at[v] = r;
+  }
+  return null;
+}
+
+/**
+ * The pattern of the factor L of the lists' matrix renumbered by p: for each row r, the columns
+ * s < r where L[r, s] is not zero (by the elimination tree, in time proportional to the entries of L).
+ */
+export function factorRows({ rowstart, col }, p) {
+  const n = p.length, inv = new Int32Array(n);
+  p.forEach((o, r) => { inv[o] = r; });
+  const parent = new Int32Array(n).fill(-1), anc = new Int32Array(n).fill(-1), mark = new Int32Array(n).fill(-1), rows = [];
+  for (let r = 0; r < n; r++) {
+    const row = [], o = p[r];
+    mark[r] = r;
+    for (let k = rowstart[o]; k < rowstart[o + 1]; k++) {
+      const s = inv[col[k]];
+      if (s >= r) continue;
+      for (let i = s; i !== -1 && i < r;) { const up = anc[i]; anc[i] = r; if (up === -1) { parent[i] = r; break; } i = up; }
+      for (let j = s; mark[j] !== r; j = parent[j]) { row.push(j); mark[j] = r; }
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+/** Entries below the diagonal in each column of L. */
+export function columnCounts(rows) {
+  const c = new Array(rows.length).fill(0);
+  for (const row of rows) for (const s of row) c[s]++;
+  return c;
+}
+/** The Bureau's charge for factoring and solving with column counts c: Σ (8 + 4c + c(c + 1)) + 4·Σ c + 8n. */
+export const tariff = (counts) => counts.reduce((s, c) => s + 8 + 4 * c + c * (c + 1) + 4 * c + 8, 0);
+export const tariffOf = (lists, p) => tariff(columnCounts(factorRows(lists, p)));
+
+/** For each elimination step t in the order p, the new entries it creates: pairs of p[t]'s later neighbours not yet joined. */
+export function freshPerStep({ rowstart, col }, p) {
+  const n = p.length, inv = new Array(n), g = new Uint8Array(n * n), fresh = new Array(n);
+  p.forEach((o, r) => { inv[o] = r; });
+  for (let i = 0; i < n; i++) for (let k = rowstart[i]; k < rowstart[i + 1]; k++) if (col[k] !== i) g[inv[i] * n + inv[col[k]]] = 1;
+  for (let t = 0; t < n; t++) {
+    const later = [];
+    for (let j = t + 1; j < n; j++) if (g[t * n + j]) later.push(j);
+    let f = 0;
+    for (let a = 0; a < later.length; a++) for (let b = a + 1; b < later.length; b++) {
+      const u = later[a], v = later[b];
+      if (!g[u * n + v]) { g[u * n + v] = g[v * n + u] = 1; f++; }
+    }
+    fresh[t] = f;
+  }
+  return fresh;
+}
+
+/**
+ * The lower half of the lists' matrix renumbered by p, for a spy: entries of B as numbers, entries
+ * the factor creates as 1 (outside `base`), and with `hatch` the cells left of a row's first entry as
+ * null (outside the envelope, not stored).
+ */
+function lowerSpy(lists, p, { hatch }) {
+  const { rowstart, col, val } = lists, n = p.length, inv = new Array(n);
+  p.forEach((o, r) => { inv[o] = r; });
+  const cells = zeros(n), base = cells.map((row) => row.map(() => false)), rows = factorRows(lists, p);
+  let envelope = 0;
+  for (let r = 0; r < n; r++) {
+    let f = r;
+    for (const s of rows[r]) { cells[r][s] = 1; f = Math.min(f, s); }
+    for (let k = rowstart[p[r]]; k < rowstart[p[r] + 1]; k++) { const s = inv[col[k]]; if (s <= r) { cells[r][s] = val[k]; base[r][s] = true; } }
+    if (hatch) for (let s = 0; s < f; s++) cells[r][s] = null;
+    envelope += r - f + 1;
+  }
+  return { cells, base, rows, envelope };
+}
+const netIdentity = (n) => Array.from({ length: n }, (_, i) => i);
+
+// ============================================================================ 9.4 RENUMBER
+// Departures from the design: the cycle limit is stated as 30·ns per deck (the design's ⌈1.3 × intended
+// / 0.6⌉ is not a rule a card can state); the intended uses at most 55 % of it (feeders) and the
+// intended composed with the Bureau's envfactor and envsolve at most 62 % (the centre leaf; the
+// stand-ins cost 1.11–1.39 × the intended there, and 0.66 × on the feeder trees, whose envelope is
+// mostly zeros the stand-ins skip). The exchange's hub is kept in the first half of the given
+// numbering, so the numbering as given fails every deck but... (see the solutions).
+
+const RN_TOL = 1e-2;
+const RN_PER_PLACE = 30;      // the cycle limit: 30 cycles per place of w
+const RN_NS = 1.7;            // w holds 1.7 × the larger envelope of two good numberings (the author's; not on the card)
+const RN_LABEL = 'the residual as a fraction of |A|·|x| + |b|,';
+
+/** The far start of the intended program, in order code. */
+const RN_FARSTART = `s0 = 0
+depth = -1
+for rnd in range(n):
+    kb[:] = 0
+    ka[0] = s0
+    kb[s0] = 1
+    head = 0
+    tail = 1
+    while head < tail:
+        i = ka[head]
+        head += 1
+        for k in range(rowstart[i], rowstart[i + 1]):
+            j = col[k]
+            if kb[j] == 0:
+                kb[j] = kb[i] + 1
+                ka[tail] = j
+                tail += 1
+    d = kb[ka[tail - 1]]
+    if d <= depth:
+        break
+    depth = d
+    c = ka[tail - 1]
+    for t in range(tail):
+        j = ka[t]
+        if kb[j] == d and rowstart[j + 1] - rowstart[j] < rowstart[c + 1] - rowstart[c]:
+            c = j
+    s0 = c
+`;
+/** A start with fewest links (v1). */
+const RN_FEWESTSTART = `s0 = 0
+for i in range(n):
+    if rowstart[i + 1] - rowstart[i] < rowstart[s0 + 1] - rowstart[s0]:
+        s0 = i
+`;
+/** Breadth-first from s0 into ka. */
+const RN_BREADTH = `kb[:] = 0
+ka[0] = s0
+kb[s0] = 1
+head = 0
+tail = 1
+while head < tail:
+    i = ka[head]
+    head += 1
+    for k in range(rowstart[i], rowstart[i + 1]):
+        j = col[k]
+        if kb[j] == 0:
+            kb[j] = 1
+            ka[tail] = j
+            tail += 1
+`;
+/** The same, with the unknowns each row adds sorted stably by their number of links. */
+const RN_BREADTH_FEWEST = `kb[:] = 0
+ka[0] = s0
+kb[s0] = 1
+head = 0
+tail = 1
+while head < tail:
+    i = ka[head]
+    head += 1
+    t0 = tail
+    for k in range(rowstart[i], rowstart[i + 1]):
+        j = col[k]
+        if kb[j] == 0:
+            kb[j] = 1
+            ka[tail] = j
+            tail += 1
+    for a in range(t0 + 1, tail):
+        j = ka[a]
+        c = a
+        while c > t0 and rowstart[ka[c - 1] + 1] - rowstart[ka[c - 1]] > rowstart[j + 1] - rowstart[j]:
+            ka[c] = ka[c - 1]
+            c -= 1
+        ka[c] = j
+`;
+/** Number the unknowns reached (in reverse: the last reached gets 0), build the renumbered lists, solve, put x back. */
+const RN_SOLVE = ({ forward = false, hide = false } = {}) => `for t in range(n):
+    kb[ka[t]] = ${forward ? 't' : 'n - 1 - t'}
+pos = 0
+for r in range(n):
+    i = ka[${forward ? 'r' : 'n - 1 - r'}]
+    p[r] = ${hide ? 'r' : 'i'}
+    ia[r] = pos
+    for k in range(rowstart[i], rowstart[i + 1]):
+        ja[pos] = kb[col[k]]
+        va[pos] = val[k]
+        pos += 1
+    u[r] = b[i]
+ia[n] = pos
+envfactor(ia, ja, va, w, iw, jw)
+envsolve(w, iw, jw, u, v)
+for j in range(n):
+    x[j] = v[kb[j]]
+`;
+const RSOLVE = RN_FARSTART + RN_BREADTH + RN_SOLVE();
+const RSOLVE_AS_GIVEN = `for r in range(n):
+    p[r] = r
+envfactor(rowstart, col, val, w, iw, jw)
+envsolve(w, iw, jw, b, x)
+`;
+
+/** The RENUMBER check, in three parts: p is a numbering, its envelope fits w, then the residual. */
+function rnCheck(test, mem, info) {
+  const { rowstart, col, val, b } = info.loaded, n = b.length, ns = test.dims.ns;
+  const bad = numberingProblem(mem.p, n);
+  if (bad) return { ok: false, label: RN_LABEL, message: `p must list each of the numbers 0 to ${n - 1} once: ${bad}` };
+  const need = envelopeOf({ rowstart, col }, mem.p);
+  if (need > ns) return { ok: false, label: RN_LABEL, message: `the envelope of A renumbered by your p is ${n0(need)} places; w has ${n0(ns)}` };
+  return verdict(ref.scaledResidual(fromCSR(rowstart, col, val, n), mem.x, b), RN_TOL, RN_LABEL);
+}
+
+const RN_ABOUT = 'Hatched cells lie left of a row\'s first entry: envfactor does not store them. Entries the factor creates are in the warning colour.';
+
+export const renumber = {
+  id: 'renumber', chapter: 9, order: 4, title: 'RENUMBER',
+  brief: card({
+    ret: `Set <code>x</code> so that A&middot;x = b, and set <code>p</code> to a numbering of the
+unknowns (p[r] is the old number of the unknown you number r) whose envelope fits in <code>w</code>.`,
+    budget: `At most ${RN_PER_PLACE} cycles for each place of w on each deck: ${RN_PER_PLACE}&middot;ns cycles
+(${n0(RN_PER_PLACE * 40)} on <em>a chain</em>, where w has 40 places), shown with the deck.`,
+    given: `${LISTS_GIVEN} A is symmetric (both A[i, j] and A[j, i] are listed), the entries of a row are
+listed in any column order, n &le; 400, and every row is dominated by its diagonal by at least 1 %:
+A[i, i] &ge; 1.01 &times; (the sum of the other |A[i, j]| in row i). Every unknown is joined to every
+other through a chain of nonzero entries (A[i, j] &ne; 0 joins i and j). Every nonzero number in A
+and b is between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size. <code>b</code> has n numbers and is
+read only; <code>x</code> and <code>p</code> may hold old numbers when your routine starts: write
+every entry.
+A renumbered by p is the matrix B with B[r, s] = A[p[r], p[s]]. The envelope of a symmetric matrix is
+the sum over its rows r of (r &minus; f<sub>r</sub> + 1), where f<sub>r</sub> is the first column of
+row r holding a nonzero entry: <code>envfactor</code> stores row r of the factor from column
+f<sub>r</sub> to the diagonal, so it needs that many places of w. <code>w</code> has ns places, at
+most 20,000 (40 on <em>a chain</em>, ${n0(7581)} on <em>the centre leaf, n = 325</em>). The other
+arrays are scratch and start at zero: <code>iw</code>, <code>jw</code>, <code>ka</code> and
+<code>kb</code> (whole numbers, n each), <code>ia</code> (whole numbers, n + 1), <code>ja</code>
+(whole numbers, nz), <code>va</code> (nz numbers), <code>u</code> and <code>v</code> (n numbers
+each).`,
+    accept: `p lists each of the numbers 0 to n &minus; 1 once; the envelope of A renumbered by p is at
+most ns; and |b &minus; A&middot;x|<sub>max</sub> / (|A|<sub>&infin;</sub>&middot;|x|<sub>max</sub> +
+|b|<sub>max</sub>) &le; 10<sup>&minus;2</sup>`,
+    acceptPlain: `p must be a numbering whose envelope fits in w, and the residual must be within 1 % of
+the size of A&middot;x plus b.`,
+    note: `You may call <code>envfactor(rowstart, col, val, w, iw, jw)</code> and
+<code>envsolve(w, iw, jw, b, x)</code> from ENVELOPE: envfactor stores in w, iw and jw the factor of
+the matrix whose lists it is given, and envsolve then solves that matrix's system for one b.`,
+    from: 'Network section, survey nets and supply mains',
+    body: `<p>The networks arrive with their junctions numbered in the order a clerk met them on the
+map, so junctions that are joined often have numbers far apart. The drum space for each factor is
+fixed, and in the clerk's numbering the factor does not fit. The clients want each answer under the
+clerk's number.</p>`,
+    acceptedNote: `Numbering by distance from a far unknown and then reversing the order is a simple
+form of the reverse Cuthill&ndash;McKee ordering, still used to shrink envelopes and bands.`,
+  }),
+  hints: [
+    `<p>As given, <em>a chain</em> (12 unknowns in a line, each joined to the next, numbered at
+random) stops in envfactor with a slice out of range for w: the envelope of A as given is 48 places,
+and w has 40. Look at the picture "A as given". Each row is stored from its first nonzero entry to
+the diagonal (the cells that are not hatched), and some rows reach back 7 or 8 columns although each
+unknown in a chain has at most two neighbours.</p>`,
+    `<p>Numbering the unknowns again does not change the solution. Row r of A renumbered by p is old
+row p[r], with each column written as its new number; solve that system with b renumbered the same
+way, and put each answer back under its old number. Row r of the factor needs r &minus; f<sub>r</sub>
++ 1 places, where f<sub>r</sub> is the smallest new number among the unknowns joined to unknown r. So
+each unknown should get a number close to its neighbours' numbers, and close to them from above:
+every row numbered after a well-joined unknown reaches back to it (the exchange in ARROW is such an
+unknown). In a numbering that moves out step by step from a starting unknown, a row reaches back
+about as far as the widest group of unknowns at the same distance from the start, so where it
+starts decides how long the rows are.</p>`,
+    `<p>Find a start at the edge of the network: list the unknowns breadth-first from any unknown
+(take unknowns from the front of the list in ka and append each of their neighbours not yet listed),
+then move to one of the last listed (the farthest), taking the one with fewest neighbours, and
+repeat while the greatest distance keeps growing. From that start list the unknowns breadth-first
+once more, and number them in reverse: the last listed gets 0, the start gets n &minus; 1, so p[r] =
+ka[n &minus; 1 &minus; r]. Build the renumbered lists in ia, ja and va (row r is old row p[r], with
+column j written as its new number) and u[r] = b[p[r]]; call envfactor and envsolve on them, then set
+x[p[r]] = v[r].</p>`,
+  ],
+  notes: {
+    tips: [
+      { id: 'exchange', on: 'checked', accepted: false, failedDeck: 'the exchange again',
+        html: `In <em>the exchange again</em> one unknown (the exchange) is joined to all 39 others and no
+two others are joined: the matrix of ARROW with its unknowns numbered at random. Find the exchange's
+row and column in the picture "Your numbering".` },
+      { id: 'centre-leaf', on: 'checked', accepted: false, failedDeck: 'the centre leaf, n = 325',
+        html: `In <em>the centre leaf, n = 325</em>, 324 unknowns form an 18 by 18 grid, each joined to
+the unknowns beside it, and one more unknown is joined only to the unknown at the centre of the
+grid. It is the only unknown with one neighbour.` },
+      { id: 'hidden-numbering', on: 'checked', accepted: false, failedDeck: 'a chain', source: 'p\\s*\\[\\s*r\\s*\\]\\s*=\\s*r\\b',
+        html: `p must be the numbering your solve used: the check works out the envelope of A
+renumbered by p and compares it with ns.` },
+    ],
+  },
+  precision: P, features: ['vector'], library: ['envfactor', 'envsolve'], dims: [], exports: [],
+  routines: [{ name: 'rsolve', starter: '', params: [...LIST_PARAMS(), vector('b', 'in'), vector('x', 'out'), vector('p', 'out', ['n'], 'int'),
+    vector('w', 'scratch', ['ns']), vector('iw', 'scratch', ['n'], 'int'), vector('jw', 'scratch', ['n'], 'int'),
+    vector('ia', 'scratch', ['n+1'], 'int'), vector('ja', 'scratch', ['nz'], 'int'), vector('va', 'scratch', ['nz']),
+    vector('ka', 'scratch', ['n'], 'int'), vector('kb', 'scratch', ['n'], 'int'), vector('u', 'scratch'), vector('v', 'scratch')] }],
+  limits: { cyclesStated: true, stepsPerTest: 2e7 },
+  tests(rng) {
+    const deck = (name, A0, keep) => {
+      const A = netScramble(rng, A0, keep), n = A.length, lists = toCSR(A, { rng });
+      const ns = Math.ceil(RN_NS * Math.max(envelopeOf(lists, netNumbering(lists, 'far')), envelopeOf(lists, netNumbering(lists, 'farFewest'))));
+      return { name, dims: { n, nz: lists.col.length, ns }, inputs: { ...lists, b: rhs(rng, n), x: new Array(n).fill(9) }, cycleCap: RN_PER_PLACE * ns };
+    };
+    const fe = netFeeders(rng, 4, 3, 3), leaf = netGrid(18);
+    leaf.push([9 * 18 + 9, 324]);
+    return [
+      deck('a chain', netMatrix(12, netChain(12), rng)),
+      // the exchange (unknown 0 before the scramble) lands in the first half, so A as given does not fit
+      deck('the exchange again', netMatrix(40, netStar(40), rng), (q) => q.indexOf(0) < 20),
+      deck('survey net, n = 144', netMatrix(144, netTriangles(rng, 12), rng)),
+      deck('survey net, n = 200', netMatrix(200, netTriangles(rng, 10, 20), rng)),
+      deck(`feeders, n = ${fe.n}`, netMatrix(fe.n, fe.e, rng)),
+      deck('the centre leaf, n = 325', netMatrix(325, leaf, null)),
+    ];
+  },
+  check: rnCheck,
+  views: [
+    { kind: 'spy', title: 'A as given', about: `The lower half of A as given. ${RN_ABOUT}`,
+      data(test, mem, info) {
+        const s = lowerSpy(info.loaded, netIdentity(info.loaded.b.length), { hatch: true });
+        return { cells: s.cells, base: s.base, caption: `envelope ${n0(s.envelope)} places; w has ${n0(test.dims.ns)}` };
+      } },
+    { kind: 'spy', title: 'Your numbering', about: `The lower half of A renumbered by p (row r is old row p[r]), drawn once p lists each unknown once. ${RN_ABOUT}`,
+      data(test, mem, info) {
+        if (numberingProblem(mem.p, info.loaded.b.length)) return null;
+        const s = lowerSpy(info.loaded, mem.p, { hatch: true });
+        return { cells: s.cells, base: s.base, caption: `envelope ${n0(s.envelope)} places; w has ${n0(test.dims.ns)}` };
+      } },
+  ],
+  par: { cycles: 0, size: 0, error: 0 },
+  solutions: {
+    intended: { sources: { rsolve: RSOLVE }, expect: 'pass' },
+    naive: { sources: { rsolve: RSOLVE_AS_GIVEN }, expect: 'fail', failsOn: 'a chain' },
+    'forward from fewest links': { sources: { rsolve: RN_FEWESTSTART + RN_BREADTH + RN_SOLVE({ forward: true }) }, expect: 'fail', failsOn: 'the exchange again' },
+    'reversed, from fewest links': { sources: { rsolve: RN_FEWESTSTART + RN_BREADTH + RN_SOLVE() }, expect: 'fail', failsOn: 'the centre leaf, n = 325' },
+    'hides its numbering': { sources: { rsolve: RN_FEWESTSTART + RN_BREADTH + RN_SOLVE({ hide: true }) }, expect: 'fail', failsOn: 'a chain' },
+    'links taken fewest first': { sources: { rsolve: RN_FARSTART + RN_BREADTH_FEWEST + RN_SOLVE() }, expect: 'pass' },
+  },
+};
+
+// ============================================================================ 9.5 FEWEST NEW ENTRIES
+// Departure from the design: the large decks' cycle limit is 0.8 × the charge for the band numbering
+// (RENUMBER's variant that takes links fewest first), not 0.75 ×. At 0.75 a dissection by breadth-first
+// levels (the design's open question 5) fails both 14 × 14 nets, one of them by 21 cycles (0.04 %);
+// at 0.8 it passes all three (94–95 % and 70 %), and every band numbering still fails all three large
+// decks by 18–31 %. The intended uses 59 %, 57 % and 45 % of the limits.
+
+const FW_TOL = 1e-4;
+const FW_LABEL = 'the residual as a fraction of |A|·|x| + |b|,';
+const FW_SMALL = 1.5;         // decks with n ≤ 40: 1.5 × the charge for least degree
+const FW_LARGE = 0.8;         // larger decks: 0.8 × the charge for the band numbering
+
+/** Least degree as the intended program computes it (ties to the lowest index), for the small decks' limits. */
+function fwLeastDegree(nb) {
+  const n = nb.length, adj = nb.map((l) => new Set(l)), alive = new Array(n).fill(true), p = [];
+  for (let t = 0; t < n; t++) {
+    let v = -1;
+    for (let i = 0; i < n; i++) if (alive[i] && (v < 0 || adj[i].size < adj[v].size)) v = i;
+    p.push(v); alive[v] = false;
+    const near = [...adj[v]];
+    for (const a of near) { adj[a].delete(v); for (const b of near) if (a !== b) adj[a].add(b); }
+  }
+  return p;
+}
+
+/** The Bureau's solve: charges the tariff of p's factor (computed before it runs); x is a float64 solve rounded to 6 digits. */
+const bureausolve = {
+  params: [vector('p', 'in', ['n'], 'int'), vector('b', 'in'), vector('x', 'out')],
+  cost(io) {
+    const n = io.dims.n, p = Array.from({ length: n }, (_, r) => io.args.p.get(r));
+    const bad = numberingProblem(p, n);
+    if (bad) io.fault(`p is not a numbering: every unknown must appear once (${bad})`);
+    return tariffOf(io.test.inputs, p);
+  },
+  run(io) {
+    const { rowstart, col, val } = io.test.inputs, n = io.dims.n;
+    const x = ref.solve(fromCSR(rowstart, col, val, n), Array.from({ length: n }, (_, i) => io.args.b.get(i)));
+    x.forEach((v, i) => io.args.x.set(i, v));
+  },
+};
+
+const ORDER = `for i in range(n):
+    for k in range(rowstart[i], rowstart[i + 1]):
+        if col[k] != i:
+            g[i, col[k]] = 1
+    deg[i] = rowstart[i + 1] - rowstart[i] - 1
+for t in range(n):
+    v = -1
+    for i in range(n):
+        if e[i] == 0:
+            if v == -1:
+                v = i
+            elif deg[i] < deg[v]:
+                v = i
+    p[t] = v
+    e[v] = 1
+    m = 0
+    for j in range(n):
+        if g[v, j] == 1 and e[j] == 0:
+            nb[m] = j
+            m += 1
+    for a in range(m):
+        deg[nb[a]] -= 1
+        for c in range(a + 1, m):
+            if g[nb[a], nb[c]] == 0:
+                g[nb[a], nb[c]] = 1
+                g[nb[c], nb[a]] = 1
+                deg[nb[a]] += 1
+                deg[nb[c]] += 1
+`;
+/** RENUMBER's numberings written as order routines (nb and deg in the places of ka and kb). */
+const ORDER_FROM_RENUMBER = (start) => `${start.replace(/ka\[/g, 'nb[').replace(/kb\[/g, 'deg[')}deg[:] = 0
+nb[0] = s0
+deg[s0] = 1
+head = 0
+tail = 1
+while head < tail:
+    i = nb[head]
+    head += 1
+    for k in range(rowstart[i], rowstart[i + 1]):
+        j = col[k]
+        if deg[j] == 0:
+            deg[j] = 1
+            nb[tail] = j
+            tail += 1
+for r in range(n):
+    p[r] = nb[n - 1 - r]
+`;
+
+export const fewest = {
+  id: 'fewest', chapter: 9, order: 5, title: 'FEWEST NEW ENTRIES',
+  brief: card({
+    ret: `Set <code>p</code> to an order of elimination for A (p[t] is the unknown eliminated t-th)
+for which the Bureau's solve of A&middot;x = b stays within each deck's cycle limit.`,
+    budget: `Each deck has its own cycle limit, shown with the deck: ${n0(588)} on <em>wheel of 8</em>,
+up to ${n0(158554)} on <em>survey net 18 × 18</em>. Only the Bureau's charge counts: your routine works
+on whole numbers, which cost nothing.`,
+    given: `${LISTS_GIVEN} A is symmetric (both A[i, j] and A[j, i] are listed), the entries of a row are
+listed in any column order, n &le; 330, and every row is dominated by its diagonal by at least 1 %:
+A[i, i] &ge; 1.01 &times; (the sum of the other |A[i, j]| in row i). Every nonzero number is between
+10<sup>&minus;3</sup> and 10<sup>3</sup> in size. <code>p</code> may hold old numbers when your routine
+starts: write every entry. <code>g</code> (n by n), <code>deg</code>, <code>e</code> and
+<code>nb</code> (n each) hold whole numbers, are scratch and start at zero.
+After <code>order</code> returns, the machine calls the Bureau's <code>bureausolve(p, b, x)</code>. It
+factors B = L&middot;L<sup>T</sup>, where B is A renumbered by p (B[r, s] = A[p[r], p[s]]), solves,
+and writes x. It charges 8 + 4c<sub>t</sub> + c<sub>t</sub>(c<sub>t</sub> + 1) cycles for each column
+t of L (a square root, c<sub>t</sub> divisions and the multiply-and-subtract pairs), where
+c<sub>t</sub> is the number of nonzero entries below the diagonal in column t of L, plus 4 cycles for
+each of those entries and 8 for each unknown for the two triangular solves. An entry of L may be
+nonzero where B is zero: a new entry. If p does not list each of 0 to n &minus; 1 once, bureausolve
+stops with a fault and charges nothing.`,
+    accept: `|b &minus; A&middot;x|<sub>max</sub> / (|A|<sub>&infin;</sub>&middot;|x|<sub>max</sub> +
+|b|<sub>max</sub>) &le; 10<sup>&minus;4</sup>, with x as bureausolve writes it`,
+    acceptPlain: `The residual of the x that bureausolve writes must be within 0.01 % of the size of
+A&middot;x plus b.`,
+    from: 'Ordnance Survey, triangulation nets',
+    body: `<p>The Survey's nets are adjusted on the Bureau's large machine, which factors and solves
+exactly. The Bureau bills by the entries its factor holds, and the Survey wants an order of
+elimination that keeps the bill within its allowance for each net.</p>`,
+    acceptedNote: `Eliminating at each step an unknown with fewest remaining neighbours is the minimum
+degree ordering, in use since the 1960s and still the usual first choice for sparse factors.`,
+  }),
+  hints: [
+    `<p>The numbering that passes RENUMBER goes over the limit on <em>survey net 14 × 14</em> (196
+stations on a 14 by 14 grid, each square cut by one diagonal): ${n0(68066)} cycles against
+${n0(55707)}. Look at the picture "Your factor": nearly every cell between the diagonal and the edge
+of the band is new. In "New entries per step" nearly every step creates new entries. Then run
+<em>wheel of 8</em> (one hub joined to 8 stations on a rim, each also joined to the two beside it)
+with the hub first in p, and again with a rim station first, and compare the new entries at step 0.</p>`,
+    `<p>Eliminating unknown k subtracts multiples of row k from the rows of k's neighbours that are not
+yet eliminated, and each of those rows gains a nonzero entry in the column of every other one. So
+eliminating an unknown joins all its remaining neighbours to each other. On the wheel the hub has 8
+neighbours: eliminating it first creates 20 new entries (8&middot;7/2 = 28 pairs, 8 of them joined
+already) and leaves the rim joined all round. A rim station has 3 neighbours, and eliminating it
+first creates 1. The charge for a column with c entries grows like c<sup>2</sup>.</p>`,
+    `<p>Choose the order one unknown at a time. Keep a table g with g[i, j] = 1 when i and j are joined
+(start from A's entries) and deg[i], the number of unknowns not yet eliminated that i is joined to.
+At each step take a remaining unknown with the smallest deg and set p[t] to it. Join each pair of its
+remaining neighbours that is not joined yet (set g both ways and add 1 to the deg of each), and
+subtract 1 from the deg of each of its remaining neighbours.</p>`,
+  ],
+  notes: {
+    tips: [
+      { id: 'charge', on: 'fault', kind: 'cycle-cap',
+        html: `The cycles are the Bureau's charge for your order, and the picture "Your factor" shows
+the entries it charges for. The caption under it gives the charge and this deck's limit.` },
+      { id: 'not-numbering', on: 'fault', kind: 'native',
+        html: `bureausolve needs p to list each of the numbers 0 to n &minus; 1 exactly once.` },
+    ],
+  },
+  precision: P, features: ['vector'], library: [], dims: [], exports: [],
+  routines: [{ name: 'order', starter: '', params: [...LIST_PARAMS(), vector('p', 'out', ['n'], 'int'),
+    { ...matrix('g', 'scratch'), type: 'int' }, vector('deg', 'scratch', ['n'], 'int'), vector('e', 'scratch', ['n'], 'int'), vector('nb', 'scratch', ['n'], 'int')] }],
+  natives: { bureausolve },
+  memory: [...LIST_PARAMS(), vector('p', 'inout', ['n'], 'int'), { ...matrix('g', 'scratch'), type: 'int' }, vector('deg', 'scratch', ['n'], 'int'),
+    vector('e', 'scratch', ['n'], 'int'), vector('nb', 'scratch', ['n'], 'int'), vector('b', 'inout'), vector('x', 'inout')],
+  *driver(ctx) {
+    yield* ctx.call('order');
+    yield* ctx.call('bureausolve');
+  },
+  limits: { cyclesStated: true },
+  tests(rng) {
+    const deck = (name, A0) => {
+      const A = netScramble(rng, A0), n = A.length, lists = toCSR(A, { rng });
+      const cap = n <= 40 ? Math.ceil(FW_SMALL * tariffOf(lists, fwLeastDegree(netLinks(lists)))) : Math.ceil(FW_LARGE * tariffOf(lists, netNumbering(lists, 'farFewest')));
+      return { name, dims: { n, nz: lists.col.length }, inputs: { ...lists, b: rhs(rng, n) }, cycleCap: cap, bandFresh: freshPerStep(lists, netNumbering(lists, 'far')) };
+    };
+    return [
+      deck('wheel of 8', netMatrix(9, netWheel(8), rng)),
+      deck('net 6 × 6', netMatrix(36, netTriangles(rng, 6), rng)),
+      deck('survey net 14 × 14', netMatrix(196, netTriangles(rng, 14), rng)),
+      deck('second net 14 × 14', netMatrix(196, netTriangles(rng, 14), rng)),
+      deck('survey net 18 × 18', netMatrix(324, netTriangles(rng, 18), rng)),
+    ];
+  },
+  check(test, mem, info) {
+    const { rowstart, col, val, b } = info.loaded;
+    return verdict(ref.scaledResidual(fromCSR(rowstart, col, val, b.length), mem.x, b), FW_TOL, FW_LABEL);
+  },
+  views: [
+    { kind: 'spy', title: 'Your factor', about: 'The lower half of the factor L of A renumbered by p, drawn once p lists each unknown once. Entries that are zero in A and not zero in L are in the warning colour.',
+      data(test, mem, info) {
+        if (numberingProblem(mem.p, info.loaded.b.length)) return null;
+        const s = lowerSpy(info.loaded, mem.p, { hatch: false });
+        return { cells: s.cells, base: s.base, caption: `the Bureau charges ${n0(tariff(columnCounts(s.rows)))} cycles for this order; this deck allows ${n0(test.cycleCap)}` };
+      } },
+    { kind: 'plot', title: 'New entries per step', about: 'For each step t, the new entries created when unknown p[t] is eliminated. The faint line is a numbering that keeps the numbers of neighbours close, for comparison.',
+      data(test, mem, info) {
+        const n = info.loaded.b.length, x = netIdentity(n);
+        const series = [{ label: 'numbers kept close', y: [...test.bandFresh], faint: true }];
+        if (!numberingProblem(mem.p, n)) series.push({ label: 'your order', y: freshPerStep(info.loaded, mem.p) });
+        return { x, series, xlabel: 'step t', ylabel: 'new entries' };
+      } },
+  ],
+  par: { cycles: 0, size: 0, error: 0 },
+  solutions: {
+    intended: { sources: { order: ORDER }, expect: 'pass' },
+    naive: { sources: { order: ORDER_FROM_RENUMBER(RN_FARSTART) }, expect: 'fail', failsOn: 'survey net 14 × 14' },
+    'as given': { sources: { order: 'for t in range(n):\n    p[t] = t\n' }, expect: 'fail', failsOn: 'wheel of 8' },
+    'reversed, from fewest links': { sources: { order: ORDER_FROM_RENUMBER(RN_FEWESTSTART) }, expect: 'fail', failsOn: 'survey net 14 × 14' },
+  },
+};
+
+const SECTION_B = [renumber, fewest];
+const FAMILY_B = { renumber: [20000, 1e-3, 1e5], fewest: [4000, 1e-3, 1e4] };
 // ============================================================================ end of SECTION B
 
 // ============================================================================ SECTION C: 9.6 WEAK LINKS
