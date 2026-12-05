@@ -247,13 +247,13 @@ test('RENUMBER: every deck is inside the card, and ns follows the 1.7 × rule an
     assert.equal(d.inputs.x.length, d.dims.n);
     assert.ok(d.inputs.x.every((v) => v === 9), `'${d.name}': x arrives holding old numbers`);
     assert.ok(d.inputs.p.length === d.dims.n && d.inputs.p.every((v) => v === 9), `'${d.name}': p arrives holding old numbers`);
-    assert.equal(d.stepCap, 1e8, `'${d.name}': the card states 100,000,000 steps`);
+    assert.equal(d.stepCap, 5e7, `'${d.name}': the card states 50,000,000 steps`);
     // the card's promise: some numbering's envelope is at most ns / 1.7 (the far numbering's is)
     assert.ok(ch9.envelopeOf(L, ch9.netNumbering(L, 'far')) <= ns / 1.7, `'${d.name}'`);
   }
   const job = byId.renumber, text = cardText(job.brief).replace(/\s+/g, ' ');
-  assert.ok(job.limits.stepsStated && job.limits.stepsPerTest === 1e8);
-  assert.match(text, /At most 100,000,000 steps on each deck, counting those inside envfactor and envsolve/);
+  assert.ok(job.limits.stepsStated && job.limits.stepsPerTest === 5e7);
+  assert.match(text, /At most 50,000,000 steps on each deck, counting those inside envfactor and envsolve/);
   assert.match(text, /some numbering of A has an envelope of at most ns \/ 1\.7 places/);
   assert.match(text, /every diagonal entry is positive/);
 });
@@ -981,7 +981,7 @@ test('RANKING: the step limit is on the card, and no sweep order follows the lon
   assert.ok(ups > n / 3 && ups < (2 * n) / 3, `${ups} rises along the chain`);
   // the steps tip's 89 million (every list gone through once for each paper, every round, on random, n = 1000) is a
   // pilot figure (notes-e/r4/steps_pilot.mjs: 88,903,063 steps), too slow to rerun here
-  assert.match(job.notes.tips.find((t) => t.id === 'steps').html.replace(/\s+/g, ' '), /takes 89 million steps on <em>random, n = 1000<\/em>, which fits/);
+  assert.match(job.notes.tips.find((t) => t.id === 'steps').html.replace(/\s+/g, ' '), /takes 89 million steps on <em>random, n = 1000<\/em>: go through each list once a round/);
 });
 
 // ============================================================================ end of SECTION E tests

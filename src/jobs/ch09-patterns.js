@@ -1038,15 +1038,16 @@ const netIdentity = (n) => Array.from({ length: n }, (_, i) => i);
 //   (304 of the 325 starts fit; only those near the centre fail.)
 // - The exchange's hub is drawn into the first half of the given numbering, so A as given needs 782
 //   places against 135. A as given fails every deck with an index out of range for w.
-// - Round 4 (Codex accuracy review): the step limit is stated, 100,000,000 a deck (it was an unstated
-//   20,000,000 that stopped a local search by swaps on the centre leaf); p arrives holding 9s, so a
+// - Round 4 (Codex accuracy review): the step limit is stated, 50,000,000 a deck as in FEWEST (it was an
+//   unstated 20,000,000); a local search that recomputes the whole envelope per swap (64 M) is over it,
+//   one that recomputes only the rows a swap touches (2.8 M) fits; p arrives holding 9s, so a
 //   routine must write every entry; the card promises some numbering fits in ns / 1.7.
 
 const RN_TOL = 1e-2;
 const RN_PER_PLACE = 30;      // the cycle limit: 30 cycles per place of w
 const RN_NS = 1.7;            // w holds 1.7 × the larger envelope of two good numberings (the author's; not on the card)
 const RN_LABEL = 'the residual as a fraction of |A|·|x| + |b|,';
-const RN_STEPS = 1e8;         // the step limit, stated: the intended takes at most 123,878 steps a deck; a search that tries
+const RN_STEPS = 5e7;         // the step limit, stated (50 M, as FEWEST; a runaway loop stops in ~2.5 s): the intended takes at most 123,878 steps a deck; a search that tries
                               // swaps up to 15 apart and works the whole envelope out afresh for each takes 64,431,049 on the
                               // centre leaf (notes-b/r4/rn_full.mjs; one that works out only the rows a swap touches, 2,802,825)
 
@@ -3164,8 +3165,9 @@ const RANK_SUM_TOL_E = 1e-2;
 const RANK_MAX_CITED_E = 200;
 // The step limit, stated (round 4). The intended takes at most 222,945 steps; a program that goes through
 // every list once for each paper, every round (the card's sum read literally), takes 88,903,063 on
-// random, n = 1000 (Codex's variant 101,903,076), and stopped at the old unstated 20,000,000.
-const RANK_STEPS_E = 2e8;
+// random, n = 1000 (Codex's variant 101,903,076): over the stated 50,000,000 (as FEWEST), which keeps a
+// runaway loop to a few seconds a deck; the tip says how to fit.
+const RANK_STEPS_E = 5e7;
 const RANK_LABEL_E = 'for the worst paper, the difference from its true share, as a fraction of that share,';
 
 /**
@@ -3323,8 +3325,8 @@ that takes 10 to 57 rounds.</p>`,
 and rowstart[5] = rowstart[4].` },
       { id: 'steps', on: 'fault', kind: 'step-cap',
         html: `This job allows ${n0(RANK_STEPS_E)} steps on each deck. Going through every paper's list
-once for each paper, in every round, takes 89 million steps on <em>random, n = 1000</em>, which fits. A
-loop whose stopping test is never met does not.` },
+once for each paper, in every round, takes 89 million steps on <em>random, n = 1000</em>: go through each
+list once a round, adding each citing paper's part to the paper it cites.` },
     ],
   },
   precision: P, features: ['vector'], library: [], dims: [], exports: [],
