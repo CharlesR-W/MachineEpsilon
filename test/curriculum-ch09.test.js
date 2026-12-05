@@ -312,6 +312,196 @@ test('RENUMBER, FEWEST NEW ENTRIES: no ordering method named before the last mem
 // ============================================================================ end of SECTION C tests
 
 // ============================================================================ SECTION D tests (9.7–9.9)
+import { ref as refSecD } from '../src/engine/index.js';
+
+/** Section D's own method names (beyond METHOD_NAMES): allowed only in the last memo and the accepted-panel note. */
+const SECD_NAMES = [/\bshift/i, /jacobi/i, /gauss.?seidel/i, /meijerink/i, /vorst/i, /breakdown/i, /\bM-matri/i];
+const SECD_IDS = ['helper-solve', 'partial-factor', 'breakdown'].filter((id) => byId[id]);
+
+test('Section D: no method of its own named in a card or an early memo', () => {
+  for (const id of SECD_IDS) {
+    const job = byId[id];
+    for (const re of SECD_NAMES) {
+      if (re.source === 'breakdown' && id === 'breakdown') continue; // the job's title is the word itself
+      assert.ok(!re.test(cardBefore(job.brief)), `${id}: card names ${re}`);
+      job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${id}: memo ${i + 1} names ${re}`));
+    }
+  }
+});
+
+/** κ of an SPD matrix, from 300 steps of power and inverse iteration (dense Cholesky); a close estimate from below. */
+function secdKappa(A) {
+  const n = A.length, C = A.map((r) => [...r]);
+  for (let j = 0; j < n; j++) {
+    for (let k = 0; k < j; k++) C[j][j] -= C[j][k] * C[j][k];
+    if (!(C[j][j] > 0)) return Infinity;
+    C[j][j] = Math.sqrt(C[j][j]);
+    for (let i = j + 1; i < n; i++) { for (let k = 0; k < j; k++) C[i][j] -= C[i][k] * C[j][k]; C[i][j] /= C[j][j]; }
+  }
+  const solve = (b) => { const y = [...b]; for (let i = 0; i < n; i++) { for (let k = 0; k < i; k++) y[i] -= C[i][k] * y[k]; y[i] /= C[i][i]; }
+    for (let i = n - 1; i >= 0; i--) { for (let k = i + 1; k < n; k++) y[i] -= C[k][i] * y[k]; y[i] /= C[i][i]; } return y; };
+  const mul = (x) => A.map((r) => r.reduce((s, v, j) => s + v * x[j], 0));
+  const iterate = (op) => { let x = A.map((_, i) => 1 + ((i * 7919) % 13) / 13), lam = 0;
+    for (let t = 0; t < 300; t++) { const y = op(x), nx = Math.hypot(...x); lam = y.reduce((s, v, i) => s + v * x[i], 0) / (nx * nx); const ny = Math.hypot(...y); x = y.map((v) => v / ny); } return lam; };
+  return iterate(mul) * iterate(solve);
+}
+
+/** The last-memo-free check of a deck's L lists: lower half of A's pattern, columns increasing, diagonal last. */
+function secdLowerPattern(d, A) {
+  const { lstart, lcol } = d.inputs, n = d.dims.n;
+  assert.equal(lstart.length, n + 1); assert.equal(lstart[0], 0); assert.equal(lstart[n], lcol.length);
+  assert.equal(lcol.length, d.dims.nl);
+  for (let i = 0; i < n; i++) {
+    const row = lcol.slice(lstart[i], lstart[i + 1]);
+    const want = A[i].map((v, j) => j).filter((j) => j <= i && (A[i][j] !== 0 || j === i));
+    assert.deepEqual(row, want, `'${d.name}': row ${i} of L's pattern`);
+  }
+}
+
+test('HELPER: every deck is a plate inside the card (5-point, conductances 0.1 to 100, n ≤ 400, κ ≤ 11,000) with the Bureau\'s L', () => {
+  const job = byId['helper-solve'];
+  for (const d of decksOf(job)) {
+    const A = listDeck(d), n = d.dims.n;
+    assert.ok(n <= 400 && d.cycleCap === 1200 * n, `'${d.name}'`);
+    A.forEach((r, i) => {
+      const off = r.filter((v, j) => j !== i && v !== 0);
+      assert.ok(off.length <= 4 && off.every((v) => v <= -0.1 && v >= -100), `'${d.name}' row ${i}`);
+      const edge = r[i] + off.reduce((s, v) => s + v, 0);
+      assert.ok(edge >= -1e-5 * r[i] && r[i] > 0, `'${d.name}' row ${i}: diagonal below the sum of its conductances`);
+      r.forEach((v, j) => assert.equal(v, A[j][i], `'${d.name}': not symmetric at ${i}, ${j}`));
+    });
+    const kappa = secdKappa(A);
+    assert.ok(kappa <= 11000, `'${d.name}': κ ${kappa}`);
+    if (d.name === 'copper inlay 16 × 16') assert.ok(kappa > 10000, 'the inlay reaches the card\'s κ');
+    secdLowerPattern(d, A);
+    assert.ok(ch9.patternErrorSecD(A, d.inputs.lstart, d.inputs.lcol, d.inputs.lval) <= 2e-5, `'${d.name}': L is not the partial factor`);
+    for (const v of d.inputs.b) assert.ok(Math.abs(v) >= 0.01 && Math.abs(v) <= 9, `'${d.name}': b ${v}`);
+  }
+  assert.ok(decksOf(job).some((d) => d.inputs.x?.every((v) => v === 9)), 'a deck whose x holds old numbers');
+});
+
+test('HELPER: the native helper is HELPER_PROGRAM, to the cycle and the digit, and faults as the card says', () => {
+  const job = byId['helper-solve'];
+  const decks = decksOf(job).slice(0, 3);
+  const capture = (j) => { const mems = []; return [{ ...j, tests: () => decks.map((d) => structuredClone(d)), check: (t, m, i) => { mems.push([...m.x, ...m.z]); return j.check(t, m, i); } }, mems]; };
+  const [jn, mn] = capture(job);
+  const [jp, mp] = capture({ ...job, natives: {}, routines: [...job.routines, { name: 'helper', params: job.natives.helper.params, starter: '' }] });
+  const rn = runJob(jn, job.solutions.intended.sources, { library: referenceLibrary });
+  const rp = runJob(jp, { ...job.solutions.intended.sources, helper: ch9.HELPER_PROGRAM }, { library: referenceLibrary });
+  rn.decks.forEach((d, k) => { assert.equal(d.cycles, rp.decks[k].cycles, d.name); assert.deepEqual(mn[k], mp[k], d.name); });
+  const one = { ...job, tests: () => [structuredClone(decks[0])] };
+  const same = runJob(one, { helpsolve: 'helper(lstart, lcol, lval, r, r)\n' }, { library: referenceLibrary }).decks[0].fault;
+  assert.equal(same?.kind, 'native'); assert.match(same.message, /r and z must be different vectors/);
+  const zeroed = structuredClone(decks[0]); zeroed.inputs.lval[zeroed.inputs.lstart[1] - 1] = 0;
+  const z = runJob({ ...job, tests: () => [zeroed] }, { helpsolve: 'helper(lstart, lcol, lval, b, x)\n' }, { library: referenceLibrary }).decks[0].fault;
+  assert.equal(z?.kind, 'divide-by-zero');
+  const d0 = decks[0];
+  assert.equal(runJob(one, { helpsolve: 'helper(lstart, lcol, lval, b, x)\n' }, { library: referenceLibrary }).decks[0].cycles, 4 * (d0.dims.nl - d0.dims.n) + 8 * d0.dims.n);
+});
+
+test('HELPER: the memos\' figures are the engine\'s', () => {
+  const job = byId['helper-solve'];
+  const inlay = (sources) => runJob(job, sources, { library: referenceLibrary }).decks.find((d) => d.name === 'copper inlay 16 × 16');
+  const last = (d) => d.samples.points[d.samples.points.length - 1];
+  const naive = inlay(job.solutions.naive.sources);
+  assert.equal(naive.fault?.kind, 'cycle-cap'); assert.equal(last(naive).calls.listmul, 61);
+  assert.equal(Math.round(100 * last(naive).y[0]), 24);
+  const corr = inlay(job.solutions['helper corrections only'].sources);
+  assert.equal(corr.fault?.kind, 'cycle-cap'); assert.equal(last(corr).calls.listmul, 41);
+  assert.equal(Math.round(1000 * last(corr).y[0]) / 10, 6.8);
+  const once = inlay({ helpsolve: 'helper(lstart, lcol, lval, b, x)\n' });
+  assert.equal(once.cycles, 3968); assert.equal(Math.round(once.error / 10), 21);
+  const ok = inlay(job.solutions.intended.sources);
+  assert.equal(last(ok).calls.listmul, 14);
+  const free = { ...job, tests: (rng) => job.tests(rng).map((d) => ({ ...d, cycleCap: 1e9 })) };
+  const long = runJob(free, job.solutions.naive.sources, { library: referenceLibrary }).decks.find((d) => d.name === 'copper inlay 16 × 16');
+  assert.equal(long.samples.points[long.samples.points.length - 1].calls.listmul, 201);
+  for (const [text, n] of [[job.hints[0], '307,200'], [job.hints[0], '3,968'], [job.hints[1], '6.8 %'], [job.hints[1], '201 steps'], [job.hints[2], '14\nsteps'], [cardText(job.brief), '172,800']]) assert.ok(text.includes(n), n);
+});
+
+/** The view `k` of a job after a full run of deck `d` with `sources`. */
+function secdView(job, sources, d, k = 0) {
+  const run = new JobSession(job, sources, { library: referenceLibrary }).startDeck(d, { tracing: false });
+  run.run({});
+  return run.viewData(k);
+}
+
+test('PARTIAL FACTOR: every deck is inside the card (symmetric, signs, 1 % dominant, ≤ 8 off the diagonal, 10⁻³ to 10³) with L\'s pattern sorted', () => {
+  const job = byId['partial-factor'];
+  for (const d of decksOf(job)) {
+    const A = listDeck(d), n = d.dims.n;
+    assert.ok(n <= 400, d.name);
+    A.forEach((r, i) => r.forEach((v, j) => {
+      assert.equal(v, A[j][i], `'${d.name}': not symmetric at ${i}, ${j}`);
+      if (i === j) assert.ok(v > 0, `'${d.name}': A[${i}, ${i}]`); else assert.ok(v <= 0, `'${d.name}': A[${i}, ${j}] = ${v}`);
+    }));
+    assert.ok(ch9.dominance(A) >= 1.01, `'${d.name}': dominance ${ch9.dominance(A)}`);
+    assert.ok(A.every((r, i) => r.filter((v, j) => v !== 0 && j !== i).length <= 8), `'${d.name}': a row with more than 8 off the diagonal`);
+    for (const v of d.inputs.val) assert.ok(Math.abs(v) >= 1e-3 && Math.abs(v) <= 1e3, `'${d.name}': ${v}`);
+    secdLowerPattern(d, A);
+  }
+  const names = decksOf(job).map((d) => d.name);
+  assert.ok(decksOf(job).some((d) => d.inputs.lval?.every((v) => v === 9)), 'a deck whose lval holds old numbers');
+  const net = listDeck(decksOf(job)[names.indexOf('survey net 12 × 12')]);
+  assert.ok(net.some((r, i) => r.filter((v, j) => v !== 0 && j !== i).length >= 6), 'the net has stations tied to 6 or more');
+});
+
+test('PARTIAL FACTOR: the memos\' figures and the picture are the engine\'s; the shortcut passes every plate', () => {
+  const job = byId['partial-factor'];
+  const plate = listDeck(decksOf(job)[0]);
+  assert.ok(plate.every((r, i) => r[i] === 4.04 && r.every((v, j) => j === i || v === 0 || v === -1)));
+  assert.deepEqual(listDeck(decksOf(job)[1]), [[4, -1, -1], [-1, 4, -1], [-1, -1, 4]]);
+  const naive = secdView(job, job.solutions.naive.sources, 0);
+  const diag = naive.data.cells.map((r, i) => Math.round(r[i] * 1000) / 1000);
+  assert.deepEqual(diag, [0, 0.061, 0.061, 0.061, 0.123, 0.123, 0.061, 0.123, 0.123]);
+  assert.deepEqual(ch9.lowerListsSecD(plate).lcol.slice(ch9.lowerListsSecD(plate).lstart[4], ch9.lowerListsSecD(plate).lstart[5]), [1, 3, 4]);
+  const ok = secdView(job, job.solutions.intended.sources, 0);
+  assert.match(ok.data.caption, /largest on the pattern \d(\.\d)? × 10⁻⁶; off it 0\.07/);
+  const short = runJob(job, job.solutions['products on the diagonal only'].sources, { library: referenceLibrary });
+  for (const d of short.decks) assert.equal(d.ok, !['three in a ring', 'survey net 12 × 12'].includes(d.name), d.name);
+  for (const s of ['0.061', '0.12', '4.04', '0.495', 'columns 1, 3 and 4']) assert.ok(job.hints.join(' ').includes(s), s);
+});
+
+test('BREAKDOWN: every deck is inside the card (symmetric, positive definite, ≤ 20 a row and a column, 10⁻⁶ to 10³) with L\'s pattern sorted', () => {
+  const job = byId.breakdown;
+  for (const d of decksOf(job)) {
+    const A = listDeck(d), n = d.dims.n;
+    assert.ok(n <= 400, d.name);
+    A.forEach((r, i) => r.forEach((v, j) => assert.equal(v, A[j][i], `'${d.name}': not symmetric at ${i}, ${j}`)));
+    assert.ok(Number.isFinite(secdKappa(A)), `'${d.name}': not positive definite`);
+    const { row, col } = ch9.degrees(A);
+    assert.ok(row <= 20 && col <= 20, `'${d.name}': ${row} a row, ${col} a column`);
+    for (const v of d.inputs.val) assert.ok(Math.abs(v) >= 1e-6 && Math.abs(v) <= 1e3, `'${d.name}': ${v}`);
+    for (const v of d.inputs.b) assert.ok(Math.abs(v) >= 0.01 && Math.abs(v) <= 9, `'${d.name}': b ${v}`);
+    secdLowerPattern(d, A);
+  }
+});
+
+test('BREAKDOWN: the partial factor breaks down where the memos say, the shifts are as stated, and the caps come from the composed run', () => {
+  const job = byId.breakdown, decks = decksOf(job);
+  const A4 = listDeck(decks[0]);
+  assert.deepEqual(A4, [[4.7, 4, 1, -1], [4, 4.7, 0, -3], [1, 0, 4.7, 2], [-1, -3, 2, 4.7]]);
+  // float64 pivots of the full factor and of the factor kept to the pattern (memos 1 and 2)
+  const pivots = (keep) => { const L = ch9.zeros(4), piv = [];
+    for (let i = 0; i < 4; i++) for (let j = 0; j <= i; j++) { if (keep && A4[i][j] === 0) continue; let s = A4[i][j]; for (let k = 0; k < j; k++) s -= L[i][k] * L[j][k];
+      if (i === j) { piv.push(s); L[i][i] = Math.sqrt(s); } else L[i][j] = s / L[j][j]; } return { piv, L }; };
+  const kept = pivots(true).piv, full = pivots(false);
+  assert.deepEqual(kept.map((v) => Number(v.toPrecision(6))), [4.7, 1.29574, 4.48723, -0.167853]);
+  assert.equal(full.piv[3].toFixed(3), '0.760'); assert.equal(full.L[2][1].toFixed(3), '-0.748');
+  assert.equal(Math.min(...refSecD.symEig(A4).values).toFixed(2), '0.14');
+  const naive = runJob(job, job.solutions.naive.sources, { library: referenceLibrary });
+  assert.match(naive.decks[0].fault?.message ?? '', /sqrt\(-0\.167830\)/);
+  const shifts = decks.map((d) => ch9.neededShiftSecD(listDeck(d)));
+  assert.deepEqual(shifts, [0.008, 0.016, 0.008, 0.008, 0, 0.032, 0]);
+  for (const [name, broke] of [['truss 1', true], ['truss 2', true], ['truss 3', true], ['truss 4', false], ['truss 5', true], ['wide truss 6 × 14', false]]) {
+    assert.equal(naive.decks.find((d) => d.name === name).fault?.kind === 'sqrt-negative', broke, name);
+  }
+  const composed = runJob(job, job.solutions.intended.sources, { library: bureauLibrary });
+  composed.decks.forEach((d, i) => assert.equal(decks[i].cycleCap, Math.ceil(d.cycles / 0.7 / 100) * 100, d.name));
+  for (const s of ['sqrt(-0.167830)', '0.14', '4.48723', '0.760', '-0.167853'.replace('-', '&minus;'), 'c = 0.008', '0.008 to 0.032']) assert.ok(job.hints.join(' ').includes(s), s);
+  assert.ok(cardText(job.brief).includes('1,700') && cardText(job.brief).includes('227,700') && cardText(job.brief).includes('1,176,500'));
+});
+
 // ============================================================================ end of SECTION D tests
 
 // ============================================================================ SECTION E tests (9.10–9.12)
