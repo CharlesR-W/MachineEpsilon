@@ -8,9 +8,12 @@
 
 import * as fp from './fp.js';
 import { MachineFault } from './fp.js';
-import { parseShapeEntry, LangError, RESERVED, routineResults } from './lang.js';
-import { prepareProgram, VM, Buffer, View, Frame, makeRootRoutine, describeValue, DEFAULT_STEP_CAP, DEFAULT_CYCLE_CAP } from './vm.js';
+import { parseShapeEntry, LangError, RESERVED, routineResults, BUILTINS } from './lang.js';
+import { prepareProgram, VM, Buffer, View, Frame, makeRootRoutine, describeValue, viewPlain, DEFAULT_STEP_CAP, DEFAULT_CYCLE_CAP } from './vm.js';
 import { makeRng } from './ref.js';
+import { Store } from './store.js';
+import { frozenCopy, checkRow, thinRows, deckAllowance } from './platform.js';
+import { validateViews, checkViewData, resolveTrace } from './views.js';
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 const KINDS = new Set(['matrix', 'vector', 'scalar']);
@@ -72,6 +75,90 @@ export function validateJob(job) {
   }
   if (job.reference !== undefined && (typeof job.reference !== 'object' || job.reference === null || Object.values(job.reference).some((v) => typeof v !== 'string')))
     probs.push('job.reference must map routine names to source text');
+  probs.push(...validatePlatform(job));
+  return probs;
+}
+
+const posInt = (v) => Number.isInteger(v) && v > 0;
+
+/** The track platform's job fields (API §10). Every check is of a field a core job does not set. */
+function validatePlatform(job) {
+  const probs = [];
+  const routineNames = (job.routines || []).map((r) => r.name);
+  const nativeNames = Object.keys(job.natives || {});
+  const libraryNames = Array.isArray(job.library) ? job.library : [];
+  // unique names (§10.2): each callable name is exactly one callee
+  const seen = new Set();
+  for (const n of routineNames) { if (seen.has(n)) probs.push(`routine ${n}: two routines have this name`); seen.add(n); }
+  for (const n of nativeNames) if (seen.has(n)) probs.push(`native ${n}: a routine of this job has the same name`);
+  for (const n of libraryNames) if (seen.has(n) || nativeNames.includes(n)) probs.push(`job.library: '${n}' is also a ${seen.has(n) ? 'routine' : 'native'} of this job`);
+  const callable = (n) => routineNames.includes(n) || nativeNames.includes(n) || libraryNames.includes(n);
+  // disabled operators and built-ins (§10.3)
+  if (job.disabled !== undefined) {
+    if (!Array.isArray(job.disabled)) probs.push('job.disabled must be an array');
+    else for (const d of job.disabled) if (d !== '/' && !(d in BUILTINS)) probs.push(`job.disabled: '${d}' is neither '/' nor a built-in (${Object.keys(BUILTINS).join(' ')})`);
+  }
+  const limits = job.limits || {};
+  // quotas (§10.2)
+  if (limits.calls !== undefined) {
+    if (!limits.calls || typeof limits.calls !== 'object') probs.push('limits.calls must map names to quotas');
+    else for (const [n, q] of Object.entries(limits.calls)) {
+      if (!callable(n)) probs.push(`limits.calls: '${n}' is not a native, routine or library routine of this job`);
+      if (!Number.isInteger(q) || q < 0) probs.push(`limits.calls.${n}: a quota is an integer ≥ 0, got ${q}`);
+    }
+  }
+  if (limits.registers !== undefined && !posInt(limits.registers)) probs.push(`limits.registers must be a positive integer, got ${limits.registers}`);
+  for (const k of ['stepsStated', 'cyclesStated']) if (limits[k] !== undefined && typeof limits[k] !== 'boolean') probs.push(`limits.${k} must be true or false`);
+  // the drum (§10.7)
+  if (job.store !== undefined) {
+    const s = job.store;
+    if (!s || typeof s !== 'object' || !posInt(s.lines) || !posInt(s.words) || !posInt(s.miss)) probs.push('job.store must be { lines, words, miss }, positive integers');
+  }
+  if (job.allowance !== undefined && typeof job.allowance !== 'function') probs.push('job.allowance must be a function (dims, test) → cycles');
+  // samples (§10.4)
+  if (job.samples !== undefined) {
+    const s = job.samples;
+    if (!s || typeof s !== 'object') probs.push('job.samples must be an object');
+    else {
+      const names = (list, what) => {
+        if (list === undefined) return;
+        if (!Array.isArray(list)) { probs.push(`samples.${what} must be an array of names`); return; }
+        for (const n of list) {
+          if (n === 'end' && what === 'at') continue;
+          if (n === 'end') probs.push(`samples.${what}: a callable named 'end' cannot be watched`);
+          else if (!callable(n)) probs.push(`samples.${what}: '${n}' is not a native, routine or library routine of this job`);
+        }
+      };
+      names(s.at, 'at'); names(s.before, 'before');
+      if (s.args !== undefined && (!Array.isArray(s.args) || s.args.some((a) => typeof a !== 'string'))) probs.push('samples.args must be an array of parameter names');
+      else if (s.args !== undefined) {
+        // each name must be a parameter of some watched callable (a library routine's are unknown here)
+        const watched = [...(Array.isArray(s.at) ? s.at : []), ...(Array.isArray(s.before) ? s.before : [])];
+        const paramsOf = (n) => (job.natives && job.natives[n] ? job.natives[n].params : (job.routines.find((r) => r.name === n) || {}).params);
+        if (!watched.some((n) => libraryNames.includes(n))) {
+          for (const a of s.args) if (!watched.some((n) => (paramsOf(n) || []).some((p) => p.name === a))) probs.push(`samples.args: '${a}' is not a parameter of any routine or native in samples.at or samples.before`);
+        }
+      }
+      if (s.channels !== undefined && (!Array.isArray(s.channels) || !s.channels.length || s.channels.some((c) => typeof c !== 'string') || new Set(s.channels).size !== s.channels.length)) probs.push('samples.channels must be a non-empty array of distinct names');
+      if (s.limit !== undefined && !(Number.isInteger(s.limit) && s.limit >= 16 && s.limit % 2 === 0)) probs.push(`samples.limit must be an even integer ≥ 16, got ${s.limit}`);
+      if (typeof s.measure !== 'function') probs.push('samples.measure(test, mem, info, event) must be a function');
+    }
+  }
+  if (job.table !== undefined) {
+    const t = job.table;
+    if (!t || typeof t !== 'object') probs.push('job.table must be { by, limit }');
+    else {
+      if (t.by !== undefined && typeof t.by !== 'string') probs.push('table.by must be a field name');
+      if (t.limit !== undefined && !(Number.isInteger(t.limit) && t.limit >= 2)) probs.push(`table.limit must be an integer ≥ 2, got ${t.limit}`);
+    }
+  }
+  probs.push(...validateViews(job));
+  if (job.rejects !== undefined) {
+    if (!Array.isArray(job.rejects)) probs.push('job.rejects must be an array');
+    else job.rejects.forEach((r, i) => {
+      if (!r || typeof r.label !== 'string' || !r.sources || typeof r.sources !== 'object' || typeof r.error !== 'string' || !r.error) probs.push(`rejects[${i}] must be { label, sources, error }`);
+    });
+  }
   return probs;
 }
 
@@ -205,6 +292,8 @@ function collectRoutines(job, sources, library) {
       disabled: [...new Set([...(ljob.disabled || []), ...disabled])],
       owner: ljob.id, library: true, dims: ljob.dims || [],
       callables: [...siblings, ...nativeNames, ...(ljob.library || [])],
+      // the names this routine's own job gives it to call (unique-name rule, API §10.2)
+      ownCallables: ljob === job ? [] : [...siblings, ...(ljob.library || [])].filter((n) => n !== name),
     });
     for (const n of [...siblings, ...(ljob.library || [])]) if (!have.has(n)) {
       // siblings are needed only if called; enqueue those present in the library map
@@ -361,12 +450,24 @@ export class JobSession {
     this.p = job.precision;
     this.memDecls = memoryDecls(job);
     const { list, missing } = collectRoutines(job, sources, this.library);
-    this.program = prepareProgram({ p: this.p, routines: list, natives: job.natives || {} });
+    this.program = prepareProgram({ p: this.p, routines: list, natives: job.natives || {}, registers: job.limits?.registers });
     this.missing = missing;
     const how = opts.unavailable || {};
     for (const e of this.program.errors) {
       const m = /^unknown routine '([^']+)'/.exec(e.message);
       if (m && missing.includes(m[1])) e.message = `library routine '${m[1]}' is not available${how[m[1]] ? `: ${how[m[1]]}` : ''}`;
+    }
+    // a library routine that calls a name its own job gives it, which is also one of this job's
+    // routines or natives, would reach the wrong callee (API §10.2)
+    const ownNames = new Set(job.routines.map((r) => r.name)), natives = new Set(Object.keys(job.natives || {}));
+    for (const item of list) {
+      if (!item.library || !item.ownCallables.length) continue;
+      const info = this.program.routines.get(item.name);
+      if (!info || !info.analysis) continue;
+      for (const c of info.analysis.calls) {
+        if (!item.ownCallables.includes(c) || !(ownNames.has(c) || natives.has(c))) continue;
+        this.program.errors.push(new LangError(`library routine '${c}' (job ${item.owner}) has the name of this job's ${natives.has(c) ? 'native' : 'routine'} ${c}`, 1, 1, item.name));
+      }
     }
     this.errors = [...this.program.errors];
     // literal range errors surface when compiling
@@ -380,6 +481,22 @@ export class JobSession {
     this.decks = job.tests(rng);
     if (!Array.isArray(this.decks) || !this.decks.length) throw new Error(`job ${job.id}: tests(rng) must return a non-empty array`);
     this.decks.forEach((t, i) => { if (!t.name) t.name = `deck ${i + 1}`; if (!t.dims) t.dims = {}; if (!t.inputs) t.inputs = {}; });
+    // per-deck platform fields (API §10.2, §10.8): authoring bugs throw here
+    const limits = job.limits || {};
+    this.hasQuotas = limits.calls !== undefined || this.decks.some((t) => t.calls !== undefined);
+    const callable = (n) => job.routines.some((r) => r.name === n) || (job.natives && n in job.natives) || (job.library || []).includes(n);
+    this.quotas = this.decks.map((t) => {
+      if (!this.hasQuotas) return null;
+      if (t.calls !== undefined) {
+        if (!t.calls || typeof t.calls !== 'object') throw new Error(`job ${job.id}, deck '${t.name}': calls must map names to quotas`);
+        for (const [n, q] of Object.entries(t.calls)) {
+          if (!callable(n)) throw new Error(`job ${job.id}, deck '${t.name}': calls: '${n}' is not a native, routine or library routine of this job`);
+          if (!Number.isInteger(q) || q < 0) throw new Error(`job ${job.id}, deck '${t.name}': calls.${n}: a quota is an integer ≥ 0, got ${q}`);
+        }
+      }
+      return { ...(limits.calls || {}), ...(t.calls || {}) };
+    });
+    this.allowances = this.decks.map((t) => deckAllowance(job, t));
   }
   get ok() { return this.errors.length === 0; }
   /** Library routines reachable from the job's own routines (transitively). */
@@ -418,6 +535,129 @@ const CALL = Symbol('call');
 /** thrown by ctx.fail(message): ends the deck as failed without a fault */
 class DriverFailure extends Error {}
 
+/** An `in` scalar of the positional ctx.call, converted as a deck input of its type (API §10.1). */
+function positionalValue(b, p, name, prec) {
+  const where = `driver: argument '${p.name}' of ${name}`;
+  if ((p.type || 'real') === 'int') {
+    const v = typeof b === 'number' ? b : typeof b === 'string' && b.trim() !== '' ? Number(b) : NaN;
+    if (!Number.isInteger(v) || Math.abs(v) > 1e9) throw new Error(`${where}: ${JSON.stringify(b)} is not an integer within ±10^9`);
+    return v === 0 ? 0 : v;
+  }
+  if (typeof b === 'number' ? !Number.isFinite(b) : typeof b !== 'string') throw new Error(`${where}: ${String(b)} is not a finite number or a decimal string`);
+  try { return fp.fromValue(b, prec); } catch (e) { throw new Error(`${where}: ${e.message}`); }
+}
+
+/**
+ * Samples (API §10.4): checkpoints before and after watched calls and at the end, numbered by one
+ * ordinal k, measured by job.samples.measure with protected arguments, thinned online by a doubling
+ * stride. Called by the VM at invocation boundaries and completions; never changes the run.
+ */
+class Sampler {
+  constructor(run) {
+    const s = run.session.job.samples;
+    this.run = run;
+    this.cfg = s;
+    this.at = new Set((s.at || []).filter((n) => n !== 'end'));
+    this.before = new Set(s.before || []);
+    this.watched = [...new Set([...this.at, ...this.before])];
+    this.argNames = s.args || [];
+    this.channels = s.channels || ['value'];
+    this.limit = s.limit ?? 2000;
+    this.k = 0;
+    this.stride = 1;
+    this.points = [];
+    this.measuring = true;
+    this.errors = [];
+    this.diag = {};
+    this.ended = false;
+  }
+  /** Copies of the watched arguments of a call, read directly (no touch, never faults). */
+  copyArgs(params, bound) {
+    const out = {};
+    params.forEach((p, k) => {
+      if (!this.argNames.includes(p.name) || (p.kind === 'scalar' && p.mode === 'out')) return;
+      const b = bound[k];
+      if (p.kind !== 'scalar') out[p.name] = viewPlain(b);
+      else out[p.name] = b === undefined ? null : typeof b === 'number' ? b : fp.toNumber(b);
+    });
+    return out;
+  }
+  enter(name, params, bound) {
+    if (this.before.has(name)) this.checkpoint('before', name, () => (this.argNames.length ? this.copyArgs(params, bound) : {}), {});
+    return this.at.has(name) && this.argNames.length ? this.copyArgs(params, bound) : null;
+  }
+  after(name, copy, results) {
+    if (this.at.has(name)) this.checkpoint('call', name, () => copy || {}, results || {});
+  }
+  end() {
+    if (this.ended) return;
+    this.ended = true;
+    this.checkpoint('end', 'end', () => ({}), {});
+  }
+  checkpoint(kind, at, argsOf, results) {
+    const k = ++this.k;
+    if (kind !== 'end' && !(this.measuring && (k - 1) % this.stride === 0)) return;
+    const vm = this.run.vm;
+    const n = kind === 'end' ? null : vm.returns[at];
+    let y = this.channels.map(() => null);
+    if (this.measuring) {
+      try {
+        const run = this.run;
+        const event = {
+          kind, at, k, n, args: argsOf(), results: { ...results },
+          fault: kind === 'end' && run.fault ? structuredClone(run.fault) : null,
+          failure: kind === 'end' ? run.driverFailure : null,
+        };
+        y = this.normalise(this.cfg.measure(run.deckCopy(), run.lazyMemory(), run.diagInfo(this.diag), event));
+      } catch (e) {
+        const err = { where: 'samples', at, k, message: String(e && e.message || e) };
+        this.errors.push(err);
+        this.run.diagnosticErrors.push(err);
+        this.measuring = false;
+        y = this.channels.map(() => null);
+      }
+      vm.clockDue = true;
+    }
+    const calls = {};
+    for (const w of this.watched) calls[w] = vm.returns[w];
+    this.points.push({ kind, at, k, n, cycles: vm.cycles, steps: vm.steps, calls, y });
+    if (kind !== 'end' && this.points.length === this.limit) {
+      this.points = this.points.filter((_, i) => i % 2 === 0);
+      this.stride *= 2;
+    }
+  }
+  normalise(r) {
+    const C = this.channels;
+    const val = (v) => {
+      if (v === null || v === undefined) return null;
+      if (typeof v !== 'number') throw new Error(`measure returned ${typeof v} for a channel; a number or null was expected`);
+      return Number.isFinite(v) ? v : null;
+    };
+    if (r === null || typeof r === 'number') {
+      if (C.length !== 1) throw new Error(`measure returned one value, but there are ${C.length} channels`);
+      return [val(r)];
+    }
+    if (Array.isArray(r)) {
+      if (r.length !== C.length) throw new Error(`measure returned ${r.length} values for ${C.length} channels`);
+      return r.map(val);
+    }
+    if (r && typeof r === 'object') {
+      for (const key of Object.keys(r)) if (!C.includes(key)) throw new Error(`measure returned an unknown channel '${key}'`);
+      return C.map((c) => val(r[c]));
+    }
+    throw new Error(`measure returned ${r === undefined ? 'nothing' : typeof r}`);
+  }
+  series() {
+    return {
+      channels: [...this.channels],
+      points: this.points.map((p) => ({ ...p, calls: { ...p.calls }, y: p.y.slice() })),
+      checkpoints: this.k,
+      stride: this.stride,
+      errors: this.errors.map((e) => ({ ...e })),
+    };
+  }
+}
+
 export class DeckRun {
   constructor(session, index, opts = {}) {
     this.session = session;
@@ -428,11 +668,18 @@ export class DeckRun {
     this.test = test;
     this.p = session.p;
     const limits = job.limits || {};
+    // allowance and caps (API §10.8, §10.9)
+    this.allowance = session.allowances[index];
+    const ceiling = test.cycleCap == null && this.allowance != null;
+    const allowance = this.allowance;
     this.vm = new VM(session.program, {
-      cycleCap: test.cycleCap ?? limits.cyclesPerTest ?? DEFAULT_CYCLE_CAP,
+      cycleCap: test.cycleCap ?? (ceiling ? 5 * allowance : limits.cyclesPerTest ?? DEFAULT_CYCLE_CAP),
       stepCap: test.stepCap ?? limits.stepsPerTest ?? DEFAULT_STEP_CAP,
       tracing: opts.tracing !== false,
       test,
+      jobId: job.id,
+      cycleMsg: ceiling ? (cap) => `stopped at the runaway ceiling: over ${cap} cycles, five times this deck's allowance of ${allowance}` : null,
+      stepMsg: limits.stepsStated ? (cap) => `over the step limit for this job: at most ${cap} steps on this deck` : null,
     });
     this.status = 'paused';
     this.fault = null;
@@ -441,6 +688,21 @@ export class DeckRun {
     this.driverResult = undefined;
     this.driverFailure = null;
     this.authorError = null;
+    // track platform state (API §10)
+    this.table = [];                // ctx.keep rows, frozen
+    this.publishedValues = {};      // ctx.publish
+    this.diagnosticErrors = [];
+    this.drum = null;
+    this.sampler = null;
+    this.frozenDeck = null;
+    this.frozenLoaded = null;
+    const quotas = session.quotas[index];
+    if (quotas) {
+      this.vm.quotas = quotas;
+      this.vm.quotaHook = (name, n, q) => {
+        throw new MachineFault('call-quota', `call quota: ${name} may be called ${q} time${q === 1 ? '' : 's'} on this deck; this was call ${n}`);
+      };
+    }
 
     // memory
     this.arrays = new Map();   // name -> MemArray
@@ -464,22 +726,31 @@ export class DeckRun {
     for (const [d, v] of Object.entries(test.dims)) root.vars[rootR.varSlot.get(d)] = v;
     this.root = root;
     this.vm.root = root;
+    if (job.samples) { this.sampler = new Sampler(this); this.vm.sampler = this.sampler; }
+
+    // the drum starts empty, and exists (layout, zero counters) even if loading faults; loading the
+    // inputs touches nothing, so accounting starts after it (API §10.7)
+    if (job.store) {
+      const bufs = session.memDecls.filter((d) => d.kind !== 'scalar').map((d) => this.arrays.get(d.name).buf);
+      this.drum = new Store(job.store, this.vm, bufs, opts.storeSink || null);
+    }
 
     // inputs
     try {
       for (const [name, val] of Object.entries(test.inputs)) this.loadValue(name, val);
     } catch (e) {
-      if (e instanceof MachineFault) { this.finishFault({ kind: e.kind, message: `loading inputs: ${e.message}`, routine: '(load)', line: 0, stack: [] }); this.loaded = this.snapshot(); return; }
+      if (e instanceof MachineFault) { this.loaded = this.snapshot(); this.finishFault({ kind: e.kind, message: `loading inputs: ${e.message}`, routine: '(load)', line: 0, stack: [] }); return; }
       throw e;
     }
     this.loaded = this.snapshot();
+    if (this.drum) this.vm.mem = this.drum;
 
     // driver
     const ctx = this.makeCtx();
     this.ctx = ctx;
     const driver = job.driver ? job.driver.bind(job) : function* (c) { yield* c.call(job.routines[0].name); };
     this.gen = driver(ctx, test);
-    this.pump(0, Infinity, null);
+    this.pump(0, opts.deadline ?? Infinity, null);
   }
 
   loadValue(name, val) {
@@ -528,8 +799,17 @@ export class DeckRun {
         const v = run.root.vars[run.root.routine.varSlot.get(name)];
         return v === undefined ? undefined : typeof v === 'number' ? v : fp.toNumber(v);
       },
-      /** load values into a memory array or scalar, rounded like inputs */
-      load(name, values) { run.loadValue(name, values); },
+      /** load values into a memory array or scalar, rounded like inputs; the drum drops the array's lines */
+      load(name, values) { run.loadValue(name, values); if (run.drum) run.drum.evictArray(name); },
+      /** the deck run's state, shared with natives as io.state (API §10.1) */
+      get state() { return run.vm.runState; },
+      /** keep one row for a sweep's table (API §10.1, §10.5) */
+      keep(record) { run.table.push(checkRow(record)); },
+      /** hand the views a value (API §10.1) */
+      publish(name, value) {
+        if (typeof name !== 'string' || !name) throw new Error('ctx.publish(name, value): name must be a non-empty string');
+        run.publishedValues[name] = frozenCopy(value);
+      },
       /** MemArray inspector for a memory array */
       array(name) { return run.arrays.get(name); },
       /**
@@ -566,6 +846,34 @@ export class DeckRun {
         const sig = run.session.program.sigs.get(name);
         const callable = job.routines.some((r) => r.name === name) || (job.library || []).includes(name) || (job.natives && name in job.natives);
         if (!sig || !callable) throw new Error(`driver: unknown routine '${name}'`);
+        // the positional form (API §10.1): one entry per def-line parameter; results are returned
+        if (Array.isArray(bindings)) {
+          const ins = sig.params.filter((p) => !(p.kind === 'scalar' && p.mode === 'out'));
+          if (bindings.length !== ins.length) throw new Error(`driver: ${name} takes ${ins.length} argument${ins.length === 1 ? '' : 's'} (${ins.map((p) => p.name).join(', ')}), got ${bindings.length}`);
+          const sink = { vars: [] };
+          let ai = 0, ri = 0;
+          const args = sig.params.map((p) => {
+            if (p.kind === 'scalar' && p.mode === 'out') return { frame: sink, slot: ri++, name: null };
+            const b = bindings[ai++];
+            if (p.kind !== 'scalar') {
+              if (b instanceof View) return b;
+              const V = run.views.get(b);
+              if (!V) throw new Error(`driver: no memory array '${b}' for parameter '${p.name}' of ${name}`);
+              return V;
+            }
+            return positionalValue(b, p, name, run.p);
+          });
+          run.vm.steps += 1;
+          try {
+            run.vm.checkCaps();
+            run.vm.invoke(name, args, run.root, 0);
+          } catch (e) {
+            if (e instanceof MachineFault && !e.routine) e.routine = name;
+            throw e;
+          }
+          yield CALL;
+          return sink.vars.map((v) => (typeof v === 'number' ? v : fp.toNumber(v)));
+        }
         const args = sig.params.map((p) => {
           const b = Object.prototype.hasOwnProperty.call(bindings, p.name) ? bindings[p.name] : p.name;
           if (p.kind !== 'scalar') {
@@ -590,7 +898,8 @@ export class DeckRun {
           if (e instanceof MachineFault && !e.routine) e.routine = name;
           throw e;
         }
-        if (run.vm.active) yield CALL;
+        // a native call completes at once; yielding anyway lets a time slice end between calls
+        yield CALL;
       },
     };
   }
@@ -611,6 +920,8 @@ export class DeckRun {
         if (st === 'fault') { this.finishFault(vm.fault); return; }
         if (st === 'paused') { this.status = 'paused'; return; }
       }
+      // between two driver calls: a time slice may end here (API §10.4, "Host cost and Stop")
+      if (deadline !== Infinity && now() >= deadline) { this.status = 'paused'; return; }
       let r;
       try { r = this.gen.next(); } catch (e) {
         if (e instanceof DriverFailure) { this.driverFailure = e.message; this.finish(); return; }
@@ -655,15 +966,42 @@ export class DeckRun {
 
   finish() {
     this.status = 'done';
+    if (this.sampler) this.sampler.end();
     this.result = this.makeResult(null);
   }
   finishFault(fl) {
     this.status = 'faulted';
     this.fault = fl;
+    if (this.drum) this.drum.closeCall('stopped');
+    if (this.sampler) this.sampler.end();
     // the call stack is kept: position, frames and registers at the fault stay inspectable
     this.result = this.makeResult(fl);
   }
   makeResult(fl) {
+    const r = this.makeVerdict(fl);
+    // track platform fields (API §10): each present only when its feature is in use
+    const job = this.session.job, limits = job.limits || {};
+    if (this.allowance != null) {
+      r.allowance = this.allowance;
+      r.overAllowance = this.vm.cycles > this.allowance;
+      if (r.overAllowance && !fl && this.driverFailure == null) {
+        r.ok = false;
+        r.message = `TIME ${this.vm.cycles} is over this deck's allowance of ${this.allowance} cycles. ${r.message || ''}`.trimEnd();
+      }
+    }
+    if (this.session.hasQuotas) {
+      const q = this.session.quotas[this.index];
+      r.quotas = { ...q };
+      r.calls = Object.fromEntries(Object.keys(q).map((n) => [n, this.vm.calls[n] ?? 0]));
+    }
+    if (limits.stepsStated) r.stepCap = this.vm.stepCap;
+    if (limits.cyclesStated) r.cycleCap = this.vm.cycleCap;
+    if (this.sampler) r.samples = this.samples();
+    if (this.table.length) r.table = { total: this.table.length, rows: thinRows(this.table, job.table || {}) };
+    if (this.drum) r.store = this.drum.summary();
+    return r;
+  }
+  makeVerdict(fl) {
     const base = { name: this.test.name, index: this.index, cycles: this.vm.cycles, steps: this.vm.steps, fault: fl };
     if (fl) return { ...base, ok: false, error: Infinity, quantity: null, tolerance: null, label: null, message: fl.message };
     if (this.driverFailure != null) return { ...base, ok: false, error: Infinity, quantity: null, tolerance: null, label: null, message: this.driverFailure, driverFailure: this.driverFailure };
@@ -711,10 +1049,80 @@ export class DeckRun {
     const job = this.session.job;
     if (this.driverFailure != null) return { ok: false, error: Infinity, quantity: null, tolerance: null, label: null, message: this.driverFailure, driverFailure: this.driverFailure };
     const info = { loaded: this.loaded, result: this.driverResult, p: this.p, dims: this.test.dims, cycles: this.vm.cycles, steps: this.vm.steps, finished: this.finished };
+    this.platformInfo(info);
     try {
       return normalizeCheck(job.check(this.test, snap || this.snapshot(), info));
     } catch (e) {
       return { ok: false, error: Infinity, message: String(e && e.message || e), checkError: String(e && e.message || e) };
+    }
+  }
+
+  // ------------------------------------------------------- track platform
+  /** Adds the platform's fields to a check's or diagnostic's info: copies, built when read. */
+  platformInfo(info) {
+    const run = this;
+    info.calls = { ...this.vm.calls };
+    info.returns = { ...this.vm.returns };
+    Object.defineProperty(info, 'state', { enumerable: true, configurable: true, get() { const v = structuredClone(run.vm.runState); Object.defineProperty(info, 'state', { value: v, enumerable: true }); return v; } });
+    Object.defineProperty(info, 'table', { enumerable: true, configurable: true, get() { const v = Object.freeze(run.table.slice()); Object.defineProperty(info, 'table', { value: v, enumerable: true }); return v; } });
+    info.published = Object.freeze({ ...this.publishedValues });
+    return info;
+  }
+  /** A deep-frozen copy of the deck (typed arrays as frozen plain arrays), made once. */
+  deckCopy() {
+    if (!this.frozenDeck) this.frozenDeck = frozenCopy(this.test, false);
+    return this.frozenDeck;
+  }
+  /** Memory as plain copies, each array copied when first read; a fresh object per call. */
+  lazyMemory() {
+    const out = {};
+    for (const [n, a] of this.arrays) {
+      Object.defineProperty(out, n, { enumerable: true, configurable: true, get() { const v = a.toPlain(); Object.defineProperty(out, n, { value: v, enumerable: true, writable: true }); return v; } });
+    }
+    for (const n of this.scalarNames) {
+      const v = this.root.vars[this.root.routine.varSlot.get(n)];
+      out[n] = v === undefined ? undefined : typeof v === 'number' ? v : fp.toNumber(v);
+    }
+    return out;
+  }
+  /** The protected info a diagnostic function receives (API §10.4). */
+  diagInfo(diag) {
+    if (!this.frozenLoaded) this.frozenLoaded = frozenCopy(this.loaded ?? {}, false);
+    const info = {
+      p: this.p, dims: { ...this.test.dims }, cycles: this.vm.cycles, steps: this.vm.steps,
+      finished: this.finished, fault: this.fault ? structuredClone(this.fault) : null, failure: this.driverFailure,
+      loaded: this.frozenLoaded, diag,
+    };
+    return this.platformInfo(info);
+  }
+  /** Invocation counts by name (API §10.1). */
+  calls() { return { ...this.vm.calls }; }
+  /** Completed calls by name. */
+  returns() { return { ...this.vm.returns }; }
+  /** Values the driver published (frozen). */
+  published() { return { ...this.publishedValues }; }
+  /** The drum's telemetry (API §10.7), or null for a job without store. */
+  store() { return this.drum ? this.drum.snapshot() : null; }
+  /** The sample series so far (API §10.4), or null for a job without samples. */
+  samples() { return this.sampler ? this.sampler.series() : null; }
+  /** Data for view k (API §10.6), detached: { ok, kind, title, data } or { ok: false, kind, title, error }. */
+  viewData(k) {
+    const job = this.session.job;
+    const v = job.views && job.views[k];
+    if (!v) throw new Error(`viewData: job ${job.id} has no view ${k}`);
+    const head = { kind: v.kind, title: v.title };
+    if (v.kind === 'store') return this.drum ? { ok: true, ...head, data: this.drum.snapshot() } : { ok: false, ...head, error: 'this job has no store' };
+    try {
+      const info = this.diagInfo(this.sampler ? structuredClone(this.sampler.diag) : {});
+      info.samples = this.samples();
+      info.status = this.status;
+      const data = v.data(this.deckCopy(), this.lazyMemory(), info);
+      const probs = checkViewData(v.kind, data, job);
+      if (probs.length) return { ok: false, ...head, error: probs.join('; ') };
+      const out = structuredClone(data);
+      return { ok: true, ...head, data: v.kind === 'trace' ? resolveTrace(out, info.samples, job) : out };
+    } catch (e) {
+      return { ok: false, ...head, error: String(e && e.message || e) };
     }
   }
 
@@ -801,7 +1209,7 @@ export class Verify {
     if (this.done || this.stopped) return this.done;
     const deadline = ms === Infinity ? Infinity : now() + ms;
     while (!this.done) {
-      if (!this.current) this.current = new DeckRun(this.session, this.order[this.i], { tracing: false });
+      if (!this.current) this.current = new DeckRun(this.session, this.order[this.i], { tracing: false, deadline });
       this.current.run({ ms: deadline === Infinity ? Infinity : Math.max(0, deadline - now()) });
       if (this.current.finished) {
         const run = this.current;

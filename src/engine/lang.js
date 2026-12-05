@@ -662,6 +662,8 @@ const list = (names) => names.join(', ');
  * Annotates expression nodes with .shape ('s' scalar, 'v' vector, 'm' matrix, 'b' boolean) and
  * marks the final return (.final). Returns { errors: LangError[], locals, dims, calls }.
  */
+const DIVIDER_DISABLED = `'/' is disabled in this job: the machine has no divider (whole-number // and % still work)`;
+
 export function analyze(body, env) {
   const errors = [];
   const routine = env.name;
@@ -796,6 +798,7 @@ export function analyze(body, env) {
         break;
       }
       case 'bin': {
+        if (node.op === '/' && disabled.has('/')) E(DIVIDER_DISABLED, node);
         const l = expr(node.left), r = expr(node.right);
         if (l === 'b' || r === 'b') { E(`a comparison cannot be used in arithmetic`, node); sh = 's'; break; }
         if (l === 'm' || r === 'm') { E(`a matrix cannot be used in arithmetic; pass it to a routine`, node); sh = 's'; break; }
@@ -905,6 +908,7 @@ export function analyze(body, env) {
   function stmt(s, inLoop) {
     switch (s.type) {
       case 'assign': {
+        if (s.op === '/=' && disabled.has('/')) E(DIVIDER_DISABLED, s);
         const t = target(s.target, s.op);
         if (t === 'acc') { s.acc = true; expect(s.expr, 's', 'the value for acc'); break; }
         if (t === 'm') { expr(s.expr, true); break; }
