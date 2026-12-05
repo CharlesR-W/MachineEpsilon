@@ -220,8 +220,7 @@ export const lists = {
     ret: `Set <code>y</code> = A&middot;x, where the matrix A is given as lists of its nonzero
 entries.`,
     given: `${LISTS_GIVEN} The entries of a row may be listed in any column order, a row may have no
-entries at all, and A need not be symmetric. n &le; 400, nz &le; 4,000, and no row and no column of A
-has more than 20 nonzero entries. <code>x</code> has n numbers and is read only; it may hold zeros.
+entries at all, and A need not be symmetric. n &le; 400, nz &le; 4,000, and no row or column of A has more than 20 nonzero entries. <code>x</code> has n numbers and is read only; it may hold zeros.
 Every nonzero number in <code>val</code> is between 10<sup>&minus;6</sup> and 10<sup>6</sup> in size,
 and every nonzero number in <code>x</code> between 10<sup>&minus;30</sup> and 10<sup>6</sup>.
 <code>y</code> has n entries and may hold old numbers when your routine starts: write every entry.`,
@@ -240,8 +239,7 @@ with its row and column. It wants A&middot;x for many different x.</p>`,
 this kind are still the usual way to store a sparse matrix: compressed sparse rows.`,
   }),
   hints: [
-    `<p>Run the deck <em>old numbers in y</em> (a 4 by 4 matrix whose row 2 has no entries, with
-y holding 7 in every entry when your routine starts) and look at y in memory afterwards. Work out
+    `<p>Run the deck <em>old numbers in y</em> and look at y in memory afterwards. That deck has a 4 by 4 matrix with no entries in row 2, and y holds 7 in every entry when your routine starts. Work out
 row i of A times x by hand from the lists and compare it with y[i], row by row.</p>`,
     `<p>y is not cleared before your routine starts. A row with no entries has
 rowstart[i] = rowstart[i + 1], so a loop over its entries runs zero times, but y[i] must still be set
@@ -357,11 +355,10 @@ its nonzero entries row by row.`,
 lists 75 entries). A step is one statement carried out or one loop test. A loop tests once before
 each pass, and once more if it ends by its test rather than by <code>break</code>: a loop that runs
 k times to its end makes k + 1 tests. A slice assignment takes one more step for each entry it stores, and
-<code>dot</code> one more for each entry it uses. The machine's call of your routine takes one.`,
+<code>dot</code> one more for each entry it uses. The machine's call to your routine takes one step.`,
     given: `${LISTS_GIVEN} The entries of a row may be listed in any column order, and a row or a
-column may have no entries. A need not be symmetric: A[i, j] may be listed where A[j, i] is zero, and
-on the larger decks it usually is.
-n &le; 400, nz &le; 4,000, and no row and no column of A has more than 20 nonzero entries.
+column may have no entries. A need not be symmetric: A[i, j] may be listed where A[j, i] is zero; on the larger decks that is usual.
+n &le; 400, nz &le; 4,000, and no row or column of A has more than 20 nonzero entries.
 <code>x</code> has n numbers and is read only. Every nonzero number in <code>val</code> and
 <code>x</code> is between 10<sup>&minus;6</sup> and 10<sup>6</sup> in size. <code>y</code> has n
 entries and may hold old numbers when your routine starts: write every entry.`,
@@ -385,11 +382,10 @@ small decks. On <em>random, n = 20</em> (20 rows, 75 entries) it stops at its li
 Look at y in memory: only the first few entries were reached.</p>`,
     `<p>The search reads all nz listed entries once for every one of the n columns: n&middot;nz
 reads, each taking two or three steps. That is 1,500 reads on <em>random, n = 20</em> and over
-900,000 on <em>random, n = 400</em>. Yet each listed entry, when you read
-it, already says which y it belongs to: entry k in row i is A[i, col[k]], so its product with x[i] is
+900,000 on <em>random, n = 400</em>. Yet when you read a listed entry, it already says which entry of y it belongs to: entry k in row i is A[i, col[k]], so its product with x[i] is
 part of y[col[k]].</p>`,
     `<p>Set every y[j] to 0. Then read the lists once, row by row: for each entry k of row i, add
-val[k]&middot;x[i] into y[col[k]]. Each listed entry is read once, for about 2.5 steps.</p>`,
+val[k]&middot;x[i] into y[col[k]]. Each listed entry is read once, taking about 2.5 steps.</p>`,
   ],
   notes: {
     tips: [
@@ -397,7 +393,7 @@ val[k]&middot;x[i] into y[col[k]]. Each listed entry is read once, for about 2.5
         html: `This job allows ${STEPS_PER} steps for each row and each listed entry of A. A loop
 that runs through all the lists once for every j uses about n&middot;nz.` },
       { id: 'product-not-turned', on: 'checked', accepted: false, failedDeck: 'three by three',
-        source: 'x\\s*\\[\\s*col', html: `x[col[k]] is the product with A itself: row i of A times x.
+        source: 'x\\s*\\[\\s*col', html: `Using x[col[k]] gives the product with A itself: row i of A times x.
 Here y[j] needs column j of A, which is spread over many rows.` },
     ],
   },
@@ -674,11 +670,8 @@ export const envelope = {
 triangular L with positive diagonal and L&middot;L<sup>T</sup> = A; and <code>envsolve</code> to set
 <code>x</code> so that A&middot;x = b, using only what <code>envfactor</code> stored.`,
     budget: `Each deck has its own cycle limit, shown with the deck: 2,000 on the decks with
-n &le; 10, and ${n0(68700)} on <em>plate 10 × 12</em>. The limit covers one
-<code>envfactor</code> and three <code>envsolve</code>.`,
-    given: `${LISTS_GIVEN} A is symmetric (both A[i, j] and A[j, i] are listed), n &le; 400, the
-entries of a row are listed in any column order, every diagonal entry is positive, and every row is
-dominated by its diagonal by at least 1 %: A[i, i] &ge; 1.01 &times; (the sum of the other |A[i, j]|
+n &le; 10, and ${n0(68700)} on <em>plate 10 × 12</em>. The limit covers one <code>envfactor</code> call and three <code>envsolve</code> calls.`,
+    given: `${LISTS_GIVEN} A is symmetric (both A[i, j] and A[j, i] are listed), n &le; 400, and the entries of a row may be listed in any column order. Every diagonal entry is positive, and every row is dominated by its diagonal by at least 1 %: A[i, i] &ge; 1.01 &times; (the sum of the other |A[i, j]|
 in row i). Every nonzero number is between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size.
 The layout of L in <code>w</code>: <code>iw[i]</code> is the first column of row i that you store and
 <code>jw[i]</code> is where it starts in w, so row i occupies w[jw[i]] to w[jw[i] + i &minus; iw[i]]:
@@ -690,15 +683,12 @@ exactly the sum, and a later job that calls them may give no more. On the other 
 n &le; 10, ns = n(n + 1)/2, room for the whole lower triangle; on the larger decks ns is smaller than
 that (${n0(1547)} on <em>plate 10 × 12</em>, where the triangle has ${n0(7260)}).
 <code>w</code>, <code>iw</code> and <code>jw</code> start at zero. <code>envsolve</code> may read
-<code>w</code>, <code>iw</code>, <code>jw</code> and <code>b</code> but change none of them; it is
-called three times after one <code>envfactor</code>, with three different b (b may hold zeros), and
-x may hold the previous answer when it starts.`,
+<code>w</code>, <code>iw</code>, <code>jw</code> and <code>b</code> but change none of them; it is called three times after one <code>envfactor</code> call, with three different b (b may hold zeros); when a call starts, x may hold the previous answer.`,
     accept: `max |(L&middot;L<sup>T</sup> &minus; A)[i, j]| / &radic;(A[i, i]&middot;A[j, j]) &le; 10<sup>&minus;2</sup>
 over the stored rows and A's entries, with L read from w as laid out above; and for each of the
 three solves |b &minus; A&middot;x|<sub>max</sub> / (|A|<sub>&infin;</sub>&middot;|x|<sub>max</sub> + |b|<sub>max</sub>) &le; 10<sup>&minus;2</sup>`,
     acceptPlain: `w must hold L, with a positive diagonal and L&middot;L<sup>T</sup> equal to A to
-within 1 % of the diagonal. In each solve, every entry of b &minus; A&middot;x must be, in size,
-within 1 % of (the largest row sum of |A| times the largest |x|, plus the largest |b|).`,
+within 1 % of the diagonal. In each solve, the size of every entry of b &minus; A&middot;x must be within 1 % of (the largest row sum of |A| times the largest |x|, plus the largest |b|).`,
     note: `Once accepted, these routines are filed in the library as
 <code>envfactor(rowstart, col, val, w, iw, jw)</code> and <code>envsolve(w, iw, jw, b, x)</code>.`,
     from: 'Gas Board, heated floor slabs',
@@ -1210,16 +1200,13 @@ const RN_ABOUT = 'Hatched cells lie left of a row\'s first entry: envfactor does
 export const renumber = {
   id: 'renumber', chapter: 9, order: 4, title: 'RENUMBER',
   brief: card({
-    ret: `Set <code>x</code> so that A&middot;x = b, and set <code>p</code> to a numbering of the
-unknowns (p[r] is the old number of the unknown you number r) whose envelope fits in <code>w</code>.`,
+    ret: `Set <code>x</code> so that A&middot;x = b, and set <code>p</code> to a numbering of the unknowns whose envelope fits in <code>w</code> (p[r] is the old number of the unknown given new number r).`,
     budget: `At most ${RN_PER_PLACE} cycles for each place of w on each deck: ${RN_PER_PLACE}&middot;ns cycles
 (${n0(RN_PER_PLACE * 40)} on <em>a chain</em>, where w has 40 places), shown with the deck. At most
 ${n0(RN_STEPS)} steps on each deck, counting those inside envfactor and envsolve. A step is one
 statement carried out, one loop test or one call; a slice assignment takes one more step for each entry
 it stores, and <code>dot</code> one more for each entry it uses.`,
-    given: `${LISTS_GIVEN} A is symmetric (both A[i, j] and A[j, i] are listed), the entries of a row are
-listed in any column order, n &le; 400, every diagonal entry is positive, and every row is dominated
-by its diagonal by at least 1 %: A[i, i] &ge; 1.01 &times; (the sum of the other |A[i, j]| in row i).
+    given: `${LISTS_GIVEN} A is symmetric (both A[i, j] and A[j, i] are listed), the entries of a row may be listed in any column order, and n &le; 400. Every diagonal entry is positive, and every row is dominated by its diagonal by at least 1 %: A[i, i] &ge; 1.01 &times; (the sum of the other |A[i, j]| in row i).
 Every unknown is joined to every other through a chain of nonzero entries (A[i, j] &ne; 0 joins i and
 j). Every nonzero number in A and b is between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size. <code>b</code> has n numbers and is
 read only; <code>x</code> and <code>p</code> may hold old numbers when your routine starts: write
@@ -1237,8 +1224,7 @@ each).`,
     accept: `p lists each of the numbers 0 to n &minus; 1 once; the envelope of A renumbered by p is at
 most ns; and |b &minus; A&middot;x|<sub>max</sub> / (|A|<sub>&infin;</sub>&middot;|x|<sub>max</sub> +
 |b|<sub>max</sub>) &le; 10<sup>&minus;2</sup>`,
-    acceptPlain: `p must be a numbering whose envelope fits in w. Every entry of b &minus; A&middot;x
-must be, in size, within 1 % of (the largest row sum of |A| times the largest |x|, plus the largest
+    acceptPlain: `p must be a numbering whose envelope fits in w. The size of every entry of b &minus; A&middot;x must be within 1 % of (the largest row sum of |A| times the largest |x|, plus the largest
 |b|).`,
     note: `You may call <code>envfactor(rowstart, col, val, w, iw, jw)</code> and
 <code>envsolve(w, iw, jw, b, x)</code> from ENVELOPE: envfactor stores in w, iw and jw the factor of
@@ -1257,7 +1243,7 @@ random) stops in envfactor with a slice out of range for w: the envelope of A as
 and w has 40. Look at the picture "A as given". Each row is stored from its first nonzero entry to
 the diagonal (the cells that are not hatched), and some rows reach back 7 or 8 columns although each
 unknown in a chain has at most two neighbours.</p>`,
-    `<p>Numbering the unknowns again does not change the solution. Row r of A renumbered by p is old
+    `<p>Renumbering the unknowns does not change the solution. Row r of A renumbered by p is old
 row p[r], with each column written as its new number. Solve that system with b renumbered the same
 way, then put each answer back under its old number. Row r of the factor needs r &minus;
 f<sub>r</sub> + 1 places, where f<sub>r</sub> is the smallest of r and the new numbers of unknown r's
@@ -1268,8 +1254,7 @@ by step from one unknown, each row reaches back about as far as the largest grou
 same distance from that start. A start in the middle of a network makes those groups large.</p>`,
     `<p>Find a start at the edge of the network: list the unknowns breadth-first from any unknown
 (take unknowns from the front of the list in ka and append each of their neighbours not yet listed),
-then move to one of the last listed (the farthest), taking the one with fewest neighbours, and
-repeat while the greatest distance keeps growing. From that start list the unknowns breadth-first
+then, among the last listed (the farthest), move to one with fewest neighbours, and repeat while the greatest distance keeps growing. From that start, list the unknowns breadth-first
 once more, and number them in reverse: the last listed gets 0, the start gets n &minus; 1, so p[r] =
 ka[n &minus; 1 &minus; r]. Build the renumbered lists in ia, ja and va (row r is old row p[r], with
 column j written as its new number) and u[r] = b[p[r]]; call envfactor and envsolve on them, then set
@@ -1284,9 +1269,7 @@ and numbering every unknown after all those below it needs 511.</p>`,
 two others are joined: the matrix of ARROW with its unknowns numbered at random. Find the exchange's
 row and column in the picture "Your numbering".` },
       { id: 'centre-leaf', on: 'checked', accepted: false, failedDeck: 'the centre leaf, n = 325',
-        html: `In <em>the centre leaf, n = 325</em>, 324 unknowns form an 18 by 18 grid, each joined to
-the unknowns beside it, and one more unknown is joined only to the unknown at the centre of the
-grid. It is the only unknown with one neighbour.` },
+        html: `In <em>the centre leaf, n = 325</em>, 324 unknowns form an 18 by 18 grid, each joined to those beside it, and one more is joined only to the one at the centre of the grid. It is the only unknown with one neighbour.` },
       { id: 'hidden-numbering', on: 'checked', accepted: false, failedDeck: 'a chain', source: 'p\\s*\\[\\s*r\\s*\\]\\s*=\\s*r\\b',
         html: `p[r] = r is the numbering as given. The check reads p on its own: it works out the
 envelope of A renumbered by p and compares it with ns.` },
@@ -1333,7 +1316,7 @@ numbering you gave them. The picture "Your numbering" shows that envelope's size
         const s = lowerSpy(info.loaded, netIdentity(info.loaded.b.length), { hatch: true });
         return { cells: s.cells, base: s.base, caption: `envelope ${n0(s.envelope)} places; w has ${n0(test.dims.ns)}` };
       } },
-    { kind: 'spy', title: 'Your numbering', about: `The lower half of A renumbered by p (row r is old row p[r]), drawn once p lists each unknown once. ${RN_ABOUT}`,
+    { kind: 'spy', title: 'Your numbering', about: `The lower half of A renumbered by p (row r is old row p[r]), drawn when p lists each unknown once. ${RN_ABOUT}`,
       data(test, mem, info) {
         if (numberingProblem(mem.p, info.loaded.b.length)) return null;
         const s = lowerSpy(info.loaded, mem.p, { hatch: true });
@@ -1516,14 +1499,11 @@ by its diagonal by at least 1 %: A[i, i] &ge; 1.01 &times; (the sum of the other
 Every nonzero number is between
 10<sup>&minus;3</sup> and 10<sup>3</sup> in size. <code>p</code> may hold old numbers when your routine
 starts: write every entry. <code>g</code> (n by n), <code>deg</code>, <code>e</code> and
-<code>nb</code> (n each) hold whole numbers, are scratch and start at zero.
+<code>nb</code> (n each) hold whole numbers for your own use and start at zero.
 After <code>order</code> returns, the machine calls the Bureau's <code>bureausolve(p, b, x)</code>. It
 solves A&middot;x = b to full accuracy and writes x rounded to 6 significant digits. It charges for
 factoring B = L&middot;L<sup>T</sup>, where B is A renumbered by p (B[r, s] = A[p[r], p[s]]), and for
-the two triangular solves: 8 + 4c<sub>t</sub> + c<sub>t</sub>(c<sub>t</sub> + 1) cycles for each column
-t of L (a square root, c<sub>t</sub> divisions and the multiply-and-subtract pairs), where
-c<sub>t</sub> is the number of nonzero entries below the diagonal in column t of L, plus 4 cycles for
-each of those entries and 8 for each unknown for the two triangular solves. An entry of L may be
+the two triangular solves. Each column t of L costs 8 + 4c<sub>t</sub> + c<sub>t</sub>(c<sub>t</sub> + 1) cycles to factor (a square root, c<sub>t</sub> divisions and the multiply-and-subtract pairs), where c<sub>t</sub> is the number of nonzero entries below the diagonal in column t of L; the solves add 4 cycles for each of those entries and 8 for each unknown. An entry of L may be
 nonzero where B is zero: a new entry. The Bureau counts entries by where B's nonzero entries lie, not
 by their values: an entry of L that B's pattern makes nonzero is charged even when its value happens
 to cancel to exactly zero. If p does not list each of 0 to n &minus; 1 once, bureausolve
@@ -1544,7 +1524,7 @@ degree ordering, in use since the 1960s and still the usual first choice for spa
 reverse) and <em>survey net 14 × 14</em> (196 stations on a 14 by 14 grid, each square cut by one
 diagonal) goes over its limit: ${n0(68066)} cycles against ${n0(55708)}. Look at the picture "Your
 factor": L has ${n0(2599)} entries below the diagonal, and ${n0(2066)} of them are new (zero in A).
-They lie between each row's first entry and the diagonal, where they fill ${n0(2599)} of the
+The entries of L lie between each row's first entry and the diagonal, where they fill ${n0(2599)} of the
 ${n0(2679)} places. "New entries per step"
 shows new entries at 144 of the 196 steps. Then run <em>wheel of 8</em> (one hub joined to 8
 stations on a rim, each also joined to the two beside it) with the hub first in p, as given (the hub
@@ -1556,7 +1536,7 @@ neighbours: eliminating it first creates 20 new entries (8&middot;7/2 = 28 pairs
 already) and leaves the rim joined all round. A rim station has 3 neighbours, and eliminating it
 first creates 1. The charge for a column with c entries grows like c<sup>2</sup>.</p>`,
     `<p>Choose the order one unknown at a time. Keep in g a matrix of whole numbers with g[i, j] = 1 when i
-and j are joined (start from A's entries) and deg[i], the number of unknowns not yet eliminated that i is joined to.
+and j are joined (start from A's entries), and keep in deg[i] the number of remaining unknowns joined to i.
 At each step take a remaining unknown with the smallest deg and set p[t] to it. Join each pair of its
 remaining neighbours that is not joined yet (set g both ways and add 1 to the deg of each), and
 subtract 1 from the deg of each of its remaining neighbours.</p>`,
@@ -1610,7 +1590,7 @@ next, and changing only those an elimination touches, takes under 1 million.` },
     return verdict(ref.scaledResidual(fromCSR(rowstart, col, val, b.length), mem.x, b), FW_TOL, FW_LABEL);
   },
   views: [
-    { kind: 'spy', title: 'Your factor', about: 'The lower half of the factor L of A renumbered by p, drawn once p lists each unknown once. Entries that are zero in A and not zero in L are in the warning colour.',
+    { kind: 'spy', title: 'Your factor', about: 'The lower half of the factor L of A renumbered by p, drawn when p lists each unknown once. Entries that are zero in A and not zero in L are in the warning colour.',
       data(test, mem, info) {
         if (numberingProblem(mem.p, info.loaded.b.length)) return null;
         const s = lowerSpy(info.loaded, mem.p, { hatch: false });
@@ -1806,7 +1786,7 @@ with A and b as sent`,
 must agree to within 0.3 % of that equation's size, which is the sum of its |A[i, j]| times the
 largest |x[j]|, plus |b[i]|.`,
     from: 'Post Office Engineering Department, rural exchanges',
-    body: `<p>A rural exchange is wired to up to 49 stations, and no station is wired to another. Some
+    body: `<p>A rural exchange is wired to as many as 49 stations, and no station is wired to another. Some
 stations hang on a line much weaker than their link to the exchange, down to a millionth of it. The
 Department pays for machine time by the line, ${WL_PER} cycles a line.</p>`,
     acceptedNote: `Exchanging rows only when the pivot (the number you divide by) is smaller in
@@ -1819,7 +1799,7 @@ exact x is close to [1, 1]) comes out x = [0, 1]. The multiplier for row 1 is 3 
 3,000,000, so A[1, 1] becomes 1 &minus; 6,000,000 and b[1] becomes 4 &minus; 6,000,000, and both are
 stored as &minus;6,000,000. <em>one cut off, n = 40</em> has one station like that, station 2, where
 |A[2, 2]| is 10<sup>&minus;6</sup> times |A[39, 2]|: step through it and watch A[39, 39].</p>
-<p>If a deck stops at its cycle limit, look at the picture "Pattern of A" when it stops: dots in
+<p>If a deck stops at its cycle limit, look at the picture "Pattern of A": dots in
 the warning colour are entries that were zero when the deck was sent.</p>`,
     `<p>On <em>one cut off, n = 40</em> the multiplier at station 2 is 1,000,000, and A[39, 39]
 goes from &minus;180.039 to 4,967,300. A 6-digit number of that size is kept to the nearest 10, so
@@ -1827,11 +1807,11 @@ the &minus;180.039 survives only as &minus;180, and from station 3 on A[39, 39] 
 all: each later station's share is a few units and rounds away. x[2] comes out 4.18 where the exact
 value is 0.104. An exchange of rows 2 and 39 avoids the large multiplier.</p>
 <p>An exchange also costs cycles. Row n &minus; 1 has an entry in every column. Exchanged into row
-j, it keeps them, and eliminating x[j] with it fills the new row n &minus; 1 from column j + 1 on;
+j, it keeps those entries, and eliminating x[j] with it fills the new row n &minus; 1 from column j + 1 on;
 going back up, row j then needs all of its entries. Without an exchange, station j's row changes
 only A[n &minus; 1, n &minus; 1] and b[n &minus; 1]. On <em>weaker down the line</em>
-|A[j, j]| / |A[n &minus; 1, j]| falls from 0.9 at station 0 to 0.2 at station 38, so every station
-is smaller than the entry below it. Exchanging whenever that is so would take 39 exchanges and 3,553
+|A[j, j]| / |A[n &minus; 1, j]| falls from 0.9 at station 0 to 0.2 at station 38, so every station's
+diagonal entry is smaller than the entry below it. Exchanging whenever that happens would take 39 exchanges and 3,553
 cycles with no limit; on the deck it stops at 1,622 cycles, after 28 exchanges.</p>`,
     `<p>Without any exchange, <em>weaker down the line</em> takes 550 cycles and passes: its worst
 equation is out by 0.0007 % of its size. A multiplier of at most 5 does not do the damage that
@@ -1841,8 +1821,8 @@ Otherwise eliminate x[j] with station j's own row, which changes only A[n &minus
 and b[n &minus; 1]. Row n &minus; 1 is always full to the right of column j, so the row an exchange
 moves up to row j is full: set k[j] = 1 when you exchange, and when you eliminate with a row whose
 k is 1, update all of A[n &minus; 1, j + 1] to A[n &minus; 1, n &minus; 1]. Going back up, x[n &minus; 1] = b[n &minus; 1] / A[n &minus; 1, n &minus; 1];
-then for j from n &minus; 2 down to 0, a row with k[j] = 1 subtracts the dot product of
-A[j, j + 1:n] with x[j + 1:n] from b[j], and any other row subtracts only
+then for j from n &minus; 2 down to 0, if k[j] = 1 subtract the dot product of
+A[j, j + 1:n] with x[j + 1:n] from b[j], and otherwise subtract only
 A[j, n &minus; 1]&middot;x[n &minus; 1]; divide by A[j, j]. This exchanges twice on <em>one weak,
 one cut off</em> (at stations 3 and 24) and at most once on the other decks; a fraction of 0.01 in
 place of 0.1 also passes.</p>`,
@@ -2223,7 +2203,7 @@ first time. Doing that again and again (with r = b &minus; A&middot;x each time)
 less: on the inlay, the 41 rounds that fit in the limit (with that 2-cycle <code>listmul</code>) leave
 b &minus; A&middot;x at 6.8 % of b. Conjugate directions keep what each step gains, because every new
 direction is chosen so that it does not undo the earlier ones. But each new direction is built from the
-residual r, and on the inlay they need 170 steps to get r down to 5&middot;10<sup>&minus;4</sup> of b. The two
+residual r, and on the inlay the method needs 170 steps to get r down to 5&middot;10<sup>&minus;4</sup> of b. The two
 can be combined: build each direction from the helper's z where conjugate directions build it from
 r.</p>`,
     `<p>Run CONJUGATE's method with z in place of r wherever a direction is chosen. Start with x = 0,
@@ -2232,7 +2212,7 @@ r = b, z from <code>helper</code> applied to r, and p = z. In each step: w = A&m
 t&middot;w; then z from <code>helper</code> applied to the new r; &beta; = (new r&middot;z) / (old
 r&middot;z); p &larr; z + &beta;&middot;p. Stop when r&middot;r &le; 2.5&middot;10<sup>&minus;7</sup>
 b&middot;b, that is |r| &le; 5&middot;10<sup>&minus;4</sup>&middot;|b|: half the
-10<sup>&minus;3</sup>&middot;|b| the acceptance allows, because the r you update step by step drifts
+10<sup>&minus;3</sup>&middot;|b| the acceptance test allows, because the r you update step by step drifts
 from b &minus; A&middot;x. Each step costs one <code>listmul</code> and one <code>helper</code>, and the
 inlay needs 13 steps. This is the preconditioned conjugate gradient method, with <code>helper</code> as
 the preconditioner.</p>`,
@@ -2412,15 +2392,15 @@ export const partialFactor = {
   id: 'partial-factor', chapter: 9, order: 8, title: 'PARTIAL FACTOR', after: [6],
   brief: card({
     ret: `Set <code>lval</code> so that the lower triangular L it lists, on the pattern given by
-<code>lstart</code> and <code>lcol</code>, has (L&middot;L<sup>T</sup>)[i, j] = A[i, j] for every
-entry (i, j) of that pattern, and a positive diagonal.`,
+<code>lstart</code> and <code>lcol</code>, satisfies (L&middot;L<sup>T</sup>)[i, j] = A[i, j] for every
+entry (i, j) of that pattern and has a positive diagonal.`,
     given: `${LISTS_GIVEN} A is symmetric (both A[i, j] and A[j, i] are listed), n &le; 400, and the
 entries of a row are listed in any column order. A[i, i] is positive and every other entry is negative
 or zero. Every row is dominated by its diagonal by at least 1 %: A[i, i] &ge; 1.01 &times; (the sum of
 the other |A[i, j]| in row i), and no row has more than 8 entries off the diagonal. Every nonzero number
 is between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size.
 <code>lstart</code> and <code>lcol</code> give the pattern of L: the entries of A on and below the
-diagonal, and the diagonal itself. Row i of L has its entries in columns lcol[k] for k from lstart[i]
+diagonal. Row i of L has its entries in columns lcol[k] for k from lstart[i]
 to lstart[i + 1] &minus; 1, and in each row the columns increase, so the last entry of row i is
 L[i, i]. Write L[i, lcol[k]] into lval[k]; every other entry of L is zero. <code>lstart</code> has
 n + 1 entries, and <code>lcol</code> and <code>lval</code> have nl. <code>lval</code> may hold old
@@ -2456,7 +2436,7 @@ it comes out too large by those squares: in row 4, by 2 &times; 1/4.04 = 0.495, 
 L[i, j]&middot;L[j, j] is only the last term of the sum. Where rows i and j both have entries in an
 earlier column, their products must be taken off too. The deck <em>three in a ring</em> (three unknowns,
 each tied to both others) is the smallest case of that.</p>`,
-    `<p>Fill L row by row, and each row from left to right along its pattern, as ENVELOPE's factor
+    `<p>Fill L row by row, and each row from left to right, as ENVELOPE's factor
 does, but only at the entries of the pattern. For each entry (i, j): s = A[i, j] minus the sum of
 L[i, k]&middot;L[j, k] over the columns k &lt; j where both row i and row j of L have an entry. The
 columns of each row increase, so walk the two rows together, one position in each, and move on in the
@@ -2488,7 +2468,7 @@ number, or an entry of row i to its left, was worked out wrongly.` },
   check: partialCheck,
   views: [
     { kind: 'heat', title: 'L·Lᵀ − A',
-      about: '|(L·Lᵀ − A)[i, j]| / √(A[i, i]·A[j, j]) over the whole matrix, for the L in lval. On the pattern it must be at most 10⁻⁴; off it, it is what L leaves out.',
+      about: '|(L·Lᵀ − A)[i, j]| / √(A[i, i]·A[j, j]) over the whole matrix, for the L in lval. On the pattern it must be at most 10⁻⁴; off the pattern, it is what L leaves out.',
       data(test, mem, info) {
         const { rowstart, col, val, lstart, lcol } = info.loaded, n = rowstart.length - 1;
         if (!mem.lval.every(Number.isFinite)) return null;
@@ -2705,12 +2685,12 @@ room for one lower triangular L on the pattern of A's lower half and four spare 
     budget: `Each deck has its own cycle limit, shown with the deck: ${n0(BREAK_CAPS['check case 1'])} on
 <em>check case 1</em>, ${n0(BREAK_CAPS['check case 2'])} on <em>check case 2</em>, and from ${n0(BREAK_CAPS['truss 4'])} to ${n0(BREAK_CAPS['wide truss 6 × 14'])} on
 the trusses.`,
-    given: `${LISTS_GIVEN} A is symmetric and positive definite, n &le; 400, the entries of a row are
-listed in any column order, no row or column of A has more than 20 entries, and every nonzero number is
-between 10<sup>&minus;6</sup> and 10<sup>3</sup> in size. Other entries of A may be positive or
+    given: `${LISTS_GIVEN} A is symmetric and positive definite, with n &le; 400. The entries of a row are
+listed in any column order, no row or column of A has more than 20 entries, and every nonzero entry is
+between 10<sup>&minus;6</sup> and 10<sup>3</sup> in size. Off-diagonal entries of A may be positive or
 negative.
 <code>lstart</code> and <code>lcol</code> give the pattern of L: the entries of A on and below the
-diagonal, and the diagonal itself. Row i of L has its entries in columns lcol[k] for k from lstart[i]
+diagonal. Row i of L has its entries in columns lcol[k] for k from lstart[i]
 to lstart[i + 1] &minus; 1, and in each row the columns increase, so the last entry of row i is
 L[i, i]. <code>lstart</code> has n + 1 entries and <code>lcol</code> has nl. <code>lval</code> is a
 spare vector of nl entries, one for each entry of L. <code>b</code> has n numbers, each between 0.01
@@ -2750,11 +2730,11 @@ zero, so the pattern has no L[2, 1], but the full factor of A has one: L[2, 1] =
 L[2, 0]&middot;L[1, 0]) / L[1, 1] = &minus;0.748. Dropping it changes what is subtracted from the later
 pivots, and the full factor's last pivot, 0.760, becomes &minus;0.168. So no real L on this pattern
 has L&middot;L<sup>T</sup> = A there, although A is positive definite. Making each A[i, i] heavier
-before the factor helps once the addition is large enough. With each A[i, i] taken as (1 + c)&middot;A[i, i]
+before factoring helps once the addition is large enough. With each A[i, i] taken as (1 + c)&middot;A[i, i]
 and c large, each entry of L off the diagonal is divided by a large L[j, j], so what is subtracted
 from each pivot is a small part of its (1 + c)&middot;A[i, i], and the factor finishes. A small addition
 need not raise every pivot. On <em>check case 1</em>, 0.4 % more on each A[i, i] still leaves the last pivot negative (&minus;0.067),
-and 0.8 % more makes it 0.030. The L is then the factor of a slightly different matrix, but HELPER's loop
+and 0.8 % more makes it 0.030. This L is then the factor of a slightly different matrix, but HELPER's loop
 still solves A&middot;x = b with <code>listmul</code>: the helper only has to be close.</p>`,
     `<p>Factor A + c&middot;D, where D holds A's diagonal: compute as <code>partial</code> does, but with
 each A[i, i] taken as (1 + c)&middot;A[i, i]. Start with c = 0. When a pivot comes out &le; 0, stop that
@@ -2903,7 +2883,7 @@ y = T&middot;v, working each entry out to about 16 digits and then rounding it t
 vectors.`,
     from: 'Telephone Board, repeater chains',
     body: `<p>A repeater chain is sealed in its cabinet: each station passes signal only to the station
-on either side, and the Board can measure the chain only by feeding test voltages in at stations of
+on either side. The Board can measure the chain only by feeding test voltages in at stations of
 its choosing and reading what comes out at every station (one feed is one call of <code>apply</code>). Each feed takes a morning,
 and we may book three.</p>`,
     acceptedNote: `Recovering a sparse matrix from a few products, with columns that share no row
@@ -2912,8 +2892,8 @@ added into one vector, is how sparse Jacobians are estimated (Curtis, Powell and
   hints: [
     `<p>One vector per column (v = 1 at column j and 0 elsewhere) gives column j of T in y. That
 passes <em>two</em> and <em>three</em>. On <em>four</em> (on the three diagonals
-T[i, j] = i + 1 + (j + 1)/10, so T[2, 1] = 3.2) the fourth call stops the machine: call quota: apply may
-be called 3 times on this deck; this was call 4. Step through it and look at y after each call. After the first call (v[0] = 1, every
+T[i, j] = i + 1 + (j + 1)/10, so T[2, 1] = 3.2) the fourth call stops the machine with "call quota: apply may
+be called 3 times on this deck; this was call 4". Step through it and look at y after each call. After the first call (v[0] = 1, every
 other v[j] = 0) only y[0] and y[1] are nonzero, because column 0 of T has entries only in rows 0
 and 1.</p>`,
     `<p>apply gives y = T&middot;v, the sum of the columns of T, each multiplied by its v[j]. Column j
@@ -3174,9 +3154,9 @@ the points, and two columns that share a row are joined). Taking the columns in 
 the first colour its neighbours do not use is the greedy colouring of Curtis, Powell and Reid (1974).`,
   }),
   hints: [
-    `<p>Columns a fixed stride apart, as in THREE PROBES but with a stride of 2w + 1 when rows reach at
-most w columns either side of the diagonal, pass the first two decks. On <em>plate 10 × 10</em> (100 cells
-in a 10 by 10 square; each row has the cell and its up to 4 neighbours, up to 10 columns either side) that
+    `<p>Grouping columns a fixed stride apart passes the first two decks (as in THREE PROBES, but with a stride of 2w + 1 when rows reach at
+most w columns either side of the diagonal). On <em>plate 10 × 10</em> (100 cells
+in a 10 by 10 square; each row has the cell and up to 4 neighbours, at most 10 columns either side) that
 stride is 21, and the eighth call stops the machine: the quota there is 7. Look at the picture "Your
 probes" for row 11: its entries are in columns 1, 10, 11, 12 and 21.</p>`,
     `<p>Two columns can share a probe, and both be read straight off y, when no row has entries in both.
@@ -3188,8 +3168,7 @@ each y[i] is then a single entry of A, or 0.</p>`,
 For column j, find every row i that lists column j, and mark the groups already given to the other
 columns listed in those rows. Give column j the smallest group number that is not marked (0 if none).
 The number of groups this makes on each deck is its quota. Then for each group g: set v[j] = 1 for
-the columns of group g and v[j] = 0 for the others, call apply(v, y), and for every listed entry k of
-every row i whose column col[k] is in group g, set val[k] = y[i].</p>`,
+the columns of group g and v[j] = 0 for the others, call apply(v, y), and for every row i and every listed entry k in row i whose column col[k] is in group g, set val[k] = y[i].</p>`,
   ],
   notes: {
     tips: [
@@ -3451,8 +3430,8 @@ solution of the task`,
     acceptPlain: `The shares must sum to 1 within 0.01, and every share must be within 1 % of the true
 share.`,
     from: 'Science Abstracts, citation index',
-    body: `<p>The index wants one number for each paper: the share of a reader's time spent on it,
-for a reader who picks up a paper, follows one of its citations chosen at random 85 times in 100, and
+    body: `<p>The index wants one number for each paper: the share of time spent on it by a reader
+who picks up a paper, 85 times in 100 follows one of its citations at random, and
 otherwise picks up any paper at random. We have the citations punched paper by paper.</p>`,
     acceptedNote: `These shares are PageRank (Brin and Page, 1998), with the damping 0.85 they used.
 A paper that cites nothing is a dangling node, and spreading its share evenly is the usual
@@ -3471,7 +3450,7 @@ times the shares of the papers that cite something, and 0.15 is added back, so t
 drop of 0.85 times the shares of the papers that cite nothing: on <em>papers citing nothing</em>,
 0.85 &times; 2/6 = 0.2833 in the first round, which leaves 0.7167. The card allows any amount to be added to every
 paper, as long as it is the same amount for all of them.</p>`,
-    `<p>In each round, first add up L, the shares of the papers that cite nothing. Set every
+    `<p>In each round, first sum the shares of the papers that cite nothing into L. Set every
 t[j] = (0.15 + 0.85&middot;L)/n. Then for each paper i that cites something, add
 0.85&middot;s[i]/c[i] into t[col[k]] for each paper col[k] it cites. Copy t into s. The total of s
 then stays 1 (up to rounding), and the rounds settle: the errors, added up over all papers, fall each
@@ -3486,7 +3465,7 @@ that takes 10 to 57 rounds.</p>`,
 and rowstart[5] = rowstart[4].` },
       { id: 'steps', on: 'fault', kind: 'step-cap',
         html: `This job allows ${n0(RANK_STEPS_E)} steps on each deck. Going through every paper's list
-once for each paper, in every round, takes 89 million steps on <em>random, n = 1000</em>: go through each
+once for each paper, in every round, takes 89 million steps on <em>random, n = 1000</em>. Instead, go through each
 list once a round, adding each citing paper's part to the paper it cites.` },
     ],
   },

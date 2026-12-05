@@ -163,7 +163,7 @@ test('OTHER WAY: steps count as the card says (a statement, a loop test, an entr
   assert.equal(steps('y[:] = 0\nfor t in range(3):\n    break\n') - base, 1 + 1, 'a break: one test and the break, no final test');
   assert.equal(steps('y[:] = 0\nfor t in range(3):\n    q = t\n    if t == 1:\n        break\n') - base, 2 + 2 * 2 + 1, 'two tests, two passes of two statements, the break');
   assert.match(cardText(job.brief).replace(/\s+/g, ' '), /A loop tests once before each pass, and once more if it ends by its test rather than by <code>break<\/code>: a loop that runs k times to its end makes k \+ 1 tests/);
-  assert.match(cardText(job.brief), /The machine's call of your routine takes one/);
+  assert.match(cardText(job.brief), /The machine's call to your routine takes one step/);
 });
 
 test('LISTS: the empty row and old numbers in y catch both half-repairs', () => {
@@ -214,7 +214,7 @@ test('ENVELOPE: the packed triangle runs out of w on the plate, and a factor-fre
 
 test('ENVELOPE: the card promises a positive diagonal and room for the envelope; the ring reaches past 25 columns', () => {
   const job = byId.envelope, text = cardText(job.brief).replace(/\s+/g, ' ');
-  assert.match(text, /every diagonal entry is positive/); assert.match(text, /at least the sum over the rows i of \(i &minus; f<sub>i<\/sub> \+ 1\)/);
+  assert.match(text, /every diagonal entry is positive/i); assert.match(text, /at least the sum over the rows i of \(i &minus; f<sub>i<\/sub> \+ 1\)/);
   for (const d of decksOf(job)) { const A = listDeck(d); assert.ok(A.every((r, i) => r[i] > 0), `'${d.name}'`); }
   const ring = decksOf(job).find((d) => d.name === 'a ring, n = 30'), A = listDeck(ring);
   assert.ok(A[29][0] !== 0 && A[0][29] !== 0, 'row 29 reaches back to column 0');
@@ -233,7 +233,7 @@ test('ENVELOPE: no room to spare gives w exactly the envelope (the triangle when
   const z = decksOf(job).find((d) => d.name === 'a zero in b'), A = listDeck(z), firsts = ch9.firstCols(A);
   assert.ok(z.B.some((b) => b.some((v, i) => v === 0 && firsts[i] < i)), 'a b with a 0 in a row that reaches back');
   assert.match(text, /b may hold zeros/);
-  assert.match(text, /every entry of b &minus; A&middot;x must be, in size, within 1 %/);
+  assert.match(text, /the size of every entry of b &minus; A&middot;x must be within 1 %/i);
 });
 
 test('ENVELOPE: the Bureau stand-ins fit every deck\'s cycle limit', () => {
@@ -287,7 +287,7 @@ test('RENUMBER: every deck is inside the card, and ns follows the 1.7 × rule an
   assert.ok(job.limits.stepsStated && job.limits.stepsPerTest === 5e7);
   assert.match(text, /At most 50,000,000 steps on each deck, counting those inside envfactor and envsolve/);
   assert.match(text, /some numbering of A has an envelope of at most ns \/ 1\.7 places/);
-  assert.match(text, /every diagonal entry is positive/);
+  assert.match(text, /every diagonal entry is positive/i);
 });
 
 test('RENUMBER: the card, memos and tips give the decks\' figures', () => {
@@ -350,7 +350,7 @@ test('RENUMBER: survey net, n = 36 has positive links, so copying each link as �
   const r = runJob(job, job.solutions['copies each link as minus its size'].sources, { library: referenceLibrary });
   assert.deepEqual(r.decks.filter((x) => !x.ok).map((x) => x.name), ['survey net, n = 36']);
   assert.ok(r.decks.find((x) => x.name === 'survey net, n = 36').error >= 3);
-  assert.match(cardText(job.brief).replace(/\s+/g, ' '), /Every entry of b &minus; A&middot;x must be, in size, within 1 %/);
+  assert.match(cardText(job.brief).replace(/\s+/g, ' '), /the size of every entry of b &minus; A&middot;x must be within 1 %/i);
 });
 
 test('RENUMBER: as given stops in envfactor with w out of range; a hidden numbering fails the check', () => {
@@ -376,7 +376,7 @@ test('FEWEST NEW ENTRIES: every deck is inside the card, and the card states eac
   assert.match(text, /At most 50,000,000 steps on each deck, counting one for each of the machine's two calls/);
   assert.match(text, /The cycles are the Bureau's charge plus any arithmetic on real numbers your routine does/);
   assert.match(text, /charged even when its value happens to cancel to exactly zero/);
-  assert.match(text, /every diagonal entry is positive/);
+  assert.match(text, /every diagonal entry is positive/i);
   for (const d of decks) assert.ok(d.inputs.p.length === d.dims.n && d.inputs.p.every((v) => v === d.dims.n - 1), `'${d.name}': p arrives holding old numbers`);
   // links of both signs on the second net, so a link cannot be known by its sign
   const second = listDeck(decks.find((d) => d.name === 'second net 14 × 14'));
@@ -1119,7 +1119,7 @@ test('RANKING: the step limit is on the card, and no sweep order follows the lon
   assert.ok(ups > n / 3 && ups < (2 * n) / 3, `${ups} rises along the chain`);
   // the steps tip's 89 million (every list gone through once for each paper, every round, on random, n = 1000) is a
   // pilot figure (notes-e/r4/steps_pilot.mjs: 88,903,063 steps), too slow to rerun here
-  assert.match(job.notes.tips.find((t) => t.id === 'steps').html.replace(/\s+/g, ' '), /takes 89 million steps on <em>random, n = 1000<\/em>: go through each list once a round/);
+  assert.match(job.notes.tips.find((t) => t.id === 'steps').html.replace(/\s+/g, ' '), /takes 89 million steps on <em>random, n = 1000<\/em>\. Instead, go through each list once a round/);
 });
 
 test('RANKING: one deck has citations in a ring and a paper citing nothing, where taking papers out in turn stops short', () => {
