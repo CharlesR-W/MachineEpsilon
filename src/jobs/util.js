@@ -231,6 +231,7 @@ export function operatorNative(opts = {}) {
         const product = (v) => {
           const r = apply(io.test, v);
           if (!r || r.length !== Y.length) throw new Error(`${io.name}: apply(test, x) must return ${Y.length} numbers`);
+          if (r instanceof Float64Array) return Float64Array.from(r);
           const out = Array.from(r);
           if (out.some((v) => typeof v !== 'number')) throw new Error(`${io.name}: apply(test, x) must return numbers`);
           return out;

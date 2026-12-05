@@ -140,6 +140,14 @@ test('svd: review regressions: subnormal entries, zero rows, fast completion, th
   // every column of U kept from A was held to the angular test (one noise level for both)
   const G = Array.from({ length: 9 }, (_, i) => Array.from({ length: 9 }, (_, j) => (i < 3 ? +(i === j) : i === j ? 12 * e : j === i + 1 ? 3 * e : 0)));
   orthonormalCols(svd(G).U, 1e-15, 'graded 9 × 9');
+  // a small genuine singular vector below the noise level keeps its direction (and sign)
+  const a = 1280 * e;
+  const S = Array.from({ length: 1024 }, (_, i) => [+(i === 0), +(i === 1), i === 2 ? -a : 0]);
+  for (const X of [S, transpose(S)]) {
+    const r = svd(X);
+    reconstructs(X, r, 1e-15, 'small singular vector');
+    orthonormalCols(r.U, 1e-15, 'small singular vector U');
+  }
   // the zero matrix's U is built thin (m × n), never m × m
   const z = svd(Array.from({ length: 20000 }, () => [0]));
   assert.equal(z.U.length, 20000);

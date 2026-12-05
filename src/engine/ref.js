@@ -369,13 +369,27 @@ export function svd(A, { maxSweeps = 60 } = {}) {
   // least (its residual norm is then at least √((m − r)/m) for r columns)
   const rowSq = new Float64Array(m);
   for (const w of kept) for (let i = 0; i < m; i++) rowSq[i] += w[i] * w[i];
+  const orthogonalise = (u) => {
+    for (let pass = 0; pass < 2; pass++) for (const w of kept) { let d = 0; for (let i = 0; i < m; i++) d += w[i] * u[i]; for (let i = 0; i < m; i++) u[i] -= d * w[i]; }
+    return norm(u);
+  };
   for (let k = 0; k < n; k++) {
     if (Ucols[k]) continue;
-    let ei = 0;
-    for (let i = 1; i < m; i++) if (rowSq[i] < rowSq[ei]) ei = i;
-    const u = new Float64Array(m); u[ei] = 1;
-    for (let pass = 0; pass < 2; pass++) for (const w of kept) { let d = 0; for (let i = 0; i < m; i++) d += w[i] * u[i]; for (let i = 0; i < m; i++) u[i] -= d * w[i]; }
-    const nu = norm(u);
+    // the column's own direction, if it is still mostly outside the span so far (so a small but
+    // genuine singular vector keeps its sign and A is still reconstructed); else a coordinate vector
+    let u = null, nu = 0;
+    const nj = norms[order[k]];
+    if (nj > 0) {
+      u = W[order[k]].map((v) => v / nj);
+      nu = orthogonalise(u);
+      if (!(nu >= 0.5)) u = null;
+    }
+    if (u === null) {
+      let ei = 0;
+      for (let i = 1; i < m; i++) if (rowSq[i] < rowSq[ei]) ei = i;
+      u = new Float64Array(m); u[ei] = 1;
+      nu = orthogonalise(u);
+    }
     for (let i = 0; i < m; i++) u[i] /= nu;
     Ucols[k] = u; kept.push(u);
     for (let i = 0; i < m; i++) rowSq[i] += u[i] * u[i];

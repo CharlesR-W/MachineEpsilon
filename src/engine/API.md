@@ -1955,8 +1955,10 @@ most 4ε, whatever m is (zero rows change nothing). Entries must be finite (else
 
 - k = min(m, n). `s`: the k singular values, descending, ≥ 0. `V`: n × k with orthonormal columns.
   `U`: m × k with orthonormal columns; uᵢ = Avᵢ / sᵢ where sᵢ > m·ε·‖A‖_F (the noise level
-  below), and the columns for smaller sᵢ (rank-deficient A) complete an orthonormal set (each from the coordinate vector
-  least represented in the columns so far, orthogonalised twice: O(m·n·k) work). ‖A − U·diag(s)·Vᵀ‖ is about
+  below), and the columns for smaller sᵢ (rank-deficient A) complete an orthonormal set: each is
+  Avᵢ/sᵢ orthogonalised twice against the columns so far when that keeps at least half its length
+  (so a small genuine singular vector keeps its direction), else the coordinate vector least
+  represented in those columns, orthogonalised twice (O(m·n·k) work). ‖A − U·diag(s)·Vᵀ‖ is about
   10⁻¹⁵·‖A‖.
 - Accuracy: every sᵢ to about 10⁻¹⁵·s₁ (an absolute bound). Beyond that, one-sided Jacobi keeps
   the small singular values to high **relative** accuracy when A = B·D with D diagonal and B's

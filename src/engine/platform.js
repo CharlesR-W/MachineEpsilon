@@ -19,6 +19,7 @@ export function frozenCopy(v, strict = true, seen = new Set()) {
     if (strict && (typeof v === 'function' || typeof v === 'symbol' || typeof v === 'bigint')) throw new Error(`not plain data: a ${typeof v}`);
     return v;
   }
+  if (v instanceof DataView) { if (strict) throw new Error('not plain data: a DataView'); return undefined; }
   if (ArrayBuffer.isView(v)) {
     if (typeof SharedArrayBuffer !== 'undefined' && v.buffer instanceof SharedArrayBuffer) { if (strict) throw new Error('not plain data: a SharedArrayBuffer'); return undefined; }
     return Object.freeze(Array.from(v));
