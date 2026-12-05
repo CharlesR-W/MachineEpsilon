@@ -624,14 +624,42 @@ test('BREAKDOWN: the partial factor breaks down where the memos say, the shifts 
   const naive = runJob(job, job.solutions.naive.sources, { library: referenceLibrary });
   assert.match(naive.decks[0].fault?.message ?? '', /sqrt\(-0\.167830\)/);
   const shifts = decks.map((d) => ch9.neededShiftSecD(listDeck(d)));
-  assert.deepEqual(shifts, [0.008, 0.016, 0.008, 0.008, 0, 0.032, 0]);
+  assert.deepEqual(shifts, [0.008, 0.256, 0.016, 0.008, 0.008, 0, 0.032, 0]);
+  assert.match(naive.decks[1].fault?.message ?? '', /sqrt\(-/);
+  // memo 2: 0.4 % more on the diagonal leaves the last pivot at −0.067, 0.8 % makes it 0.030 (float64 and the machine)
+  const shifted = (c) => { const B = A4.map((r, i) => r.map((v, j) => (i === j ? v * (1 + c) : v))), L = ch9.zeros(4), piv = [];
+    for (let i = 0; i < 4; i++) for (let j = 0; j <= i; j++) { if (B[i][j] === 0) continue; let t = B[i][j]; for (let k = 0; k < j; k++) t -= L[i][k] * L[j][k];
+      if (i === j) { piv.push(t); L[i][i] = Math.sqrt(Math.max(t, 0)); } else L[i][j] = t / L[j][j]; } return piv[3]; };
+  assert.equal(shifted(0.004).toFixed(3), '-0.067'); assert.equal(shifted(0.008).toFixed(3), '0.030');
+  const pat = ch9.lowerListsSecD(A4);
+  assert.equal(ch9.machinePartialSecD(A4, pat.lstart, pat.lcol, 0.004), null);
+  const l8 = ch9.machinePartialSecD(A4, pat.lstart, pat.lcol, 0.008); assert.equal((l8[pat.lstart[4] - 1] ** 2).toFixed(3), '0.030');
+  assert.ok(job.hints[1].includes('negative (&minus;0.067),\nand 0.8 % more makes it 0.030'));
   for (const [name, broke] of [['truss 1', true], ['truss 2', true], ['truss 3', true], ['truss 4', false], ['truss 5', true], ['wide truss 6 × 14', false]]) {
     assert.equal(naive.decks.find((d) => d.name === name).fault?.kind === 'sqrt-negative', broke, name);
   }
   const composed = runJob(job, job.solutions.intended.sources, { library: bureauLibrary });
   composed.decks.forEach((d, i) => assert.equal(decks[i].cycleCap, Math.ceil(d.cycles / 0.7 / 100) * 100, d.name));
-  for (const s of ['sqrt(-0.167830)', '0.14', '4.48723', '0.760', '-0.167853'.replace('-', '&minus;'), 'c = 0.008', '0.008 to 0.032']) assert.ok(job.hints.join(' ').includes(s), s);
-  assert.ok(cardText(job.brief).includes('1,700') && cardText(job.brief).includes('227,700') && cardText(job.brief).includes('1,176,500'));
+  for (const s of ['sqrt(-0.167830)', '0.14', '4.48723', '0.760', '-0.167853'.replace('-', '&minus;'), 'c = 0.008', 'needs 0.256', '0.008 to 0.032']) assert.ok(job.hints.join(' ').includes(s), s);
+  for (const s of ['1,700', '2,300', '227,700', '1,176,500']) assert.ok(cardText(job.brief).includes(s), s);
+});
+
+test('BREAKDOWN: check case 1 is no truss; check case 2 defeats every fixed c; the card describes the generator\'s bars', () => {
+  const job = byId.breakdown, decks = decksOf(job);
+  // a pin-jointed bar between joints p and q adds −k·u·uᵀ to their (symmetric) cross block; check case 1's is not symmetric
+  const A4 = listDeck(decks[0]), cross = [[A4[0][2], A4[0][3]], [A4[1][2], A4[1][3]]];
+  assert.notEqual(cross[0][1], cross[1][0]);
+  assert.match(cardText(job.brief), /two\nsmall check cases, which are not trusses|two small check cases, which are not trusses/);
+  assert.deepEqual(listDeck(decks[1]), [[6, 3, 4, -1], [3, 3.5, 0, -3], [4, 0, 5, 2], [-1, -3, 2, 3.5]]);
+  // check case 2 needs each A[i, i] at least 19.3 % heavier (to 6 digits)
+  const A2 = listDeck(decks[1]), p2 = ch9.lowerListsSecD(A2);
+  assert.equal(ch9.machinePartialSecD(A2, p2.lstart, p2.lcol, 0.192), null); assert.ok(ch9.machinePartialSecD(A2, p2.lstart, p2.lcol, 0.194));
+  // a fixed c large enough for check case 2 takes truss 4 over its limit
+  const fixed = runJob(job, job.solutions['always c = 0.2'].sources, { library: referenceLibrary });
+  assert.ok(fixed.decks[1].ok); assert.equal(fixed.decks.find((d) => d.name === 'truss 4').fault?.kind, 'cycle-cap');
+  // the generator's sections (trussSecD's stiff()): 1 or 30 on trusses 1 to 5, 10^(−1.5…1.5) on the wide truss; a bar's stiffness is section / length
+  assert.match(cardText(job.brief), /sections 30 times stiffer than\nthe other bars|sections 30 times stiffer than the other bars/);
+  assert.match(cardText(job.brief), /sections range from 0\.03 to 30/);
 });
 
 // ============================================================================ end of SECTION D tests
