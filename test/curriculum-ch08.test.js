@@ -388,3 +388,53 @@ test('CLAIMED AND TRUE: the intended program stops on a load whose rounding floo
   const r = runOn(j, src(j)[1], deck).decks[0];
   assert.ok(r.ok && !r.fault, r.fault ? r.fault.message : r.message);
 });
+
+// ---------------------------------------------------------------------------- review round 3
+
+test('CLAIMED AND TRUE: on every deck the exact u rounded to 7 digits leaves at most 3·10⁻⁶ of f, as the card says', () => {
+  for (const d of decksOf(job['claimed-and-true'])) {
+    const P = plateOf(d), f = d.inputs.f, ff = dot(f, f);
+    let u = f.map(() => 0), r = f.slice(), p = r.slice(), rr = ff;
+    for (let it = 0; it < 3000 && rr > 1e-30 * ff; it++) {
+      const w = P.apply(p), a = rr / dot(p, w);
+      u = u.map((x, i) => x + a * p[i]); r = r.map((x, i) => x - a * w[i]);
+      const rn = dot(r, r); p = r.map((x, i) => x + (rn / rr) * p[i]); rr = rn;
+    }
+    const u7 = u.map((x) => Number(x.toPrecision(7))), Au = P.apply(u7);
+    const res = norm(f.map((x, i) => x - Au[i])) / Math.sqrt(ff);
+    assert.ok(res <= 3e-6, `${d.name}: ${res}`);
+  }
+});
+
+test('chain checks: the notes are those of the decimals written, found exactly, also far from the float64 notes', () => {
+  for (const j of [job['three-vectors'], job.copies]) {
+    const d0 = decksOf(j)[0], top = operatorOf(d0).lam.slice(j === job.copies ? -4 : -1).reverse();
+    const k = d0.dims.k, put = (dd, ee) => {
+      const d = new Array(k).fill(0), e = new Array(k - 1).fill(0);
+      top.forEach((v, i) => { d[3 + i] = Number(v.toPrecision(7)); });
+      Object.entries(dd).forEach(([i, v]) => { d[i] = v; }); Object.entries(ee).forEach(([i, v]) => { e[i] = v; });
+      return { d, e };
+    };
+    // decimal determinant exactly 0, trace negative: no note above 0; binary64 conversion would make one
+    assert.equal(accepts(j.check(d0, put({ 0: -1e21, 1: -2.5e22 }, { 0: 5e21 }), { loaded: d0.inputs })), true, `${j.id}: right`);
+    // (1, 3, 3) has quotient 7200/19 > 100 ≥ λ1: a note far above the top
+    assert.equal(accepts(j.check(d0, put({ 0: -9e25, 1: -1e25 }, { 0: 3e25, 1: 400 }), { loaded: d0.inputs })), false, `${j.id}: wrong`);
+  }
+  // a note the float64 bisection misses by 15 orders: the reported ERROR and the picture are exact
+  const T = job['three-vectors'], d0 = decksOf(T)[0], l1 = Math.max(...operatorOf(d0).lam), k = d0.dims.k;
+  const d = new Array(k).fill(0), e = new Array(k - 1).fill(0);
+  d[0] = -1e30; d[1] = -1e30; e[0] = 1e30; e[1] = 0.09193554;
+  const v = T.check(d0, { d, e }, { loaded: d0.inputs });
+  const want = (Math.abs(0.09193554 / Math.SQRT2 - l1) / l1 - 1e-13) / 1e-5;
+  assert.ok(Math.abs(v.quantity / v.tolerance - want) < 1e-6, `${v.quantity / v.tolerance} against ${want}`);
+});
+
+test('SPAN: a response that cancels to exactly zero is nothing new', () => {
+  const v = [1, 2 ** -60, -1, -(2 ** -60), 0];
+  const A = v.map((x, i) => v.map((y, j) => (i === 4 && j === 4 ? 2 : x * y)));
+  const b = [1, 1, 1, 1, 1e-5];
+  const t = { name: 'null', dims: { n: 5, k: 2 }, spec: { kind: 'dense', A, b }, inputs: { b } };
+  const q = 'Q[:, 0] = 0.5\nQ[4, 0] = 0\n';
+  assert.equal(runOn(job.span, q + 'return 1', t).decks[0].ok, true, 'stop after one column');
+  assert.equal(runOn(job.span, q + 'Q[:, 1] = 0\nQ[0, 1] = 0.7071068\nQ[2, 1] = -0.7071068\nreturn 2', t).decks[0].ok, false, 'a spurious column');
+});

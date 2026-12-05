@@ -72,7 +72,7 @@ function chainBlocks(k, e) {
  * Eigenvalues of the symmetric tridiagonal (d, e), ascending (float64), by bisection on Sturm
  * counts, block by block where a spring is 0. Each is found to about 10⁻¹⁵ of the size of its
  * block's entries. A chain with a number that is not finite has no notes (all NaN). The checks
- * certify their verdicts with exact counts (chainVerdict); this is for pictures and messages.
+ * certify these with exact counts (checkedNotes, chainVerdict).
  */
 export function chainNotes(d, e) {
   const k = d.length;
@@ -112,25 +112,48 @@ export function chainNotes(d, e) {
 }
 
 const F64 = new Float64Array(1), U64 = new BigUint64Array(F64.buffer);
-/** A finite double as [m, e] with x = m·2^e exactly (m a BigInt). */
-function exactParts(x) {
-  if (x === 0) return [0n, 0];
+/** A finite double as [m, p2, 0] with x = m·2^p2 exactly (m a BigInt). */
+function binParts(x) {
+  if (x === 0) return [0n, 0, 0];
   F64[0] = x;
   const bits = U64[0], ex = Number((bits >> 52n) & 0x7ffn), fr = bits & 0xfffffffffffffn;
   const m = ex === 0 ? fr : fr | 0x10000000000000n;
-  return [bits >> 63n ? -m : m, (ex === 0 ? 1 : ex) - 1075];
+  return [bits >> 63n ? -m : m, (ex === 0 ? 1 : ex) - 1075, 0];
 }
 /**
- * Exactly how many notes of the chain (d, e) lie below x (lt) and how many equal x (eq): Sturm
- * sequences of each block's leading minors in integer arithmetic (every double is a binary
- * fraction, so a common power of 2 makes all of them integers; signs are unchanged).
+ * A number the machine wrote, as [m, 0, p10] with value m·10^p10: the shortest decimal that reads
+ * back as the same double, which is the machine's own decimal (7 digits at most on the Mark IV).
+ */
+function decParts(x) {
+  if (x === 0) return [0n, 0, 0];
+  const t = String(x), [man, ex = '0'] = t.split('e'), [ip, fp = ''] = man.split('.');
+  return [BigInt(ip + fp), 0, Number(ex) - fp.length];
+}
+/** Numbers given as [m, p2, p10], all multiplied by one common 2^a·10^b > 0 so that they are integers. */
+function commonInts(parts) {
+  const nz = parts.filter(([m]) => m !== 0n);
+  const P = Math.min(0, ...nz.map((v) => v[1])), T = Math.min(0, ...nz.map((v) => v[2]));
+  return { ints: parts.map(([m, p2, p10]) => (m === 0n ? 0n : (m << BigInt(p2 - P)) * 10n ** BigInt(p10 - T))), P, T };
+}
+/** BigInt v times 2^p2·10^p10, rounded to a double (to about 15 digits). */
+function bigToDouble(v, p2, p10) {
+  if (v === 0n) return 0;
+  const bl = (v < 0n ? -v : v).toString(2).length;
+  if (bl > 900) { const sh = bl - 64; v >>= BigInt(sh); p2 += sh; }
+  let x = Number(v);
+  for (const [base, e] of [[2, p2], [10, p10]]) { const h = Math.trunc(e / 2); x = x * base ** h * base ** (e - h); }
+  return x;
+}
+/**
+ * Exactly how many notes of the chain (d, e) lie below x (lt) and how many equal x (eq), for the
+ * decimal numbers the machine wrote in d and e and the double x: Sturm sequences of each block's
+ * leading minors in integer arithmetic (one common factor 2^a·10^b makes every entry an integer;
+ * the signs are unchanged).
  */
 export function exactCount(d, e, x) {
-  const k = d.length, parts = [...d, ...e.slice(0, k - 1), x].map(exactParts);
-  const S = Math.max(0, ...parts.map(([m, ex]) => (m === 0n ? 0 : -ex)));
-  const [D, E, X] = [parts.slice(0, k), parts.slice(k, 2 * k - 1), parts[2 * k - 1]].map((v) => v);
-  const big = ([m, ex]) => (m === 0n ? 0n : m << BigInt(ex + S));
-  const Di = D.map(big), Ei = E.map(big), Xi = big(X);
+  const k = d.length;
+  const { ints } = commonInts([...d.map(decParts), ...e.slice(0, k - 1).map(decParts), binParts(x)]);
+  const Di = ints.slice(0, k), Ei = ints.slice(k, 2 * k - 1), Xi = ints[2 * k - 1];
   const sgn = (v) => (v > 0n ? 1 : v < 0n ? -1 : 0);
   let lt = 0, eq = 0;
   for (const [a, b] of chainBlocks(k, Ei.map((v) => (v === 0n ? 0 : 1)))) {
@@ -143,42 +166,64 @@ export function exactCount(d, e, x) {
   return { lt, eq };
 }
 
+/** Doubles in order as BigInts (keyOf(x) < keyOf(y) when x < y), and back. */
+function keyOf(x) {
+  F64[0] = x;
+  const b = U64[0];
+  return b >> 63n ? -(b & 0x7fffffffffffffffn) : b;
+}
+function fromKey(k) {
+  U64[0] = k < 0n ? -k | 0x8000000000000000n : k;
+  return F64[0];
+}
+/**
+ * The chain's notes, highest first, with the first `count` of them certified by exact counts to
+ * within eta (a float64 note that the counts do not confirm is found again by bisection on exact
+ * counts); the rest are float64 bisection values. A chain with a
+ * number that is not finite has no notes (all NaN).
+ */
+export function checkedNotes(d, e, eta, count = d.length) {
+  const k = d.length, ee = Array.from({ length: Math.max(0, k - 1) }, (_, i) => e[i]);
+  const notes = chainNotes(d, ee).reverse();
+  if (!notes.every(Number.isFinite)) return notes;
+  const above = (x) => { const c = exactCount(d, ee, x); return k - c.lt - c.eq; };   // notes > x
+  const atLeast = (x) => k - exactCount(d, ee, x).lt;                                // notes ≥ x
+  // every note lies within max |d| + 2·max |e| (Gershgorin), here with room for rounding
+  const bound = Math.min(Number.MAX_VALUE, (Math.max(...d.map(Math.abs)) + 2 * Math.max(0, ...ee.map(Math.abs))) * 1.001 + 1e-300);
+  for (let i = 0; i < Math.min(count, k); i++) {
+    const x = notes[i];
+    if (atLeast(x - eta) >= i + 1 && above(x + eta) <= i) continue;
+    // bisect on the order of doubles (at most 64 halvings from any bracket), inside a bound on every note
+    let lo = -bound, hi = bound;
+    for (let it = 0; it < 70 && hi - lo > eta; it++) {
+      const mid = fromKey((keyOf(lo) + keyOf(hi)) / 2n);
+      if (mid === lo || mid === hi) break;
+      if (atLeast(mid) >= i + 1) lo = mid; else hi = mid;
+    }
+    notes[i] = lo + (hi - lo) / 2;
+  }
+  return notes;
+}
+
 /**
  * The chain checks: the largest |θ_i − t_i| / scale over the chain's highest notes θ_1 ≥ θ_2 ≥ …
  * (counted with repeats) against targets t (largest first), less 10⁻¹³ for the rounding in the
- * Bureau's float64 reference. Whether each |θ_i − t_i| is within tol·scale is decided with exact
- * counts, so no rounding in finding the notes can change the verdict; the figure reported comes
- * from the float64 notes, or from bisection on exact counts where the two disagree.
+ * Bureau's float64 reference. Each note is certified by exact counts to 10⁻¹²·scale, and whether
+ * each |θ_i − t_i| is within tol·scale is decided by exact counts, so no rounding in finding the
+ * notes can change the verdict.
  */
 function chainVerdict(d, e, targets, scale, tol) {
   const k = d.length, ee = Array.from({ length: k - 1 }, (_, i) => e[i]);
   if (![...d, ...ee].every(Number.isFinite)) return { worst: NaN, at: 0, notes: [] };
   const delta = (tol + 1e-13) * scale;
-  const above = (x) => { const c = exactCount(d, ee, x); return k - c.lt - c.eq; };   // notes > x
-  const atLeast = (x) => k - exactCount(d, ee, x).lt;                                // notes ≥ x
+  const above = (x) => { const c = exactCount(d, ee, x); return k - c.lt - c.eq; };
+  const atLeast = (x) => k - exactCount(d, ee, x).lt;
   const certified = targets.every((t, i) => above(t + delta) <= i && atLeast(t - delta) >= i + 1);
-  let notes = chainNotes(d, ee).reverse();
-  const measure = () => {
-    let worst = 0, at = 0;
-    targets.forEach((t, i) => { const x = relGap(notes[i] ?? 0, t, scale); if (!(x <= worst)) { worst = x; at = i; } });
-    return { worst, at };
-  };
-  let r = measure();
-  if ((r.worst <= tol) !== certified) {
-    const span = Math.max(...d.map(Math.abs)) + 2 * Math.max(0, ...ee.map(Math.abs));
-    notes = targets.map((_, i) => {           // the (i+1)-th highest note, by exact counts
-      let lo = -span - 1, hi = span + 1;
-      for (let it = 0; it < 2100 && lo < hi; it++) {
-        const mid = lo + (hi - lo) / 2;
-        if (mid === lo || mid === hi) break;
-        if (atLeast(mid) >= i + 1) lo = mid; else hi = mid;
-      }
-      return lo;
-    });
-    r = measure();
-    if ((r.worst <= tol) !== certified) r.worst = certified ? tol : tol * (1 + 1e-9);
-  }
-  return { ...r, notes };
+  const notes = checkedNotes(d, ee, 1e-12 * scale, targets.length);
+  let worst = 0, at = 0;
+  targets.forEach((t, i) => { const x = relGap(notes[i] ?? 0, t, scale); if (!(x <= worst)) { worst = x; at = i; } });
+  if ((worst <= tol) !== certified) worst = certified ? tol : tol * (1 + 1e-9);
+  return { worst, at, notes };
 }
 
 /** |x − target| as a fraction of `scale`, less 10⁻¹³ of it for the rounding in the Bureau's own float64 reference. */
@@ -345,6 +390,17 @@ const SPAN_ORTH = 1e-3, SPAN_START = 1e-5, SPAN_REC = 1e-4, SPAN_NEW = 1e-3;
  * returned count. Returns { problem } for a structural failure, else the three measures, the
  * per-column recurrence residuals and the stop verdict.
  */
+/** A·q rounded to doubles from the exact products of A's doubles and q's machine decimals. */
+function exactMatvec(A, q) {
+  if (!q.every(Number.isFinite)) return matvec64(A, q);
+  const Qc = commonInts(q.map(decParts));
+  return A.map((row) => {
+    const Ac = commonInts(row.map(binParts));
+    let sum = 0n;
+    for (let i = 0; i < q.length; i++) if (Ac.ints[i] !== 0n && Qc.ints[i] !== 0n) sum += Ac.ints[i] * Qc.ints[i];
+    return bigToDouble(sum, Ac.P, Qc.T);
+  });
+}
 export function spanMeasures(A, b, Q, m, k) {
   if (!Number.isInteger(m) || m < 1 || m > k) return { problem: `span returned m = ${m}; it must be a whole number from 1 to ${k}` };
   const cols = Array.from({ length: m }, (_, j) => col(Q, j));
@@ -354,11 +410,12 @@ export function spanMeasures(A, b, Q, m, k) {
   const nq = n64(cols[0]), nb = n64(b);
   // the sine from the part of Q[:, 0] at right angles to b (no cancellation near 0)
   const start = nq > 0 && nb > 0 ? Math.min(1, n64(outside(cols[0], [b.map((x) => x / nb)])) / nq) : 1;
-  const rec = [], fresh = [];
+  const rec = [], fresh = [], normA = Math.max(...A.map((row) => row.reduce((t, x) => t + Math.abs(x), 0)));
   for (let j = 0; j < m; j++) {
-    const Aq = matvec64(A, cols[j]), a = n64(Aq);
-    // A·q = 0 counts as nothing new, with no recurrence residual (the card bounds |A·b| below, so a
-    // response that is zero in exact arithmetic is exactly zero here too)
+    let Aq = matvec64(A, cols[j]), a = n64(Aq);
+    // a small float64 response may be cancellation: work it out exactly from A and the machine's decimals
+    if (!(a > 1e-8 * normA * n64(cols[j]))) { Aq = exactMatvec(A, cols[j]); a = n64(Aq); }
+    // A·q = 0 (exactly) counts as nothing new, with no recurrence residual
     const zero = !(a > 0);
     fresh.push(zero ? 0 : n64(outside(Aq, basisOf(cols.slice(0, j + 1)))) / a);
     if (j <= m - 2) rec.push(zero ? 0 : n64(outside(Aq, basisOf(cols.slice(0, j + 2)))) / a);
@@ -488,9 +545,8 @@ take your ninth power (the vector you got by applying the rig eight times to b, 
 and remove its parts along the eight powers before it. Compare the length of what is left with the
 length of the power.</p>`,
     `<p>What is left is about 4&middot;10<sup>&minus;5</sup> of the power's length at column 8 and
-10<sup>&minus;5</sup> at column 9. The power itself already carries rounding of about
-4&middot;10<sup>&minus;7</sup> of its length, so after cleaning, 1 to 4 % of what is left is
-rounding. Each
+10<sup>&minus;5</sup> at column 9. Rounding in the powers and in the cleaning has already moved
+what is left by about 6 % of its length at column 8 and 40 % at column 9. Each
 application of the rig pulls the vector toward A's direction with the largest eigenvalue, so by the
 ninth power almost all of it lies along the earlier powers. Cleaning afterwards cannot bring back
 digits that rounding has already removed.</p>`,
@@ -969,7 +1025,7 @@ operator's matrix on the clean vectors. This is the Lanczos process (1950).</p>`
       about: 'Ticks: the five largest eigenvalues of A, divided by the largest. Dots: the notes of your chain on the same scale.',
       data(test, mem) {
         const top = topOf(test, 5);
-        return { truth: top.map((x) => x / top[0]), marks: chainNotes(mem.d, mem.e).map((x) => x / top[0]), window: [0.8, 1.02], stack: true };
+        return { truth: top.map((x) => x / top[0]), marks: checkedNotes(mem.d, mem.e, 1e-7 * top[0]).map((x) => x / top[0]), window: [0.8, 1.02], stack: true };
       } },
   ],
   rejects: [{ label: 'BEST IN SPAN\'s program', sources: { chain3: BEST_SRC.intended }, error: "unknown array 'Q'" }],
@@ -1102,7 +1158,7 @@ angles, and each note appears once. This is the Lanczos process with full reorth
       about: 'Ticks: the six largest eigenvalues of A, divided by the largest. Dots: the notes of your chain on the same scale; notes at the same place are stacked.',
       data(test, mem) {
         const top = topOf(test, 6);
-        return { truth: top.map((x) => x / top[0]), marks: chainNotes(mem.d, mem.e).map((x) => x / top[0]), window: [0.4, 1.05], stack: true };
+        return { truth: top.map((x) => x / top[0]), marks: checkedNotes(mem.d, mem.e, 1e-7 * top[0]).map((x) => x / top[0]), window: [0.4, 1.05], stack: true };
       } },
     { kind: 'heat', title: 'Right angles of the tests',
       about: 'Entry (i, j): the size of the dot product of the vectors you sent to the rig in tests i and j, each scaled to length 1. Zero means at right angles. The diagonal is 0, except for a test of a vector of zeros, which shows 1.',
@@ -1254,6 +1310,8 @@ const SETTLE_SRC = {
 u[:] = 0
 r[:] = f
 rr = dot(r, r)
+done = 2.25e-11 * dot(f, f)
+tries = 0
 while rr > goal:
     p[:] = r
     while rr > goal:
@@ -1267,7 +1325,10 @@ while rr > goal:
     apply(u, w)
     r[:] = f - w
     rr = dot(r, r)
-    if rr <= 2.25e-11 * dot(f, f):
+    tries += 1
+    if tries == 5:
+        done = 8.1e-11 * dot(f, f)
+    if rr <= done:
         return
 `,
   naive: `goal = 1.6e-11 * dot(f, f)
@@ -1330,9 +1391,10 @@ export const claimedAndTrue = {
     given: PLATE_GIVEN(`The edge of the plate is held at zero. Every cell conducts heat with
 conductance 1, except the cells of every fourth column of the Office's drawing (columns 0, 4 and 8),
 which are copper strips of conductance c, between 1 and 10<sup>4</sup>; between two cells the
-conductance is the mean of theirs. So A is symmetric and positive definite.`) + ` <code>r</code>,
-<code>p</code> and <code>w</code> are spare vectors of n numbers. u, r, p and w may hold old numbers
-when your routine starts.`,
+conductance is the mean of theirs. So A is symmetric and positive definite.`) + ` The exact u,
+rounded to 7 digits, leaves a residual of at most 3&middot;10<sup>&minus;6</sup>&middot;|f|.
+<code>r</code>, <code>p</code> and <code>w</code> are spare vectors of n numbers. u, r, p and w may
+hold old numbers when your routine starts.`,
     accept: `|f &minus; A&middot;u| / |f| &le; 10<sup>&minus;5</sup>, computed by the Bureau in float64
 from your u (|x| is the square root of x&middot;x)`,
     acceptPlain: `The Office multiplies your u by A itself: the residual f &minus; A&middot;u must
@@ -1388,7 +1450,7 @@ between the updated and the true residual was studied by Greenbaum (1997).</p>`,
       } },
   ],
   limits: { cyclesStated: true },
-  par: { cycles: 2008830, size: 19, error: 0.4513 },
+  par: { cycles: 2006238, size: 24, error: 0.4513 },
   solutions: {
     intended: { sources: { settle: SETTLE_SRC.intended }, expect: 'pass' },
     naive: { sources: { settle: SETTLE_SRC.naive }, expect: 'fail', failsOn: 'strips 1/10000, rivet' },
