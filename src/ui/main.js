@@ -4,7 +4,7 @@ import * as store from './store.js';
 import * as P from './progress.js';
 import { h, fmtErr, fmtInt, toast } from './format.js';
 import { TitleScreen } from './title.js';
-import { Board } from './board.js';
+import { Board, chapterName } from './board.js';
 import { JobScreen } from './jobscreen.js';
 import { showManual } from './manual.js';
 import { sound } from './audio.js';
@@ -94,7 +94,7 @@ class App {
       const job = sc.job, ch = sc.chapter;
       t.append(h('button', { class: 'btn sm quiet line', 'data-ui': 'jobs', title: UNLOCK_BY_ID.jobs.note.replace('◂ ', ''), onclick: () => this.openBoard() }, '◂ Jobs'),
         h('div', { class: 'crumb' }, h('span', { class: 'no' }, `${P.jobNo(job)}${job.optional ? ' ★' : ''}`), h('span', { class: 'job' }, job.title),
-          ch ? h('span', { class: 'ch' }, `Chapter ${ch.number} · ${ch.title}`) : null),
+          ch ? h('span', { class: 'ch' }, chapterName(ch)) : null),
         h('span', { class: 'sp' }), sc.figsEl, this.slotsEl(sc));
     } else {
       t.append(h('div', { class: 'crumb' }, h('span', { class: 'job' }, 'Job board')), h('span', { class: 'sp' }));
@@ -233,7 +233,7 @@ class App {
   applyTheme() {
     const t = store.settings().theme || 'auto';
     document.documentElement.dataset.theme = t === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t;
-    if (this.screen instanceof JobScreen) this.screen.mem.retheme();
+    if (this.screen instanceof JobScreen) { this.screen.mem.retheme(); if (this.screen.views) this.screen.views.retheme(); }
   }
 
   // --------------------------------------------------------------- save files
@@ -288,6 +288,8 @@ class App {
       case 'view-value': sc.setView('value'); break;
       case 'view-drift': sc.setView('drift'); break;
       case 'view-log': sc.setView('log'); break;
+      case 'pane-view': sc.showPicture(); break;
+      case 'pane-mem': sc.setPane('mem'); break;
       default:
     }
   }
@@ -301,8 +303,19 @@ async function boot() {
     try { mod = await import('../jobs/index.js'); } catch (e) { console.warn('src/jobs/index.js not loaded; using the dev fixture', e); }
   }
   if (!mod || !Array.isArray(mod.jobs) || !mod.jobs.length) { mod = await import('./dev-fixture.js'); fixture = true; }
-  P.initCampaign(mod.chapters || [], mod.jobs, fixture);
-  store.init(P.saveInfo(), { fixture });
+  let chapters = mod.chapters || [], jobs = mod.jobs;
+  // ?demo adds the demonstration tracks (src/jobs/ch99-demo.js): toy jobs that exercise the board
+  // and every kind of picture. Players never see them. A demo chapter gives way to a real one.
+  const demoOn = params.has('demo') && !fixture;
+  if (demoOn) {
+    const demo = await import('../jobs/ch99-demo.js');
+    const taken = new Set(chapters.map((c) => c.number)), ids = new Set(jobs.map((j) => j.id));
+    const add = demo.chapters.filter((c) => !taken.has(c.number));
+    chapters = [...chapters, ...add];
+    jobs = [...jobs, ...demo.jobs.filter((j) => add.some((c) => c.number === j.chapter) && !ids.has(j.id))];
+  }
+  P.initCampaign(chapters, jobs, fixture);
+  store.init(P.saveInfo(), { fixture, demo: demoOn });
   const app = new App();
   window.__app = app;          // for the checks in scripts/ and the curious
   app.applyTheme();

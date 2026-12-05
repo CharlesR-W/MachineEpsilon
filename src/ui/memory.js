@@ -12,22 +12,22 @@ const GAP_X = 20, GAP_Y = 14, PAD = 14, CELL_GAP = 3;
 
 // ---------------------------------------------------------------- theme
 const hex = (s) => { const m = /^#?([0-9a-f]{6})$/i.exec(s.trim()); const n = m ? parseInt(m[1], 16) : 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
-function readTheme() {
+export function readTheme() {
   const cs = getComputedStyle(document.documentElement);
   const v = (name) => cs.getPropertyValue(name).trim();
   const T = { mono: v('--mono') || 'monospace', ui: v('--ui') || 'sans-serif' };
-  for (const k of ['paper-1', 'paper-2', 'paper-3', 'rule', 'rule-strong', 'ink', 'ink-2', 'ink-3', 'teal', 'teal-deep', 'teal-line', 'teal-tint', 'fail', 'd1', 'd2', 'd3', 'd4', 'd5', 'd3-ink', 'd5-ink']) T[k] = hex(v(`--${k}`));
+  for (const k of ['paper-1', 'paper-2', 'paper-3', 'rule', 'rule-strong', 'ink', 'ink-2', 'ink-3', 'teal', 'teal-deep', 'teal-line', 'teal-tint', 'fail', 'brass', 'd1', 'd2', 'd3', 'd4', 'd5', 'd3-ink', 'd5-ink']) T[k] = hex(v(`--${k}`));
   T.drift = [[0, T.d1], [0.25, T.d2], [0.5, T.d3], [0.75, T.d4], [1, T.d5]];
   T.log = [[0, T['paper-2']], [1, T.teal]];
   return T;
 }
-const css = (c, a = 1) => (a === 1 ? `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})` : `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`);
+export const css = (c, a = 1) => (a === 1 ? `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})` : `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`);
 const lum = (c) => (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255;
 
 // colours are returned in a shared scratch triple (no allocation per cell): use them at once
 const TMP = [0, 0, 0];
-function lerp(a, b, t) { TMP[0] = a[0] + (b[0] - a[0]) * t; TMP[1] = a[1] + (b[1] - a[1]) * t; TMP[2] = a[2] + (b[2] - a[2]) * t; return TMP; }
-function ramp(stops, t) {
+export function lerp(a, b, t) { TMP[0] = a[0] + (b[0] - a[0]) * t; TMP[1] = a[1] + (b[1] - a[1]) * t; TMP[2] = a[2] + (b[2] - a[2]) * t; return TMP; }
+export function ramp(stops, t) {
   if (!(t >= 0)) t = 0; if (t > 1) t = 1;
   for (let k = 1; k < stops.length; k++) {
     if (t <= stops[k][0]) { const [t0, c0] = stops[k - 1], [t1, c1] = stops[k]; return lerp(c0, c1, (t - t0) / (t1 - t0 || 1)); }
@@ -142,6 +142,44 @@ export class MemoryPanel {
     this.request();
   }
   clearAccess() { this.reads = new Set(); this.writes = new Set(); this.marks = new Set(); this.request(); }
+  /**
+   * The drum (Track 10): store telemetry as in INTERFACES §9.6, or null. Lines held in the fast
+   * store are underlined; the lines the last statement touched are outlined, green for a line that
+   * was there and red for one that had to be fetched.
+   */
+  setStore(tele) { this.storeTele = tele || null; this.request(); }
+  /** The rectangle of a store line on screen, or null when its array is not drawn cell by cell. */
+  lineRect(id) {
+    const t = this.storeTele, a = t.layout.find((L) => id >= L.base && id < L.base + L.lines);
+    const B = a && this.blocks.find((b) => b.A.name === a.name);
+    if (!B || (B.mode !== 'num' && B.cs < 4)) return null;
+    const A = B.A, k = id - a.base, row = Math.floor(k / a.perRow), first = (k % a.perRow) * t.words;
+    const cols = A.kind === 'matrix' ? A.cols : A.rows;
+    if (first >= cols || row >= (A.kind === 'matrix' ? A.rows : 1)) return null;
+    const k0 = A.kind === 'matrix' ? row * A.cols + first : first, n = Math.min(t.words, cols - first);
+    const p = this.cellRect(B, k0), q = this.cellRect(B, k0 + n - 1);
+    return { x: Math.min(p.x, q.x), y: Math.min(p.y, q.y), w: Math.max(p.x + p.w, q.x + q.w) - Math.min(p.x, q.x), h: Math.max(p.y + p.h, q.y + q.h) - Math.min(p.y, q.y) };
+  }
+  drawStore() {
+    const t = this.storeTele, ctx = this.ctx, T = this.T;
+    if (!t || !Array.isArray(t.layout)) return;
+    this.storeDrawn = { resident: 0, hit: 0, miss: 0 };
+    ctx.fillStyle = css(T['teal-line']);
+    for (const id of t.resident || []) {
+      const r = this.lineRect(id);
+      if (!r) continue;
+      this.storeDrawn.resident++;
+      if (r.h > r.w * 1.5) ctx.fillRect(r.x - 4, r.y, 2.5, r.h); else ctx.fillRect(r.x, r.y + r.h + 0.5, r.w, 2.5);
+    }
+    for (const touch of t.lastTouches || []) {
+      const r = this.lineRect(touch.line);
+      if (!r) continue;
+      this.storeDrawn[touch.hit ? 'hit' : 'miss']++;
+      ctx.strokeStyle = css(touch.hit ? T['teal-line'] : T.fail); ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.roundRect(r.x - 2.5, r.y - 2.5, r.w + 5, r.h + 5, 4); ctx.stroke();
+    }
+  }
+
   /** cells involved in a fault */
   setMarks(list) { this.marks = new Set(list.map((r) => `${r.array}:${r.index}`)); this.request(); }
 
@@ -251,6 +289,7 @@ export class MemoryPanel {
       ctx.strokeStyle = css(kind === 'r' ? T['teal-line'] : kind === 'w' ? T.ink : T.fail); ctx.lineWidth = 2;
       ctx.strokeRect(r.x - 1, r.y - 1, Math.max(4, r.w + 2), Math.max(4, r.h + 2));
     }
+    if (this.storeTele) this.drawStore();
     if (this.hover && this.blocks.includes(this.hover.B)) {
       const r = this.cellRect(this.hover.B, this.hover.k);
       ctx.strokeStyle = css(T.ink); ctx.lineWidth = 1; ctx.setLineDash([2, 2]);

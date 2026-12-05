@@ -20,9 +20,11 @@ test('unlocks: table is well formed', () => {
     assert.ok(u.note === null || typeof u.note === 'string', `${u.id}: note`);
     if (u.anchor) assert.ok(UI_IDS.includes(u.anchor), `${u.id}: anchor ${u.anchor}`);
   }
-  // The cache / memory-hierarchy chapter has its id reserved.
-  assert.equal(UNLOCK_BY_ID['memory-hierarchy'].reserved, true);
-  assert.ok(!UI_IDS.includes('memory-hierarchy'));
+  // The store panel of the drum track (Track 10) uses the id that was reserved for it; nothing is reserved now.
+  assert.ok(!UNLOCK_BY_ID['memory-hierarchy'].reserved);
+  assert.equal(UNLOCK_BY_ID['memory-hierarchy'].on, 'store-job');
+  assert.ok(UI_IDS.includes('memory-hierarchy') && UI_IDS.includes('views'));
+  assert.ok(!UNLOCKS.some((u) => u.reserved));
 });
 
 test('unlocks: no non-optional job introduces more than three controls', () => {
@@ -47,7 +49,9 @@ test('uiVisible: always-visible, schedule, show-all, reserved, unknown', () => {
   assert.equal(uiVisible('step', { unlocked: ['step'] }, {}), true);
   assert.equal(uiVisible('step', none, { showAllControls: true }), true);
   assert.equal(uiVisible('step', undefined, undefined), false);
-  assert.equal(uiVisible('memory-hierarchy', { unlocked: ['memory-hierarchy'] }, { showAllControls: true }), false);
+  assert.equal(uiVisible('memory-hierarchy', none, {}), false);
+  assert.equal(uiVisible('memory-hierarchy', { unlocked: ['memory-hierarchy'] }, {}), true);
+  assert.equal(uiVisible('views', none, { showAllControls: true }), true);
   assert.throws(() => uiVisible('stpe', none, {}), /unknown ui id/);
 });
 
@@ -67,10 +71,14 @@ test('unlocksThrough: index rule, visibility only grows, skipped optional job', 
   }
   assert.deepEqual(unlocksThrough('fx-total', order), []);
   assert.ok(!unlocksThrough(order.at(-1), order).includes('zoom'), 'event unlocks are never scheduled');
+  assert.ok(!unlocksThrough(order.at(-1), order).includes('views') && !unlocksThrough(order.at(-1), order).includes('memory-hierarchy'));
 });
 
 test('triggers, anchors, point targets, placeholders', () => {
   assert.deepEqual(unlocksForTrigger('array-too-large'), ['zoom']);
+  assert.deepEqual(unlocksForTrigger('views-job'), ['views']);
+  assert.deepEqual(unlocksForTrigger('store-job'), ['memory-hierarchy']);
+  assert.equal(anchorOf('memory-hierarchy'), 'views');
   assert.throws(() => unlocksForTrigger('nope'));
   assert.equal(anchorOf('deck-load'), 'decks');
   assert.equal(anchorOf('step'), 'step');

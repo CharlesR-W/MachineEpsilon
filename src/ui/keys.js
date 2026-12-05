@@ -21,6 +21,8 @@ export const KEYS = Object.freeze([
   { id: 'view-value', label: 'Memory view: VALUE', keys: ['Alt+V'], ui: 'drift' },
   { id: 'view-drift', label: 'Memory view: DRIFT', keys: ['Alt+D'], ui: 'drift' },
   { id: 'view-log', label: 'Memory view: LOG', keys: ['Alt+L'], ui: 'log' },
+  { id: 'pane-view', label: 'Pictures: show them, then the next one', keys: ['Alt+P'], ui: 'views' },
+  { id: 'pane-mem', label: 'Back to memory (low windows)', keys: ['Alt+M'], ui: 'views' },
   { id: 'manual', label: 'Open the manual', keys: ['F1'], ui: 'manual' },
 ].map((k) => Object.freeze(k)));
 

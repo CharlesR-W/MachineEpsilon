@@ -20,7 +20,7 @@ export class NotesColumn {
     const seen = new Set(store.ui().syntaxSeen);
     const own = (job.notes && job.notes.syntax) || [];
     // syntax of earlier jobs the player has not seen (they skipped the job or the introduction)
-    const earlier = P.campaign.jobs.slice(0, Math.max(0, P.indexOf(job))).flatMap((j) => (j.notes && j.notes.syntax) || []).filter((it) => !seen.has(it.id));
+    const earlier = P.earlierJobs(job).flatMap((j) => (j.notes && j.notes.syntax) || []).filter((it) => !seen.has(it.id));
     // this job's new syntax opens in full; what earlier, unvisited jobs introduced is one line each
     this.syntax = { own, earlier, open: new Set(store.settings().showAllControls ? [] : own.filter((it) => !seen.has(it.id)).map((it) => it.id)) };
     store.seeSyntax([...own, ...earlier].map((it) => it.id));
@@ -80,7 +80,7 @@ export class NotesColumn {
     const ch = this.chapterNote;
     const box = h('div', { class: 'nbox chapter-note' },
       h('h3', {}, h('button', { class: 'fold', onclick: () => { this.chapterOpen = !this.chapterOpen; this.render(); } },
-        `Chapter ${ch.number} · ${ch.title}`, h('span', { class: 'textlink' }, this.chapterOpen ? 'fold' : 'read'))));
+        `${P.isTrack(ch) ? "Track" : "Chapter"} ${ch.number} · ${ch.title}`, h('span', { class: 'textlink' }, this.chapterOpen ? 'fold' : 'read'))));
     if (this.chapterOpen) box.append(h('div', { html: ch.intro }));
     return box;
   }

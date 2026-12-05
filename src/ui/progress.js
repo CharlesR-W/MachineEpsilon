@@ -26,6 +26,35 @@ export function saveInfo() {
 
 export const exportsOf = (job) => jobExports(job);
 export const chapterOf = (job) => campaign.chapters.find((c) => c.number === job.chapter);
+
+// ------------------------------------------------------------ core and tracks (INTERFACES §9)
+export const CORE = 'core';
+/** A chapter with `track` is a track; one without is part of the core. */
+export const isTrack = (ch) => !!(ch && typeof ch.track === 'string' && ch.track && ch.track !== CORE);
+/** The navigation scope of a job: 'core', or its chapter's track. */
+export const scopeOf = (job) => { const ch = chapterOf(job); return isTrack(ch) ? ch.track : CORE; };
+/** Scopes in the order they are tried after the active one: core, then tracks by chapter number. */
+export const scopes = () => [CORE, ...new Set(campaign.chapters.filter(isTrack).map((c) => c.track))];
+export const scopeJobs = (scope) => campaign.jobs.filter((j) => scopeOf(j) === scope);
+const nums = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]).filter((n) => Number.isInteger(n));
+/** The core chapters a chapter (or a job with its chapter) is suggested after, ascending. Empty for the core. */
+export function afterOf(x) {
+  const ch = x && x.routines ? chapterOf(x) : x;
+  if (!isTrack(ch)) return [];
+  return [...new Set([...nums(ch.after), ...(x.routines ? nums(x.after) : [])])].sort((a, b) => a - b);
+}
+/** The chapters a job's own `after` adds to its chapter's. */
+export function extraAfter(job) { const base = afterOf(chapterOf(job)); return afterOf(job).filter((n) => !base.includes(n)); }
+/** Has the player accepted every required job of these chapters? (False for an empty list.) */
+export const chaptersDone = (list) => list.length > 0 && list.every((n) => jobsIn(n).filter((j) => !j.optional).every((j) => isDone(j)));
+/** "Chapter 2", "Chapters 4 and 5", "Chapters 4, 5 and 6". */
+export function chapterList(list) {
+  if (!list.length) return '';
+  const head = list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : String(list[0]);
+  return `Chapter${list.length > 1 ? 's' : ''} ${head}`;
+}
+/** The active scope: that of the job last opened, else the core. */
+export function activeScope() { const j = campaign.byId.get(store.last()); return j ? scopeOf(j) : CORE; }
 export const jobsIn = (n) => campaign.jobs.filter((j) => j.chapter === n);
 export const jobNo = (job) => `${job.chapter}.${job.order ?? '?'}`;
 export const indexOf = (job) => campaign.order.indexOf(job.id);
@@ -56,11 +85,52 @@ function pendingNotes() {
  * before it unlocks. Returns the unlock ids to introduce on this visit (note and coach mark).
  */
 export function visit(job) {
-  const ids = unlocksThrough(job.id, campaign.order);
+  const ids = scheduledFor(job);
   if (job.natives && Object.keys(job.natives).length) ids.push(...unlocksForTrigger('natives-job'));
+  if (Array.isArray(job.views) && job.views.length) ids.push(...unlocksForTrigger('views-job'));
+  if (job.store) ids.push(...unlocksForTrigger('store-job'));
   store.unlock(ids);
   store.setReached(indexOf(job));
   return pendingNotes();
+}
+
+const decls = (job) => job.memory || job.routines.flatMap((r) => r.params || []);
+const TRACK_ALWAYS = ['decks', 'hints', 'jobs', 'manual', 'skip', 'step', 'tape', 'deck-load', 'drift', 'error'];
+/** Controls a job needs whatever the schedule says, from its definition (INTERFACES §9.3). */
+export function neededBy(job) {
+  const ids = [...TRACK_ALWAYS], lim = job.limits || {}, mem = decls(job);
+  // a per-deck cap or allowance is stated on the card as its Limit line (INTERFACES §8.21)
+  const caps = typeof job.allowance === 'function' || lim.stepsStated || lim.calls || !!(job.brief && job.brief.budget);
+  if (lim.cycles != null || lim.size != null || caps || job.store) ids.push('cycles', 'figures');
+  if ((job.library || []).length) ids.push('library', 'callable', 'call-line');
+  if (job.routines.length > 1) ids.push('tabs');
+  if (mem.some((d) => d.kind !== 'scalar' && (d.type === 'int' || d.mode === 'scratch'))) ids.push('int-arrays');
+  if (mem.some((d) => d.mask)) ids.push('mask');
+  if (mem.some((d) => d.display && d.display.field)) ids.push('fields');
+  return ids;
+}
+/** The last core job a track job stands after in the unlock schedule, or null (no core chapter loaded). */
+export function horizonOf(job) {
+  const after = afterOf(job), upTo = after.length ? Math.max(...after) : 0;
+  const core = campaign.jobs.filter((j) => scopeOf(j) === CORE && j.chapter <= upTo);
+  return core.at(-1) || null;
+}
+/** Scheduled unlocks earned by opening a job: the index rule for the core, the track rule for a track. */
+export function scheduledFor(job) {
+  if (scopeOf(job) === CORE) return unlocksThrough(job.id, campaign.order);
+  const hz = horizonOf(job);
+  return [...new Set([...(hz ? unlocksThrough(hz.id, campaign.order) : []), ...neededBy(job)])].filter((id) => UNLOCK_BY_ID[id] && !UNLOCK_BY_ID[id].reserved);
+}
+/**
+ * The jobs whose syntax notes count as "earlier" for a job: for the core, every job before it in
+ * the core; for a track, the core up to its horizon and the track's own earlier jobs.
+ */
+export function earlierJobs(job) {
+  const scope = scopeOf(job);
+  if (scope === CORE) return campaign.jobs.slice(0, Math.max(0, indexOf(job))).filter((j) => scopeOf(j) === CORE);
+  const hz = horizonOf(job), upTo = hz ? indexOf(hz) : -1;
+  const own = scopeJobs(scope);
+  return [...campaign.jobs.filter((j, i) => i <= upTo && scopeOf(j) === CORE), ...own.slice(0, own.indexOf(job))];
 }
 
 /** An event-driven unlock happened (UNLOCK_TRIGGERS). Returns the ids to introduce now. */
@@ -163,16 +233,32 @@ export function edges() {
   return out;
 }
 
-// ------------------------------------------------------------- moving on
-/** The job after this one: the next required job still to solve, else the next unsolved, else the next. */
+// ------------------------------------------------------------- moving on (INTERFACES §9.3)
+/**
+ * The job after this one, inside its scope (the core, or its track): the next required job still
+ * to solve, else the next unsolved, else the next. Null at the scope's last job.
+ */
 export function nextJob(job) {
-  const later = campaign.jobs.slice(campaign.jobs.indexOf(job) + 1);
+  const own = scopeJobs(scopeOf(job));
+  const later = own.slice(own.indexOf(job) + 1);
   return later.find((j) => !isDone(j) && !j.optional) || later.find((j) => !isDone(j)) || later[0] || null;
 }
+/** Jobs of a job's scope that are still unsolved, the job itself left out: [required, optional]. */
+export function scopeOpen(job) {
+  const rest = scopeJobs(scopeOf(job)).filter((j) => j !== job && !isDone(j));
+  return [rest.filter((j) => !j.optional).length, rest.filter((j) => j.optional).length];
+}
 
-/** The recommended job: the first required job, in order, that is not solved (then any unsolved one). */
+/**
+ * The recommended job: the first required unsolved job of the active scope, then of the core, then
+ * of each track in order; when no required job is left anywhere, the same for optional jobs.
+ */
 export function currentJob() {
-  return campaign.jobs.find((j) => !isDone(j) && !j.optional) || campaign.jobs.find((j) => !isDone(j)) || null;
+  const order = [...new Set([activeScope(), ...scopes()])].map(scopeJobs);
+  for (const want of [(j) => !j.optional, () => true]) {
+    for (const list of order) { const j = list.find((x) => !isDone(x) && want(x)); if (j) return j; }
+  }
+  return null;
 }
 
 /** Continue: the job last opened if it is still unsolved, else the recommended job (null: all solved). */
