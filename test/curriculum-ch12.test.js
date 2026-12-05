@@ -84,13 +84,15 @@ test('chapter 12: every value on a table deck is a 4-digit number in the range t
 function everyValue(job, like, values, sources, library = referenceLibrary) {
   const shipped = decksOf(job).find((d) => d.name === like);
   const per = shipped.cycleCap / shipped.values.length, perS = shipped.stepCap / shipped.values.length;
-  const deck = { name: like, values, cycleCap: values.length * per, stepCap: values.length * perS };
+  const deck = { ...shipped, name: like, values, cycleCap: values.length * per, stepCap: values.length * perS };
   const r = run({ ...job, table: { by: 'error', limit: 1e7 }, tests: () => [deck] }, sources, library);
   assert.equal(r.errors.length, 0, describe(r));
   const d = r.decks[0];
   const bad = d.table.rows.filter((x) => !(Math.abs(x.error) <= d.tolerance)).map((x) => x.at);
   return { d, bad, shipped };
 }
+/** A short list for a message: never hand assert a huge array (its diff can take gigabytes). */
+const few = (xs) => `${xs.length} values: ${xs.slice(0, 8).join(', ')}${xs.length > 8 ? ', …' : ''}`;
 
 /** The full lists the shipped sweeps sample, and the near-misses each must catch. */
 const SWEEPS = [
@@ -109,12 +111,12 @@ for (const s of SWEEPS) {
     for (const [label, sol] of passing) {
       const { d, bad } = everyValue(job, s.deck, values, sol.sources);
       assert.equal(d.table.total, values.length, `${label}: stopped early: ${d.fault?.message ?? d.driverFailure}`);
-      assert.deepEqual(bad, [], `${label} fails on every-value '${s.deck}'`);
+      assert.ok(bad.length === 0, `${label} fails on every-value '${s.deck}' at ${few(bad)}`);
     }
     if (job.reference) {
       const { d, bad } = everyValue(job, s.deck, values, jobReference(job), bureauLibrary);
       assert.equal(d.table.total, values.length, `Bureau: stopped early: ${d.fault?.message ?? d.driverFailure}`);
-      assert.deepEqual(bad, [], `Bureau fails on every-value '${s.deck}'`);
+      assert.ok(bad.length === 0, `Bureau fails on every-value '${s.deck}' at ${few(bad)}`);
     }
   });
   test(`${job.title}: the shipped '${s.deck}' holds every value its near-misses fail on`, () => {
@@ -126,7 +128,8 @@ for (const s of SWEEPS) {
       const { d, bad } = everyValue(job, s.deck, values, job.solutions[label].sources);
       assert.equal(d.table.total, values.length, `${label}: stopped early`);
       assert.ok(bad.length > 0, `${label} fails nowhere on '${s.deck}'`);
-      for (const v of bad) assert.ok(onDeck.has(v), `${label} fails at ${v}, which the shipped deck lacks`);
+      const missing = bad.filter((v) => !onDeck.has(v));
+      assert.ok(missing.length === 0, `${label} fails at ${few(missing)}, which the shipped deck lacks`);
     }
   });
 }
