@@ -1243,8 +1243,11 @@ row and column in the picture "Your numbering".` },
 the unknowns beside it, and one more unknown is joined only to the unknown at the centre of the
 grid. It is the only unknown with one neighbour.` },
       { id: 'hidden-numbering', on: 'checked', accepted: false, failedDeck: 'a chain', source: 'p\\s*\\[\\s*r\\s*\\]\\s*=\\s*r\\b',
-        html: `The check reads p on its own: it works out the envelope of A renumbered by p and
-compares it with ns. p[r] = r is the numbering as given.` },
+        html: `p[r] = r is the numbering as given. The check reads p on its own: it works out the
+envelope of A renumbered by p and compares it with ns.` },
+      { id: 'w-short', on: 'fault', kind: 'index',
+        html: `If the fault is inside envfactor or envsolve, w is too small for the envelope of A in the
+numbering you gave them. The picture "Your numbering" shows that envelope's size against ns.` },
     ],
   },
   precision: P, features: ['vector'], library: ['envfactor', 'envsolve'], dims: [], exports: [],
@@ -1777,16 +1780,15 @@ going back up, row j then needs all of its entries. Without an exchange, station
 only A[n &minus; 1, n &minus; 1] and b[n &minus; 1]. On <em>weaker down the line</em>
 |A[j, j]| / |A[n &minus; 1, j]| falls from 0.9 at station 0 to 0.2 at station 38, so every station
 is smaller than the entry below it. Exchanging whenever that is so would take 39 exchanges and 3,553
-cycles with no limit; on the deck it stops at 1,622 cycles, after 28 exchanges. Without any exchange
-the deck takes 550 cycles and passes: its worst equation is out by 0.0007 % of its size. A
-multiplier of at most 5 does not do the damage that 1,000,000 does.</p>`,
-    `<p>Exchange rows j and n &minus; 1 (and b[j] and b[n &minus; 1]) only when |A[j, j]| &lt; 0.1
-&times; |A[n &minus; 1, j]|, that is, when the multiplier would be larger than 10. Otherwise
-eliminate x[j] with station j's own row, which changes only A[n &minus; 1, n &minus; 1] and
-b[n &minus; 1]. Use k to remember which rows are full to the right of the diagonal: set
-k[n &minus; 1] = 1 at the start, swap k[j] and k[n &minus; 1] with the rows, and when you eliminate
-with a row whose k is 1, update all of A[n &minus; 1, j + 1] to A[n &minus; 1, n &minus; 1] and set
-k[n &minus; 1] = 1. Going back up, x[n &minus; 1] = b[n &minus; 1] / A[n &minus; 1, n &minus; 1];
+cycles with no limit; on the deck it stops at 1,622 cycles, after 28 exchanges.</p>`,
+    `<p>Without any exchange, <em>weaker down the line</em> takes 550 cycles and passes: its worst
+equation is out by 0.0007 % of its size. A multiplier of at most 5 does not do the damage that
+1,000,000 does. So exchange rows j and n &minus; 1 (and b[j] and b[n &minus; 1]) only when
+|A[j, j]| &lt; 0.1 &times; |A[n &minus; 1, j]|, that is, when the multiplier would be larger than 10.
+Otherwise eliminate x[j] with station j's own row, which changes only A[n &minus; 1, n &minus; 1]
+and b[n &minus; 1]. Row n &minus; 1 is always full to the right of column j, so the row an exchange
+moves up to row j is full: set k[j] = 1 when you exchange, and when you eliminate with a row whose
+k is 1, update all of A[n &minus; 1, j + 1] to A[n &minus; 1, n &minus; 1]. Going back up, x[n &minus; 1] = b[n &minus; 1] / A[n &minus; 1, n &minus; 1];
 then for j from n &minus; 2 down to 0, a row with k[j] = 1 subtracts the dot product of
 A[j, j + 1:n] with x[j + 1:n] from b[j], and any other row subtracts only
 A[j, n &minus; 1]&middot;x[n &minus; 1]; divide by A[j, j]. This exchanges twice on <em>one weak,

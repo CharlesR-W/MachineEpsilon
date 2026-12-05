@@ -449,7 +449,7 @@ test('WEAK LINKS: the memos give the engine\'s figures', () => {
   assert.equal(wlCycles(ws, wd, true), 3553); assert.equal(swaps(ws, wd), 39);
   assert.equal(wlCycles(ws, wd), 1622); assert.equal(swaps(ws, wd, false), 28);
   assert.match(wlJob.hints[1], /39 exchanges and 3,553\ncycles with no limit; on the deck it stops at 1,622 cycles, after 28 exchanges/);
-  assert.equal(wlCycles(S.naive.sources.linksolve, wd), 550); assert.match(wlJob.hints[1], /550 cycles/);
+  assert.equal(wlCycles(S.naive.sources.linksolve, wd), 550); assert.match(wlJob.hints[2], /550 cycles/);
   // memo 3: the intended program exchanges at stations 3 and 24 of 'one weak, one cut off', at most once elsewhere
   const ow = 'one weak, one cut off';
   for (const d of wlDecks()) if (d.name !== ow) assert.ok(swaps(S.intended.sources.linksolve, d.name) <= 1, d.name);
