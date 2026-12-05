@@ -942,12 +942,20 @@ function lowerSpy(lists, p, { hatch }) {
 const netIdentity = (n) => Array.from({ length: n }, (_, i) => i);
 
 // ============================================================================ 9.4 RENUMBER
-// Departures from the design: the cycle limit is stated as 30·ns per deck (the design's ⌈1.3 × intended
-// / 0.6⌉ is not a rule a card can state); the intended uses at most 55 % of it (feeders) and the
-// intended composed with the Bureau's envfactor and envsolve at most 62 % (the centre leaf; the
-// stand-ins cost 1.11–1.39 × the intended there, and 0.66 × on the feeder trees, whose envelope is
-// mostly zeros the stand-ins skip). The exchange's hub is kept in the first half of the given
-// numbering, so the numbering as given fails every deck but... (see the solutions).
+// Departures from the design (§2.4), with engine figures at 6 digits:
+// - The cycle limit is stated as 30·ns per deck; the design's ⌈1.3 × intended / 0.6⌉ is not a rule a card
+//   can state. The intended uses at most 55 % of it (feeders 110,026 / 198,660). Composed with the
+//   Bureau's envfactor and envsolve (bureauLibrary) it passes every deck within 61 % (the centre leaf,
+//   137,649 / 224,400); the stand-ins cost 1.11–1.39 × the intended's library calls, and 0.66 × on the
+//   feeders, whose envelope is mostly zeros that the stand-ins skip.
+// - ns = ⌈1.7 × max(envelope of the intended numbering, envelope of the same with each row's new links
+//   taken fewest first)⌉: the second is reverse Cuthill–McKee from the intended's far start, the
+//   design's P_RCM. Both use 55–59 % of ns.
+// - On the centre leaf a centre unknown of the grid is unknown 0, so the other natural start (breadth-
+//   first from unknown 0, reversed) fails there like v1: it needs 8,249 places, v1 8,196, w has 7,480.
+//   (304 of the 325 starts fit; only those near the centre fail.)
+// - The exchange's hub is drawn into the first half of the given numbering, so A as given needs 782
+//   places against 135. A as given fails every deck with an index out of range for w.
 
 const RN_TOL = 1e-2;
 const RN_PER_PLACE = 30;      // the cycle limit: 30 cycles per place of w
@@ -1113,14 +1121,14 @@ and w has 40. Look at the picture "A as given". Each row is stored from its firs
 the diagonal (the cells that are not hatched), and some rows reach back 7 or 8 columns although each
 unknown in a chain has at most two neighbours.</p>`,
     `<p>Numbering the unknowns again does not change the solution. Row r of A renumbered by p is old
-row p[r], with each column written as its new number; solve that system with b renumbered the same
-way, and put each answer back under its old number. Row r of the factor needs r &minus; f<sub>r</sub>
-+ 1 places, where f<sub>r</sub> is the smallest new number among the unknowns joined to unknown r. So
-each unknown should get a number close to its neighbours' numbers, and close to them from above:
-every row numbered after a well-joined unknown reaches back to it (the exchange in ARROW is such an
-unknown). In a numbering that moves out step by step from a starting unknown, a row reaches back
-about as far as the widest group of unknowns at the same distance from the start, so where it
-starts decides how long the rows are.</p>`,
+row p[r], with each column written as its new number. Solve that system with b renumbered the same
+way, then put each answer back under its old number. Row r of the factor needs r &minus;
+f<sub>r</sub> + 1 places, where f<sub>r</sub> is the smallest new number among unknown r's
+neighbours (the unknowns joined to it). So each unknown needs a number close to its neighbours'
+numbers. An unknown with many neighbours should come after them, because every row numbered after it
+reaches back to it (the exchange in ARROW's matrices is such an unknown). If you number outward step
+by step from one unknown, each row reaches back about as far as the largest group of unknowns at the
+same distance from that start. A start in the middle of a network makes those groups large.</p>`,
     `<p>Find a start at the edge of the network: list the unknowns breadth-first from any unknown
 (take unknowns from the front of the list in ka and append each of their neighbours not yet listed),
 then move to one of the last listed (the farthest), taking the one with fewest neighbours, and
@@ -1185,7 +1193,7 @@ renumbered by p and compares it with ns.` },
         return { cells: s.cells, base: s.base, caption: `envelope ${n0(s.envelope)} places; w has ${n0(test.dims.ns)}` };
       } },
   ],
-  par: { cycles: 0, size: 0, error: 0 },
+  par: { cycles: 297824, size: 58, error: 0.000378 },
   solutions: {
     intended: { sources: { rsolve: RSOLVE }, expect: 'pass' },
     naive: { sources: { rsolve: RSOLVE_AS_GIVEN }, expect: 'fail', failsOn: 'a chain' },
@@ -1202,7 +1210,7 @@ renumbered by p and compares it with ns.` },
 // (RENUMBER's variant that takes links fewest first), not 0.75 ×. At 0.75 a dissection by breadth-first
 // levels (the design's open question 5) fails both 14 × 14 nets, one of them by 21 cycles (0.04 %);
 // at 0.8 it passes all three (94–95 % and 70 %), and every band numbering still fails all three large
-// decks by 18–31 %. The intended uses 59 %, 57 % and 45 % of the limits.
+// decks by 18–31 %. The intended uses 58 %, 57 % and 45 % of the limits.
 
 const FW_TOL = 1e-4;
 const FW_LABEL = 'the residual as a fraction of |A|·|x| + |b|,';
@@ -1292,8 +1300,9 @@ export const fewest = {
     ret: `Set <code>p</code> to an order of elimination for A (p[t] is the unknown eliminated t-th)
 for which the Bureau's solve of A&middot;x = b stays within each deck's cycle limit.`,
     budget: `Each deck has its own cycle limit, shown with the deck: ${n0(588)} on <em>wheel of 8</em>,
-up to ${n0(158554)} on <em>survey net 18 × 18</em>. Only the Bureau's charge counts: your routine works
-on whole numbers, which cost nothing.`,
+${n0(3816)} on <em>net 6 × 6</em>, ${n0(55708)} on <em>survey net 14 × 14</em>, ${n0(56964)} on
+<em>second net 14 × 14</em> and ${n0(158554)} on <em>survey net 18 × 18</em>. Only the Bureau's charge
+counts: your routine works on whole numbers, which cost nothing.`,
     given: `${LISTS_GIVEN} A is symmetric (both A[i, j] and A[j, i] are listed), the entries of a row are
 listed in any column order, n &le; 330, and every row is dominated by its diagonal by at least 1 %:
 A[i, i] &ge; 1.01 &times; (the sum of the other |A[i, j]| in row i). Every nonzero number is between
@@ -1301,8 +1310,9 @@ A[i, i] &ge; 1.01 &times; (the sum of the other |A[i, j]| in row i). Every nonze
 starts: write every entry. <code>g</code> (n by n), <code>deg</code>, <code>e</code> and
 <code>nb</code> (n each) hold whole numbers, are scratch and start at zero.
 After <code>order</code> returns, the machine calls the Bureau's <code>bureausolve(p, b, x)</code>. It
-factors B = L&middot;L<sup>T</sup>, where B is A renumbered by p (B[r, s] = A[p[r], p[s]]), solves,
-and writes x. It charges 8 + 4c<sub>t</sub> + c<sub>t</sub>(c<sub>t</sub> + 1) cycles for each column
+solves A&middot;x = b to full accuracy and writes x rounded to 6 significant digits. It charges for
+factoring B = L&middot;L<sup>T</sup>, where B is A renumbered by p (B[r, s] = A[p[r], p[s]]), and for
+the two triangular solves: 8 + 4c<sub>t</sub> + c<sub>t</sub>(c<sub>t</sub> + 1) cycles for each column
 t of L (a square root, c<sub>t</sub> divisions and the multiply-and-subtract pairs), where
 c<sub>t</sub> is the number of nonzero entries below the diagonal in column t of L, plus 4 cycles for
 each of those entries and 8 for each unknown for the two triangular solves. An entry of L may be
@@ -1320,20 +1330,22 @@ elimination that keeps the bill within its allowance for each net.</p>`,
 degree ordering, in use since the 1960s and still the usual first choice for sparse factors.`,
   }),
   hints: [
-    `<p>The numbering that passes RENUMBER goes over the limit on <em>survey net 14 × 14</em> (196
-stations on a 14 by 14 grid, each square cut by one diagonal): ${n0(68066)} cycles against
-${n0(55707)}. Look at the picture "Your factor": nearly every cell between the diagonal and the edge
-of the band is new. In "New entries per step" nearly every step creates new entries. Then run
-<em>wheel of 8</em> (one hub joined to 8 stations on a rim, each also joined to the two beside it)
-with the hub first in p, and again with a rim station first, and compare the new entries at step 0.</p>`,
+    `<p>Number the unknowns as in RENUMBER (breadth-first from an unknown at the far edge, in
+reverse) and <em>survey net 14 × 14</em> (196 stations on a 14 by 14 grid, each square cut by one
+diagonal) goes over its limit: ${n0(68066)} cycles against ${n0(55708)}. Look at the picture "Your
+factor": L has ${n0(2599)} entries below the diagonal, and ${n0(2066)} of them are new (zero in A).
+They fill the band between the diagonal and A's entries farthest from it. "New entries per step"
+shows new entries at 144 of the 196 steps. Then run <em>wheel of 8</em> (one hub joined to 8
+stations on a rim, each also joined to the two beside it) with the hub first in p, as given (the hub
+is unknown 0), and again with a rim station first, and compare the new entries at step 0.</p>`,
     `<p>Eliminating unknown k subtracts multiples of row k from the rows of k's neighbours that are not
 yet eliminated, and each of those rows gains a nonzero entry in the column of every other one. So
 eliminating an unknown joins all its remaining neighbours to each other. On the wheel the hub has 8
 neighbours: eliminating it first creates 20 new entries (8&middot;7/2 = 28 pairs, 8 of them joined
 already) and leaves the rim joined all round. A rim station has 3 neighbours, and eliminating it
 first creates 1. The charge for a column with c entries grows like c<sup>2</sup>.</p>`,
-    `<p>Choose the order one unknown at a time. Keep a table g with g[i, j] = 1 when i and j are joined
-(start from A's entries) and deg[i], the number of unknowns not yet eliminated that i is joined to.
+    `<p>Choose the order one unknown at a time. Keep in g a matrix of whole numbers with g[i, j] = 1 when i
+and j are joined (start from A's entries) and deg[i], the number of unknowns not yet eliminated that i is joined to.
 At each step take a remaining unknown with the smallest deg and set p[t] to it. Join each pair of its
 remaining neighbours that is not joined yet (set g both ways and add 1 to the deg of each), and
 subtract 1 from the deg of each of its remaining neighbours.</p>`,
@@ -1359,13 +1371,14 @@ the entries it charges for. The caption under it gives the charge and this deck'
   },
   limits: { cyclesStated: true },
   tests(rng) {
-    const deck = (name, A0) => {
-      const A = netScramble(rng, A0), n = A.length, lists = toCSR(A, { rng });
+    const deck = (name, A0, keep) => {
+      const A = netScramble(rng, A0, keep), n = A.length, lists = toCSR(A, { rng });
       const cap = n <= 40 ? Math.ceil(FW_SMALL * tariffOf(lists, fwLeastDegree(netLinks(lists)))) : Math.ceil(FW_LARGE * tariffOf(lists, netNumbering(lists, 'farFewest')));
       return { name, dims: { n, nz: lists.col.length }, inputs: { ...lists, b: rhs(rng, n) }, cycleCap: cap, bandFresh: freshPerStep(lists, netNumbering(lists, 'far')) };
     };
     return [
-      deck('wheel of 8', netMatrix(9, netWheel(8), rng)),
+      // the hub (old 8) is unknown 0, so the order as given eliminates it first: 672 cycles against 588
+      deck('wheel of 8', netMatrix(9, netWheel(8), rng), (q) => q[0] === 8),
       deck('net 6 × 6', netMatrix(36, netTriangles(rng, 6), rng)),
       deck('survey net 14 × 14', netMatrix(196, netTriangles(rng, 14), rng)),
       deck('second net 14 × 14', netMatrix(196, netTriangles(rng, 14), rng)),
@@ -1383,15 +1396,15 @@ the entries it charges for. The caption under it gives the charge and this deck'
         const s = lowerSpy(info.loaded, mem.p, { hatch: false });
         return { cells: s.cells, base: s.base, caption: `the Bureau charges ${n0(tariff(columnCounts(s.rows)))} cycles for this order; this deck allows ${n0(test.cycleCap)}` };
       } },
-    { kind: 'plot', title: 'New entries per step', about: 'For each step t, the new entries created when unknown p[t] is eliminated. The faint line is a numbering that keeps the numbers of neighbours close, for comparison.',
+    { kind: 'plot', title: 'New entries per step', about: 'For each step t, the new entries created when unknown p[t] is eliminated. The faint line is the numbering of RENUMBER (breadth-first from a far unknown, reversed), for comparison.',
       data(test, mem, info) {
         const n = info.loaded.b.length, x = netIdentity(n);
-        const series = [{ label: 'numbers kept close', y: [...test.bandFresh], faint: true }];
+        const series = [{ label: 'RENUMBER\'s numbering', y: [...test.bandFresh], faint: true }];
         if (!numberingProblem(mem.p, n)) series.push({ label: 'your order', y: freshPerStep(info.loaded, mem.p) });
         return { x, series, xlabel: 'step t', ylabel: 'new entries' };
       } },
   ],
-  par: { cycles: 0, size: 0, error: 0 },
+  par: { cycles: 139152, size: 28, error: 0.00371 },
   solutions: {
     intended: { sources: { order: ORDER }, expect: 'pass' },
     naive: { sources: { order: ORDER_FROM_RENUMBER(RN_FARSTART) }, expect: 'fail', failsOn: 'survey net 14 × 14' },
