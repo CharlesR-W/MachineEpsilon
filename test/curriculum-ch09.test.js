@@ -797,6 +797,12 @@ test('THREE PROBES: the memos give the engine\'s figures', () => {
   const ok = runJob(job, job.solutions.intended.sources, { library: referenceLibrary });
   ok.decks.forEach((d, i) => assert.equal(d.cycles, 3 * 5 * decksOf(job)[i].dims.n, `'${d.name}'`));
   ok.decks.forEach((d) => assert.deepEqual(d.calls, { apply: 3 }));
+  // the card: apply works each entry out to about 16 digits, then rounds it to 6 (2.1 − 4.4 + 2.3 is not 0 there)
+  const s2 = session(job, { recover: 'v[:] = 0\nv[0] = 1\nv[1] = -2\nv[2] = 1\napply(v, y)\n' });
+  const run2 = s2.startDeck(s2.decks.findIndex((d) => d.name === 'four'), { tracing: false }); run2.run();
+  const y1 = run2.snapshot().y[1];
+  assert.ok(y1 !== 0 && Math.abs(y1) < 1e-15, String(y1));
+  assert.match(cardText(job.brief).replace(/\s+/g, ' '), /working each entry out to about 16 digits and then rounding it to 6/);
 });
 
 /** Row lists of a PROBES BY PATTERN deck, sorted. */
@@ -853,6 +859,48 @@ test('PROBES BY PATTERN: the memos give the engine\'s figures', () => {
   assert.ok(view.ok && view.data.groups.length === 100 && view.data.caption === 'columns in 7 groups', JSON.stringify(view.data?.caption));
 });
 
+test('PROBES BY PATTERN: rows of at most 3 entries need not be three diagonals; the step limit is on the card', () => {
+  const job = byId['probes-by-pattern'];
+  const d = decksOf(job).find((x) => x.name === 'chain, renumbered'), rows = pbpRowsE(d);
+  assert.ok(rows.every((cols) => cols.length <= 3));
+  // columns j % 3 share a row, so j % 3 cannot be read straight off; first fit needs the deck's quota
+  assert.ok(rows.some((cols) => cols.some((a) => cols.some((b) => a < b && a % 3 === b % 3))));
+  const shortcut = runJob(job, job.solutions['j % 3 when rows are short'].sources, { library: referenceLibrary });
+  assert.ok(shortcut.decks.slice(0, -1).every((x) => x.ok), 'the shortcut passes every other deck');
+  // the step limit: stated, the intended well inside it, and first fit testing pairs row by row (the tip's 14 million) fits
+  assert.ok(job.limits.stepsStated && cardText(job.brief).includes(`at most ${job.limits.stepsPerTest.toLocaleString('en-US')} steps on each`));
+  const ok = runJob(job, job.solutions.intended.sources, { library: referenceLibrary });
+  ok.decks.forEach((x) => assert.ok(x.steps <= 0.7 * job.limits.stepsPerTest && x.stepCap === job.limits.stepsPerTest, `'${x.name}'`));
+  const pairs = `ng = 0
+for j in range(n):
+    work[:] = 0
+    for c in range(j):
+        share = 0
+        for i in range(n):
+            a = 0
+            b = 0
+            for k in range(rowstart[i], rowstart[i + 1]):
+                if col[k] == j:
+                    a = 1
+                if col[k] == c:
+                    b = 1
+            if a == 1 and b == 1:
+                share = 1
+        if share == 1:
+            work[group[c]] = 1
+    g = 0
+    while work[g] == 1:
+        g += 1
+    group[j] = g
+    if g + 1 > ng:
+        ng = g + 1
+for g in range(ng):${job.solutions.intended.sources.recoverall.split('for g in range(ng):')[1]}`;
+  const s = session(job, { recoverall: pairs }), k = s.decks.findIndex((x) => x.name === 'nine-point plate 10 × 10');
+  const run = s.startDeck(k, { tracing: false }); run.run();
+  assert.ok(run.result.ok && run.result.steps > 13.5e6 && run.result.steps < 14.5e6, `${run.result.steps} steps`);
+  assert.match(job.notes.tips.find((t) => t.id === 'steps').html.replace(/\s+/g, ' '), /about 14 million steps on <em>nine-point plate 10 × 10<\/em>, which fits/);
+});
+
 test('RANKING: every deck is inside the card (n ≤ 1,000, nz ≤ 5,000, no self or repeated citation, cited ≤ 200 times)', () => {
   const job = byId.ranking;
   const decks = decksOf(job);
@@ -897,6 +945,43 @@ test('RANKING: the memos give the engine\'s figures', () => {
   const rounds = s.decks.map((_, i) => { const run = s.startDeck(i, { tracing: false }); run.run(); return run.snapshot().t[0]; });
   assert.equal(Math.min(...rounds), 10); assert.equal(Math.max(...rounds), 57);
   assert.match(job.hints[2], /10 to 57 rounds/);
+  // memo 2: from a total of 1 the first round drops by 0.85 × 2/6 = 0.2833, leaving 0.7167 (totals above)
+  assert.match(job.hints[1].replace(/\s+/g, ' '), /0\.85 &times; 2\/6 = 0\.2833 in the first round, which leaves 0\.7167/);
+  assert.equal((0.85 * 2 / 6).toFixed(4), '0.2833'); assert.equal(totals[0].toFixed(4), '0.7167');
+  // memo 3: the errors added up over all papers fall each round to at most 0.85 of what they were, by just
+  // that factor on the long chain (its first 20 rounds) and faster on papers citing nothing (every round)
+  const l1 = (name, maxRounds) => {
+    const at = decks.findIndex((x) => x.name === name), { rowstart, col } = decks[at].inputs, truth = ch9.rankingShares(rowstart, col), errs = [];
+    for (let r = 1; r <= maxRounds; r++) {
+      const run = session(job, { shares: job.solutions.intended.sources.shares.replace('range(200)', `range(${r})`) }).startDeck(at, { tracing: false }); run.run();
+      errs.push(run.snapshot().s.reduce((a, x, j) => a + Math.abs(x - truth[j]), 0));
+    }
+    return errs.slice(1).map((e, i) => e / errs[i]);
+  };
+  for (const q of l1('a long chain', 20)) assert.ok(Math.abs(q - 0.85) < 0.002, `chain ratio ${q}`);
+  for (const q of l1('papers citing nothing', 11)) assert.ok(q <= 0.85, `ratio ${q}`);
+  assert.match(job.hints[2].replace(/\s+/g, ' '), /at most 0\.85 of what they were/);
+});
+
+test('RANKING: the step limit is on the card, and no sweep order follows the long chain', () => {
+  const job = byId.ranking;
+  assert.ok(job.limits.stepsStated && cardText(job.brief).includes(`at most ${job.limits.stepsPerTest.toLocaleString('en-US')} steps on each deck`));
+  const ok = runJob(job, job.solutions.intended.sources, { library: referenceLibrary });
+  ok.decks.forEach((d) => assert.ok(d.steps <= 0.7 * job.limits.stepsPerTest && d.stepCap === job.limits.stepsPerTest, `'${d.name}'`));
+  // the chain: one paper cites nothing, every other cites one paper, every paper but one is cited once, and its
+  // order along the chain is neither rising nor falling numbers
+  const d = decksOf(job).find((x) => x.name === 'a long chain'), { rowstart, col } = d.inputs, n = d.dims.n;
+  const cites = (i) => col.slice(rowstart[i], rowstart[i + 1]);
+  const head = [...Array(n).keys()].filter((i) => cites(i).length === 0);
+  assert.equal(head.length, 1);
+  const citedBy = new Map(); for (let i = 0; i < n; i++) for (const c of cites(i)) citedBy.set(c, i);
+  const order = [head[0]]; while (citedBy.has(order.at(-1))) order.push(citedBy.get(order.at(-1)));
+  assert.equal(order.length, n);
+  const ups = order.slice(1).filter((x, t) => x > order[t]).length;
+  assert.ok(ups > n / 3 && ups < (2 * n) / 3, `${ups} rises along the chain`);
+  // the steps tip's 89 million (every list gone through once for each paper, every round, on random, n = 1000) is a
+  // pilot figure (notes-e/r4/steps_pilot.mjs: 88,903,063 steps), too slow to rerun here
+  assert.match(job.notes.tips.find((t) => t.id === 'steps').html.replace(/\s+/g, ' '), /takes 89 million steps on <em>random, n = 1000<\/em>, which fits/);
 });
 
 // ============================================================================ end of SECTION E tests

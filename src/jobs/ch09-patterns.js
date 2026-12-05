@@ -2804,7 +2804,8 @@ for lo[i] against T[i, i &minus; 1] (i &ge; 1) and up[i] against T[i, i + 1] (i 
     acceptPlain: `Every entry you return must agree with the entry of T it stands for to within one
 millionth of that entry's size.`,
     note: `You may call <code>apply(v, y)</code>, a Bureau routine that you cannot read: it sets
-y = T&middot;v, each entry rounded to 6 digits, and costs 5&middot;n cycles. v and y must be different
+y = T&middot;v, working each entry out to about 16 digits and then rounding it to 6, and costs
+5&middot;n cycles. v and y must be different
 vectors.`,
     from: 'Telephone Board, repeater chains',
     body: `<p>A repeater chain is sealed in its cabinet: each station passes signal only to the station
@@ -2816,9 +2817,9 @@ added into one vector, is how sparse Jacobians are estimated (Curtis, Powell and
   }),
   hints: [
     `<p>One vector per column (v = 1 at column j and 0 elsewhere) gives column j of T in y. That
-passes <em>two</em> and <em>three</em>. On <em>four</em> (T[i, j] = i + 1 + (j + 1)/10, so
-T[2, 1] = 3.2) the fourth call stops the machine: call quota: apply may be called 3 times on this deck;
-this was call 4. Step through it and look at y after each call. After the first call (v[0] = 1, every
+passes <em>two</em> and <em>three</em>. On <em>four</em> (on the three diagonals
+T[i, j] = i + 1 + (j + 1)/10, so T[2, 1] = 3.2) the fourth call stops the machine: call quota: apply may
+be called 3 times on this deck; this was call 4. Step through it and look at y after each call. After the first call (v[0] = 1, every
 other v[j] = 0) only y[0] and y[1] are nonzero, because column 0 of T has entries only in rows 0
 and 1.</p>`,
     `<p>apply gives y = T&middot;v, the sum of the columns of T, each multiplied by its v[j]. Column j
@@ -2828,8 +2829,8 @@ y[1] = T[1, 0], y[2] = T[2, 3], y[3] = T[3, 3]. Both columns are read in one cal
     `<p>Use three vectors. For k = 0, 1 and 2: set v to 0, then v[j] = 1 for j = k, k + 3, k + 6,
 &hellip;; call apply(v, y); then for each of those j, d[j] = y[j], up[j &minus; 1] = y[j &minus; 1]
 (if j &ge; 1) and lo[j + 1] = y[j + 1] (if j &le; n &minus; 2). Columns 3 apart never share a row,
-because a row of T reaches only one column either side of the diagonal. Each entry of y is one entry of
-T times 1, so nothing is rounded.</p>`,
+because a row of T reaches only one column either side of the diagonal. Each entry of y that you copy is
+a single entry of T times 1, so nothing is lost to rounding.</p>`,
   ],
   notes: {
     syntax: [
@@ -2985,9 +2986,28 @@ for g in range(s):
 const orderedGreedy = (expr) => RECOVERALL.replace('for j in range(n):\n    for i in range(n):', `for t in range(n):\n    j = ${expr}\n    for i in range(n):`)
   .replace('                if col[k] < j:\n                    work[group[col[k]]] = j', '                if group[col[k]] >= 0:\n                    work[group[col[k]]] = j')
   .replace('work[:] = -1\n', 'work[:] = -1\ngroup[:] = -1\n');
+/** Columns j % 3 share a probe when no row lists more than 3 entries (THREE PROBES' rule), first fit otherwise. */
+const threeWhenNarrowE = (() => {
+  const [grouping, probing] = RECOVERALL.split('for g in range(ng):');
+  return `wide = 0
+for i in range(n):
+    if rowstart[i + 1] - rowstart[i] > 3:
+        wide = 1
+if wide == 0:
+    for j in range(n):
+        group[j] = j % 3
+    ng = 3
+else:
+${grouping.trimEnd().split('\n').map((l) => `    ${l}`).join('\n')}
+for g in range(ng):${probing}`;
+})();
+
+/** The step limit, stated (round 4): the intended takes at most 235,526 steps; first fit that tests each pair of
+ * columns by going through every row's list takes 14,317,807 on the nine-point plate (Codex's variant 26,600,514). */
+const PBP_STEPS_E = 5e7;
 
 /** Each deck's quota (greedy grouping in natural column order; the chapter test recomputes them). */
-export const PBP_QUOTAS = { 'three diagonals, n = 12': 3, 'five diagonals, n = 20': 5, 'plate 10 × 10': 7, 'nine-point plate 10 × 10': 9, 'net 10 × 10': 11, 'plate, renumbered': 9 };
+export const PBP_QUOTAS = { 'three diagonals, n = 12': 3, 'five diagonals, n = 20': 5, 'plate 10 × 10': 7, 'nine-point plate 10 × 10': 9, 'net 10 × 10': 11, 'plate, renumbered': 9, 'chain, renumbered': 4 };
 
 export const probesByPattern = {
   id: 'probes-by-pattern', chapter: 9, order: 11, title: 'PROBES BY PATTERN', optional: true,
@@ -2997,14 +3017,16 @@ each deck's quota of calls of <code>apply</code>.`,
     budget: `Each deck has its own quota of calls of <code>apply</code> (each call is one probe), shown
 with the deck:
 ${Object.entries(PBP_QUOTAS).map(([name, q]) => `${q} on <em>${name}</em>`).join(', ')}. One call more
-stops the machine with a call quota fault.`,
+stops the machine with a call quota fault. Your routine may take at most ${n0(PBP_STEPS_E)} steps on each
+deck (a step is one statement carried out, and a statement on a whole vector takes one more for each
+entry).`,
     given: `<code>rowstart</code> and <code>col</code> list where the nonzero entries of an
 <code>n</code> by <code>n</code> matrix A are, row by row: row i's entries are k = rowstart[i] to
 rowstart[i + 1] &minus; 1, and entry k is in column col[k]. <code>rowstart</code> has n + 1 entries,
 with rowstart[0] = 0 and rowstart[n] = nz, the length of <code>col</code> and <code>val</code>. The
 entries of a row are listed in any column order. Every A[i, i] is listed, every listed entry is nonzero
 and between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size, and every entry not listed is zero.
-A[i, j] is listed exactly when A[j, i] is, but the two numbers differ. n &le; 100, nz &le; 1,000, and
+A[i, j] is listed exactly when A[j, i] is, but for i &ne; j the two numbers differ. n &le; 100, nz &le; 1,000, and
 no row has more than 9 entries. A is not stored anywhere you can read. <code>v</code>, <code>y</code>
 (n reals), <code>group</code> (n integers) and <code>work</code> (nz integers) are spare.
 <code>group</code> starts with &minus;1 in every entry; once every group[j] is 0 or more, the picture
@@ -3015,7 +3037,8 @@ listed entry k, where i is its row`,
     acceptPlain: `Every entry you return must agree with the entry of A it stands for to within one
 millionth of that entry's size.`,
     note: `You may call <code>apply(v, y)</code>, a Bureau routine that you cannot read: it sets
-y = A&middot;v, each entry rounded to 6 digits, and costs 5&middot;n cycles. v and y must be different
+y = A&middot;v, working each entry out to about 16 digits and then rounding it to 6, and costs
+5&middot;n cycles. v and y must be different
 vectors.`,
     from: 'Telephone Board, exchange networks',
     body: `<p>The Board's exchange networks are sealed like its repeater chains, but each exchange is
@@ -3026,16 +3049,16 @@ the points, and two columns that share a row are joined). Taking the columns in 
 the first colour its neighbours do not use is the greedy colouring of Curtis, Powell and Reid (1974).`,
   }),
   hints: [
-    `<p>Columns a fixed stride apart, as in THREE PROBES but with a stride of 2w + 1 when rows reach w
-columns either side of the diagonal, pass the first two decks. On <em>plate 10 × 10</em> (100 cells in
-a 10 by 10 square; each row has the cell and its up to 4 neighbours, 10 columns either side) that
+    `<p>Columns a fixed stride apart, as in THREE PROBES but with a stride of 2w + 1 when rows reach at
+most w columns either side of the diagonal, pass the first two decks. On <em>plate 10 × 10</em> (100 cells
+in a 10 by 10 square; each row has the cell and its up to 4 neighbours, up to 10 columns either side) that
 stride is 21, and the eighth call stops the machine: the quota there is 7. Look at the picture "Your
 probes" for row 11: its entries are in columns 1, 10, 11, 12 and 21.</p>`,
-    `<p>Two columns may share a probe exactly when no row has entries in both. Whether they do depends
-only on which entries are listed. On the plate, column 0 shares a row
+    `<p>Two columns can share a probe, and both be read straight off y, when no row has entries in both.
+Whether a row does depends only on which entries are listed. On the plate, column 0 shares a row
 with columns 1, 2, 10, 11 and 20 only, so column 3 or column 30 could join it in a probe, although a
-stride of 21 keeps them apart. A probe can carry any set of columns no two of which share a
-row.</p>`,
+stride of 21 keeps them apart. A probe can carry any set of columns no two of which share a row, and
+each y[i] is then a single entry of A, or 0.</p>`,
     `<p>Give each column a group number, taking the columns in order j = 0, 1, &hellip;, n &minus; 1.
 For column j, find every row i that lists column j, and mark the groups already given to the other
 columns listed in those rows. Give column j the smallest group number that is not marked (0 if none).
@@ -3046,17 +3069,19 @@ every row i whose column col[k] is in group g, set val[k] = y[i].</p>`,
   notes: {
     tips: [
       { id: 'quota-plate', on: 'checked', accepted: false, failedDeck: 'plate 10 × 10',
-        html: `On <em>plate 10 × 10</em> apply may be called 7 times. Rows there reach 10 columns either
+        html: `On <em>plate 10 × 10</em> apply may be called 7 times. Rows there reach up to 10 columns either
 side of the diagonal, but each row lists at most 5 entries.` },
       { id: 'stride-mixes', on: 'checked', accepted: false, failedDeck: 'five diagonals, n = 20',
-        html: `On <em>five diagonals, n = 20</em> each row reaches 2 columns either side of the
+        html: `On <em>five diagonals, n = 20</em> each row reaches up to 2 columns either side of the
 diagonal, so columns 0 and 3 both have entries in rows 1 and 2.` },
+      { id: 'steps', on: 'fault', kind: 'step-cap',
+        html: `This job allows ${n0(PBP_STEPS_E)} steps on each deck. Testing each pair of columns for a
+shared row by going through every row's list takes about 14 million steps on <em>nine-point plate
+10 × 10</em>, which fits. A loop that never ends does not.` },
     ],
   },
   precision: P, features: ['vector'], library: [], dims: [], exports: [],
-  // A runaway guard, not a rule: the intended grouping takes at most 235,526 steps, but a sound grouping
-  // that tests each pair of columns by scanning every row takes 7.3 million on the nine-point plate.
-  limits: { stepsPerTest: 2e7 },
+  limits: { stepsStated: true, stepsPerTest: PBP_STEPS_E },
   routines: [{ name: 'recoverall', params: [vector('rowstart', 'in', ['n+1'], 'int'), vector('col', 'in', ['nz'], 'int'), vector('val', 'out', ['nz']),
     vector('v', 'scratch'), vector('y', 'scratch'), vector('group', 'scratch', ['n'], 'int'), vector('work', 'scratch', ['nz'], 'int')], starter: '' }],
   natives: {
@@ -3091,6 +3116,8 @@ diagonal, so columns 0 and 3 both have entries in rows 1 and 2.` },
       deck('nine-point plate 10 × 10', patternRowsE(100, gridEdgesE(10, true))),
       deck('net 10 × 10', patternRowsE(100, netEdgesE(rng, 10)), { spread: 3 }),
       deck('plate, renumbered', renumberRowsE(plate, p)),
+      // a chain of 12 (three diagonals) numbered at random: rows of at most 3 entries whose columns j % 3 share rows
+      deck('chain, renumbered', renumberRowsE(band(12, 1), rng.shuffle([...Array(12).keys()]))),
     ];
   },
   check(test, mem, info) {
@@ -3114,7 +3141,7 @@ diagonal, so columns 0 and 3 both have entries in rows 1 and 2.` },
       return { cells, base, ...(ok ? { groups: g } : {}), caption: ok ? `columns in ${used} group${used === 1 ? '' : 's'}` : 'no colours until every group[j] is 0 or more' };
     },
   }],
-  par: { cycles: 18680, size: 28, error: 0 },
+  par: { cycles: 18920, size: 28, error: 0 },
   solutions: {
     intended: { sources: { recoverall: RECOVERALL }, expect: 'pass' },
     naive: { sources: { recoverall: strideProbes(null) }, expect: 'fail', failsOn: 'plate 10 × 10' },
@@ -3122,6 +3149,7 @@ diagonal, so columns 0 and 3 both have entries in rows 1 and 2.` },
     'one column a probe': { sources: { recoverall: strideProbes('n') }, expect: 'fail', failsOn: 'three diagonals, n = 12' },
     'first fit, last column first': { sources: { recoverall: orderedGreedy('n - 1 - t') }, expect: 'pass' },
     'first fit, jumbled order': { sources: { recoverall: orderedGreedy('(37 * t) % n') }, expect: 'fail', failsOn: 'plate 10 × 10' },
+    'j % 3 when rows are short': { sources: { recoverall: threeWhenNarrowE }, expect: 'fail', failsOn: 'chain, renumbered' },
   },
 };
 
@@ -3134,6 +3162,10 @@ diagonal, so columns 0 and 3 both have entries in rows 1 and 2.` },
 const RANK_TOL_E = 1e-2;
 const RANK_SUM_TOL_E = 1e-2;
 const RANK_MAX_CITED_E = 200;
+// The step limit, stated (round 4). The intended takes at most 222,945 steps; a program that goes through
+// every list once for each paper, every round (the card's sum read literally), takes 88,903,063 on
+// random, n = 1000 (Codex's variant 101,903,076), and stopped at the old unstated 20,000,000.
+const RANK_STEPS_E = 2e8;
 const RANK_LABEL_E = 'for the worst paper, the difference from its true share, as a fraction of that share,';
 
 /**
@@ -3212,6 +3244,25 @@ const SHARES_KEEPS = SHARES_LEAKY.replace('        if c > 0:\n', '        if c =
 /** A fixed number of rounds and no test of the change. */
 const SHARES_FIXED = (rounds) => SHARES.replace('range(200)', `range(${rounds})`)
   .replace('    e = 0.0\n    for j in range(n):\n        e = max(e, abs(t[j] - s[j]) / t[j])\n', '').replace('    if e <= 0.0001:\n        return\n', '');
+/** Hand each paper's unspent share along its citations, last paper first, for ten sweeps, then scale to 1. The random
+ * decks cite only earlier papers, so one such sweep reaches every paper; the long chain's numbers are scrambled so it does not. */
+const SHARES_SWEEPS_E = `s[:] = 0
+t[:] = 0.15 / n
+for sweep in range(10):
+    for q in range(n):
+        i = n - 1 - q
+        s[i] += t[i]
+        c = rowstart[i + 1] - rowstart[i]
+        if c > 0:
+            p = 0.85 * t[i] / c
+            for k in range(rowstart[i], rowstart[i + 1]):
+                t[col[k]] += p
+        t[i] = 0
+tot = 0.0
+for j in range(n):
+    tot += s[j]
+s[:] = s / tot
+`;
 /** Pass 0.85 along the citations, add 0.15/n, then divide by the total every round: the total is 1, but the lost share goes to every paper in proportion to its own share. */
 const SHARES_RESCALED = SHARES_LEAKY.replace('    e = 0.0\n', '    tot = 0.0\n    for j in range(n):\n        tot += t[j]\n    t[:] = t / tot\n    e = 0.0\n');
 
@@ -3220,6 +3271,8 @@ export const ranking = {
   brief: card({
     ret: `Set <code>s</code> to the shares of the n papers: n numbers that sum to 1, such that
 s[j] &minus; 0.85 &times; (the share passed to paper j) is the same number for every paper j.`,
+    budget: `Your routine may take at most ${n0(RANK_STEPS_E)} steps on each deck (a step is one statement
+carried out, and a statement on a whole vector takes one more for each entry).`,
     given: `<code>rowstart</code> and <code>col</code> list the citations, paper by paper: paper i
 cites the papers col[k] for k from rowstart[i] to rowstart[i + 1] &minus; 1, so it cites
 c[i] = rowstart[i + 1] &minus; rowstart[i] papers. <code>rowstart</code> has n + 1 entries, with
@@ -3250,14 +3303,17 @@ through it and look at the total of s after each round (the picture "Your shares
 plot): it starts at 1 and is 0.7167, 0.4959 and 0.3253 after the first three rounds, then 0.2818 from
 the fourth round on.</p>`,
     `<p>A paper that cites nothing passes its share to no one. In a round, the papers hand on 0.85
-times the shares of the papers that cite something, and 0.15 is added back, so the total drops by
-0.85 times the shares of the papers that cite nothing. The card allows any amount to be added to every
+times the shares of the papers that cite something, and 0.15 is added back, so the new total is
+0.15 + 0.85 &times; (the total share of the papers that cite something). From a total of 1, that is a
+drop of 0.85 times the shares of the papers that cite nothing: on <em>papers citing nothing</em>,
+0.85 &times; 2/6 = 0.2833 in the first round, which leaves 0.7167. The card allows any amount to be added to every
 paper, as long as it is the same amount for all of them.</p>`,
     `<p>In each round, first add up L, the shares of the papers that cite nothing. Set every
 t[j] = (0.15 + 0.85&middot;L)/n. Then for each paper i that cites something, add
 0.85&middot;s[i]/c[i] into t[col[k]] for each paper col[k] it cites. Copy t into s. The total of s
-then stays 1 (up to rounding), and the rounds settle: the remaining error falls by about a factor 0.85
-each round. Stop when no share changes by more than 1/10,000 of itself in a round. On these decks
+then stays 1 (up to rounding), and the rounds settle: the errors, added up over all papers, fall each
+round to at most 0.85 of what they were until rounding takes over (by just that factor on <em>a long
+chain</em>, and faster on most other decks). Stop when no share changes by more than 1/10,000 of itself in a round. On these decks
 that takes 10 to 57 rounds.</p>`,
   ],
   notes: {
@@ -3265,10 +3321,14 @@ that takes 10 to 57 rounds.</p>`,
       { id: 'sum', on: 'checked', accepted: false, failedDeck: 'papers citing nothing',
         html: `In <em>papers citing nothing</em>, papers 0 and 4 cite nothing: rowstart[1] = rowstart[0]
 and rowstart[5] = rowstart[4].` },
+      { id: 'steps', on: 'fault', kind: 'step-cap',
+        html: `This job allows ${n0(RANK_STEPS_E)} steps on each deck. Going through every paper's list
+once for each paper, in every round, takes 89 million steps on <em>random, n = 1000</em>, which fits. A
+loop whose stopping test is never met does not.` },
     ],
   },
   precision: P, features: ['vector'], library: [], dims: [], exports: [],
-  limits: { stepsPerTest: 2e7 },
+  limits: { stepsStated: true, stepsPerTest: RANK_STEPS_E },
   routines: [{ name: 'shares', params: [vector('rowstart', 'in', ['n+1'], 'int'), vector('col', 'in', ['nz'], 'int'), vector('s', 'out'), vector('t', 'scratch')], starter: '' }],
   tests(rng) {
     const deck = (name, rows, old = false) => {
@@ -3276,15 +3336,20 @@ and rowstart[5] = rowstart[4].` },
       for (const r of rows) { const cs = [...r]; rng.shuffle(cs); col.push(...cs); rowstart.push(col.length); }
       return { name, dims: { n, nz: col.length }, inputs: { rowstart, col, ...(old ? { s: new Array(n).fill(9), t: new Array(n).fill(9) } : {}) } };
     };
-    return [
+    const first = [
       deck('every paper cites', [[1], [2, 3], [0], [0, 2]]),
       deck('papers citing nothing', [[], [0], [0, 1], [1], [], [2, 3, 4]], true),
       deck('random, n = 30', citationRowsE(rng, 30, 3, 0.1)),
       deck('random, n = 200', citationRowsE(rng, 200, 4, 0.05)),
       deck('many cite nothing', citationRowsE(rng, 200, 4, 0.3)),
-      deck('a long chain', Array.from({ length: 300 }, (_, i) => (i === 0 ? [] : [i - 1]))),
-      deck('random, n = 1000', citationRowsE(rng, 1000, 5, 0.2)),
     ];
+    const big = deck('random, n = 1000', citationRowsE(rng, 1000, 5, 0.2));
+    // The chain's papers are numbered at random (paper p[t] cites paper p[t − 1]), so that no sweep order
+    // follows it; drawn after the big deck, which keeps its numbers.
+    const p = Array.from({ length: 300 }, (_, i) => i); rng.shuffle(p);
+    const chain = Array.from({ length: 300 }, () => []);
+    for (let t = 1; t < 300; t++) chain[p[t]] = [p[t - 1]];
+    return [...first, deck('a long chain', chain), big];
   },
   check(test, mem, info) {
     const { rowstart, col } = info.loaded, n = rowstart.length - 1, truth = rankingTruthE(test, rowstart, col);
@@ -3319,6 +3384,7 @@ and rowstart[5] = rowstart[4].` },
     'fifteen rounds': { sources: { shares: SHARES_FIXED(15) }, expect: 'fail', failsOn: 'a long chain' },
     'loses the share, then scales to 1': { sources: { shares: SHARES_SCALED }, expect: 'pass' },
     'loses the share, rescales every round': { sources: { shares: SHARES_RESCALED }, expect: 'fail', failsOn: 'papers citing nothing' },
+    'ten sweeps, last paper first': { sources: { shares: SHARES_SWEEPS_E }, expect: 'fail', failsOn: 'a long chain' },
   },
 };
 
