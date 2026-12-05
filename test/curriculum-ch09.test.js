@@ -173,6 +173,111 @@ test('ENVELOPE: the Bureau stand-ins fit every deck\'s cycle limit', () => {
 // ============================================================================ end of SECTION C tests
 
 // ============================================================================ SECTION D tests (9.7–9.9)
+/** Section D's own method names (beyond METHOD_NAMES): allowed only in the last memo and the accepted-panel note. */
+const SECD_NAMES = [/\bshift/i, /jacobi/i, /gauss.?seidel/i, /meijerink/i, /vorst/i, /breakdown/i, /\bM-matri/i];
+const SECD_IDS = ['helper-solve', 'partial-factor', 'breakdown'].filter((id) => byId[id]);
+
+test('Section D: no method of its own named in a card or an early memo', () => {
+  for (const id of SECD_IDS) {
+    const job = byId[id];
+    for (const re of SECD_NAMES) {
+      if (re.source === 'breakdown' && id === 'breakdown') continue; // the job's title is the word itself
+      assert.ok(!re.test(cardBefore(job.brief)), `${id}: card names ${re}`);
+      job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${id}: memo ${i + 1} names ${re}`));
+    }
+  }
+});
+
+/** κ of an SPD matrix, from 300 steps of power and inverse iteration (dense Cholesky); a close estimate from below. */
+function secdKappa(A) {
+  const n = A.length, C = A.map((r) => [...r]);
+  for (let j = 0; j < n; j++) {
+    for (let k = 0; k < j; k++) C[j][j] -= C[j][k] * C[j][k];
+    if (!(C[j][j] > 0)) return Infinity;
+    C[j][j] = Math.sqrt(C[j][j]);
+    for (let i = j + 1; i < n; i++) { for (let k = 0; k < j; k++) C[i][j] -= C[i][k] * C[j][k]; C[i][j] /= C[j][j]; }
+  }
+  const solve = (b) => { const y = [...b]; for (let i = 0; i < n; i++) { for (let k = 0; k < i; k++) y[i] -= C[i][k] * y[k]; y[i] /= C[i][i]; }
+    for (let i = n - 1; i >= 0; i--) { for (let k = i + 1; k < n; k++) y[i] -= C[k][i] * y[k]; y[i] /= C[i][i]; } return y; };
+  const mul = (x) => A.map((r) => r.reduce((s, v, j) => s + v * x[j], 0));
+  const iterate = (op) => { let x = A.map((_, i) => 1 + ((i * 7919) % 13) / 13), lam = 0;
+    for (let t = 0; t < 300; t++) { const y = op(x), nx = Math.hypot(...x); lam = y.reduce((s, v, i) => s + v * x[i], 0) / (nx * nx); const ny = Math.hypot(...y); x = y.map((v) => v / ny); } return lam; };
+  return iterate(mul) * iterate(solve);
+}
+
+/** The last-memo-free check of a deck's L lists: lower half of A's pattern, columns increasing, diagonal last. */
+function secdLowerPattern(d, A) {
+  const { lstart, lcol } = d.inputs, n = d.dims.n;
+  assert.equal(lstart.length, n + 1); assert.equal(lstart[0], 0); assert.equal(lstart[n], lcol.length);
+  assert.equal(lcol.length, d.dims.nl);
+  for (let i = 0; i < n; i++) {
+    const row = lcol.slice(lstart[i], lstart[i + 1]);
+    const want = A[i].map((v, j) => j).filter((j) => j <= i && (A[i][j] !== 0 || j === i));
+    assert.deepEqual(row, want, `'${d.name}': row ${i} of L's pattern`);
+  }
+}
+
+test('HELPER: every deck is a plate inside the card (5-point, conductances 0.1 to 100, n ≤ 400, κ ≤ 11,000) with the Bureau\'s L', () => {
+  const job = byId['helper-solve'];
+  for (const d of decksOf(job)) {
+    const A = listDeck(d), n = d.dims.n;
+    assert.ok(n <= 400 && d.cycleCap === 1200 * n, `'${d.name}'`);
+    A.forEach((r, i) => {
+      const off = r.filter((v, j) => j !== i && v !== 0);
+      assert.ok(off.length <= 4 && off.every((v) => v <= -0.1 && v >= -100), `'${d.name}' row ${i}`);
+      const edge = r[i] + off.reduce((s, v) => s + v, 0);
+      assert.ok(edge >= -1e-5 * r[i] && r[i] > 0, `'${d.name}' row ${i}: diagonal below the sum of its conductances`);
+      r.forEach((v, j) => assert.equal(v, A[j][i], `'${d.name}': not symmetric at ${i}, ${j}`));
+    });
+    const kappa = secdKappa(A);
+    assert.ok(kappa <= 11000, `'${d.name}': κ ${kappa}`);
+    if (d.name === 'copper inlay 16 × 16') assert.ok(kappa > 10000, 'the inlay reaches the card\'s κ');
+    secdLowerPattern(d, A);
+    assert.ok(ch9.patternError(A, d.inputs.lstart, d.inputs.lcol, d.inputs.lval) <= 2e-5, `'${d.name}': L is not the partial factor`);
+    for (const v of d.inputs.b) assert.ok(Math.abs(v) >= 0.01 && Math.abs(v) <= 9, `'${d.name}': b ${v}`);
+  }
+  assert.ok(decksOf(job).some((d) => d.inputs.x?.every((v) => v === 9)), 'a deck whose x holds old numbers');
+});
+
+test('HELPER: the native helper is HELPER_PROGRAM, to the cycle and the digit, and faults as the card says', () => {
+  const job = byId['helper-solve'];
+  const decks = decksOf(job).slice(0, 3);
+  const capture = (j) => { const mems = []; return [{ ...j, tests: () => decks.map((d) => structuredClone(d)), check: (t, m, i) => { mems.push([...m.x, ...m.z]); return j.check(t, m, i); } }, mems]; };
+  const [jn, mn] = capture(job);
+  const [jp, mp] = capture({ ...job, natives: {}, routines: [...job.routines, { name: 'helper', params: job.natives.helper.params, starter: '' }] });
+  const rn = runJob(jn, job.solutions.intended.sources, { library: referenceLibrary });
+  const rp = runJob(jp, { ...job.solutions.intended.sources, helper: ch9.HELPER_PROGRAM }, { library: referenceLibrary });
+  rn.decks.forEach((d, k) => { assert.equal(d.cycles, rp.decks[k].cycles, d.name); assert.deepEqual(mn[k], mp[k], d.name); });
+  const one = { ...job, tests: () => [structuredClone(decks[0])] };
+  const same = runJob(one, { helpsolve: 'helper(lstart, lcol, lval, r, r)\n' }, { library: referenceLibrary }).decks[0].fault;
+  assert.equal(same?.kind, 'native'); assert.match(same.message, /r and z must be different vectors/);
+  const zeroed = structuredClone(decks[0]); zeroed.inputs.lval[zeroed.inputs.lstart[1] - 1] = 0;
+  const z = runJob({ ...job, tests: () => [zeroed] }, { helpsolve: 'helper(lstart, lcol, lval, b, x)\n' }, { library: referenceLibrary }).decks[0].fault;
+  assert.equal(z?.kind, 'divide-by-zero');
+  const d0 = decks[0];
+  assert.equal(runJob(one, { helpsolve: 'helper(lstart, lcol, lval, b, x)\n' }, { library: referenceLibrary }).decks[0].cycles, 4 * (d0.dims.nl - d0.dims.n) + 8 * d0.dims.n);
+});
+
+test('HELPER: the memos\' figures are the engine\'s', () => {
+  const job = byId['helper-solve'];
+  const inlay = (sources) => runJob(job, sources, { library: referenceLibrary }).decks.find((d) => d.name === 'copper inlay 16 × 16');
+  const last = (d) => d.samples.points[d.samples.points.length - 1];
+  const naive = inlay(job.solutions.naive.sources);
+  assert.equal(naive.fault?.kind, 'cycle-cap'); assert.equal(last(naive).calls.listmul, 61);
+  assert.equal(Math.round(100 * last(naive).y[0]), 24);
+  const corr = inlay(job.solutions['helper corrections only'].sources);
+  assert.equal(corr.fault?.kind, 'cycle-cap'); assert.equal(last(corr).calls.listmul, 41);
+  assert.equal(Math.round(1000 * last(corr).y[0]) / 10, 6.8);
+  const once = inlay({ helpsolve: 'helper(lstart, lcol, lval, b, x)\n' });
+  assert.equal(once.cycles, 3968); assert.equal(Math.round(once.error / 10), 21);
+  const ok = inlay(job.solutions.intended.sources);
+  assert.equal(last(ok).calls.listmul, 14);
+  const free = { ...job, tests: (rng) => job.tests(rng).map((d) => ({ ...d, cycleCap: 1e9 })) };
+  const long = runJob(free, job.solutions.naive.sources, { library: referenceLibrary }).decks.find((d) => d.name === 'copper inlay 16 × 16');
+  assert.equal(long.samples.points[long.samples.points.length - 1].calls.listmul, 201);
+  for (const [text, n] of [[job.hints[0], '307,200'], [job.hints[0], '3,968'], [job.hints[1], '6.8 %'], [job.hints[1], '201 steps'], [job.hints[2], '14\nsteps'], [cardText(job.brief), '172,800']]) assert.ok(text.includes(n), n);
+});
+
 // ============================================================================ end of SECTION D tests
 
 // ============================================================================ SECTION E tests (9.10–9.12)

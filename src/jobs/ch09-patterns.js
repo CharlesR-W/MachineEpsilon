@@ -1032,24 +1032,29 @@ directions with an approximate solve is called preconditioning; L here is the in
 IC(0), and the method is the preconditioned conjugate gradient method.`,
   }),
   hints: [
-    `<p>Chapter 6's conjugate directions, with <code>listmul</code> for A&middot;p, pass
-<em>even plate 12 × 12</em> but run out of cycles on <em>copper inlay 16 × 16</em> (a plate with a
-6 by 6 patch of conductance 100 in a plate of conductance 1). Run them there and look at x in memory
-when the machine stops: it is still far from balancing the equations. One call of
-<code>helper</code> on r = b gives a z much closer to the answer than any single step does. Try
-<code>helper(lstart, lcol, lval, b, x)</code> alone on that deck and compare.</p>`,
-    `<p>L&middot;L<sup>T</sup> is close to A, so z = (L&middot;L<sup>T</sup>)<sup>&minus;1</sup>r is
-close to the correction A<sup>&minus;1</sup>r that would finish the job in one step. Using z as the
-correction again and again stalls, because the part of A that L&middot;L<sup>T</sup> misses is never
-corrected for. Conjugate directions use every step to improve the search, but they search along the
-residuals themselves, which on the inlay point the wrong way. Search along the helper's z
-instead.</p>`,
-    `<p>Use Chapter 6's method with the helper applied to each residual: start with x = 0, r = b,
-z = helper(r), p = z. Each step: w = A&middot;p (<code>listmul</code>), t = (r&middot;z) /
-(p&middot;w), x &larr; x + t&middot;p, r &larr; r &minus; t&middot;w; then z = helper(r),
-&beta; = (new r&middot;z) / (old r&middot;z), p &larr; z + &beta;&middot;p. Stop when r&middot;r is
-small compared with b&middot;b. Each step costs one <code>listmul</code> and one <code>helper</code>.
-This is the preconditioned conjugate gradient method; the helper is the preconditioner.</p>`,
+    `<p>Chapter 6's conjugate directions (CONJUGATE), with <code>listmul</code> for A&middot;p, pass
+<em>even plate 12 × 12</em> but stop over the cycle limit on <em>copper inlay 16 × 16</em> (a plate
+of 16 by 16 cells with conductance 1, and a 6 by 6 patch of conductance 100 in the middle). In the 61
+steps that fit in its ${n0(307200)} cycles, b &minus; A&middot;x only falls to 24 % of b: the picture
+"Residual of x" shows it falling slowly. Now try a routine that does nothing but
+<code>helper(lstart, lcol, lval, b, x)</code> on that deck: one call, ${n0(3968)} cycles, and
+b &minus; A&middot;x is 21 % of b.</p>`,
+    `<p>L&middot;L<sup>T</sup> is close to A, so the z that <code>helper</code> gives for a residual r
+is close to the correction A<sup>&minus;1</sup>r that would make b &minus; A&middot;x zero. Adding
+that correction again and again (x &larr; x + z, with r = b &minus; A&middot;x each time) gains less and
+less: on the inlay, the 41 rounds that fit in the limit leave b &minus; A&middot;x at 6.8 % of b.
+Conjugate directions keep what each step gains, because every new direction is chosen so that it does
+not undo the earlier ones. But they search along the residuals, and on the inlay they need 201 steps
+to get r down to 10<sup>&minus;4</sup> of b. The two can be combined: search along the helper's z
+where conjugate directions search along r.</p>`,
+    `<p>Run CONJUGATE's method with z in place of r wherever a direction is chosen. Start with x = 0,
+r = b, z from <code>helper</code> applied to r, and p = z. In each step: w = A&middot;p with
+<code>listmul</code>; t = (r&middot;z) / (p&middot;w); x &larr; x + t&middot;p; r &larr; r &minus;
+t&middot;w; then z from <code>helper</code> applied to the new r; &beta; = (new r&middot;z) / (old
+r&middot;z); p &larr; z + &beta;&middot;p. Stop when r&middot;r &le; 10<sup>&minus;8</sup>
+b&middot;b. Each step costs one <code>listmul</code> and one <code>helper</code>, and the inlay needs 14
+steps. This is the preconditioned conjugate gradient method, with <code>helper</code> as the
+preconditioner.</p>`,
   ],
   notes: {
     syntax: [
@@ -1083,31 +1088,10 @@ It sets z to the solution of L&middot;L<sup>T</sup>&middot;z = r and costs 4&mid
   views: [{ kind: 'trace', title: 'Residual of x',
     about: '|b − A·x| / |b| for the x in memory each time a call of listmul finished, against the number of calls. A diagnostic: the check measures the x you leave.',
     data: () => ({ series: [{ label: 'x when listmul was called', from: 'samples' }], x: { calls: 'listmul' }, logy: true }) }],
-  par: { cycles: 0, size: 0, error: 0 },
+  par: { cycles: 774392, size: 17, error: 0.393 },
   reference: {
-    helpsolve: `# Bureau standard routine: preconditioned conjugate gradients; recomputes the residual b - A.x from scratch on every second step
-x[:] = 0
-r[:] = b
-bb = dot(b, b)
-helper(lstart, lcol, lval, r, z)
-p[:] = z
-rz = dot(r, z)
-for it in range(1, 2001):
-    if dot(r, r) <= 1e-8 * bb:
-        return
-    listmul(rowstart, col, val, p, w)
-    alpha = rz / dot(p, w)
-    x[:] = x + alpha * p
-    if it % 2 == 0:
-        listmul(rowstart, col, val, x, w)
-        r[:] = b - w
-    else:
-        r[:] = r - alpha * w
-    helper(lstart, lcol, lval, r, z)
-    rn = dot(r, z)
-    p[:] = z + (rn / rz) * p
-    rz = rn
-`,
+    helpsolve: `# Bureau standard routine: preconditioned conjugate gradients, steps on until |r| <= 10^-5 |b|, where 10^-4 is enough
+${HELPSOLVE.replace('1e-8 * bb', '1e-10 * bb')}`,
   },
   solutions: {
     intended: { sources: { helpsolve: HELPSOLVE }, expect: 'pass' },
