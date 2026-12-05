@@ -871,7 +871,7 @@ test('PROBES BY PATTERN: rows of at most 3 entries need not be three diagonals; 
   // columns j % 3 share a row, so j % 3 cannot be read straight off; first fit needs the deck's quota
   assert.ok(rows.some((cols) => cols.some((a) => cols.some((b) => a < b && a % 3 === b % 3))));
   const shortcut = runJob(job, job.solutions['j % 3 when rows are short'].sources, { library: referenceLibrary });
-  assert.ok(shortcut.decks.slice(0, -1).every((x) => x.ok), 'the shortcut passes every other deck');
+  assert.deepEqual(shortcut.decks.filter((x) => !x.ok).map((x) => x.name), ['chain, renumbered'], 'the shortcut passes every other deck');
   // the step limit: stated, the intended well inside it, and first fit testing pairs row by row (the tip's 14 million) fits
   assert.ok(job.limits.stepsStated && cardText(job.brief).includes(`at most ${job.limits.stepsPerTest.toLocaleString('en-US')} steps on each`));
   const ok = runJob(job, job.solutions.intended.sources, { library: referenceLibrary });
@@ -904,6 +904,27 @@ for g in range(ng):${job.solutions.intended.sources.recoverall.split('for g in r
   const run = s.startDeck(k, { tracing: false }); run.run();
   assert.ok(run.result.ok && run.result.steps > 13.5e6 && run.result.steps < 14.5e6, `${run.result.steps} steps`);
   assert.match(job.notes.tips.find((t) => t.id === 'steps').html.replace(/\s+/g, ' '), /about 14 million steps on <em>nine-point plate 10 × 10<\/em>, which fits/);
+});
+
+test('PROBES BY PATTERN: one pattern falls apart, so first fit that only follows shared rows out from column 0 fails there', () => {
+  const job = byId['probes-by-pattern'];
+  // the parts of each deck's pattern (columns joined when they share a row)
+  const parts = (d) => {
+    const rows = pbpRowsE(d), seen = new Array(d.dims.n).fill(false);
+    let count = 0;
+    for (let s = 0; s < d.dims.n; s++) {
+      if (seen[s]) continue;
+      count++; seen[s] = true;
+      const todo = [s];
+      while (todo.length) for (const c of rows[todo.pop()]) if (!seen[c]) { seen[c] = true; todo.push(c); }
+    }
+    return count;
+  };
+  const decks = decksOf(job);
+  assert.deepEqual(decks.filter((d) => parts(d) > 1).map((d) => d.name), ['two networks, n = 40']);
+  const r = runJob(job, job.solutions['first fit, out from column 0'].sources, { library: referenceLibrary });
+  assert.deepEqual(r.decks.filter((x) => !x.ok).map((x) => x.name), ['two networks, n = 40']);
+  assert.ok(!r.decks.at(-1).fault && r.decks.at(-1).error >= 1e5, 'it leaves the second part unread');
 });
 
 test('RANKING: every deck is inside the card (n ≤ 1,000, nz ≤ 5,000, no self or repeated citation, cited ≤ 200 times)', () => {

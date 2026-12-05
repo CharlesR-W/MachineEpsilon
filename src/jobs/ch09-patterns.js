@@ -3012,6 +3012,33 @@ for g in range(s):
 const orderedGreedy = (expr) => RECOVERALL.replace('for j in range(n):\n    for i in range(n):', `for t in range(n):\n    j = ${expr}\n    for i in range(n):`)
   .replace('                if col[k] < j:\n                    work[group[col[k]]] = j', '                if group[col[k]] >= 0:\n                    work[group[col[k]]] = j')
   .replace('work[:] = -1\n', 'work[:] = -1\ngroup[:] = -1\n');
+/** First fit over the columns reached through shared rows from column 0, smallest reached column next, with no new
+ * start when none is left (Codex, round 5): v marks the columns reached, y marks groups. On a connected pattern it
+ * takes the columns in the same order as first fit, j = 0, 1, …. */
+const reachedFromZeroE = `v[:] = 0
+y[:] = -1
+ng = 0
+v[0] = 1
+j = 0
+while j < n:
+    for kk in range(rowstart[j], rowstart[j + 1]):
+        i = col[kk]
+        v[i] = 1
+        for k in range(rowstart[i], rowstart[i + 1]):
+            if group[col[k]] >= 0:
+                y[group[col[k]]] = j
+    g = 0
+    while g < ng and y[g] == j:
+        g += 1
+    group[j] = g
+    if g == ng:
+        ng += 1
+    nxt = n
+    for c in range(n):
+        if v[c] == 1 and group[c] < 0 and c < nxt:
+            nxt = c
+    j = nxt
+for g in range(ng):${RECOVERALL.split('for g in range(ng):')[1]}`;
 /** Columns j % 3 share a probe when no row lists more than 3 entries (THREE PROBES' rule), first fit otherwise. */
 const threeWhenNarrowE = (() => {
   const [grouping, probing] = RECOVERALL.split('for g in range(ng):');
@@ -3033,7 +3060,7 @@ for g in range(ng):${probing}`;
 const PBP_STEPS_E = 5e7;
 
 /** Each deck's quota (greedy grouping in natural column order; the chapter test recomputes them). */
-export const PBP_QUOTAS = { 'three diagonals, n = 12': 3, 'five diagonals, n = 20': 5, 'plate 10 × 10': 7, 'nine-point plate 10 × 10': 9, 'net 10 × 10': 11, 'plate, renumbered': 9, 'chain, renumbered': 4 };
+export const PBP_QUOTAS = { 'three diagonals, n = 12': 3, 'five diagonals, n = 20': 5, 'plate 10 × 10': 7, 'nine-point plate 10 × 10': 9, 'net 10 × 10': 11, 'plate, renumbered': 9, 'chain, renumbered': 4, 'two networks, n = 40': 7 };
 
 export const probesByPattern = {
   id: 'probes-by-pattern', chapter: 9, order: 11, title: 'PROBES BY PATTERN', optional: true,
@@ -3144,6 +3171,9 @@ shared row by going through every row's list takes about 14 million steps on <em
       deck('plate, renumbered', renumberRowsE(plate, p)),
       // a chain of 12 (three diagonals) numbered at random: rows of at most 3 entries whose columns j % 3 share rows
       deck('chain, renumbered', renumberRowsE(band(12, 1), rng.shuffle([...Array(12).keys()]))),
+      // round 5: two networks with no wire between them, a 5 × 5 plate (0 to 24) and a chain of 15 (25 to 39), so a
+      // grouping that follows shared rows out from column 0 never reaches the chain
+      deck('two networks, n = 40', patternRowsE(40, [...gridEdgesE(5), ...Array.from({ length: 14 }, (_, i) => [25 + i, 26 + i])])),
     ];
   },
   check(test, mem, info) {
@@ -3167,7 +3197,7 @@ shared row by going through every row's list takes about 14 million steps on <em
       return { cells, base, ...(ok ? { groups: g } : {}), caption: ok ? `columns in ${used} group${used === 1 ? '' : 's'}` : 'no colours until every group[j] is 0 or more' };
     },
   }],
-  par: { cycles: 18920, size: 28, error: 0 },
+  par: { cycles: 20320, size: 28, error: 0 },
   solutions: {
     intended: { sources: { recoverall: RECOVERALL }, expect: 'pass' },
     naive: { sources: { recoverall: strideProbes(null) }, expect: 'fail', failsOn: 'plate 10 × 10' },
@@ -3176,6 +3206,7 @@ shared row by going through every row's list takes about 14 million steps on <em
     'first fit, last column first': { sources: { recoverall: orderedGreedy('n - 1 - t') }, expect: 'pass' },
     'first fit, jumbled order': { sources: { recoverall: orderedGreedy('(37 * t) % n') }, expect: 'fail', failsOn: 'plate 10 × 10' },
     'j % 3 when rows are short': { sources: { recoverall: threeWhenNarrowE }, expect: 'fail', failsOn: 'chain, renumbered' },
+    'first fit, out from column 0': { sources: { recoverall: reachedFromZeroE }, expect: 'fail', failsOn: 'two networks, n = 40' },
   },
 };
 
