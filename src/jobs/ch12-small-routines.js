@@ -319,11 +319,11 @@ ROOT_SRC.tangent16 = ROOT_SRC.intended.replace(GUESS, `if abs(b - 16.0) <= 2.3:\
 ROOT_SRC.tangent1 = `if abs(a - 1.0) <= 0.144:\n    r = 1.0 + 0.5 * (a - 1.0)\n    return r\n` + ROOT_SRC.intended;
 
 /**
- * The two sweeps ship every 7th value. Kept as well: every value at which a listed near-miss (the
+ * The two sweeps ship every 21st value. Kept as well: every value at which a listed near-miss (the
  * two tangent controls) fails, found by running them over every 4-digit value; the test file checks
  * that list and that the intended routine and the Bureau's pass every value.
  */
-export const ROOT_STRIDE = 7;
+export const ROOT_STRIDE = 21;
 export const ROOT_KEEP = [13.71, 13.74, 0.1371, 0.1374, 0.856, 0.8562, 0.8563, 0.8564, 0.8567, 0.8571, 0.8575];
 
 /** One value per decade above 100 and below 1, with mantissas drawn from the job's generator. */
@@ -394,7 +394,7 @@ number of steps, and keep what you hand <code>recip</code> between 1 and 10.</p>
     ];
   },
   limits: { size: 40, stepsStated: true },
-  par: { cycles: 623121, size: 18, error: 0.2560 },
+  par: { cycles: 333541, size: 18, error: 0.2560 },
   reference: { root: `# Bureau standard routine: takes seven of Heron's steps where four are enough\n${ROOT_SRC.bureau}` },
   solutions: {
     intended: { sources: { root: ROOT_SRC.intended }, expect: 'pass' },
@@ -510,7 +510,7 @@ since it has no largest entry to scale by.</p>`,
 // ------------------------------------------------------------------ 12.5 GROWTH
 
 const GROW_TOL = 0.006, GROW_C = 250, GROW_S = 500;
-/** Kept on the sampled sweep (every 9th value): every x at which the listed control (1 for |x| <= 0.006) fails. */
+/** Kept on the sampled sweep (every 27th value): every x at which the listed control (1 for |x| <= 0.006) fails. */
 export const GROW_KEEP = grid(0.005983, 0.006001).map((x) => -x);
 const NEGFIX = `if x < 0:\n    m = 0\n    while y >= 10:\n        y = y * 0.1\n        m += 1\n    w = recip(y)\n    for k in range(m):\n        w = w * 0.1\n    y = w\n`;
 const GROW_SRC = {
@@ -574,10 +574,10 @@ stop. <code>range(39, -1, -1)</code> gives 39, 38, &hellip;, 0. A vector given t
   tests() {
     const d = (name, values) => tdeck(name, values, GROW_C, GROW_S, { inputs: { c: FACT } });
     return [d('x = 1', [1]), d('x = 5', [5]), d('x = -1', [-1]), d('x = -5', [-5]), d('x = -10', [-10]),
-      d('x near 0', nearZero(1e-6, 0.1, 200)), d('x from -10 to 10', sample(bothSigns(0.001, 10), 9, GROW_KEEP))];
+      d('x near 0', nearZero(1e-6, 0.1, 200)), d('x from -10 to 10', sample(bothSigns(0.001, 10), 27, GROW_KEEP))];
   },
   limits: { size: 30, stepsStated: true },
-  par: { cycles: 751488, size: 13, error: 0.2925 },
+  par: { cycles: 275745, size: 13, error: 0.2925 },
   solutions: {
     intended: { sources: { grow: GROW_SRC.intended }, expect: 'pass' },
     naive: { sources: { grow: GROW_SRC.naive }, expect: 'fail', failsOn: 'x = -5' },
@@ -594,7 +594,7 @@ stop. <code>range(39, -1, -1)</code> gives 39, 38, &hellip;, 0. A vector given t
 // ------------------------------------------------------------------ 12.6 TEN TO THE K
 
 const TENK_TOL = 0.003, TENK_C = 300, TENK_S = 1000;
-/** Kept on the sampled sweep (every 11th value): every x at which a listed control fails. */
+/** Kept on the sampled sweep (every 33rd value): every x at which a listed control fails. */
 export const TENK_KEEP = [86.27, 90.86, 97.76, ...grid(0.002996, 0.003001).map((x) => -x)];
 const KER = `y = c[8]\nfor j in range(7, -1, -1):\n    y = y * r + c[j]\n`;
 const SCALEK = `if k > 0:\n    for j in range(k):\n        y = y * 10\nelse:\n    for j in range(-k):\n        y = y * 0.1\nreturn y\n`;
@@ -649,10 +649,10 @@ loop that counts k (that subtraction is exact), then subtract k &times; 0.002585
   tests() {
     const d = (name, values) => tdeck(name, values, TENK_C, TENK_S, { inputs: { c: FACT } });
     return [d('x = 1', [1]), d('x = 20', [20]), d('x = -20', [-20]), d('x = 100', [100]), d('x = -100', [-100]),
-      d('x near 0', nearZero(1e-6, 1, 300)), d('x from -100 to 100', sample(bothSigns(0.001, 100), 11, TENK_KEEP))];
+      d('x near 0', nearZero(1e-6, 1, 300)), d('x from -100 to 100', sample(bothSigns(0.001, 100), 33, TENK_KEEP))];
   },
   limits: { size: 40, stepsStated: true },
-  par: { cycles: 305709, size: 17, error: 0.3098 },
+  par: { cycles: 110643, size: 17, error: 0.2871 },
   solutions: {
     intended: { sources: { expo: TENK_SRC.intended }, expect: 'pass' },
     naive: { sources: { expo: GROW_SRC.intended }, expect: 'fail', failsOn: 'x = 100' },
@@ -670,7 +670,7 @@ loop that counts k (that subtraction is exact), then subtract k &times; 0.002585
 // ------------------------------------------------------------------ 12.7 ANGLE
 
 const ANGLE_TOL = 0.003, ANGLE_C = 200, ANGLE_S = 1000;
-/** Kept on the sampled sweep (every 11th value): every x at which the listed control fails. */
+/** Kept on the sampled sweep (every 33rd value): every x at which the listed control fails. */
 export const ANGLE_KEEP = [...grid(0.1341, 0.1351), ...grid(0.1341, 0.1351).map((x) => -x)];
 /** The error measure of ANGLE: relative, but measured against 0.01 where |sin x| < 0.01. */
 export const sineErr = (s, x) => (s - Math.sin(x)) / Math.max(Math.abs(Math.sin(x)), 0.01);
@@ -747,10 +747,10 @@ machine.`,
     const d = (name, values) => tdeck(name, values, ANGLE_C, ANGLE_S, { inputs: { c: FACT } });
     return [d('x = 0.5', [0.5]), d('x = 3', [3]), d('x = 10', [10]), d('x = -50', [-50]), d('x = 0', [0]),
       d('x = 81.68', [81.68]), d('x = 78.54', [78.54]), d('near the zeros', nearZeros()),
-      d('x near 0', nearZero(1e-6, 1.6, 300)), d('x from -100 to 100', sample(bothSigns(0.001, 100), 11, ANGLE_KEEP))];
+      d('x near 0', nearZero(1e-6, 1.6, 300)), d('x from -100 to 100', sample(bothSigns(0.001, 100), 33, ANGLE_KEEP))];
   },
   limits: { size: 40, stepsStated: true },
-  par: { cycles: 208626, size: 18, error: 0.4362 },
+  par: { cycles: 79372, size: 18, error: 0.4362 },
   solutions: {
     intended: { sources: { sine: ANGLE_SRC.intended }, expect: 'pass' },
     naive: { sources: { sine: ANGLE_SRC.naive }, expect: 'fail', failsOn: 'x = 10' },

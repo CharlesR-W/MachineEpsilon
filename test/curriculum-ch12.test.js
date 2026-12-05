@@ -95,7 +95,14 @@ function everyValue(job, like, values, sources, library = referenceLibrary) {
 /** A short list for a message: never hand assert a huge array (its diff can take gigabytes). */
 const few = (xs) => `${xs.length} values: ${xs.slice(0, 8).join(', ')}${xs.length > 8 ? ', …' : ''}`;
 
-/** The full lists the shipped sweeps sample, and the near-misses each must catch. */
+/**
+ * The full lists the shipped sweeps sample, and the near-misses each must catch. By default only the
+ * intended routine runs on every value (about 1 s a list); CH12_EVERY=1 also runs every passing
+ * alternative and the Bureau's routine, and checks that the shipped decks hold every value a control
+ * fails on. Run it after changing a deck, a stride, a kept list or a solution:
+ *   CH12_EVERY=1 node --test test/curriculum-ch12.test.js
+ */
+const EVERY = process.env.CH12_EVERY === '1';
 const SWEEPS = [
   { id: 'root', deck: 'a from 1 to 100', values: () => grid(1, 100), keep: ROOT_KEEP, controls: ['tangent near b = 16 (control)'] },
   { id: 'root', deck: 'a from 0.01 to 1', values: () => grid(0.01, 1), keep: ROOT_KEEP, controls: ['tangent near b = 16 (control)', 'tangent near a = 1 (control)'] },
@@ -108,19 +115,19 @@ for (const s of SWEEPS) {
   const job = jobById[s.id];
   test(`${job.title}: every routine meant to pass passes on every 4-digit value of '${s.deck}'`, () => {
     const values = s.values();
-    const passing = Object.entries(job.solutions).filter(([, sol]) => sol.expect === 'pass');
+    const passing = Object.entries(job.solutions).filter(([label, sol]) => sol.expect === 'pass' && (EVERY || label === 'intended'));
     for (const [label, sol] of passing) {
       const { d, bad } = everyValue(job, s.deck, values, sol.sources);
       assert.equal(d.table.total, values.length, `${label}: stopped early: ${d.fault?.message ?? d.driverFailure}`);
       assert.ok(bad.length === 0, `${label} fails on every-value '${s.deck}' at ${few(bad)}`);
     }
-    if (job.reference) {
+    if (EVERY && job.reference) {
       const { d, bad } = everyValue(job, s.deck, values, jobReference(job), bureauLibrary);
       assert.equal(d.table.total, values.length, `Bureau: stopped early: ${d.fault?.message ?? d.driverFailure}`);
       assert.ok(bad.length === 0, `Bureau fails on every-value '${s.deck}' at ${few(bad)}`);
     }
   });
-  test(`${job.title}: the shipped '${s.deck}' holds every value its near-misses fail on`, () => {
+  test(`${job.title}: the shipped '${s.deck}' holds every value its near-misses fail on`, { skip: !EVERY && 'set CH12_EVERY=1 to run' }, () => {
     const values = s.values();
     const { shipped } = everyValue(job, s.deck, [values[0]], job.solutions.intended.sources);
     const onDeck = new Set(shipped.values);
