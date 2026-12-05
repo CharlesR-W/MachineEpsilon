@@ -148,6 +148,13 @@ test('svd: review regressions: subnormal entries, zero rows, fast completion, th
     reconstructs(X, r, 1e-15, 'small singular vector');
     orthonormalCols(r.U, 1e-15, 'small singular vector U');
   }
+  // completion projects with compensated sums: exactly perpendicular columns stay perpendicular
+  {
+    const m = 16384, q = m / 4, d = (m * e) / 8, b = 32 * e;
+    const P2 = Array.from({ length: m }, (_, i) => [1, b * (i < q ? 1 + d : i < 2 * q ? 1 - d : i % 2 ? -(1 + d) : -(1 - d))]);
+    const { U } = svd(P2);
+    assert.ok(Math.abs(q * U[0][0] * ((U[0][1] + U[2 * q + 1][1]) + (U[q][1] + U[2 * q][1]))) < 1e-18);
+  }
   // the zero matrix's U is built thin (m × n), never m × m
   const z = svd(Array.from({ length: 20000 }, () => [0]));
   assert.equal(z.U.length, 20000);
