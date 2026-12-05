@@ -624,6 +624,12 @@ test('THREE PROBES: the memos give the engine\'s figures', () => {
   const ok = runJob(job, job.solutions.intended.sources, { library: referenceLibrary });
   ok.decks.forEach((d, i) => assert.equal(d.cycles, 3 * 5 * decksOf(job)[i].dims.n, `'${d.name}'`));
   ok.decks.forEach((d) => assert.deepEqual(d.calls, { apply: 3 }));
+  // the card: apply works each entry out to about 16 digits, then rounds it to 6 (2.1 − 4.4 + 2.3 is not 0 there)
+  const s2 = session(job, { recover: 'v[:] = 0\nv[0] = 1\nv[1] = -2\nv[2] = 1\napply(v, y)\n' });
+  const run2 = s2.startDeck(s2.decks.findIndex((d) => d.name === 'four'), { tracing: false }); run2.run();
+  const y1 = run2.snapshot().y[1];
+  assert.ok(y1 !== 0 && Math.abs(y1) < 1e-15, String(y1));
+  assert.match(cardText(job.brief).replace(/\s+/g, ' '), /working each entry out to about 16 digits and then rounding it to 6/);
 });
 
 /** Row lists of a PROBES BY PATTERN deck, sorted. */

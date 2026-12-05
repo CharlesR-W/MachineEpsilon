@@ -2611,7 +2611,8 @@ for lo[i] against T[i, i &minus; 1] (i &ge; 1) and up[i] against T[i, i + 1] (i 
     acceptPlain: `Every entry you return must agree with the entry of T it stands for to within one
 millionth of that entry's size.`,
     note: `You may call <code>apply(v, y)</code>, a Bureau routine that you cannot read: it sets
-y = T&middot;v, each entry rounded to 6 digits, and costs 5&middot;n cycles. v and y must be different
+y = T&middot;v, working each entry out to about 16 digits and then rounding it to 6, and costs
+5&middot;n cycles. v and y must be different
 vectors.`,
     from: 'Telephone Board, repeater chains',
     body: `<p>A repeater chain is sealed in its cabinet: each station passes signal only to the station
@@ -2623,9 +2624,9 @@ added into one vector, is how sparse Jacobians are estimated (Curtis, Powell and
   }),
   hints: [
     `<p>One vector per column (v = 1 at column j and 0 elsewhere) gives column j of T in y. That
-passes <em>two</em> and <em>three</em>. On <em>four</em> (T[i, j] = i + 1 + (j + 1)/10, so
-T[2, 1] = 3.2) the fourth call stops the machine: call quota: apply may be called 3 times on this deck;
-this was call 4. Step through it and look at y after each call. After the first call (v[0] = 1, every
+passes <em>two</em> and <em>three</em>. On <em>four</em> (on the three diagonals
+T[i, j] = i + 1 + (j + 1)/10, so T[2, 1] = 3.2) the fourth call stops the machine: call quota: apply may
+be called 3 times on this deck; this was call 4. Step through it and look at y after each call. After the first call (v[0] = 1, every
 other v[j] = 0) only y[0] and y[1] are nonzero, because column 0 of T has entries only in rows 0
 and 1.</p>`,
     `<p>apply gives y = T&middot;v, the sum of the columns of T, each multiplied by its v[j]. Column j
@@ -2635,8 +2636,8 @@ y[1] = T[1, 0], y[2] = T[2, 3], y[3] = T[3, 3]. Both columns are read in one cal
     `<p>Use three vectors. For k = 0, 1 and 2: set v to 0, then v[j] = 1 for j = k, k + 3, k + 6,
 &hellip;; call apply(v, y); then for each of those j, d[j] = y[j], up[j &minus; 1] = y[j &minus; 1]
 (if j &ge; 1) and lo[j + 1] = y[j + 1] (if j &le; n &minus; 2). Columns 3 apart never share a row,
-because a row of T reaches only one column either side of the diagonal. Each entry of y is one entry of
-T times 1, so nothing is rounded.</p>`,
+because a row of T reaches only one column either side of the diagonal. Each entry of y that you copy is
+a single entry of T times 1, so nothing is lost to rounding.</p>`,
   ],
   notes: {
     syntax: [
