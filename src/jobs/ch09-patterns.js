@@ -2294,6 +2294,9 @@ const FIRST_MATCH_SECD = PARTIAL_SRC_SECD.replace(`                s -= lval[u] 
                 if j != i:
                     break
 `);
+/** The walk along the two rows given up at the first column that does not match, once one has (consecutive matches only). */
+const MATCHED_RUN_SECD = PARTIAL_SRC_SECD.replace('        u = lstart[i]\n', '        matched = 0\n        u = lstart[i]\n')
+  .replace('                v += 1\n            elif lcol[u] < lcol[v]:', '                v += 1\n                matched = 1\n            elif matched == 1:\n                break\n            elif lcol[u] < lcol[v]:');
 /** The lower half of A scaled: L[i, j] = A[i, j] / √A[j, j], L[i, i] = √A[i, i] (no products at all). */
 const SCALED_LOWER_SECD = `for i in range(n):
     for t in range(lstart[i], lstart[i + 1]):
@@ -2318,6 +2321,9 @@ function partialDecks(rng) {
   };
   const plate = (rows, cols, cell) => secdLeak(conductionPlateSecD(rows, cols, cell));
   const ring = [[4, -1, -1], [-1, 4, -1], [-1, -1, 4]];
+  // the survey net again with its even-numbered stations first: rows of L then share columns with others between them
+  const evensFirst = (n) => [...Array(n).keys()].sort((a, b) => (a % 2) - (b % 2) || a - b);
+  let net;
   return [
     deck('three by three plate', plate(3, 3, () => 1)),
     deck('three in a ring', ring, { lval: [9, 9, 9, 9, 9, 9] }),
@@ -2325,7 +2331,8 @@ function partialDecks(rng) {
     deck('four, all tied', [[4, -1, -1, -1], [-1, 4, -1, -1], [-1, -1, 4, -1], [-1, -1, -1, 4]], {}, makeRngSecD('partial four')),
     deck('one unknown', [[2.5]], { lval: [9] }),
     deck('copper inlay 16 × 16', plate(16, 16, (i, j) => (i >= 5 && i < 11 && j >= 5 && j < 11 ? 100 : 1))),
-    deck('survey net 12 × 12', surveyNetSecD(rng, 12)),
+    deck('survey net 12 × 12', net = surveyNetSecD(rng, 12)),
+    deck('survey net, evens first', permute(net, evensFirst(144)), {}, makeRngSecD('partial evens first')),
     deck('long strip 8 × 40', plate(8, 40, () => 1)),
     deck('layers 20 × 20', plate(20, 20, (i) => (i % 4 < 2 ? 1 : 30))),
   ];
@@ -2411,6 +2418,10 @@ incomplete factor with no fill, IC(0).</p>`,
         html: `In <em>three in a ring</em> every unknown is tied to both others, so rows 1 and 2 of L
 both have an entry in column 0: (L&middot;L<sup>T</sup>)[2, 1] = L[2, 0]&middot;L[1, 0] +
 L[2, 1]&middot;L[1, 1].` },
+      { id: 'evens-first', on: 'checked', accepted: false, failedDeck: 'survey net, evens first',
+        html: `<em>survey net, evens first</em> is <em>survey net 12 × 12</em> with its stations numbered
+again, the even-numbered ones first. Two rows of L can now share columns that are not next to each other
+in either row.` },
       { id: 'negative-root', on: 'fault', kind: 'sqrt-negative',
         html: `For every A in this job, A[i, i] minus the sum of the squares of the other entries of row i
 of L comes out positive when those entries are right. A negative number under the root means that this
@@ -2435,7 +2446,7 @@ number, or an entry of row i to its left, was worked out wrongly.` },
         return { cells: M, log: true, caption: `largest on the pattern ${fmtMeasure(on)}; off it ${fmtMeasure(off)}` };
       } },
   ],
-  par: { cycles: 23018, size: 20, error: 0.0991 },
+  par: { cycles: 26964, size: 20, error: 0.0991 },
   reference: {
     partial: `# Bureau standard routine: multiplies across row i's whole span left of column j, zeros included
 for i in range(n):
@@ -2469,6 +2480,7 @@ for i in range(n):
     naive: { sources: { partial: SCALED_LOWER_SECD }, expect: 'fail', failsOn: 'three by three plate' },
     'products on the diagonal only': { sources: { partial: DIAGONAL_ONLY_SECD }, expect: 'fail', failsOn: 'three in a ring' },
     'one common column only': { sources: { partial: FIRST_MATCH_SECD }, expect: 'fail', failsOn: 'four, all tied' },
+    'common columns side by side only': { sources: { partial: MATCHED_RUN_SECD }, expect: 'fail', failsOn: 'survey net, evens first' },
   },
 };
 

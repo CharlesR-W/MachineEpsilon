@@ -671,7 +671,7 @@ test('PARTIAL FACTOR: the memos\' figures and the picture are the engine\'s; the
   const ok = secdView(job, job.solutions.intended.sources, 0);
   assert.match(ok.data.caption, /largest on the pattern \d(\.\d)? × 10⁻⁶; off it 0\.07/);
   const short = runJob(job, job.solutions['products on the diagonal only'].sources, { library: referenceLibrary });
-  for (const d of short.decks) assert.equal(d.ok, !['three in a ring', 'four, all tied', 'survey net 12 × 12'].includes(d.name), d.name);
+  for (const d of short.decks) assert.equal(d.ok, !['three in a ring', 'four, all tied', 'survey net 12 × 12', 'survey net, evens first'].includes(d.name), d.name);
   for (const s of ['0.061', '0.12', '4.04', '0.495', 'columns 1, 3 and 4']) assert.ok(job.hints.join(' ').includes(s), s);
 });
 
@@ -680,7 +680,13 @@ test('PARTIAL FACTOR: four, all tied needs two common columns; a negative diagon
   const four = decksOf(job).find((d) => d.name === 'four, all tied');
   assert.deepEqual(listDeck(four), [[4, -1, -1, -1], [-1, 4, -1, -1], [-1, -1, 4, -1], [-1, -1, -1, 4]]);
   const first = runJob(job, job.solutions['one common column only'].sources, { library: referenceLibrary });
-  for (const d of first.decks) assert.equal(d.ok, d.name !== 'four, all tied', d.name);
+  for (const d of first.decks) assert.equal(d.ok, !['four, all tied', 'survey net, evens first'].includes(d.name), d.name);
+  // the review's shortcut: give up the walk at the first column that does not match, once one has; only the renumbered net catches it
+  const run = runJob(job, job.solutions['common columns side by side only'].sources, { library: referenceLibrary });
+  for (const d of run.decks) assert.equal(d.ok, d.name !== 'survey net, evens first', d.name);
+  const names = decksOf(job).map((d) => d.name), net = listDeck(decksOf(job)[names.indexOf('survey net 12 × 12')]);
+  const evens = [...Array(144).keys()].sort((a, b) => (a % 2) - (b % 2) || a - b);
+  assert.deepEqual(listDeck(decksOf(job)[names.indexOf('survey net, evens first')]), ch9.permute(net, evens), 'the same net, even-numbered stations first');
   const neg = runJob(job, { partial: `${job.solutions.intended.sources.partial}lval[:] = -lval\n` }, { library: referenceLibrary });
   assert.ok(neg.decks.every((d) => !d.ok && /must be positive/.test(d.message)));
   assert.ok(job.limits.stepsPerTest >= 2e7, 'memo 2 done column by column took 5.86 M steps on layers 20 × 20 in the review');
