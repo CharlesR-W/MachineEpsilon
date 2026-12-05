@@ -1,0 +1,170 @@
+
+## F1  s = A[0, 8] + A[1, 0]   (A is 2 by 9)
+  misses 2
+  A[0,8]@1 r MISS · A[1,0]@2 r MISS
+  calls: [{"routine":"f","completed":true,"byArray":{"A":2}}]
+
+## F2  c[:] += A[0, :]   (A is 2 by 9, c has 9)
+  misses 4
+  A[0,0]@0 r MISS · A[0,1]@0 r hit · A[0,2]@0 r hit · A[0,3]@0 r hit · A[0,4]@0 r hit · A[0,5]@0 r hit · A[0,6]@0 r hit · A[0,7]@0 r hit · A[0,8]@1 r MISS · c[0]@4 r MISS · c[1]@4 r hit · c[2]@4 r hit · c[3]@4 r hit · c[4]@4 r hit · c[5]@4 r hit · c[6]@4 r hit · c[7]@4 r hit · c[8]@5 r MISS · c[0]@4 w hit · c[1]@4 w hit · c[2]@4 w hit · c[3]@4 w hit · c[4]@4 w hit · c[5]@4 w hit · c[6]@4 w hit · c[7]@4 w hit · c[8]@5 w hit
+  calls: [{"routine":"f","completed":true,"byArray":{"A":2,"c":2}}]
+
+## F3  c[:] = A[0, 0]   (scalar right-hand side, broadcast)
+  misses 3
+  A[0,0]@0 r MISS · c[0]@4 w MISS · c[1]@4 w hit · c[2]@4 w hit · c[3]@4 w hit · c[4]@4 w hit · c[5]@4 w hit · c[6]@4 w hit · c[7]@4 w hit · c[8]@5 w MISS
+  calls: [{"routine":"f","completed":true,"byArray":{"A":1,"c":2}}]
+
+## F4  c[:] += 1   (c has 320: 40 lines, store 32)
+  misses 80
+  c[0]@0 r MISS · c[1]@0 r hit · c[2]@0 r hit · c[3]@0 r hit · c[4]@0 r hit · c[5]@0 r hit · c[6]@0 r hit · c[7]@0 r hit · c[8]@1 r MISS · c[9]@1 r hit · c[10]@1 r hit · c[11]@1 r hit · c[12]@1 r hit · c[13]@1 r hit · c[14]@1 r hit · c[15]@1 r hit · c[16]@2 r MISS · c[17]@2 r hit · c[18]@2 r hit · c[19]@2 r hit · c[20]@2 r hit · c[21]@2 r hit · c[22]@2 r hit · c[23]@2 r hit · c[24]@3 r MISS · c[25]@3 r hit · c[26]@3 r hit · c[27]@3 r hit · c[28]@3 r hit · c[29]@3 r hit · c[30]@3 r hit · c[31]@3 r hit · c[32]@4 r MISS · c[33]@4 r hit · c[34]@4 r hit · c[35]@4 r hit · c[36]@4 r hit · c[37]@4 r hit · c[38]@4 r hit · c[39]@4 r hit · c[40]@5 r MISS · c[41]@5 r hit · c[42]@5 r hit · c[43]@5 r hit · c[44]@5 r hit · c[45]@5 r hit · c[46]@5 r hit · c[47]@5 r hit · c[48]@6 r MISS · c[49]@6 r hit · c[50]@6 r hit · c[51]@6 r hit · c[52]@6 r hit · c[53]@6 r hit · c[54]@6 r hit · c[55]@6 r hit · c[56]@7 r MISS · c[57]@7 r hit · c[58]@7 r hit · c[59]@7 r hit · c[60]@7 r hit · c[61]@7 r hit · c[62]@7 r hit · c[63]@7 r hit · c[64]@8 r MISS · c[65]@8 r hit · c[66]@8 r hit · c[67]@8 r hit · c[68]@8 r hit · c[69]@8 r hit · c[70]@8 r hit · c[71]@8 r hit · c[72]@9 r MISS · c[73]@9 r hit · c[74]@9 r hit · c[75]@9 r hit · c[76]@9 r hit · c[77]@9 r hit · c[78]@9 r hit · c[79]@9 r hit · c[80]@10 r MISS · c[81]@10 r hit · c[82]@10 r hit · c[83]@10 r hit · c[84]@10 r hit · c[85]@10 r hit · c[86]@10 r hit · c[87]@10 r hit · c[88]@11 r MISS · c[89]@11 r hit · c[90]@11 r hit · c[91]@11 r hit · c[92]@11 r hit · c[93]@11 r hit · c[94]@11 r hit · c[95]@11 r hit · c[96]@12 r MISS · c[97]@12 r hit · c[98]@12 r hit · c[99]@12 r hit · c[100]@12 r hit · c[101]@12 r hit · c[102]@12 r hit · c[103]@12 r hit · c[104]@13 r MISS · c[105]@13 r hit · c[106]@13 r hit · c[107]@13 r hit · c[108]@13 r hit · c[109]@13 r hit · c[110]@13 r hit · c[111]@13 r hit · c[112]@14 r MISS · c[113]@14 r hit · c[114]@14 r hit · c[115]@14 r hit · c[116]@14 r hit · c[117]@14 r hit · c[118]@14 r hit · c[119]@14 r hit · c[120]@15 r MISS · c[121]@15 r hit · c[122]@15 r hit · c[123]@15 r hit · c[124]@15 r hit · c[125]@15 r hit · c[126]@15 r hit · c[127]@15 r hit · c[128]@16 r MISS · c[129]@16 r hit · c[130]@16 r hit · c[131]@16 r hit · c[132]@16 r hit · c[133]@16 r hit · c[134]@16 r hit · c[135]@16 r hit · c[136]@17 r MISS · c[137]@17 r hit · c[138]@17 r hit · c[139]@17 r hit · c[140]@17 r hit · c[141]@17 r hit · c[142]@17 r hit · c[143]@17 r hit · c[144]@18 r MISS · c[145]@18 r hit · c[146]@18 r hit · c[147]@18 r hit · c[148]@18 r hit · c[149]@18 r hit · c[150]@18 r hit · c[151]@18 r hit · c[152]@19 r MISS · c[153]@19 r hit · c[154]@19 r hit · c[155]@19 r hit · c[156]@19 r hit · c[157]@19 r hit · c[158]@19 r hit · c[159]@19 r hit · c[160]@20 r MISS · c[161]@20 r hit · c[162]@20 r hit · c[163]@20 r hit · c[164]@20 r hit · c[165]@20 r hit · c[166]@20 r hit · c[167]@20 r hit · c[168]@21 r MISS · c[169]@21 r hit · c[170]@21 r hit · c[171]@21 r hit · c[172]@21 r hit · c[173]@21 r hit · c[174]@21 r hit · c[175]@21 r hit · c[176]@22 r MISS · c[177]@22 r hit · c[178]@22 r hit · c[179]@22 r hit · c[180]@22 r hit · c[181]@22 r hit · c[182]@22 r hit · c[183]@22 r hit · c[184]@23 r MISS · c[185]@23 r hit · c[186]@23 r hit · c[187]@23 r hit · c[188]@23 r hit · c[189]@23 r hit · c[190]@23 r hit · c[191]@23 r hit · c[192]@24 r MISS · c[193]@24 r hit · c[194]@24 r hit · c[195]@24 r hit · c[196]@24 r hit · c[197]@24 r hit · c[198]@24 r hit · c[199]@24 r hit · c[200]@25 r MISS · c[201]@25 r hit · c[202]@25 r hit · c[203]@25 r hit · c[204]@25 r hit · c[205]@25 r hit · c[206]@25 r hit · c[207]@25 r hit · c[208]@26 r MISS · c[209]@26 r hit · c[210]@26 r hit · c[211]@26 r hit · c[212]@26 r hit · c[213]@26 r hit · c[214]@26 r hit · c[215]@26 r hit · c[216]@27 r MISS · c[217]@27 r hit · c[218]@27 r hit · c[219]@27 r hit · c[220]@27 r hit · c[221]@27 r hit · c[222]@27 r hit · c[223]@27 r hit · c[224]@28 r MISS · c[225]@28 r hit · c[226]@28 r hit · c[227]@28 r hit · c[228]@28 r hit · c[229]@28 r hit · c[230]@28 r hit · c[231]@28 r hit · c[232]@29 r MISS · c[233]@29 r hit · c[234]@29 r hit · c[235]@29 r hit · c[236]@29 r hit · c[237]@29 r hit · c[238]@29 r hit · c[239]@29 r hit · c[240]@30 r MISS · c[241]@30 r hit · c[242]@30 r hit · c[243]@30 r hit · c[244]@30 r hit · c[245]@30 r hit · c[246]@30 r hit · c[247]@30 r hit · c[248]@31 r MISS · c[249]@31 r hit · c[250]@31 r hit · c[251]@31 r hit · c[252]@31 r hit · c[253]@31 r hit · c[254]@31 r hit · c[255]@31 r hit · c[256]@32 r MISS · c[257]@32 r hit · c[258]@32 r hit · c[259]@32 r hit · c[260]@32 r hit · c[261]@32 r hit · c[262]@32 r hit · c[263]@32 r hit · c[264]@33 r MISS · c[265]@33 r hit · c[266]@33 r hit · c[267]@33 r hit · c[268]@33 r hit · c[269]@33 r hit · c[270]@33 r hit · c[271]@33 r hit · c[272]@34 r MISS · c[273]@34 r hit · c[274]@34 r hit · c[275]@34 r hit · c[276]@34 r hit · c[277]@34 r hit · c[278]@34 r hit · c[279]@34 r hit · c[280]@35 r MISS · c[281]@35 r hit · c[282]@35 r hit · c[283]@35 r hit · c[284]@35 r hit · c[285]@35 r hit · c[286]@35 r hit · c[287]@35 r hit · c[288]@36 r MISS · c[289]@36 r hit · c[290]@36 r hit · c[291]@36 r hit · c[292]@36 r hit · c[293]@36 r hit · c[294]@36 r hit · c[295]@36 r hit · c[296]@37 r MISS · c[297]@37 r hit · c[298]@37 r hit · c[299]@37 r hit · c[300]@37 r hit · c[301]@37 r hit · c[302]@37 r hit · c[303]@37 r hit · c[304]@38 r MISS · c[305]@38 r hit · c[306]@38 r hit · c[307]@38 r hit · c[308]@38 r hit · c[309]@38 r hit · c[310]@38 r hit · c[311]@38 r hit · c[312]@39 r MISS · c[313]@39 r hit · c[314]@39 r hit · c[315]@39 r hit · c[316]@39 r hit · c[317]@39 r hit · c[318]@39 r hit · c[319]@39 r hit · c[0]@0 w MISS · c[1]@0 w hit · c[2]@0 w hit · c[3]@0 w hit · c[4]@0 w hit · c[5]@0 w hit · c[6]@0 w hit · c[7]@0 w hit · c[8]@1 w MISS · c[9]@1 w hit · c[10]@1 w hit · c[11]@1 w hit · c[12]@1 w hit · c[13]@1 w hit · c[14]@1 w hit · c[15]@1 w hit · c[16]@2 w MISS · c[17]@2 w hit · c[18]@2 w hit · c[19]@2 w hit · c[20]@2 w hit · c[21]@2 w hit · c[22]@2 w hit · c[23]@2 w hit · c[24]@3 w MISS · c[25]@3 w hit · c[26]@3 w hit · c[27]@3 w hit · c[28]@3 w hit · c[29]@3 w hit · c[30]@3 w hit · c[31]@3 w hit · c[32]@4 w MISS · c[33]@4 w hit · c[34]@4 w hit · c[35]@4 w hit · c[36]@4 w hit · c[37]@4 w hit · c[38]@4 w hit · c[39]@4 w hit · c[40]@5 w MISS · c[41]@5 w hit · c[42]@5 w hit · c[43]@5 w hit · c[44]@5 w hit · c[45]@5 w hit · c[46]@5 w hit · c[47]@5 w hit · c[48]@6 w MISS · c[49]@6 w hit · c[50]@6 w hit · c[51]@6 w hit · c[52]@6 w hit · c[53]@6 w hit · c[54]@6 w hit · c[55]@6 w hit · c[56]@7 w MISS · c[57]@7 w hit · c[58]@7 w hit · c[59]@7 w hit · c[60]@7 w hit · c[61]@7 w hit · c[62]@7 w hit · c[63]@7 w hit · c[64]@8 w MISS · c[65]@8 w hit · c[66]@8 w hit · c[67]@8 w hit · c[68]@8 w hit · c[69]@8 w hit · c[70]@8 w hit · c[71]@8 w hit · c[72]@9 w MISS · c[73]@9 w hit · c[74]@9 w hit · c[75]@9 w hit · c[76]@9 w hit · c[77]@9 w hit · c[78]@9 w hit · c[79]@9 w hit · c[80]@10 w MISS · c[81]@10 w hit · c[82]@10 w hit · c[83]@10 w hit · c[84]@10 w hit · c[85]@10 w hit · c[86]@10 w hit · c[87]@10 w hit · c[88]@11 w MISS · c[89]@11 w hit · c[90]@11 w hit · c[91]@11 w hit · c[92]@11 w hit · c[93]@11 w hit · c[94]@11 w hit · c[95]@11 w hit · c[96]@12 w MISS · c[97]@12 w hit · c[98]@12 w hit · c[99]@12 w hit · c[100]@12 w hit · c[101]@12 w hit · c[102]@12 w hit · c[103]@12 w hit · c[104]@13 w MISS · c[105]@13 w hit · c[106]@13 w hit · c[107]@13 w hit · c[108]@13 w hit · c[109]@13 w hit · c[110]@13 w hit · c[111]@13 w hit · c[112]@14 w MISS · c[113]@14 w hit · c[114]@14 w hit · c[115]@14 w hit · c[116]@14 w hit · c[117]@14 w hit · c[118]@14 w hit · c[119]@14 w hit · c[120]@15 w MISS · c[121]@15 w hit · c[122]@15 w hit · c[123]@15 w hit · c[124]@15 w hit · c[125]@15 w hit · c[126]@15 w hit · c[127]@15 w hit · c[128]@16 w MISS · c[129]@16 w hit · c[130]@16 w hit · c[131]@16 w hit · c[132]@16 w hit · c[133]@16 w hit · c[134]@16 w hit · c[135]@16 w hit · c[136]@17 w MISS · c[137]@17 w hit · c[138]@17 w hit · c[139]@17 w hit · c[140]@17 w hit · c[141]@17 w hit · c[142]@17 w hit · c[143]@17 w hit · c[144]@18 w MISS · c[145]@18 w hit · c[146]@18 w hit · c[147]@18 w hit · c[148]@18 w hit · c[149]@18 w hit · c[150]@18 w hit · c[151]@18 w hit · c[152]@19 w MISS · c[153]@19 w hit · c[154]@19 w hit · c[155]@19 w hit · c[156]@19 w hit · c[157]@19 w hit · c[158]@19 w hit · c[159]@19 w hit · c[160]@20 w MISS · c[161]@20 w hit · c[162]@20 w hit · c[163]@20 w hit · c[164]@20 w hit · c[165]@20 w hit · c[166]@20 w hit · c[167]@20 w hit · c[168]@21 w MISS · c[169]@21 w hit · c[170]@21 w hit · c[171]@21 w hit · c[172]@21 w hit · c[173]@21 w hit · c[174]@21 w hit · c[175]@21 w hit · c[176]@22 w MISS · c[177]@22 w hit · c[178]@22 w hit · c[179]@22 w hit · c[180]@22 w hit · c[181]@22 w hit · c[182]@22 w hit · c[183]@22 w hit · c[184]@23 w MISS · c[185]@23 w hit · c[186]@23 w hit · c[187]@23 w hit · c[188]@23 w hit · c[189]@23 w hit · c[190]@23 w hit · c[191]@23 w hit · c[192]@24 w MISS · c[193]@24 w hit · c[194]@24 w hit · c[195]@24 w hit · c[196]@24 w hit · c[197]@24 w hit · c[198]@24 w hit · c[199]@24 w hit · c[200]@25 w MISS · c[201]@25 w hit · c[202]@25 w hit · c[203]@25 w hit · c[204]@25 w hit · c[205]@25 w hit · c[206]@25 w hit · c[207]@25 w hit · c[208]@26 w MISS · c[209]@26 w hit · c[210]@26 w hit · c[211]@26 w hit · c[212]@26 w hit · c[213]@26 w hit · c[214]@26 w hit · c[215]@26 w hit · c[216]@27 w MISS · c[217]@27 w hit · c[218]@27 w hit · c[219]@27 w hit · c[220]@27 w hit · c[221]@27 w hit · c[222]@27 w hit · c[223]@27 w hit · c[224]@28 w MISS · c[225]@28 w hit · c[226]@28 w hit · c[227]@28 w hit · c[228]@28 w hit · c[229]@28 w hit · c[230]@28 w hit · c[231]@28 w hit · c[232]@29 w MISS · c[233]@29 w hit · c[234]@29 w hit · c[235]@29 w hit · c[236]@29 w hit · c[237]@29 w hit · c[238]@29 w hit · c[239]@29 w hit · c[240]@30 w MISS · c[241]@30 w hit · c[242]@30 w hit · c[243]@30 w hit · c[244]@30 w hit · c[245]@30 w hit · c[246]@30 w hit · c[247]@30 w hit · c[248]@31 w MISS · c[249]@31 w hit · c[250]@31 w hit · c[251]@31 w hit · c[252]@31 w hit · c[253]@31 w hit · c[254]@31 w hit · c[255]@31 w hit · c[256]@32 w MISS · c[257]@32 w hit · c[258]@32 w hit · c[259]@32 w hit · c[260]@32 w hit · c[261]@32 w hit · c[262]@32 w hit · c[263]@32 w hit · c[264]@33 w MISS · c[265]@33 w hit · c[266]@33 w hit · c[267]@33 w hit · c[268]@33 w hit · c[269]@33 w hit · c[270]@33 w hit · c[271]@33 w hit · c[272]@34 w MISS · c[273]@34 w hit · c[274]@34 w hit · c[275]@34 w hit · c[276]@34 w hit · c[277]@34 w hit · c[278]@34 w hit · c[279]@34 w hit · c[280]@35 w MISS · c[281]@35 w hit · c[282]@35 w hit · c[283]@35 w hit · c[284]@35 w hit · c[285]@35 w hit · c[286]@35 w hit · c[287]@35 w hit · c[288]@36 w MISS · c[289]@36 w hit · c[290]@36 w hit · c[291]@36 w hit · c[292]@36 w hit · c[293]@36 w hit · c[294]@36 w hit · c[295]@36 w hit · c[296]@37 w MISS · c[297]@37 w hit · c[298]@37 w hit · c[299]@37 w hit · c[300]@37 w hit · c[301]@37 w hit · c[302]@37 w hit · c[303]@37 w hit · c[304]@38 w MISS · c[305]@38 w hit · c[306]@38 w hit · c[307]@38 w hit · c[308]@38 w hit · c[309]@38 w hit · c[310]@38 w hit · c[311]@38 w hit · c[312]@39 w MISS · c[313]@39 w hit · c[314]@39 w hit · c[315]@39 w hit · c[316]@39 w hit · c[317]@39 w hit · c[318]@39 w hit · c[319]@39 w hit
+  calls: [{"routine":"f","completed":true,"byArray":{"c":80}}]
+
+## F5a x[p[0]] = y[0] + z[0]
+  misses 4
+  p[0]@3 r MISS · y[0]@1 r MISS · z[0]@2 r MISS · x[1]@0 w MISS
+  calls: [{"routine":"f","completed":true,"byArray":{"p":1,"y":1,"z":1,"x":1}}]
+
+## F5b x[p[0]] += y[0]
+  misses 3
+  p[0]@3 r MISS · y[0]@1 r MISS · x[1]@0 r MISS · x[1]@0 w hit
+  calls: [{"routine":"f","completed":true,"byArray":{"p":1,"y":1,"x":1}}]
+
+## F6  y[:] = A[0, 0] * x[:] + z[:]   (n = 3)
+  misses 4
+  A[0,0]@3 r MISS · x[0]@0 r MISS · x[1]@0 r hit · x[2]@0 r hit · z[0]@2 r MISS · z[1]@2 r hit · z[2]@2 r hit · y[0]@1 w MISS · y[1]@1 w hit · y[2]@1 w hit
+  calls: [{"routine":"f","completed":true,"byArray":{"A":1,"x":1,"z":1,"y":1}}]
+
+## F7  s = dot(u, v)   (n = 3)
+  misses 2
+  u[0]@0 r MISS · u[1]@0 r hit · u[2]@0 r hit · v[0]@1 r MISS · v[1]@1 r hit · v[2]@1 r hit
+  calls: [{"routine":"f","completed":true,"byArray":{"u":1,"v":1}}]
+
+## F8a x[0], x[2] = x[2], x[0]
+  misses 1
+  x[0]@0 r MISS · x[2]@0 r hit · x[0]@0 w hit · x[2]@0 w hit
+  calls: [{"routine":"f","completed":true,"byArray":{"x":1}}]
+
+## F8b A[0, :], A[2, :] = A[2, :], A[0, :]
+  misses 2
+  A[0,0]@1 r MISS · A[0,1]@1 r hit · A[0,2]@1 r hit · A[2,0]@3 r MISS · A[2,1]@3 r hit · A[2,2]@3 r hit · A[0,0]@1 w hit · A[0,1]@1 w hit · A[0,2]@1 w hit · A[2,0]@3 w hit · A[2,1]@3 w hit · A[2,2]@3 w hit
+  calls: [{"routine":"f","completed":true,"byArray":{"A":2}}]
+
+## F9  v[1:] = v[:-1]   (n = 3)
+  misses 1
+  v[0]@0 r MISS · v[1]@0 r hit · v[1]@0 w hit · v[2]@0 w hit
+  calls: [{"routine":"f","completed":true,"byArray":{"v":1}}]
+
+## F10 i = n; if i < n and x[i] > 0: s = 1
+  misses 0
+  
+  calls: [{"routine":"f","completed":true,"byArray":{}}]
+
+## F11 g(B[:, perm[0]:3]); g does nothing   (B is 3 by 12)
+  misses 1
+  perm[0]@3 r MISS
+  calls: [{"routine":"f","completed":true,"byArray":{"perm":1}}]
+
+## F12 g(B[:, 1:3]); g reads X[0, 0]
+  misses 1
+  B[0,1]@0 r MISS
+  calls: [{"routine":"f","completed":true,"byArray":{"B":1}}]
+
+## F13 two walks down column 0   (A is 40 by 8)
+  misses 80
+  A[0,0]@0 r MISS · A[1,0]@1 r MISS · A[2,0]@2 r MISS · A[3,0]@3 r MISS · A[4,0]@4 r MISS · A[5,0]@5 r MISS · A[6,0]@6 r MISS · A[7,0]@7 r MISS · A[8,0]@8 r MISS · A[9,0]@9 r MISS · A[10,0]@10 r MISS · A[11,0]@11 r MISS · A[12,0]@12 r MISS · A[13,0]@13 r MISS · A[14,0]@14 r MISS · A[15,0]@15 r MISS · A[16,0]@16 r MISS · A[17,0]@17 r MISS · A[18,0]@18 r MISS · A[19,0]@19 r MISS · A[20,0]@20 r MISS · A[21,0]@21 r MISS · A[22,0]@22 r MISS · A[23,0]@23 r MISS · A[24,0]@24 r MISS · A[25,0]@25 r MISS · A[26,0]@26 r MISS · A[27,0]@27 r MISS · A[28,0]@28 r MISS · A[29,0]@29 r MISS · A[30,0]@30 r MISS · A[31,0]@31 r MISS · A[32,0]@32 r MISS · A[33,0]@33 r MISS · A[34,0]@34 r MISS · A[35,0]@35 r MISS · A[36,0]@36 r MISS · A[37,0]@37 r MISS · A[38,0]@38 r MISS · A[39,0]@39 r MISS · A[0,0]@0 r MISS · A[1,0]@1 r MISS · A[2,0]@2 r MISS · A[3,0]@3 r MISS · A[4,0]@4 r MISS · A[5,0]@5 r MISS · A[6,0]@6 r MISS · A[7,0]@7 r MISS · A[8,0]@8 r MISS · A[9,0]@9 r MISS · A[10,0]@10 r MISS · A[11,0]@11 r MISS · A[12,0]@12 r MISS · A[13,0]@13 r MISS · A[14,0]@14 r MISS · A[15,0]@15 r MISS · A[16,0]@16 r MISS · A[17,0]@17 r MISS · A[18,0]@18 r MISS · A[19,0]@19 r MISS · A[20,0]@20 r MISS · A[21,0]@21 r MISS · A[22,0]@22 r MISS · A[23,0]@23 r MISS · A[24,0]@24 r MISS · A[25,0]@25 r MISS · A[26,0]@26 r MISS · A[27,0]@27 r MISS · A[28,0]@28 r MISS · A[29,0]@29 r MISS · A[30,0]@30 r MISS · A[31,0]@31 r MISS · A[32,0]@32 r MISS · A[33,0]@33 r MISS · A[34,0]@34 r MISS · A[35,0]@35 r MISS · A[36,0]@36 r MISS · A[37,0]@37 r MISS · A[38,0]@38 r MISS · A[39,0]@39 r MISS
+  calls: [{"routine":"f","completed":true,"byArray":{"A":80}}]
+
+## F14 call f; ctx.load(x); call f   (f: s = x[0] + y[0])
+  misses 3
+  x[0]@0 r MISS · y[0]@1 r MISS · x[0]@0 r MISS · y[0]@1 r hit
+  calls: [{"routine":"f","completed":true,"byArray":{"x":1,"y":1}},{"routine":"f","completed":true,"byArray":{"x":1}}]
+
+## F15a x[n] = y[0]   (target out of range)
+  misses 0   fault: index: x[4] is out of range: x has 3 entries, x[1] to x[3]
+  
+  calls: [{"routine":"f","completed":false,"byArray":{}}]
+
+## F15b x[0] = y[n]   (right-hand side out of range)
+  misses 0   fault: index: y[4] is out of range: y has 3 entries, y[1] to y[3]
+  
+  calls: [{"routine":"f","completed":false,"byArray":{}}]
+
+## F15c x[:] = y[0:n+1]   (slice out of range)
+  misses 0   fault: index: slice 1:4 is out of range for y: indices run from 1 to 3
+  
+  calls: [{"routine":"f","completed":false,"byArray":{}}]
+
+## F15d x[:] = y[:] / y[1]   (y[1] is 0)
+  misses 1   fault: divide-by-zero: division by zero: 1.000 / 0
+  y[0]@1 r MISS · y[1]@1 r hit · y[2]@1 r hit · y[1]@1 r hit
+  calls: [{"routine":"f","completed":false,"byArray":{"y":1}}]
+
+## F15e x[:] = y[:] + z, where the first touch hits a fault later in the statement: x[0] = y[0] / (y[1] - y[1])
+  misses 1   fault: divide-by-zero: division by zero: 1.000 / 0
+  y[0]@1 r MISS · y[1]@1 r hit · y[1]@1 r hit
+  calls: [{"routine":"f","completed":false,"byArray":{"y":1}}]
+
+## F16a y[:] = L[0, :]   (L lower triangle; L[0,1] is masked)
+  misses 1   fault: index: L[1, 1:3][2] does not exist (only the lower triangle of L is stored)
+  L[0,0]@0 r MISS
+  calls: [{"routine":"f","completed":false,"byArray":{"L":1}}]
+
+## F16b L[0, :] = y[:]
+  misses 1   fault: index: L[1, 1:3][2] does not exist (only the lower triangle of L is stored)
+  y[0]@3 r MISS · y[1]@3 r hit · y[2]@3 r hit
+  calls: [{"routine":"f","completed":false,"byArray":{"y":1}}]
+
+## F16c s = L[2, 0]   (masked rows keep their slots: L[2,0] is line 2 of L)
+  misses 1
+  L[2,0]@2 r MISS
+  calls: [{"routine":"f","completed":true,"byArray":{"L":1}}]
+
+## F17a y[:] = L[0, :]   (parameter declared lower-triangular)
+  misses 0   fault: index: L[1, 1:3] reaches outside the part of L this routine may use (its lower triangular part)
+  
+  calls: [{"routine":"f","completed":false,"byArray":{}}]
+
+## F17b L[0, :] = y[:]   (parameter declared lower-triangular)
+  misses 0   fault: index: L[1, 1:3] reaches outside the part of L this routine may use (its lower triangular part)
+  
+  calls: [{"routine":"f","completed":false,"byArray":{}}]
+
+## F17c L[0, :] += y[:]   (unmasked parameter)
+  misses 2   fault: index: L[1, 1:3][2] does not exist (only the lower triangle of L is stored)
+  y[0]@3 r MISS · y[1]@3 r hit · y[2]@3 r hit · L[0,0]@0 r MISS
+  calls: [{"routine":"f","completed":false,"byArray":{"y":1,"L":1}}]
+
+## F17d s = L[9, p[0]]   (row out of range; column index reads p first)
+  misses 1   fault: index: L[10, 1] is out of range: L has 3 rows and 3 columns
+  p[0]@4 r MISS
+  calls: [{"routine":"f","completed":false,"byArray":{"p":1}}]
+
+## F17e y[:] = L[9, p[0]:3]   (row out of range; the slice is rejected before its bound is read)
+  misses 0   fault: index: index 10 is out of range for the rows of L: they are numbered 1 to 3
+  
+  calls: [{"routine":"f","completed":false,"byArray":{}}]
+
+## F18a x[:2] += y[:3]
+  misses 1   fault: shape: vector lengths differ: 2 entries on the left, 3 on the right
+  y[0]@1 r MISS · y[1]@1 r hit · y[2]@1 r hit
+  calls: [{"routine":"f","completed":false,"byArray":{"y":1}}]
+
+## F18b x[:2], y[:3] = y[:3], x[:2]
+  misses 0   fault: shape: cannot swap vectors of different lengths (2 and 3)
+  
+  calls: [{"routine":"f","completed":false,"byArray":{}}]
+
+## F18c s = dot(x[:2], y[:3])
+  misses 2   fault: shape: dot: vector lengths differ (2 and 3)
+  x[0]@0 r MISS · x[1]@0 r hit · y[0]@1 r MISS · y[1]@1 r hit · y[2]@1 r hit
+  calls: [{"routine":"f","completed":false,"byArray":{"x":1,"y":1}}]
+
+## F18d x[:] = y[:] + x[0:4]   (a later operand out of range: earlier reads stand)
+  misses 1   fault: index: slice 1:4 is out of range for x: indices run from 1 to 3
+  y[0]@1 r MISS · y[1]@1 r hit · y[2]@1 r hit
+  calls: [{"routine":"f","completed":false,"byArray":{"y":1}}]
+
+## F19 read v[8i] for i = 0..31, then v[0], v[256], v[0], v[8]   (v has 264: 33 lines)
+  misses 34
+  v[0]@0 r MISS · v[8]@1 r MISS · v[16]@2 r MISS · v[24]@3 r MISS · v[32]@4 r MISS · v[40]@5 r MISS · v[48]@6 r MISS · v[56]@7 r MISS · v[64]@8 r MISS · v[72]@9 r MISS · v[80]@10 r MISS · v[88]@11 r MISS · v[96]@12 r MISS · v[104]@13 r MISS · v[112]@14 r MISS · v[120]@15 r MISS · v[128]@16 r MISS · v[136]@17 r MISS · v[144]@18 r MISS · v[152]@19 r MISS · v[160]@20 r MISS · v[168]@21 r MISS · v[176]@22 r MISS · v[184]@23 r MISS · v[192]@24 r MISS · v[200]@25 r MISS · v[208]@26 r MISS · v[216]@27 r MISS · v[224]@28 r MISS · v[232]@29 r MISS · v[240]@30 r MISS · v[248]@31 r MISS · v[0]@0 r hit · v[256]@32 r MISS · v[0]@0 r hit · v[8]@1 r MISS
+  calls: [{"routine":"f","completed":true,"byArray":{"v":34}}]
