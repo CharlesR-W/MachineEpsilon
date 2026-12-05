@@ -196,6 +196,15 @@ test('ENVELOPE: the packed triangle runs out of w on the plate, and a factor-fre
   assert.match(sweep.decks[0].message, /w does not hold the factor/);
 });
 
+test('ENVELOPE: the card promises a positive diagonal and room for the envelope; the ring reaches past 25 columns', () => {
+  const job = byId.envelope, text = cardText(job.brief).replace(/\s+/g, ' ');
+  assert.match(text, /every diagonal entry is positive/); assert.match(text, /at least the sum over the rows i of \(i &minus; f<sub>i<\/sub> \+ 1\)/);
+  for (const d of decksOf(job)) { const A = listDeck(d); assert.ok(A.every((r, i) => r[i] > 0), `'${d.name}'`); }
+  const ring = decksOf(job).find((d) => d.name === 'a ring, n = 30'), A = listDeck(ring);
+  assert.ok(A[29][0] !== 0 && A[0][29] !== 0, 'row 29 reaches back to column 0');
+  assert.ok(ch9.firstCols(A).some((f, i) => i - f > 25));
+});
+
 test('ENVELOPE: the Bureau stand-ins fit every deck\'s cycle limit', () => {
   const job = byId.envelope;
   const r = runJob(job, job.reference, { library: bureauLibrary });

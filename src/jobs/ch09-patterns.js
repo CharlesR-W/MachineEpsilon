@@ -467,6 +467,7 @@ const ENV_TOL = 1e-2;
 const ENV_FACTOR_TOL = 1e-2;
 const ENV_LABEL = 'in the worst of the three solves, the residual as a fraction of |A|·|x| + |b|,';
 const SMALL_CAP = 2000;
+const ENV_RING_CAP = 3500;    // as the larger decks: the intended's cycles / 0.6, rounded up to 100 (2,042)
 
 /**
  * Read row i of L through the card's layout: L[i, j] for iw[i] ≤ j ≤ i is w[jw[i] + j − iw[i]].
@@ -563,6 +564,9 @@ for i in range(n):
 `;
 /** The dot product starts at row i's first column for both rows (a bug that "a long reach" catches). */
 const ENVFACTOR_BADSTART = ENVFACTOR.replace('lo = max(fi, iw[j])', 'lo = fi');
+/** Drops every entry more than 25 columns left of the diagonal (Codex's shortcut; "a ring, n = 30" catches it). */
+const ENVFACTOR_NEAR25 = ENVFACTOR.replace('        if col[k] < f:', '        if col[k] < f and col[k] >= i - 25:')
+  .replace('        if col[k] <= i:', '        if col[k] <= i and col[k] >= i - 25:');
 /** Copy A's envelope into w and sweep (Gauss–Seidel) in envsolve: no factor. */
 const COPY_ONLY = ENVFACTOR.split('for i in range(n):\n    fi = iw[i]')[0];
 const GS_SOLVE = (stop) => `x[:] = 0
@@ -615,6 +619,14 @@ function raggedSPD(rng, n, maxReach, zeroInside = 0.3) {
   return A;
 }
 
+/** A ring of n cells, each joined to the next and the last to the first, so row n − 1 reaches back to column 0; 5–50 % dominant. */
+function ringSPD(rng, n) {
+  const A = zeros(n);
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n, v = -r6(rng.uniform(0.5, 2)); A[i][j] = A[j][i] = v; }
+  for (let i = 0; i < n; i++) A[i][i] = r6(A[i].reduce((s, v, j) => (j === i ? s : s + Math.abs(v)), 0) * rng.uniform(1.05, 1.5) + 0.1);
+  return A;
+}
+
 /** A leaking plate: conductances 1 and 4, every diagonal entry raised by 1 %. */
 export function leakingPlate(rows, cols) {
   return gridLaplacian(rows, cols, (i, j, a, b) => 1 + 3 * ((i + j + a + b) % 3 === 0))
@@ -626,6 +638,12 @@ function envCheck(test, mem, info) {
   const A = fromCSR(rowstart, col, val, n);
   const fe = envFactorError(A, mem.w, mem.iw, mem.jw);
   if (fe.reason) return { ok: false, label: ENV_LABEL, message: `w does not hold L as the card lays it out: ${fe.reason}` };
+  // L·Lᵀ cannot tell L from L with some rows' signs turned over: the card asks for a positive diagonal
+  const lay = readLayout(mem.w, mem.iw, mem.jw, n);
+  for (let i = 0; i < n; i++) {
+    const d = lay.L(i, i);
+    if (!(d > 0)) return { ok: false, label: ENV_LABEL, message: `L[${i}, ${i}] is ${fmtMeasure(d, 6)}; every diagonal entry of L must be positive` };
+  }
   if (!(fe.error <= ENV_FACTOR_TOL)) {
     return { ok: false, label: ENV_LABEL, message: `w does not hold the factor: an entry of L·Lᵀ − A reaches ${fmtMeasure(fe.error)} of the diagonal (at most 0.01 is allowed)` };
   }
@@ -646,15 +664,17 @@ triangular L with positive diagonal and L&middot;L<sup>T</sup> = A; and <code>en
 n &le; 10, and ${n0(68700)} on <em>plate 10 × 12</em>. The limit covers one
 <code>envfactor</code> and three <code>envsolve</code>.`,
     given: `${LISTS_GIVEN} A is symmetric (both A[i, j] and A[j, i] are listed), n &le; 400, the
-entries of a row are listed in any column order, and every row is dominated by its diagonal by at
-least 1 %: A[i, i] &ge; 1.01 &times; (the sum of the other |A[i, j]| in row i). Every nonzero number
-is between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size.
+entries of a row are listed in any column order, every diagonal entry is positive, and every row is
+dominated by its diagonal by at least 1 %: A[i, i] &ge; 1.01 &times; (the sum of the other |A[i, j]|
+in row i). Every nonzero number is between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size.
 The layout of L in <code>w</code>: <code>iw[i]</code> is the first column of row i that you store and
 <code>jw[i]</code> is where it starts in w, so row i occupies w[jw[i]] to w[jw[i] + i &minus; iw[i]]:
 L[i, iw[i]] first, L[i, i] last. Entries of row i left of column iw[i] count as zero.
-<code>w</code> has ns places, at most 20,000. On the decks with n &le; 10, ns = n(n + 1)/2, room for
-the whole lower triangle; on the larger decks ns is smaller than that (${n0(1547)} on
-<em>plate 10 × 12</em>, where the triangle has ${n0(7260)}).
+<code>w</code> has ns places, at most 20,000, and at least the sum over the rows i of
+(i &minus; f<sub>i</sub> + 1), where f<sub>i</sub> is the first column of row i holding a nonzero
+entry. On the decks with n &le; 10, ns = n(n + 1)/2, room for the whole lower triangle; on the larger
+decks ns is smaller than that (${n0(1547)} on <em>plate 10 × 12</em>, where the triangle has
+${n0(7260)}).
 <code>w</code>, <code>iw</code> and <code>jw</code> start at zero. <code>envsolve</code> may read
 <code>w</code>, <code>iw</code>, <code>jw</code> and <code>b</code> but change none of them; it is
 called three times after one <code>envfactor</code>, with three different b, and x may hold the
@@ -662,13 +682,14 @@ previous answer when it starts.`,
     accept: `max |(L&middot;L<sup>T</sup> &minus; A)[i, j]| / &radic;(A[i, i]&middot;A[j, j]) &le; 10<sup>&minus;2</sup>
 over the stored rows and A's entries, with L read from w as laid out above; and for each of the
 three solves |b &minus; A&middot;x|<sub>max</sub> / (|A|<sub>&infin;</sub>&middot;|x|<sub>max</sub> + |b|<sub>max</sub>) &le; 10<sup>&minus;2</sup>`,
-    acceptPlain: `w must hold L with L&middot;L<sup>T</sup> equal to A to within 1 % of the diagonal,
-and each solve's residual must be within 1 % of the size of A&middot;x plus b.`,
+    acceptPlain: `w must hold L, with a positive diagonal and L&middot;L<sup>T</sup> equal to A to
+within 1 % of the diagonal. In each solve, the largest entry of b &minus; A&middot;x must be within
+1 % of (the largest row sum of |A| times the largest |x|, plus the largest |b|).`,
     note: `Once accepted, these routines are filed in the library as
 <code>envfactor(rowstart, col, val, w, iw, jw)</code> and <code>envsolve(w, iw, jw, b, x)</code>.`,
     from: 'Gas Board, heated floor slabs',
     body: `<p>Each slab is divided into cells, and each cell's temperature depends on its neighbours',
-so A is symmetric and most of its entries are zero. The Board solves the same slab for three loadings
+so A is symmetric, and on a large slab most of its entries are zero. The Board solves the same slab for three loadings
 at a time and has only a short stretch of drum for the factor.</p>`,
     acceptedNote: `Filed in the library as <code>envfactor(rowstart, col, val, w, iw, jw)</code> and
 <code>envsolve(w, iw, jw, b, x)</code>. Keeping each row of the factor from its first nonzero entry
@@ -730,7 +751,7 @@ positive when the products are summed over the right range of k.` },
       return { name, dims: { n, nz: c.col.length, ns: ns ?? (profile(A) + n) }, inputs: { ...c, x: new Array(n).fill(9) }, B, cycleCap: cap };
     };
     const packed = (n) => (n * (n + 1)) / 2;
-    return [
+    const decks = [
       deck('three by three', [[4, 2, 0], [2, 5, 1], [0, 1, 3]], { ns: packed(3) }),
       deck('a long reach', [[4, 0, 0, 1], [0, 4, 0, 0], [0, 0, 4, 1], [1, 0, 1, 4]], { ns: packed(4) }),
       deck('one unknown', [[2.5]], { ns: 1 }),
@@ -739,6 +760,11 @@ positive when the products are summed over the right range of k.` },
       deck('ragged, n = 60', raggedSPD(rng, 60, 12), { cap: 16100 }),
       deck('ragged, n = 150', raggedSPD(rng, 150, 25), { cap: 108400 }),
     ];
+    // Drawn after the others so that their numbers stay as they were, then shown after the plate (so
+    // the packed triangle still fails first on the plate, as memo 1 says): row 29 reaches back to
+    // column 0, so a factor that drops entries far below the diagonal fails here.
+    decks.splice(5, 0, deck('a ring, n = 30', ringSPD(rng, 30), { cap: ENV_RING_CAP }));
+    return decks;
   },
   check: envCheck,
   views: [
@@ -753,7 +779,7 @@ positive when the products are summed over the right range of k.` },
         return { cells, base: A.map((r, i) => r.map((v, j) => j <= i && v !== 0)), caption: `w has ${n0(mem.w.length)} places` };
       } },
   ],
-  par: { cycles: 116894, size: 36, error: 0.000267 },
+  par: { cycles: 118936, size: 36, error: 0.000267 },
   reference: {
     envfactor: `# Bureau standard routine: tests each product for zero before subtracting it
 pos = 0
@@ -801,6 +827,8 @@ for i in range(n - 1, -1, -1):
     'products from row i\'s first column': { sources: { envfactor: ENVFACTOR_BADSTART, envsolve: ENVSOLVE }, expect: 'fail', failsOn: 'a long reach' },
     'copy A, sweep in the solve': { sources: { envfactor: COPY_ONLY, envsolve: GS_SOLVE('0.03') }, expect: 'fail', failsOn: 'three by three' },
     'solve with Lt as a search': { sources: { envfactor: ENVFACTOR, envsolve: ENVSOLVE_GATHER }, expect: 'pass' },
+    'drops entries far below the diagonal': { sources: { envfactor: ENVFACTOR_NEAR25, envsolve: ENVSOLVE }, expect: 'fail', failsOn: 'a ring, n = 30' },
+    'negative diagonal': { sources: { envfactor: ENVFACTOR.replace('w[jw[i] + i - fi] = sqrt(s)', 'w[jw[i] + i - fi] = -sqrt(s)'), envsolve: ENVSOLVE }, expect: 'fail', failsOn: 'three by three' },
   },
 };
 
