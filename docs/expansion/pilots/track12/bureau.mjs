@@ -1,0 +1,17 @@
+import * as T from './track.mjs';
+import * as P from './solutions.mjs';
+const B = { near: P.NEAR['powers in a loop'], recip: P.RECIP['from 0.1, seven corrections'], root: P.ROOT['scaled by 10, 3.162 per step'] };
+const bl = { near: { source: B.near, job: T.nearOne }, recip: { source: B.recip, job: T.noDivider }, root: { source: B.root, job: T.root } };
+const il = { near: { source: P.NEAR.intended, job: T.nearOne }, recip: { source: P.RECIP.intended, job: T.noDivider }, root: { source: P.ROOT.intended, job: T.root } };
+const show = (t, r) => console.log(t.padEnd(52), r.passed ? 'PASS' : 'fail', 'TIME', r.time, 'ERROR', r.error.toFixed(3));
+show('Bureau near on NEAR ONE', T.runIt(T.nearOne, { near: B.near }, bl));
+show('Bureau recip on NO DIVIDER', T.runIt(T.noDivider, { recip: B.recip }, bl));
+show('Bureau root on ROOT (Bureau recip)', T.runIt(T.root, { root: B.root }, bl));
+show('ROOT intended with Bureau recip', T.runIt(T.root, { root: P.ROOT.intended }, bl));
+show('NO DIVIDER "guess, then near" with Bureau near', T.runIt(T.noDivider, { recip: P.RECIP['guess, then the near-one series'] }, bl));
+show('LENGTH intended with Bureau root and recip', T.runIt(T.length, { length: P.LENGTH.intended }, bl));
+show('LENGTH divide-by-largest with Bureau root, recip', T.runIt(T.length, { length: P.LENGTH['divide by the largest (via recip)'] }, bl));
+show('GROWTH intended with Bureau recip', T.runIt(T.growth, { grow: P.GROWTH.intended }, bl));
+show('LENGTH intended with halving-search root', T.runIt(T.length, { length: P.LENGTH.intended }, { ...il, root: { source: P.ROOT['halving search (control)'], job: T.root } }));
+show('GROWTH intended with corrected-last recip', T.runIt(T.growth, { grow: P.GROWTH.intended }, { ...il, recip: { source: P.RECIP['small correction added last'], job: T.noDivider } }));
+show('ROOT intended with near-series recip', T.runIt(T.root, { root: P.ROOT.intended }, { ...il, recip: { source: P.RECIP['guess, then the near-one series'], job: T.noDivider } }));
