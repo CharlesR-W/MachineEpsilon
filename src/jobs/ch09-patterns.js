@@ -2018,6 +2018,10 @@ const HELP_TOL = 1e-3;
 /** The rounding allowance: 10⁻⁵·||A|·|x||, twice what rounding the exact x to 6 digits can leave. */
 const HELP_ROUND = 1e-5;
 const HELP_PER = 1200;
+/** The intended stop on the updated r: r·r ≤ 2.5·10⁻⁷ b·b, i.e. |r| ≤ 5·10⁻⁴|b|, half of what the acceptance allows (the
+ * updated r drifts from b − A·x: on copper squares |r| is 4.3·10⁻⁴|b| at the stop and b − A·x is 1.3·10⁻³|b|). A stricter
+ * 10⁻⁸ ran Codex's 20 × 20 checkerboard plate (κ 825) to 101 % of its cap; 2.5·10⁻⁷ passes it at 95 % (ERROR 0.30). */
+const HELP_STOP = '2.5e-7';
 const HELP_LABEL = 'the length of b − A·x, in % of the length of b plus 1/100 of the length of u (the card\'s u[i] = sum of |A[i, j]·x[j]|),';
 
 /** Conjugate directions steered by the helper (design §2.7, 0-based). */
@@ -2028,7 +2032,7 @@ helper(lstart, lcol, lval, r, z)
 p[:] = z
 rz = dot(r, z)
 for it in range(2000):
-    if dot(r, r) <= 1e-8 * bb:
+    if dot(r, r) <= ${HELP_STOP} * bb:
         return
     listmul(rowstart, col, val, p, w)
     alpha = rz / dot(p, w)
@@ -2040,9 +2044,9 @@ for it in range(2000):
     rz = rn
 `;
 /** The intended loop with no stopping test: exactly `k` steps. */
-const HELPER_FIXED_STEPS_SECD = (k) => HELPSOLVE_SECD.replace('for it in range(2000):\n    if dot(r, r) <= 1e-8 * bb:\n        return\n', `for it in range(${k}):\n`);
+const HELPER_FIXED_STEPS_SECD = (k) => HELPSOLVE_SECD.replace(`for it in range(2000):\n    if dot(r, r) <= ${HELP_STOP} * bb:\n        return\n`, `for it in range(${k}):\n`);
 /** Chapter 6's conjugate directions, written with listmul (no helper). */
-const PLAIN_CD_SECD = (stop = '1e-8') => `x[:] = 0
+const PLAIN_CD_SECD = (stop = HELP_STOP) => `x[:] = 0
 r[:] = b
 bb = dot(b, b)
 p[:] = r
@@ -2070,7 +2074,7 @@ for it in range(4000):
     x[:] = x + z
 `;
 /** Conjugate directions steered by the diagonal of A (each z[i] = r[i] / A[i, i]). */
-const DIAGONAL_CD_SECD = (stop = '1e-8') => HELPSOLVE_SECD.replace('1e-8', stop).replaceAll('helper(lstart, lcol, lval, r, z)', 'XX')
+const DIAGONAL_CD_SECD = (stop = HELP_STOP) => HELPSOLVE_SECD.replace(`${HELP_STOP} * bb`, `${stop} * bb`).replaceAll('helper(lstart, lcol, lval, r, z)', 'XX')
   .replace('\nXX\n', `\nfor i in range(n):
     for k in range(rowstart[i], rowstart[i + 1]):
         if col[k] == i:
@@ -2161,23 +2165,25 @@ steps that fit in its ${n0(307200)} cycles, b &minus; A&middot;x only falls to 2
 cycles for each entry of A, as LISTS's par does; a slower one fits fewer steps.) Now try a routine that does nothing but
 <code>helper(lstart, lcol, lval, b, x)</code> on that deck: one call, ${n0(3968)} cycles, and
 b &minus; A&middot;x is 21 % of b.</p>`,
-    `<p>L&middot;L<sup>T</sup> is close to A, so the z that <code>helper</code> gives for a residual r
-is close to the correction A<sup>&minus;1</sup>r that would make b &minus; A&middot;x zero. Adding
-that correction again and again (x &larr; x + z, with r = b &minus; A&middot;x each time) gains less and
+    `<p>L&middot;L<sup>T</sup> is close to A, so adding the z that <code>helper</code> gives for the
+residual r (x &larr; x + z) leaves b &minus; A&middot;x much shorter than r: on the inlay, 21 % of r the
+first time. Doing that again and again (with r = b &minus; A&middot;x each time) gains less and
 less: on the inlay, the 41 rounds that fit in the limit (with that 2-cycle <code>listmul</code>) leave
 b &minus; A&middot;x at 6.8 % of b. Conjugate directions keep what each step gains, because every new
 direction is chosen so that it does not undo the earlier ones. But each new direction is built from the
-residual r, and on the inlay they need 201 steps to get r down to 10<sup>&minus;4</sup> of b. The two
+residual r, and on the inlay they need 170 steps to get r down to 5&middot;10<sup>&minus;4</sup> of b. The two
 can be combined: build each direction from the helper's z where conjugate directions build it from
 r.</p>`,
     `<p>Run CONJUGATE's method with z in place of r wherever a direction is chosen. Start with x = 0,
 r = b, z from <code>helper</code> applied to r, and p = z. In each step: w = A&middot;p with
 <code>listmul</code>; t = (r&middot;z) / (p&middot;w); x &larr; x + t&middot;p; r &larr; r &minus;
 t&middot;w; then z from <code>helper</code> applied to the new r; &beta; = (new r&middot;z) / (old
-r&middot;z); p &larr; z + &beta;&middot;p. Stop when r&middot;r &le; 10<sup>&minus;8</sup>
-b&middot;b. Each step costs one <code>listmul</code> and one <code>helper</code>, and the inlay needs 14
-steps. This is the preconditioned conjugate gradient method, with <code>helper</code> as the
-preconditioner.</p>`,
+r&middot;z); p &larr; z + &beta;&middot;p. Stop when r&middot;r &le; 2.5&middot;10<sup>&minus;7</sup>
+b&middot;b, that is |r| &le; 5&middot;10<sup>&minus;4</sup>&middot;|b|: half the
+10<sup>&minus;3</sup>&middot;|b| the acceptance allows, because the r you update step by step drifts
+from b &minus; A&middot;x. Each step costs one <code>listmul</code> and one <code>helper</code>, and the
+inlay needs 13 steps. This is the preconditioned conjugate gradient method, with <code>helper</code> as
+the preconditioner.</p>`,
   ],
   notes: {
     syntax: [
@@ -2212,10 +2218,10 @@ It sets z to the solution of L&middot;L<sup>T</sup>&middot;z = r and costs 4&mid
   views: [{ kind: 'trace', title: 'Residual of x',
     about: '|b − A·x| / |b| for the x in memory each time a call of listmul finished, against the number of calls. A diagnostic: the check measures the x you leave.',
     data: () => ({ series: [{ label: 'x when listmul was called', from: 'samples' }], x: { calls: 'listmul' }, logy: true }) }],
-  par: { cycles: 1034026, size: 17, error: 0.279 },
+  par: { cycles: 914087, size: 17, error: 0.369 },
   reference: {
-    helpsolve: `# Bureau standard routine: preconditioned conjugate gradients, steps on until |r| <= 10^-5 |b|, where 10^-4 is enough
-${HELPSOLVE_SECD.replace('1e-8 * bb', '1e-10 * bb')}`,
+    helpsolve: `# Bureau standard routine: preconditioned conjugate gradients, steps on until |r| <= 10^-5 |b|, where 5 x 10^-4 is enough
+${HELPSOLVE_SECD.replace(`${HELP_STOP} * bb`, '1e-10 * bb')}`,
   },
   solutions: {
     intended: { sources: { helpsolve: HELPSOLVE_SECD }, expect: 'pass' },

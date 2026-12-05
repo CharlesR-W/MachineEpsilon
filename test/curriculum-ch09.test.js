@@ -607,15 +607,29 @@ test('HELPER: the memos\' figures are the engine\'s', () => {
   const D1 = s1.decks[k1], A1 = listDeck(D1), x1 = run1.snapshot().x, b1 = D1.inputs.b;
   assert.equal(Math.round(100 * Math.hypot(...b1.map((v, i) => v - A1[i].reduce((t, a, j) => t + a * x1[j], 0))) / Math.hypot(...b1)), 21);
   const ok = inlay(job.solutions.intended.sources);
-  assert.equal(last(ok).calls.listmul, 14);
+  assert.equal(last(ok).calls.listmul, 13);
   const free = { ...job, tests: (rng) => job.tests(rng).map((d) => ({ ...d, cycleCap: 1e9 })) };
   const long = runJob(free, job.solutions.naive.sources, { library: referenceLibrary }).decks.find((d) => d.name === 'copper inlay 16 × 16');
-  assert.equal(long.samples.points[long.samples.points.length - 1].calls.listmul, 201);
-  for (const [text, n] of [[job.hints[0], '307,200'], [job.hints[0], '3,968'], [job.hints[1], '6.8 %'], [job.hints[1], '201 steps'], [job.hints[2], '14\nsteps'], [cardText(job.brief), '172,800']]) assert.ok(text.includes(n), n);
+  assert.equal(long.samples.points[long.samples.points.length - 1].calls.listmul, 170);
+  assert.match(job.solutions.naive.sources.helpsolve, /rr <= 2\.5e-7 \* bb/); assert.match(job.solutions.intended.sources.helpsolve, /dot\(r, r\) <= 2\.5e-7 \* bb/);
+  for (const [text, n] of [[job.hints[0], '307,200'], [job.hints[0], '3,968'], [job.hints[1], '21 % of r'], [job.hints[1], '6.8 %'], [job.hints[1], '170 steps'], [job.hints[1], '5&middot;10<sup>&minus;4</sup> of b'],
+    [job.hints[2], '2.5&middot;10<sup>&minus;7</sup>\nb&middot;b'], [job.hints[2], 'needs 13 steps'], [cardText(job.brief), '172,800']]) assert.ok(text.includes(n), n);
   // the step counts assume a listmul at 2 cycles an entry (LISTS's par); the memos and the tip say so
   const lm = runJob({ ...job, tests: (rng) => job.tests(rng).filter((d) => d.name === 'copper inlay 16 × 16') }, { helpsolve: 'listmul(rowstart, col, val, b, x)\n' }, { library: referenceLibrary });
   assert.equal(lm.decks[0].cycles, 2 * decksOf(job).find((d) => d.name === 'copper inlay 16 × 16').dims.nz);
   assert.match(job.hints[0], /costs 2\ncycles for each entry of A, as LISTS's par does/); assert.match(job.notes.tips[0].html, /as fast as LISTS's par \(the Bureau's costs 3\)/);
+});
+
+test('HELPER: the last memo\'s stop passes the review\'s checkerboard plate (κ 825) inside its limit', () => {
+  const job = byId['helper-solve'];
+  // 20 × 20 cells, high where (row + col) % 4 < 2; 60 between two high cells and from a high cell to the edge, 1 elsewhere; b = 1
+  const hi = (i, j) => (i + j) % 4 < 2, r6 = (v) => Number(v.toPrecision(6));
+  const A = ch9.gridLaplacian(20, 20, (i, j, a, b) => (a === i && b === j ? (hi(i, j) ? 60 : 1) : (hi(i, j) && hi(a, b) ? 60 : 1))).map((r) => r.map(r6));
+  const c = ch9.toCSR(A), { lstart, lcol } = ch9.lowerListsSecD(A), lval = ch9.machinePartialSecD(A, lstart, lcol);
+  assert.ok(ch9.patternErrorSecD(A, lstart, lcol, lval) <= 2e-5);
+  const deck = { name: 'checkerboard', dims: { n: 400, nz: c.col.length, nl: lcol.length }, inputs: { ...c, lstart, lcol, lval, b: new Array(400).fill(1) }, cycleCap: 1200 * 400 };
+  const r = runJob({ ...job, tests: () => [deck] }, job.solutions.intended.sources, { library: referenceLibrary });
+  assert.ok(r.passed, r.failures?.join('; ')); assert.ok(r.decks[0].cycles <= 0.97 * deck.cycleCap && r.decks[0].error <= 0.5, `${r.decks[0].cycles} cycles, ERROR ${r.decks[0].error}`);
 });
 
 /** The view `k` of a job after a full run of deck `d` with `sources`. */
