@@ -1,0 +1,33 @@
+
+M = 20
+rows-or-columns    long ledger    intended     3624  snake: down, then up                        13144  ratio 3.63
+rows-or-columns    long ledger    intended     3624  four registers per group of columns          6224  ratio 1.72
+turn-the-table     square, 64     intended    20480  snake: along the rows of A, alternate di    64160  ratio 3.13
+eight-at-once      full size, 24  intended    11616  one column at a time, snake                 23744  ratio 2.04
+eight-at-once      full size, 24  intended    11616  two columns at a time                       17376  ratio 1.50
+product-of-tables  full size, 24  intended    34848  ikj, snake (k direction alternates by ro    54048  ratio 1.55
+product-of-tables  full size, 24  intended    34848  bands of 2 rows of C                        47808  ratio 1.37
+panels             full size, 32  intended    35992  right-looking, fused, snake (row directi    47259  ratio 1.31
+one-sweep          well apart     intended   385500  modified twice, fused walks, snake         821990  ratio 2.13
+
+M = 40
+rows-or-columns    long ledger    intended     6224  snake: down, then up                        25264  ratio 4.06
+rows-or-columns    long ledger    intended     6224  four registers per group of columns         11424  ratio 1.84
+turn-the-table     square, 64     intended    40960  snake: along the rows of A, alternate di   128320  ratio 3.13
+eight-at-once      full size, 24  intended    14016  one column at a time, snake                 38464  ratio 2.74
+eight-at-once      full size, 24  intended    14016  two columns at a time                       25536  ratio 1.82
+product-of-tables  full size, 24  intended    42048  ikj, snake (k direction alternates by ro    80448  ratio 1.91
+product-of-tables  full size, 24  intended    42048  bands of 2 rows of C                        67968  ratio 1.62
+panels             full size, 32  intended    48672  right-looking, fused, snake (row directi    72539  ratio 1.49
+one-sweep          well apart     intended   635600  modified twice, fused walks, snake        1508610  ratio 2.37
+
+M = 100
+rows-or-columns    long ledger    intended    14024  snake: down, then up                        61624  ratio 4.39
+rows-or-columns    long ledger    intended    14024  four registers per group of columns         27024  ratio 1.93
+turn-the-table     square, 64     intended   102400  snake: along the rows of A, alternate di   320800  ratio 3.13
+eight-at-once      full size, 24  intended    21216  one column at a time, snake                 82624  ratio 3.89
+eight-at-once      full size, 24  intended    21216  two columns at a time                       50016  ratio 2.36
+product-of-tables  full size, 24  intended    63648  ikj, snake (k direction alternates by ro   159648  ratio 2.51
+product-of-tables  full size, 24  intended    63648  bands of 2 rows of C                       128448  ratio 2.02
+panels             full size, 32  intended    86712  right-looking, fused, snake (row directi   148379  ratio 1.71
+one-sweep          well apart     intended  1385900  modified twice, fused walks, snake        3568470  ratio 2.57

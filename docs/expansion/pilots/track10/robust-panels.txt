@@ -1,0 +1,6 @@
+screen: {"drawn":209,"kept":200,"failedScreen":0}
+intended                                 ERROR median 0.122 max 0.201 >0.5: 0
+naive: 1.6 factor (right-looking)        ERROR median 0.122 max 0.201 >0.5: 0
+panels of 8, product formed first        ERROR median 0.102 max 0.183 >0.5: 0
+largest growth among accepted draws 7.59
+review matrix: growth 6.01, reference ERROR 3.22 (screen rejects); intended ERROR 3.22

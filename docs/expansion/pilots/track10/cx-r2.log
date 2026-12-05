@@ -1,0 +1,3212 @@
+WARNING: This thread is configured to ask a human for approval. `codex exec` runs non-interactively and immediately rejects approval requests it receives.
+- To review requests yourself, run this turn from the TUI.
+- To change the thread's saved reviewer, pass `--config 'approvals_reviewer="auto_review"'` to `codex exec resume`.
+- To disable approval prompts for this and future turns, pass `--config 'approval_policy="never"'` to `codex exec resume`.
+OpenAI Codex v0.174.0
+--------
+workdir: /home/crw/Programming/MachineEpsilon
+model: gpt-6-astra
+provider: openai
+approval: on-request
+sandbox: read-only
+reasoning effort: high
+reasoning summaries: none
+session id: 01a24350-e8ca-7eb3-8300-b01c2ea77b21
+--------
+user
+Round 2: the Track 10 design has been revised in response to your round-1 findings; please review the revision.
+
+The design is /home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md, rewritten in full. §11 lists what was done for each of your 19 round-1 findings. The simulator is in /tmp/claude-1000/-home-crw-Programming-MachineEpsilon/54e72898-5aff-4914-a1f6-08786ab77813/scratchpad/track10/. It now evicts on driver loads and counts registers. Outputs are cal-final.txt, cal-final-v.txt, times.txt, m-sense.txt, robust-final.txt and robust-panels.txt.
+
+Please do what round 1 asked, most serious first:
+- every underspecified case in the cost model;
+- every job whose control in fact meets its allowance (try to beat the controls, now under the 16-name register limit and the run-to-end allowance);
+- every false claim;
+- every rung that is unreachable or gives itself away.
+
+Also say whether each round-1 fix actually holds. Mark which findings are material. Thank you for the careful first round; it changed the design substantially.
+
+Please be kind to any helper you call, and ask them to do the same.
+
+Do not edit any repository file. For each finding give: severity (blocker / major / minor), the location in the design, the evidence (commands and numbers if you ran something), and a concrete fix. End with a one-line overall verdict.
+
+codex
+I’ll check the revised model and all 19 claimed fixes, then try stronger controls within the 16-name limit. I’ll ask helpers to review independent parts and pass along your request for kindness. No repository files will be changed.
+
+exec
+/usr/bin/bash -lc "wc -l docs/expansion/track-10.md; sed -n '1,260p' docs/expansion/track-10.md; rg -n '"'^##|''^###'"' docs/expansion/track-10.md; cat /home/crw/.claude/memory/batch-permission-prompts.md /home/crw/.claude/memory/model-strengths-observed.md" in /home/crw/Programming/MachineEpsilon
+ succeeded in 0ms:
+1266 docs/expansion/track-10.md
+# Track 10 · The drum
+
+**Machine.** Mark II, which keeps 4 significant digits and charges the core costs: `+ − ×` 1
+cycle, `/` 4, `sqrt` 8, with integer work and indexing free. In this track it also has a drum:
+the memory cost model of §2, switched on for each job by the job field `store`.
+
+**Entry.** Jobs 10.1–10.5 open after Chapter 1. Job 10.6 opens after Chapter 4.
+
+**Features.** `vector`. `acc` is not offered.
+
+**What the player can do at the end.** The player has learned by paying for it that on a
+machine with a small fast store, the cost of a numerical program is set by how often each line
+of data comes from the slow store, not by its arithmetic. For a single pass over the data, the
+order of the loops decides that. When a table is used more than once, the work must be cut into
+pieces that fit (a band, a strip or a panel) so that each line is used many times before it
+leaves.
+
+On the way the player builds three programs:
+- a blocked matrix product;
+- a blocked elimination with pivoting (★);
+- an orthogonalisation whose cheap schedule is unstable until it is done twice.
+
+The player also learns two facts about digits:
+- Reordering work leaves the digits unchanged when every sum keeps its order.
+- Regrouping work changes the digits but stays within the same error bound.
+
+**Where the numbers come from.** Every number below comes from the pilot (§7), which ran on the
+real engine. The engine on master still parses the old 1-based order code, so the pilot programs
+are written in it. The design shows them in the new syntax of EXPANSION §3. The touch order of
+§2.3 is the engine's present evaluation order, and the new syntax must keep it; the counts then
+carry over.
+
+---
+
+## 1. Summary of changes from the sketch
+
+| Sketch | Here | Why |
+|---|---|---|
+| 1 ROWS OR COLUMNS | **10.1**, kept | The first idea: use a line while it is in the store. |
+| 2 DOWN THE COLUMNS (Aᵀx by scatter) | **cut**; replaced by **10.2 TURN THE TABLE** (B = Aᵀ, out of place) | Scatter along the rows of A repeats 10.1's idea. It also duplicates 9.2 OTHER WAY (curriculum review §11). A transposition is the smallest problem where no loop order works, so a block is first forced here: every loop order costs 2.80× the allowance, and the alternating-direction loop 1.95×. |
+| 3 PRODUCT OF TABLES and 4 TILES | merged as **10.4 PRODUCT OF TABLES**, n ≤ 24 | At n = 48, square tiles cannot be separated from bands of two rows (feasibility review 15; §7.7). At n ≤ 24 the forced idea is *reuse while it fits*. Strips, bands of ≥ 3 rows and squares all pass. Every unblocked loop order fails, the best of them (alternating direction) at 1.53×. |
+| 5 EIGHT AT ONCE (★) | **10.3**, not ★, moved before the product | Curriculum review: this is the arithmetic-intensity lesson. It is also the rung that makes 10.4 reachable, since 10.4's idea is "call 10.3 on strips". |
+| 6 ELIMINATE, ON THE DRUM | **cut**; it becomes 10.5's naive program | When rows are stored as lines, the usual right-looking elimination (the one 1.6 teaches) is already the best unblocked order. The left-looking column form (Crout) costs 12.95× the allowance, which is 10.1's lesson again. Up-looking by rows cannot pivot by rows. No unblocked variant beats right-looking by enough to make a lesson. |
+| 7 ★ PANELS | **10.5 ★**, kept | Accuracy claim corrected (feasibility review 17). The contract is backward error. Delayed updates applied in the same order give the same digits; regrouped updates do not. |
+| 8 ★ ONE SWEEP | **10.6**, not ★, **S**, after Chapter 4 | Curriculum review: CGS2 against MGS. Q is stored by rows, so each modified projection walks the whole of Q. Classical once is cheap and loses orthogonality. Classical twice is cheap and keeps it. |
+
+**Constants.** The sketch (EXPANSION §4.5) left the constants open. The curriculum review
+suggested 4 blocks and 20 cycles, after Atlas. The pilot chose **32 lines of 8 numbers, 100
+cycles a miss, and at most 16 named numbers per routine**:
+- With 4 lines, no block fits beside the line being worked on, so nothing separates. Review 15
+  found this too.
+- With a 20-cycle miss, the arithmetic hides the drum (§7.8).
+- Without a register limit, a routine can hold whole rows in named numbers and get round both
+  PANELS and ONE SWEEP (review round 1, §11).
+
+Atlas (1962) itself kept 32 blocks in core, so the review's model is kept and only its scale
+changes.
+
+---
+
+## 2. The cost model (for the engine agent; implement exactly this)
+
+### 2.1 Constants and layout
+
+`job.store = { lines: 32, words: 8, miss: 100 }` and `job.limits.registers = 16`. Both are
+opt-in: a job without them keeps every count unchanged.
+
+- **Which arrays.** Every array of job memory is on the drum. That is `job.memory`, or the union
+  of the routines' parameters when `memory` is absent. It covers real and integer arrays, in
+  every mode: `in`, `out`, `inout` and `scratch`.
+- **Registers.** Scalars are registers: named numbers, `acc`, loop counters, scalar parameters
+  and dimensions. They are free. Their number is limited (§2.6).
+- **Vectors.** A vector of length n occupies ⌈n/8⌉ lines. Its cell t lies in local line ⌊t/8⌋.
+- **Matrices.** A matrix of r rows and c columns stores its rows in order, and **every row
+  starts a new line**. A row occupies ⌈c/8⌉ lines; a row of 21 numbers fills 3, and the last of
+  them is part empty. Cell (i, j) lies in local line i·⌈c/8⌉ + ⌊j/8⌋.
+- **Masked matrices** (a stored triangle) keep all r × c slots. Their masked cells take up
+  space and are never touched.
+- **Identity.** A line is identified by the pair (array, local line). For display only, each
+  array gets a base line number in declaration order, starting at 0; the line's number is the
+  base plus the local line. Costs never depend on the base, because the store is fully
+  associative.
+- **Views.** A slice or sub-matrix passed to a routine, such as
+  `eight(A, B[:, j0:j1], C[:, j0:j1], w)`, is a view of the caller's array. Its touches are
+  touches of the underlying cells, so they fall in the caller's lines.
+
+This layout amends EXPANSION §4.5, which says "a line is `words` consecutive cells". The
+amendment is that each array and each row starts a fresh line. §8 lists the amendment.
+
+### 2.2 The store
+
+- **Size and replacement.** The store holds at most 32 lines. It is fully associative, and the
+  least recently used line goes out. Every touch, hit or miss, makes its line the most recent.
+  A miss that finds the store full first sends the least recent line back to the drum.
+- **Touches and misses.** Every read and every write of a cell is a touch. A touch of a line not
+  in the store is a **miss**. A miss brings the line in and adds 100 to the run's cycles at once.
+- **Writes fetch too.** Writing one number of an absent line fetches the whole line.
+- **Free events.** Hits cost nothing. Sending a line back costs nothing: there is no dirty bit
+  and no write-back cost.
+- **Misses are cycles.** Misses count in `cycles`, so they count in TIME and in the deck's
+  allowance (§2.5). They do not add steps.
+- **Start of a deck.** The store is empty. It persists for the whole deck, across every routine
+  call, library call and driver call within the deck.
+- **Input loading** at the start of a deck writes the drum directly and touches nothing.
+- **Driver loads.** `ctx.load(name, values)` between calls puts the values on the drum and
+  removes every line of that array from the store, free, because the fast copy would be stale.
+  The recency order of the other lines is unchanged.
+- **Natives** neither touch nor evict, and they cost their stated cycles. Accounting is
+  suspended while a native's cost is computed and while it runs, including its handles' `get`,
+  `shadow` and `set`. This track has no natives. A future job that combines `store` with natives
+  that read arrays must state its own rule.
+- **Never touched.** The immediate line, inspection, checking, drivers' `ctx.read` and views
+  never touch the store and never change it. During an immediate-line statement the store is
+  suspended, and its whole state (resident lines, their order, counters) is saved and restored
+  afterwards, on success and on failure. This is how the scored counters are handled today.
+- **Tracing.** Accounting does not depend on tracing. Run, Fast, Verify and Step give identical
+  misses and cycles. Tracing only adds the per-touch event record that the view uses (§6).
+
+### 2.3 Touch order
+
+This is the engine's present evaluation order. Under LRU the order of touches within a statement
+matters slightly, so it is part of the model.
+
+1. **Element assignment** `x[i] = e` or `x[i] op= e`:
+   1. Evaluate the address. Any array reads inside the index expressions touch, left to right.
+   2. Evaluate `e`, left to right.
+   3. For a compound operator only, read the old `x[i]`.
+   4. Write `x[i]`.
+2. **Scalar expressions** evaluate the left operand before the right. An array element read
+   touches when it is evaluated. That includes reads in `if` and `while` conditions, in `range(…)`
+   arguments (once, when the loop starts), in call arguments and in `return`. `and` and `or`
+   short-circuit, and a skipped operand touches nothing. `len(v)`, dimensions and every
+   expression temporary are free.
+3. **Vector statement** `y[a:b] = e` or `y[a:b] op= e`:
+   1. Evaluate the target's bounds. Array reads in them touch; the target's cells are not read.
+   2. Evaluate `e`. A vector operand is read whole, element by element in ascending order,
+      before the next operand. A scalar operand is read once, at its place in the left-to-right
+      order. So in `A[i, k] * B[k, :]`, A[i, k] is touched once, and then the row of B in order.
+      A scalar right-hand side (`y[:] = s`) is evaluated once, touching whatever it reads, and
+      broadcast.
+   3. For a compound operator only, read the old target values in ascending order. A plain `=`
+      skips this step.
+   4. Write the target in ascending order.
+
+   Because the right-hand side is read whole before any write, an overlapping alias
+   (`v[1:] = v[:-1]`) behaves as if it went through a temporary, and the temporary is free.
+4. **`dot(u, v)`** reads all of u in ascending order, then all of v.
+5. **Swap.** For elements, `a, b = b, a` evaluates both addresses, reads a, reads b, writes a,
+   then writes b. For slices it evaluates both views' bounds, reads all of a, reads all of b,
+   writes all of a, then writes all of b.
+6. **Calls.** Building a view argument evaluates its bounds (touching any elements they read)
+   and reads none of its cells. A scalar argument touches whatever it reads.
+7. **Faults.** Touches made before a fault, in the faulting statement too, have happened. Their
+   misses stay counted, and the view shows the store as it was at the fault.
+
+### 2.4 Reference implementation (the pilot's)
+
+```js
+// layout, at deck start, for each array of job memory in declaration order:
+//   base = running line count; perRow = matrix ? ceil(cols / W) : 0
+//   running += matrix ? rows * perRow : ceil(size / W)
+touch(buf, k) {                       // k = cell index in the underlying row-major buffer
+  const L = this.layout.get(buf.name);
+  const line = buf.kind === 'matrix'
+    ? L.base + Math.floor(k / buf.cols) * L.perRow + Math.floor((k % buf.cols) / W)
+    : L.base + Math.floor(k / W);
+  if (this.lines.has(line)) { this.lines.delete(line); this.lines.set(line, true); return; } // hit
+  this.misses++; this.byArray[buf.name] = (this.byArray[buf.name] || 0) + 1;
+  this.fetches[line]++;               // cumulative this deck, for the heat overlay
+  this.lines.set(line, true);         // Map insertion order = recency order
+  if (this.lines.size > S) this.lines.delete(this.lines.keys().next().value);
+  vm.cycles += M;
+}
+evictArray(name) { /* delete every line of that array from this.lines; nothing else changes */ }
+```
+
+**Where it is called.** In the pilot it is driven from `VM.prototype.noteRead` and `noteWrite`.
+Those are called from `VM.read`, `VM.store` and the inline `'index'` readers of `Compiler.sx`.
+Together these cover every array access, including `readVec`, `writeVec`, `dot` and swaps. The
+real implementation must call it from the same sites, for every job with `store`. It must call
+it unconditionally, not only under `if (this.tracing)`. It must not call it inside a native
+(§2.2).
+
+**Pilot code.** The pilot wraps `DeckRun.loadValue` to call `evictArray`.
+
+**Engine tests.** These should cover:
+- a 2 × 9 matrix, where A[0, 8] and A[1, 0] fall in different lines;
+- `c[:] += A[i, :]`, which touches the row of A, then the old c, then writes c;
+- `c[:] = A[i, 0]`, which touches A once and then writes c;
+- `c[:] += 1` on a cold 320-element c, which gives 80 misses: 40 reads, then 40 writes, every
+  one of them evicted by the time it is needed;
+- `f(A[:, perm[0]:k])`, which touches perm[0] only;
+- `if i < n and x[i] > 0`, which does not touch x when i ≥ n;
+- traced and untraced runs giving equal misses;
+- an immediate-line write that leaves the misses and the store unchanged;
+- `ctx.load` evicting only the loaded array's lines;
+- a library call on `B[:, j0:j1]`, which touches B's lines;
+- a 40-row column walk evicting its own first lines;
+- a native that reads arrays and touches nothing;
+- a fault in the middle of a vector statement, after which the misses so far are kept.
+
+### 2.5 Allowance and runaway ceiling
+
+The drum lessons need the whole bill to be seen, so a program over budget **runs to the end**.
+Each deck has an **allowance** (its TIME budget, the formula on the card) and a hard cycle cap
+of **5 × the allowance**, which catches runaways. When the deck ends:
+
+- if its cycles exceed the allowance, the deck fails with "TIME *t* is over this deck's allowance
+  of *a* cycles". The check still runs and its ERROR is shown, so a program can fail on time and
+  accuracy at once (10.6's naive does);
+- if it hits the hard cap, it faults `cycle-cap` as today.
+
+Counts as a failed deck under JOB-AUTHORING §3.1 ("a fault, or ERROR ≥ 3"): over-allowance is a
+fault. The 70 % rule applies to the allowance.
+
+The best form is a platform field (§8.2). Without it, each job's `check` can enforce the
+allowance: it has `info.cycles` and returns `{ ok: false, message }` with the accuracy figure in
+the message, and `cycleCap` is set to five times the allowance.
+
+### 2.6 Registers: at most 16 named numbers per routine
+
+`limits.registers: 16`. This is a compile-time count of the distinct scalar names a routine
+uses: its scalar parameters, loop counters and every name assigned. A routine over the limit
+does not compile, and the message says which names it uses. The card states the rule (§2.8).
+
+**Why the limit.** Unlimited registers broke two jobs in review. Holding the pivot row and two
+trailing rows in about 96 names passed PANELS without panels. Holding v in 64 names passed ONE
+SWEEP with modified Gram–Schmidt twice. Both programs reuse data, but neither has the job's
+idea.
+
+**What the limit costs.** The intended programs use 1–5 names. Every register program that
+blocks by a line still compiles:
+- eight sums per group of eight columns in 10.1 (10 names);
+- eight numbers down a column in 10.2 (11 names).
+
+The 4 × 8 and 8 × 8 register blocks of 10.4 (50 and 86 names) no longer compile. They were
+sound alternatives, and the accepted-panel note can mention register blocking. Real machines
+have 16–32 registers, so the limit also transfers.
+
+### 2.7 What transfers, and what does not
+
+**Transfers:**
+- A line of 8 numbers is a 64-byte cache line of doubles.
+- The store fetches whole lines and allocates on write, as most data caches do.
+- A miss costs about a hundred arithmetic operations, as a trip to main memory does.
+- These lessons carry over: row order, the eight-fold gain from walking along a line, blocking
+  so that reused data fits, the failure of a block that is too big, the limited register file,
+  and the reasons blocked factorisations and CGS2 exist.
+- The alternating-direction trick (snake) that keeps the last 32 lines works on real caches
+  too. It saves at most one store's worth per pass, which the decks are sized to make small.
+
+**Simplified, and the accepted-panel notes say so:**
+- Real caches are set-associative with approximate LRU, so power-of-two strides can collide;
+  that is not modelled.
+- Dirty lines cost bandwidth when they leave.
+- Hardware prefetches sequential lines and overlaps misses.
+- Real machines have several levels of cache.
+- Real arrays are not padded to whole lines per row. Padding the leading dimension is a real
+  practice, though, and here it keeps "a row is ⌈n/8⌉ lines" exact and odd sizes honest (§7.9).
+
+35:## 1. Summary of changes from the sketch
+61:## 2. The cost model (for the engine agent; implement exactly this)
+63:### 2.1 Constants and layout
+90:### 2.2 The store
+119:### 2.3 Touch order
+156:### 2.4 Reference implementation (the pilot's)
+202:### 2.5 Allowance and runaway ceiling
+220:### 2.6 Registers: at most 16 named numbers per routine
+240:### 2.7 What transfers, and what does not
+261:### 2.8 The card paragraph (the same on every card of the track, as a rule)
+272:### 2.9 The manual paragraph (`timing` section)
+285:## 3. The ladder
+311:## 4. The jobs
+328:### 10.1 ROWS OR COLUMNS
+396:### 10.2 TURN THE TABLE
+460:### 10.3 EIGHT AT ONCE
+538:### 10.4 PRODUCT OF TABLES
+627:### ★10.5 PANELS
+740:### 10.6 ONE SWEEP (S), after Chapter 4
+875:## 5. The stability thread
+905:## 6. Request to the UI agent: the `store` view
+954:## 7. Evidence
+974:### 7.1–7.6 Per job (W = 8, S = 32, M = 100, registers ≤ 16)
+1000:### 7.6 Accuracy over 200 random draws
+1024:### 7.7 Why square tiles are not forced (feasibility review 15)
+1039:### 7.8 Why 100 cycles a miss
+1059:### 7.9 Why each row starts a new line
+1066:### 7.10 Larger sizes (why PANELS stays at n ≤ 32 and ONE SWEEP moved to n ≤ 128)
+1088:## 8. Platform needs (beyond EXPANSION §4–5)
+1137:## 9. Answers to the reviews
+1192:## 10. Open questions for the owner
+1217:### Still open after review
+1223:## 11. Review log
+---
+name: batch-permission-prompts
+description: "The user hates trickled permission prompts: batch browser actions and propose tool allowlists up front"
+metadata:
+  type: feedback
+---
+
+The user asked (2026-10-11, 2026-10-12) to stop trickling permission requests: "ask once and for all as much as possible".
+
+**How to apply:**
+- Browser checks: load `mcp__claude-in-chrome__browser_batch` with the other Chrome tools, then run each page check (navigate, clicks, screenshots, console) as one batch, or verify without the browser (curl, a headless script).
+- Multi-agent tasks: before dispatch, foresee the tool patterns subagents will need (project scripts, MCP image/browser tools) and propose one allowlist addition to the project's `.claude/settings.json` (the `fewer-permission-prompts` skill helps) instead of letting prompts trickle in.
+
+**Why:** parallel subagents each raised prompts for the same kind of call; the user once granted ~7 identical ones in a row.
+---
+name: model-strengths-observed
+description: Observed comparative strengths of Gemini Neon, Codex/GPT, Fable and Opus on a large text+UI rework, and the nested-background-subagent gotcha
+metadata:
+  type: feedback
+---
+
+From the MachineEpsilon rework (2026-12-04; details in ~/Programming/MachineEpsilon/docs/rework/MODEL-NOTES.md):
+- Gemini Neon: safe, light line editor (deslop); ~90 % of edits accepted, never broke numbers/code; caught no technical errors. Use after drafting, not as a checker.
+- Codex: indispensable accuracy reviewer for technical prose (6–13 real errors per chapter, verified by running code); strong plan and code critic; GPT-image via Codex gives excellent concept art.
+- Fable: best visual design and long hands-off UI implementation.
+- Opus: drafting, design docs, orchestration.
+
+**Why:** the user asked to learn each model's comparative advantage for future routing.
+**How to apply:** pipeline for technical text = Opus draft → Codex accuracy review (runs the code) → Gemini deslop → author accepts. Subagents must run their own subagents in the foreground: background grandchildren notify the top-level session, not the parent, which then waits forever.
+
+exec
+/usr/bin/bash -lc "sed -n '285,627p' docs/expansion/track-10.md" in /home/crw/Programming/MachineEpsilon
+ succeeded in 0ms:
+## 3. The ladder
+
+**Branches (rule 3).**
+- **A, spatial:** jobs 10.1–10.2.
+- **B, reuse:** jobs 10.3 → 10.4 → ★10.5.
+- **C, the stability thread:** job 10.6, entered after Chapter 4.
+
+Within A and B, each accepted solution, run on the next job, fails for the reason the next job
+teaches. 10.1's row order is 10.2's naive program, and 10.3's program over all the columns is
+10.4's naive program. 10.5's naive program is the usual right-looking elimination, the 1.6
+method written to 10.5's contract (§4, 10.5). The step from 10.2 to 10.3 is an honest branch
+boundary: it goes from using a line spatially to reusing data too large to keep.
+
+Every failure in the ladder table runs to the end (§2.5). The numbers are those the screen shows.
+
+| Job | Asked | Naive program | Fails on, and how it shows | Player's sentence | Idea | Exports | S | Views |
+|---|---|---|---|---|---|---|---|---|
+| 10.1 ROWS OR COLUMNS | column totals of an m × n ledger | down each column | *long ledger* (64 × 16): 105,024 cycles against an allowance of 21,524 (4.88×). A's 128 lines are fetched 1,024 times, 8 each. | "Each walk down a column fetches a line for one number and loses it before the walk for the next column comes back." | add the ledger in a row at a time | none | no | store |
+| 10.2 TURN THE TABLE | B = A turned, rows ↔ columns | along the rows of A (10.1's order) | *square, 64*: 460,800 against 164,840 (2.80×). B's 512 lines are fetched 4,096 times. The other loop order shows the same on A. | "Whichever way I go, one table is written or read down its columns. I must take a few rows at a time, so that the line I am filling stays until all 8 of its numbers have come." | bands of 8 rows (or 8 × 8 squares); a band of 32 is too big | none | no | store |
+| 10.3 EIGHT AT ONCE | Y = A·X for up to 8 columns X | one product per column of X | *full size, 24*: 88,416 against 34,216 (2.58×). A's 72 lines are fetched 576 times, 8 each. On *one column, 24* the same program costs what the row-by-row one does. | "A comes through the store once for every column, but each number of A is wanted by all eight columns. Take them together." | a row of A against all columns at once | `eight` | no | store |
+| 10.4 PRODUCT OF TABLES | C = A·B, n ≤ 24 | 10.3's program on all n columns (ikj) | *full size, 24*: 214,848 against 104,248 (2.06×). B's 72 lines are fetched 1,728 times, 24 each. | "With 24 columns, all of B no longer fits beside a row of A, so B comes through for every row of A. With eight columns, X fitted." | strips of 8 columns: call `eight` on each | none | no | store |
+| ★10.5 PANELS | PA = LU in place, with row exchanges, n ≤ 32 | right-looking elimination, one step at a time | *full size, 32*: 212,212 against 126,168 (1.68×). The remaining rows of A are fetched again at every step: 1,850 fetches of 128 lines. | "Every step drags all the remaining rows through the store. Let eight steps wait, then bring each row in once and apply all eight." | panels of 8 columns; update the rest row by row | none | no (digits identical; §5) | store, drift |
+| 10.6 ONE SWEEP | add column j to an orthonormal Q (by rows) and to R | Chapter 4's modified Gram–Schmidt, column by column | Every 128 × 16 deck: 3,749,720 against 2,589,672 (1.45×). On *nearly parallel* also ERROR 22.1, after the run completes. | "Each projection walks all of Q, twice. Taking them all in one walk along the rows is cheap but loses the right angles; doing that twice keeps them." | classical Gram–Schmidt twice, by rows | none | **S** | store, heat (QᵀQ − I) |
+
+---
+
+## 4. The jobs
+
+**Card conventions** are those of the core: `ret`, `given` (the family), `accept`, the drum
+paragraph (§2.8), and the TIME allowance as a formula per deck. All indices are 0-based.
+
+**Fiction.** A 1958 bureau whose Mark II has just been given a drum. Tables that once came in by
+tape now sit on the drum, and the fast store is small.
+
+**Solutions.** Each job's `solutions` holds every program named under "half-repairs", "controls"
+and "passing alternatives", with `expect` and `failsOn` set as measured in §7. Programs marked
+*borderline* sit within 10 % of the allowance. Give them the measured outcome on the shipped
+decks, or leave them out of `solutions`. The design claims nothing for them.
+
+**Decks.** The numbers below come from the pilot's decks. The chapter agent will draw new random
+decks, so it must re-run the calibration (§7) on the shipped ones. The margins quoted leave room
+for that.
+
+### 10.1 ROWS OR COLUMNS
+
+*From the County Treasurer's office: "The ledger has a column for each account and a line for each
+day. We want each account's total."*
+
+- **Routine** `totals(A, c)`. A is m × n (`in`); c has n numbers (`out`). It returns
+  c[j] = Σᵢ A[i, j].
+- **Family:** 1 ≤ m ≤ 64 and 1 ≤ n ≤ 24. Entries have at most two decimals and |a| < 100. Random
+  decks are drawn uniformly.
+- **Accept:** for every j, |c[j] − Σᵢ A[i, j]| ≤ 0.04 · Σᵢ |A[i, j]|.
+  - Any order of plain addition meets this for every member of the family: the bound for 63
+    additions at 4 digits is γ₆₃ ≈ 63 × 0.0005 / (1 − 63 × 0.0005) < 0.033.
+  - Logic errors are caught by the hand decks. For example, a missing row is 33 % off on *three
+    weeks*.
+- **TIME allowance per deck:** m·n + 150 × (lines of A and c) + 1,000. Here A has m·⌈n/8⌉ lines
+  and c has ⌈n/8⌉, so each line may come from the drum about 1.5 times.
+- **Memory:** A and c. No scratch, since none is needed and the drum, not storage, is the
+  constraint.
+- **Decks:**
+
+  | Deck | Size | Purpose |
+  |---|---|---|
+  | *three weeks* | 3 × 4 | hand-made; exact totals shown |
+  | *one account* | 6 × 1 | |
+  | *old numbers in c* | | c starts at 99; catches adding into c without clearing it |
+  | *short ledger* | 8 × 24 | 27 lines, so everything fits and the naive program **passes**, at 55 %. The contrast with the next deck is the first clue that size matters. |
+  | *long ledger* | 64 × 16 | the teaching deck |
+  | *long, odd width* | 61 × 13 | a row is 2 lines, the second part empty |
+  | three random | m 40–64, n 9–24 | |
+
+- **Intended:**
+
+  ```python
+  def totals(A, c):          # A is m by n
+      c[:] = 0
+      for i in range(m):
+          c[:] += A[i, :]
+  ```
+
+  On *long ledger* it costs 14,024, with 130 misses (A 128, c 2), which is 65 %. Its worst deck
+  is at 66 %.
+- **Naive** (down each column, `s += A[i, j]`): 105,024 on *long ledger*, 4.88×.
+- **Half-repairs:**
+
+  | Program | Result |
+  |---|---|
+  | snake (down one column, up the next) | 2.86× on *long ledger* |
+  | two columns per walk | 2.46× |
+  | two columns per walk, snake | 1.60× |
+  | four named sums per group of four columns | 1.26× on *long ledger* (two walks share each line) |
+  | the same with snake | *borderline*: 97 % on *long ledger*, 110 % on *long, odd width* |
+
+- **Passing alternatives:**
+  - the same row order as a scalar loop (66 %);
+  - eight named sums per group of eight columns, with the last group as a vector (66 %, 10
+    names): blocking by line, in registers.
+- **Memos:**
+  1. "On the long ledger the store view counts 1,024 fetches of A's 128 lines: every line came
+     from the drum 8 times. On the short ledger A fitted, and each line came once."
+  2. "A line arrives whole, 8 numbers, but a walk down a column uses one of them and goes on to
+     the next row. By the time the walk for the next column comes back, 63 other lines have
+     pushed it out."
+  3. (method) "Add the ledger into the totals a whole row at a time, so that all the numbers of
+     each line are used while it is in the store."
+- **Accepted-panel note:** row order and column order. C, and NumPy's default (C order), store a
+  table by rows. Fortran, and NumPy's `order='F'`, store it by columns. Loop along the order the
+  table is stored in.
+
+### 10.2 TURN THE TABLE
+
+*From the Census office: "The returns are tabled by district and year. The Ministry wants the same
+table by year and district."*
+
+- **Routine** `crosscopy(A, B, w)`. A is m × n (`in`); B is n × m (`out`); w has m numbers
+  (`scratch`). It returns B[j, i] = A[i, j]. (The name avoids the core routine `turn`, 4.7.)
+- **Family:** 1 ≤ m, n ≤ 64, any numbers. There is no arithmetic.
+- **Accept:** every entry of B equals the entry of A exactly, since copying does not round. Any
+  difference fails the deck, and the message gives the count.
+- **TIME allowance per deck:** 160 × (lines of A and B) + 1,000.
+- **Decks:**
+
+  | Deck | Purpose |
+  |---|---|
+  | *two by three* | |
+  | *one row* (1 × 7) | |
+  | *one column* (9 × 1) | |
+  | *old numbers in B* | |
+  | *square, 64* | the teaching deck |
+  | *wide, 56 by 64* | |
+  | *tall, 64 by 56* | |
+  | *odd sizes, 59 by 61* | catches programs that assume multiples of 8, by an index fault |
+  | two random (50–64 each way) | |
+
+- **Intended** (a band of 8 rows; 8 × 8 squares cost the same):
+
+  ```python
+  def crosscopy(A, B, w):    # A is m by n, B is n by m
+      for i0 in range(0, m, 8):
+          i1 = min(i0 + 8, m)
+          for j in range(n):
+              B[j, i0:i1] = A[i0:i1, j]
+  ```
+
+  On *square, 64* it costs 102,400, with 1,024 misses (each line once), which is 62 %. Its worst
+  deck is at 62 %.
+- **Naive** (10.1's lesson, along the rows of A: `B[j, i] = A[i, j]`): 460,800, 2.80×.
+  - Along the rows of B is the mirror image (2.80×).
+  - So is the vector unit, row to column, `B[:, i] = A[i, :]` (2.80×).
+- **Controls and half-repairs:**
+
+  | Program | Result |
+  |---|---|
+  | along the rows of A, alternating direction (snake) | 320,800, 1.95×. The last 32 of B's 64 lines survive each turn, but every row still fetches 32 others. |
+  | squares of 32 | 2.80× on *square, 64*: 32 rows of B are 256 lines, so the block must fit |
+  | copy a column of A into w, then write a row of B | 3.11× |
+
+- **Passing alternatives:**
+  - bands or squares of 4 (93 %);
+  - bands or squares of 8 or 16 (62 %);
+  - eight named numbers down a column (86 %, 11 names).
+- **Memos:**
+  1. "Whichever order the loops take, one of the two tables shows 8 fetches of every line, and
+     the other shows 1."
+  2. "Going along a row of A goes down a column of B. Each line of B gets one number and is pushed
+     out before its next number comes. Going along B does the same to A."
+  3. (method) "Work on a band of 8 rows of A at a time, and for each column copy those 8 numbers
+     into the one line of B that holds them. Only the band's current line in each of its 8 rows
+     and that one line of B need to stay. A band of 32 rows is too many. Let the last band be
+     shorter when the rows run out."
+- **Accepted-panel note:** cache-blocked transposition. Any out-of-place transpose that is fast
+  on large tables works on tiles.
+
+### 10.3 EIGHT AT ONCE
+
+*From the Board of Trade, input–output section: "One table of what each industry buys from each
+other, and eight years' forecast demand. We want the eight requirement columns."*
+
+- **Routine** `eight(A, X, Y, w)`. A is n × n (`in`); X is n × k (`in`); Y is n × k (`out`);
+  w has n numbers (`scratch`). It returns Y = A·X.
+- **Family:** 1 ≤ n ≤ 24 and 1 ≤ k ≤ 8. Entries have |a|, |x| < 10 and at most two decimals.
+- **Accept:** for every entry, |Y[i, t] − Σⱼ A[i, j]·X[j, t]| ≤ 0.02 · Σⱼ |A[i, j]·X[j, t]|. Any
+  summation order meets this: γ₂₄ < 0.0121.
+- **TIME allowance per deck:** 2·n²·k + 200 × (lines of A, X and Y) + 1,000. A has n·⌈n/8⌉
+  lines. X and Y have n lines each, since a row of at most 8 numbers is one line.
+- **Decks:**
+
+  | Deck | Purpose |
+  |---|---|
+  | *two by two, two columns* | |
+  | *three by three, one column* | |
+  | *old numbers in Y* | |
+  | *full size, 24* | the teaching deck |
+  | *odd size, 21* | |
+  | *five columns, 24* | |
+  | *one column, 24* | see below |
+  | two random (n 16–24, k = 8) | |
+
+  On *one column, 24* the row-by-row program and the one-product-per-column program cost the
+  same: 13,152, which is 50 %. With one column there is no reuse between columns to gain. Poor
+  traversals still cost more there: rank-one updates cost 120,452.
+- **Intended:**
+
+  ```python
+  def eight(A, X, Y, w):     # A is n by n; X and Y are n by k, k <= 8
+      for i in range(n):
+          Y[i, :] = 0
+          for j in range(n):
+              Y[i, :] += A[i, j] * X[j, :]
+  ```
+
+  On *full size, 24* it costs 21,216, with 120 misses (A 72, X 24, Y 24), which is 62 %. Its
+  worst deck is at 62 %. X's 24 lines and a row of A fit together.
+- **Naive** (one product per column, `Y[i, t] = dot(A[i, :], X[:, t])`, or the scalar loop):
+  88,416, 2.58×. A has 576 misses, 8 per line.
+- **Controls and half-repairs:**
+
+  | Program | Result |
+  |---|---|
+  | one product per column, alternating direction | 82,624, 2.41× |
+  | two columns at a time | 1.46× |
+  | two columns at a time, alternating | 1.39× |
+  | rank-one updates (j outer) | 3.76× |
+  | by columns of A | 27.8× |
+  | copy a column of X into w, then dots | 3.08× |
+
+- **Passing alternatives:**
+  - a row of A against eight dots (61 %);
+  - eight named numbers per row (62 %);
+  - **four columns at a time (90 %)**, which is also the Bureau stand-in.
+- **Bureau stand-in** (`job.reference`):
+  `# Bureau standard routine: takes the columns of X four at a time`. It is the program above
+  with an outer loop over t0 in steps of 4, and `t0:t1` in place of `:`. It is correct on the
+  full contract. Its TIME is 154,562 against the intended's 109,362, which is 1.41× (the floor
+  is 1.3).
+- **Memos:**
+  1. "On full size, 24 the store view counts 576 fetches of A's 72 lines: 8 each, one for every
+     column of X. On one column, 24 it counts 72."
+  2. "A does not fit, so each column of X sends all of it through the store again. But each
+     number of A is wanted by all 8 columns."
+  3. (method) "Work through A a row at a time. For each number of the row, add that number times
+     the matching row of X into the row of Y, all its columns at once. X stays in the store and
+     A comes through once."
+- **Accepted-panel note:** arithmetic intensity.
+  - A matrix–vector product uses each number of A once, so at best it does 2 operations per
+    number fetched.
+  - A product with k columns can use each number k times, so 2k.
+  - This is why libraries prefer matrix–matrix kernels (BLAS-3) to matrix–vector ones (BLAS-2).
+  - Library entry: `eight(A, X, Y, w)`, with n ≤ 24 and k ≤ 8; X and Y may be column strips of
+    larger tables.
+
+### 10.4 PRODUCT OF TABLES
+
+*From the Board of Trade again: "Two tables in a chain: what the first stage needs from the second,
+and what the second needs from the raw materials. We want the combined table."*
+
+- **Routine** `product(A, B, C, w)`. All three tables are n × n, with A and B `in` and C `out`.
+  w has n numbers (`scratch`). It returns C = A·B.
+- **Library:** `eight` (10.3), called within its card: n ≤ 24 and k ≤ 8 (each strip has at most
+  8 columns), with X and Y views of B and C.
+- **Family:** 1 ≤ n ≤ 24. Entries have |a| < 10 and two decimals.
+- **Accept:** as 10.3, per entry, 2 %.
+- **TIME allowance per deck:** 2·n³ + 350 × (lines of A, B and C) + 1,000, where each table has
+  n·⌈n/8⌉ lines.
+- **Decks:**
+
+  | Deck | Purpose |
+  |---|---|
+  | *two by two* | |
+  | *three by three* | |
+  | *old numbers in C* | |
+  | *full size, 24* | the teaching deck |
+  | *odd size, 21* | |
+  | *half size, 16* | B is 32 lines and does not fit beside a row of A and a row of C; the naive program fails here too, at 1.54× |
+  | two random (17–24) | |
+
+- **Intended:**
+
+  ```python
+  def product(A, B, C, w):   # all n by n
+      for j0 in range(0, n, 8):
+          j1 = min(j0 + 8, n)
+          eight(A, B[:, j0:j1], C[:, j0:j1], w)
+  ```
+
+  - On *full size, 24* it costs 63,648 with 360 misses: A 216 (three passes), B 72, C 72. That is
+    61 %, and its worst deck is at 61 %.
+  - With the **Bureau** `eight` it costs 89 %, so the consumer passes on `bureauLibrary`.
+- **Naive** (10.3's program on all n columns):
+
+  ```python
+      for i in range(n):
+          C[i, :] = 0
+          for k in range(n):
+              C[i, :] += A[i, k] * B[k, :]
+  ```
+
+  This costs 214,848 (2.06×), and B has 1,728 misses, 24 per line.
+- **Controls without the idea** (every unblocked order):
+
+  | Program | Result |
+  |---|---|
+  | ikj with the direction of k alternating by row (snake) | 159,648, **1.53×**, the best control |
+  | dot with a column of B | 2.06× |
+  | the same, alternating | 1.53× |
+  | kij | 2.61× |
+  | kij, alternating | 2.10× |
+  | jki | 27.4× |
+  | copy a row of A into w first | 2.13× |
+  | copy a column of B into w, then dots | 3.03× |
+
+- **Half-repairs:**
+
+  | Program | Result |
+  |---|---|
+  | strips of 16 (2 lines a row, so the strip does not fit) | 1.60× |
+  | bands of 2 rows of C | 1.23× |
+  | bands of 2 rows of C, alternating | *borderline*, 1.07× |
+  | 4 × 8 and 8 × 8 register blocks | do not compile under the register limit (50 and 86 names) |
+
+- **Passing alternatives:**
+  - strips of 4 (89 %);
+  - bands of 3 rows (96 %, *borderline*), 4 rows (82 %) or 6 rows (68 %);
+  - squares of 8 (82 %) or 12 (89 %).
+
+  All of them block so that the reused operand fits, which is the lesson. The track does not
+  claim to force square tiles (§7.7).
+- **Digits:** the intended program, squares of 8 and dot with a column of B give final C
+  digit-for-digit identical to the naive program on all 8 decks. Each entry adds its terms in
+  increasing k.
+- **Memos:**
+  1. "The store view counts 1,728 fetches of B's 72 lines: 24 each, one for every row of A."
+  2. "Each row of A needs all of B, which is 72 lines. Together with a row of A and a row of C
+     that is 76, and the store holds 32, so B goes through again for the next row. In EIGHT AT
+     ONCE, X was 24 lines and stayed."
+  3. (method) "Take B eight columns at a time, and give each strip of eight, with the matching
+     strip of C, to `eight`. A is read three times, and B and C once."
+- **Accepted-panel note:** blocked matrix multiplication. Real libraries block at several levels
+  (registers, then each cache level) by the same argument.
+
+### ★10.5 PANELS
+
+exec
+/usr/bin/bash -lc "sed -n '627,875p' docs/expansion/track-10.md; sed -n '1223,1270p' docs/expansion/track-10.md" in /home/crw/Programming/MachineEpsilon
+ succeeded in 0ms:
+### ★10.5 PANELS
+
+*From the Bridge office: "The new frame has 32 joints, and the equations no longer fit in the fast
+store. Factor them on the drum."*
+
+- **Routine** `drumfactor(A, p, w)`. A is n × n (`inout`); p has n integers (`out`); w has n
+  numbers (`scratch`).
+- **Contract** (new and explicit; it is not 1.6's, which left the representation to the player):
+  - On return, A holds L below the diagonal (unit diagonal, not stored) and U on and above it.
+  - p is a row order, a permutation of 0 … n−1, with A₀[p[i], :] = (L·U)[i, :].
+  - Any choice of pivots is allowed if the result meets the acceptance test. The card does not
+    require the largest pivot, and the checker does not test for it.
+- **Family:**
+  - 1 ≤ n ≤ 32 and |a| < 10.
+  - Random decks have entries drawn uniformly with three decimals, a 1-norm condition below 10⁴,
+    and **growth below 8**: during elimination with the largest pivot in each column, no number
+    exceeds 8 times the largest entry of A. The generator checks this in float64 and redraws.
+    The card says so in words. It excludes Wilkinson's growth matrix, on which every
+    partial-pivoting program fails the backward-error test (the review found ERROR 200).
+  - Hand decks are listed below.
+- **Accept:** backward error max |A₀[p[i], j] − (L·U)[i, j]| / max |A₀| ≤ 0.02. If p is not a
+  permutation, the deck fails with "p is not a row order".
+- **TIME allowance per deck:** n³ + 700 × (lines of A and p) + 1,000.
+- **Decks:**
+
+  | Deck | Purpose |
+  |---|---|
+  | *tiny corner*, [[0.0001, 1], [1, 1.234]] | Without an exchange, 1.234 − 10000 rounds to −9999, the 1.234 is lost, and the backward error is ERROR 9.48. With the exchange it is 0. |
+  | *zero pivot in the second step* (3 × 3) | without exchanges, a division-by-zero fault |
+  | *one entry* | |
+  | *old numbers in p* | |
+  | *full size, 32* | the teaching deck |
+  | *odd size, 29* | |
+  | *half size, 16* | A is 32 lines; the naive program passes |
+  | two random (n 20–32) | |
+
+- **Intended** (panels of 8):
+
+  ```python
+  def drumfactor(A, p, w):   # n = len(p)
+      for k in range(n):
+          p[k] = k
+      for k0 in range(0, n, 8):
+          k1 = min(k0 + 8, n)
+          for k in range(k0, k1):              # the panel: its own columns only
+              q = k
+              for i in range(k + 1, n):
+                  if abs(A[i, k]) > abs(A[q, k]):
+                      q = i
+              if q != k:
+                  A[k, :], A[q, :] = A[q, :], A[k, :]
+                  p[k], p[q] = p[q], p[k]
+              for i in range(k + 1, n):
+                  A[i, k] = A[i, k] / A[k, k]
+                  A[i, k + 1:k1] -= A[i, k] * A[k, k + 1:k1]
+          if k1 < n:
+              for k in range(k0, k1):              # the panel's own rows, right of the panel
+                  for i in range(k + 1, k1):
+                      A[i, k1:] -= A[i, k] * A[k, k1:]
+              for i in range(k1, n):               # every row below: all the panel's steps at once
+                  for k in range(k0, k1):
+                      A[i, k1:] -= A[i, k] * A[k, k1:]
+  ```
+
+  On *full size, 32* it costs 86,712, with 634 misses (A 609, p 25), which is 69 %. Its worst deck
+  is at 69 %. Over 200 random decks of the family (n 16–32) its ERROR has median 0.12 and
+  maximum 0.20.
+- **Naive** (right-looking elimination with row exchanges, one step at a time; the method 1.6
+  teaches): 212,212, 1.68×. It runs to the end.
+- **Controls without the idea:**
+
+  | Program | Result |
+  |---|---|
+  | right-looking, pivot search fused into the update, with a reciprocal | 185,679, 1.47× |
+  | the same with the row direction alternating by step (snake) | 148,379, **1.18×**, the best control without panels |
+  | left-looking by columns (Crout), with exchanges | 12.95× |
+  | row by row (up-looking) without exchanges | 1.43×. Also wrong on *tiny corner* (ERROR 9.48), on *zero pivot in the second step* (fault), and on the large decks (ERROR 2.3–22.6). |
+  | rows held in named numbers | do not compile under the register limit |
+
+- **Half-repairs:**
+
+  | Program | Result |
+  |---|---|
+  | panels of 2 | 1.18× |
+  | panels of 2 with snake inside the panel | 1.08× |
+  | panels of 16 (the panel's U rows no longer fit) | 1.54× |
+
+- **Passing alternatives:**
+  - panels of 4 (85 %);
+  - panels of 8 or 4 with snake inside the panel (62 % and 77 %);
+  - panels of 8 with the product L₂₁·U₁₂ formed in w first and then subtracted (70 %). This one
+    gives different digits (§5).
+- **The margin is the track's weakest.** The best control lacking the panel idea fails by 18 %.
+  It is a clear failure on screen ("over the allowance") but not a large one. At n = 40–48 the
+  margin does not improve: the panel itself no longer fits, and the job would need tiles inside
+  the update (§7.10). PANELS stays ★, and this is listed under Open questions.
+- **Digits:** the intended program and panels of 4 give final A and p digit-for-digit identical
+  to the naive program on all 9 decks, because each entry receives the same subtractions in the
+  same order. The drift view is therefore unchanged for these programs. The card and memos
+  promise only the backward error.
+- **Memos:**
+  1. "On full size, 32 the store view shows the lower right of A fetched again at every step:
+     1,850 fetches of A against 128 lines."
+  2. "Each step changes every remaining row. The remaining rows do not fit, so each step drags
+     them all through the store. EIGHT AT ONCE had the same trouble with A."
+  3. (method) "Eliminate 8 columns at a time, changing only those 8 columns of each row and
+     choosing and exchanging pivot rows as before. Then finish the panel's own rows to the right
+     of the panel. Then bring each row below in once, and apply all 8 of the panel's steps to its
+     remaining columns, in the same order. Applied in the same order, the steps give the same
+     digits."
+- **Accepted-panel note:** blocked (panel) LU, as in LAPACK `getrf`, and why its update is a
+  matrix product.
+
+### 10.6 ONE SWEEP (S), after Chapter 4
+
+*From the Aeronautical Establishment, telemetry: "The gauge records come off the tape one channel at
+a time. Each must be made at right angles to those before it as it arrives; the earlier ones are
+on the drum."*
+
+- **Routine** `extend(Q, R, v, h, w, j)`:
+  - Q is n × k (`inout`), stored by rows like every table;
+  - R is k × k (`inout`);
+  - v has n numbers (`inout`). The driver loads the new channel into it before each call, which
+    evicts v's lines (§2.2);
+  - h has k numbers and w has n (`scratch`);
+  - j is the channel's number, an integer, in.
+- **Contract.** On call j (j = 0, 1, …, k−1), Q[:, :j] holds the earlier channels' columns. The
+  routine must leave Q[:, j] and R[:j+1, j] such that, **after every call**, the first j+1
+  columns satisfy the acceptance test. R's entries below the diagonal are never read.
+- **Family** (the card states it in words):
+  - each channel is a mixture of k independent signals, A = 10·U·diag(σ)·Vᵀ, where U (n × k)
+    and V (k × k) have random orthonormal columns;
+  - σ runs geometrically from 1 down to 1/κ, with κ ≤ 1000;
+  - entries are then rounded to 4 digits;
+  - 1 ≤ n ≤ 128, 1 ≤ k ≤ 16 and k ≤ n.
+
+  The family is the distribution, as for every randomised job (rule 10). Contrived members such
+  as one large entry followed by many tiny ones are not in it. The intended program's worst
+  ERROR over 200 draws is 0.44 (§7.6).
+- **Accept:** after each call j, max( max |QᵀQ − I|, max |A − Q·R| / max |A| ) ≤ 0.01 over the
+  first j+1 columns. The worst over all calls is the deck's figure. The driver computes it free,
+  from `ctx.read`, after each call, and the check reports it.
+- **TIME allowance per deck:** 54·n·k² + 400·n·k + 1,000. That is 4nk² for the arithmetic plus
+  100·n·k·(k/2 + 4) for the drum.
+- **Decks:**
+
+  | Deck | Size, κ | Purpose |
+  |---|---|---|
+  | *two columns* | 3 × 2, exact | |
+  | *one column* | | |
+  | *old numbers in Q and R* | | |
+  | *well apart* | 128 × 16, κ = 3 | the teaching deck for traffic |
+  | *somewhat parallel* | κ = 30 | classical once ERROR 4.15; modified once ERROR 1.03 |
+  | *nearly parallel* | κ = 1000 | the teaching deck for accuracy |
+  | *eight columns* | 120 × 8, κ = 300 | Q is one line per row |
+  | two random | n 96–128, k 10–16, κ log-uniform 10–1000 | |
+
+- **Intended** (classical Gram–Schmidt, twice, by rows):
+
+  ```python
+  def extend(Q, R, v, h, w, j):   # Q is n by k, R is k by k
+      if j > 0:
+          for rep in range(2):
+              h[:j] = 0
+              for r in range(n):
+                  h[:j] += v[r] * Q[r, :j]
+              for r in range(n):
+                  v[r] -= dot(Q[r, :j], h[:j])
+              if rep == 0:
+                  R[:j, j] = h[:j]
+              else:
+                  R[:j, j] += h[:j]
+      s = sqrt(dot(v, v))
+      R[j, j] = s
+      Q[:, j] = v / s
+  ```
+
+  - The pilot wrote the two passes out in full. The cost is the same, since integer work is free.
+  - Each call walks the rows of Q[:, :j] four times: measure, subtract, measure, subtract.
+  - On each 128 × 16 deck it costs 1,613,900, with 14,785 misses (Q 13,312), which is 62 %. Its
+    worst deck is at 66 %.
+  - ERROR is 0.24 on *well apart* and 0.33 on *nearly parallel*.
+- **Naive** (Chapter 4's modified Gram–Schmidt, column by column):
+
+  ```python
+      for i in range(j):
+          t = dot(Q[:, i], v)
+          R[i, j] = t
+          v[:] -= t * Q[:, i]
+  ```
+
+  - Each earlier column is walked twice (the dot, then the update), so the last call walks Q 30
+    times.
+  - It costs 3,749,720 on every 128 × 16 deck: 1.45×, with Q at 32,768 misses.
+  - It runs to the end. ERROR is 22.1 on *nearly parallel*, 3.94 on *eight columns* and 1.03 on
+    *somewhat parallel*.
+- **Controls and half-repairs:**
+
+  | Program | Result |
+  |---|---|
+  | **classical once, by rows** | 929,140 (0.36×), but ERROR 99.1 on *nearly parallel*, 87.5 on *eight columns*, 4.15 on *somewhat parallel* |
+  | **modified once, walks fused** (the next projection's dot taken during the current update) | 0.91×, but ERROR 22.1 on *nearly parallel*. With alternating direction it is 0.77×, with the same ERROR. |
+  | modified twice, column by column | 2.81× |
+  | modified twice, fused | 1.72× |
+  | **modified twice, fused, alternating direction** | 3,761,270, **1.45×**, the best accurate control without the classical form |
+  | v held in named numbers | does not compile under the register limit |
+
+  **Householder** was not piloted; the argument is this. Each reflection needs its whole dot
+  product before its update, which is a walk over the stored vectors for every earlier column,
+  as in modified Gram–Schmidt. That is at least 1.45× before Q is formed, and this contract asks
+  for Q explicitly after every call.
+- **Passing alternatives:**
+  - classical twice, with the second measurement fused into the first subtraction walk, so three
+    walks a call (51–54 %);
+  - classical with a second pass only when the length fell below 0.7 of its old value (62–66 %).
+    This is the Kahan–Parlett test.
+- **The S contrast** (rule 7). The four computations aim at the same mathematical object: Q·R
+  with an orthonormal Q. On the 200 draws of §7.6:
+  - Classical once loses orthogonality like κ²u. At κ ≥ 100, every draw has ERROR ≥ 5.5.
+  - Modified once loses it like κu. At κ ≥ 300, every draw has ERROR ≥ 3.06; on the named deck
+    it is 22.1.
+  - Either form done twice keeps orthogonality near u. The maximum ERRORs are 0.44 and 0.38.
+  - The analysis behind "twice is enough" assumes that the columns are numerically independent
+    (Giraud, Langou and Rozložník, 2005). The family's κ ≤ 1000 at 4 digits satisfies this.
+
+  Twice by the modified form costs 1.45–2.81× the allowance. Twice by the classical form costs
+  62 %. The cheap schedule is stable only when repeated.
+- **Memos:**
+  1. "The store view's count for the last call shows Q fetched about 30 times over. On nearly
+     parallel the heat view of QᵀQ − I is dark along the last columns."
+  2. "Each modified projection needs the one before it finished, so it must walk Q again: twice
+     for every earlier column. A walk along Q's rows passes every earlier column at once."
+  3. (method) "In one walk along the rows of Q, measure how much of every earlier column is in
+     the new channel. In a second walk, take all of them off. At 4 digits this leaves the new
+     column leaning when the channels are nearly parallel, so do both walks again on what is
+     left, and add the second measurements into R. Twice is enough."
+- **Accepted-panel note:**
+  - The method is CGS2, classical Gram–Schmidt with reorthogonalisation (Giraud, Langou and
+    Rozložník). GMRES and block methods use it.
+  - When the tall matrix is stored by rows (C order, out of core, or spread over machines), it
+    takes four passes over the basis instead of 2j.
+  - When Q is stored by columns, the line traffic of the two forms is about equal. But the
+    modified form's j sequential reductions remain, and those dominate on parallel machines.
+- **Why this transfers, honestly:** the gain in traffic depends on Q being stored by rows. That
+  is this track's storage rule (§2.8), and the note above says so.
+
+---
+
+## 5. The stability thread
+## 11. Review log
+
+**Round 1 (Codex, high effort).** Nineteen findings. What was done for each:
+
+1. **The hard cap hid the teaching observations.** The naive run of 10.1 stopped after 211
+   fetches, and 10.6's naive program never showed its ERROR. Fixed by the allowance with a
+   runaway ceiling (§2.5).
+2. **PANELS passed without panels** (rows in about 96 named numbers, plus alternating
+   direction). Fixed with the register limit (§2.6). The alternating control without registers
+   is kept (1.18×), and the weak margin is stated (§10, item 5).
+3. **ONE SWEEP passed with modified twice** (v in 64 names, alternating). Fixed with the register
+   limit, and n raised to ≤ 128. The alternating control without registers fails at 1.45×.
+4. **Wilkinson's growth matrix broke PANELS' accuracy contract.** The family now bounds growth
+   at 8 and is a random distribution. Over 200 draws the maximum ERROR is 0.20.
+5. **The 10.1 tolerance failed on a legal ledger.** The tolerance is now 4 %, above γ₆₃, so any
+   order of addition passes for the whole family.
+6. **A legal 10.6 column was mis-normalised.** The family is now the stated distribution; that
+   column is not in it.
+7. **Touch-order wording.** The "scalar right-hand side only writes" wording and the view-bounds
+   reads are fixed. Short-circuiting, faults, aliases and temporaries are stated, with tests
+   (§2.3–2.4).
+8. **The pilot did not evict on driver loads.** The harness now evicts, and every number in this
+   design was re-run with it.
+9. **Snake controls.** They were added to every job. 10.2 was resized to 64, 10.4's allowance
+   tightened, and 10.6 resized. Programs near the line are marked *borderline*.
+10. **10.6's generator did not enforce the printed bounds.** The family is now defined by the
+    distribution before rounding, and random results are reported as frequencies.
+11. **The checkers did not enforce two promises.** The largest-pivot requirement is removed from
+    the contract. 10.6 is now checked after every call.
+12. **Wrong working sets and traversal counts in the explanations.** Fixed: the transposition's
+    working set, all of B in 10.4, two walks per column for modified Gram–Schmidt, and four
+    walks for CGS2. The view gains per-call fetch counts.
+13. **The "one column, 24" and arithmetic-intensity claims.** Restated (§4, 10.3).
+14. **Natives and the hooks.** Accounting is suspended inside natives (§2.2, §2.4).
+15. **Row padding needs a binding amendment.** Listed in §8.1.
+16. **The 1.6 contract.** PANELS now has its own explicit contract, and its naive program is
+    the 1.6 method written to it.
+17. **Memos.** They are now in words, memo 2 is diagnostic, and the transpose memo mentions the
+    short last band.
+18. **Accuracy and library wording.** The regrouping claim is restated, identity is claimed only
+    where final arrays were compared, NumPy order is qualified, the `A.T.copy()` claim is
+    removed, and the assumption behind "twice is enough" is stated.
+19. **Platform review 23 states, and stale evidence.** View states are added (§6), and all
+    evidence was regenerated. *tiny corner* sits under hand decks, and the family is |a| < 10.
+
+exec
+/usr/bin/bash -lc "cat /tmp/claude-1000/-home-crw-Programming-MachineEpsilon/54e72898-5aff-4914-a1f6-08786ab77813/scratchpad/track10/harness.mjs; rg -n '"'^export|''^const|''^function|serpentine|snake|fused|register'"' /tmp/claude-1000/-home-crw-Programming-MachineEpsilon/54e72898-5aff-4914-a1f6-08786ab77813/scratchpad/track10/track10.mjs" in /home/crw/Programming/MachineEpsilon
+ succeeded in 0ms:
+// Pilot harness for Track 10 (The drum): runs programs on the real MACHINE EPSILON engine
+// (old 1-based syntax, which is what the engine on master parses) and feeds every array read and
+// write, in the engine's own evaluation order, into a model of the fast store.
+//
+// Store model (the design's §2):
+//   * job memory laid out array after array, matrices by rows, each array and each row of a matrix
+//     starting on a fresh line (a row of 21 numbers fills 3 lines, the last one part empty);
+//     masked cells keep their slots; int arrays too;
+//   * a line is W consecutive words; the store holds S lines, fully associative, least recently
+//     used out; it starts empty for every deck;
+//   * every read or write of a cell is a touch; a touch of an absent line costs M cycles and
+//     brings the line in (writes too); hits cost nothing; no write-back cost;
+//   * scalars, acc and loop counters are registers (free); natives and driver loads do not touch.
+import { JobSession, VM } from '/home/crw/Programming/MachineEpsilon/src/engine/index.js';
+
+let CUR = null;
+VM.prototype.noteRead = function (buf, k) { if (CUR) CUR.touch(buf, k); };
+VM.prototype.noteWrite = function (buf, k) { if (CUR) CUR.touch(buf, k); };
+VM.prototype.noteVar = function () {};
+VM.prototype.tapeOp = function () {};
+VM.prototype.tapePush = function () {};
+
+export class Store {
+  constructor({ W, S }, layout) {
+    this.W = W; this.S = S; this.layout = layout; // name -> base word address
+    this.lines = new Map(); // line -> true, insertion order = LRU order
+    this.misses = 0; this.touches = 0; this.byArray = {};
+  }
+  touch(buf, k) {
+    const L = this.layout.get(buf.name);
+    if (L === undefined) throw new Error('no layout for ' + buf.name);
+    // every row of a matrix starts a fresh line (rows padded to whole lines); vectors are one row
+    const line = buf.kind === 'matrix'
+      ? L.base + Math.floor(k / buf.cols) * L.perRow + Math.floor((k % buf.cols) / this.W)
+      : L.base + Math.floor(k / this.W);
+    this.touches++;
+    if (this.lines.has(line)) { this.lines.delete(line); this.lines.set(line, true); return; }
+    this.misses++;
+    this.byArray[buf.name] = (this.byArray[buf.name] || 0) + 1;
+    this.lines.set(line, true);
+    if (this.lines.size > this.S) this.lines.delete(this.lines.keys().next().value);
+  }
+  /** A driver load replaced this array on the drum: its lines leave the store, free. */
+  evictArray(name, buf) {
+    const L = this.layout.get(name);
+    if (!L) return;
+    const count = buf.kind === 'matrix' ? buf.rows * L.perRow : Math.ceil(buf.size / this.W);
+    for (let t = 0; t < count; t++) this.lines.delete(L.base + t);
+  }
+}
+
+/** Distinct scalar names a routine source uses (assigned names, loop counters), a register count. */
+export function registersOf(src, arrayNames) {
+  const names = new Set();
+  for (const m of src.matchAll(/^\s*(?:for\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*(?:[-+*\/]?=(?!=))/gm)) names.add(m[1]);
+  for (const a of arrayNames) names.delete(a);
+  return names;
+}
+
+/** Lay out the deck's arrays in lines: each array, and each row of a matrix, starts a fresh line. */
+export function layoutOf(run, W) {
+  const layout = new Map();
+  let line = 0;
+  for (const d of run.session.memDecls) {
+    if (d.kind === 'scalar') continue;
+    const b = run.arrays.get(d.name).buf;
+    const perRow = b.kind === 'matrix' ? Math.ceil(b.cols / W) : 0;
+    layout.set(d.name, { base: line, perRow });
+    line += b.kind === 'matrix' ? b.rows * perRow : Math.ceil(b.size / W);
+  }
+  return layout;
+}
+
+/**
+ * Run every deck of `job` with `sources`, counting misses.
+ * Returns { decks: [{ name, ok, error, cycles (arithmetic only), misses, byArray, total, steps, fault }], time }.
+ */
+export function pilot(job, sources, cfg, opts = {}) {
+  const { W, S, M } = cfg;
+  const session = new JobSession(job, sources, { library: opts.library || {} });
+  if (!session.ok) throw new Error('compile errors: ' + session.errors.map((e) => `${e.routine}:${e.line} ${e.message}`).join('; '));
+  const decks = [];
+  const only = opts.only ? new Set(opts.only) : null;
+  session.decks.forEach((d, i) => {
+    if (only && !only.has(d.name)) return;
+    CUR = null;
+    const run = session.startDeck(i, { tracing: true });
+    const store = new Store({ W, S }, layoutOf(run, W));
+    const load0 = run.loadValue.bind(run);
+    run.loadValue = (name, values) => { load0(name, values); if (run.arrays.has(name)) store.evictArray(name, run.arrays.get(name).buf); };
+    CUR = store;
+    run.run({});
+    CUR = null;
+    const r = run.result;
+    decks.push({
+      name: d.name, ok: r.ok, error: r.error, cycles: r.cycles, misses: store.misses,
+      byArray: store.byArray, total: r.cycles + M * store.misses, steps: r.steps,
+      fault: r.fault ? r.fault.kind + ': ' + r.fault.message : null, message: r.message,
+    });
+  });
+  return { decks, time: decks.reduce((s, d) => s + d.total, 0) };
+}
+
+/** Pretty one-line summary per deck. */
+export function show(label, res, extra = '') {
+  for (const d of res.decks) {
+    const arr = Object.entries(d.byArray).map(([k, v]) => `${k}:${v}`).join(' ');
+    console.log(`${label.padEnd(34)} ${d.name.padEnd(18)} ok=${d.ok ? 'Y' : 'n'} err=${Number.isFinite(d.error) ? d.error.toFixed(3) : d.error} arith=${d.cycles} misses=${d.misses} [${arr}] total=${d.total}${d.fault ? ' FAULT ' + d.fault : ''} ${extra}`);
+  }
+}
+
+/** Minimal job builder. */
+export function job({ id, precision = 4, features = ['vector'], dims = ['n'], routines, memory, tests, check, driver, library }) {
+  const j = { id, precision, features, dims, routines, tests, check: check || (() => true), limits: { cyclesPerTest: 1e9, stepsPerTest: 5e7 } };
+  if (memory) j.memory = memory;
+  if (driver) j.driver = driver;
+  if (library) j.library = library;
+  return j;
+}
+export const mat = (name, mode, shape = ['n', 'n'], type = 'real') => ({ name, kind: 'matrix', type, shape, mode });
+export const vec = (name, mode, shape = ['n'], type = 'real') => ({ name, kind: 'vector', type, shape, mode });
+7:const P = 4;
+8:const rp = (x) => Number(Number(x).toPrecision(P));
+9:const W = 8;
+10:export const linesOf = (rows, cols = 1) => rows * Math.ceil(cols / W); // a matrix: rows x lines per row; a vector: linesOf(1, n)
+11:const randMat = (rng, m, n, lo, hi, dec = 2) => Array.from({ length: m }, () => Array.from({ length: n }, () => rp(Math.round(rng.uniform(lo, hi) * 10 ** dec) / 10 ** dec)));
+12:const verdict = (q, tol, label) => ({ quantity: q, tolerance: tol, label });
+15:export const rowsOrColumns = {
+42:const regBlock = (k) => {
+57:const regBlockSnake = (k) => {
+81:  'snake: down, then up': { src: { totals: `for j = 1 to n\n  s = 0\n  if mod(j, 2) == 1\n    for i = 1 to m\n      s += A[i,j]\n  else\n    for i = m downto 1\n      s += A[i,j]\n  c[j] = s\n` }, expect: 'fail', failsOn: 'long ledger' },
+83:  'eight registers per group of columns': { src: { totals: regBlock(8) }, expect: 'pass' },
+84:  'four registers per group of columns': { src: { totals: regBlock(4) }, expect: 'fail', failsOn: 'long ledger' },
+86:  'two columns per walk, snake': { src: { totals: regBlockSnake(2) }, expect: 'fail', failsOn: 'long ledger' },
+87:  'four registers per group, snake': { src: { totals: regBlockSnake(4) }, expect: 'fail', failsOn: 'long, odd width' },
+92:export const turnTheTable = {
+120:const blocked = (bi, bj) => `ii = 1
+130:const bands = (k) => `ii = 1
+148:  'snake: along the rows of A, alternate direction': { src: { turn: `for i = 1 to m\n  for jj = 1 to n\n    j = jj\n    if mod(i, 2) == 0\n      j = n+1-jj\n    B[j,i] = A[i,j]\n` }, expect: 'fail', failsOn: 'square, 64' },
+150:  'eight registers down a column': { src: { turn: `ii = 1
+177:const matvecErr = (A, X, Y) => { // per entry |Y - AX| / sum |A_ij X_jt|
+185:export const eightAtOnce = {
+214:  'eight registers per row': { src: { eight: `for i = 1 to n
+223:  'one column at a time, snake': { src: { eight: `for t = 1 to k\n  for ii = 1 to n\n    i = ii\n    if mod(t, 2) == 0\n      i = n+1-ii\n    Y[i,t] = dot(A[i,1:n], X[1:n,t])\n` }, expect: 'fail', failsOn: 'full size, 24' },
+224:  'two columns at a time, snake': { src: { eight: `t = 1
+260:const EIGHT = eightAtOnce.programs.intended.src.eight;
+261:export const productOfTables = {
+288:const strips = (s) => `jj = 1
+297:const rowPanel = (r) => `ii = 1
+307:const tiles = (b) => `for i = 1 to n
+322:const regTile = (r) => { // r rows of C times 8 columns held in r*8 scalars
+352:  'ikj, snake (k direction alternates by row)': { src: { product: `for i = 1 to n\n  C[i,1:n] = 0\n  for kk = 1 to n\n    k = kk\n    if mod(i, 2) == 0\n      k = n+1-kk\n    C[i,1:n] += A[i,k] * B[k,1:n]\n`, eight: EIGHT }, expect: 'fail', failsOn: 'full size, 24' },
+353:  'dot with a column of B, snake': { src: { product: `for i = 1 to n\n  for jj = 1 to n\n    j = jj\n    if mod(i, 2) == 0\n      j = n+1-jj\n    C[i,j] = dot(A[i,1:n], B[1:n,j])\n`, eight: EIGHT }, expect: 'fail', failsOn: 'full size, 24' },
+354:  'kij, snake (i direction alternates by k)': { src: { product: `for i = 1 to n\n  C[i,1:n] = 0\nfor k = 1 to n\n  for ii = 1 to n\n    i = ii\n    if mod(k, 2) == 0\n      i = n+1-ii\n    C[i,1:n] += A[i,k] * B[k,1:n]\n`, eight: EIGHT }, expect: 'fail', failsOn: 'full size, 24' },
+355:  'bands of 2 rows of C, snake': { failsOn: 'full size, 24', src: { product: `ii = 1
+379:  'registers: 1 by 8 block of C': { src: { product: regTile(1), eight: EIGHT }, expect: 'fail', failsOn: 'full size, 24' },
+380:  'registers: 2 by 8 block of C': { src: { product: regTile(2), eight: EIGHT }, expect: 'fail', failsOn: 'full size, 24' },
+381:  'registers: 4 by 8 block of C': { src: { product: regTile(4), eight: EIGHT }, expect: 'fail' },
+382:  'registers: 8 by 8 block of C': { src: { product: regTile(8), eight: EIGHT }, expect: 'fail' },
+386:const r4 = (x) => rp(x);
+387:function luCheck(test, mem, info) {
+400:export function growth(A0) {
+410:export const randGeneral = (rng, n) => { for (;;) { const A = randMat(rng, n, n, -9.999, 9.999, 3); if (ref.cond1(A) < 1e4 && growth(A) <= 8) return A; } };
+411:export const panels = {
+434:const INIT = `for k = 1 to n\n  p[k] = k\n`;
+435:const PIVOT = (ind, col) => `${ind}q = ${col}
+443:const luBlocked = (b) => INIT + `kb = 1
+459:const luBlockedSnake = (b) => luBlocked(b).replace(`    for i = k+1 to n
+475:  'right-looking, pivot search fused, reciprocal': { src: { drumfactor: INIT + `q = 1
+493:  'right-looking, fused, snake (row direction alternates by step)': { src: { drumfactor: INIT + `q = 1
+534:  'panels of 8, snake inside the panel': { src: { drumfactor: luBlockedSnake(8) }, expect: 'pass' },
+535:  'panels of 4, snake inside the panel': { src: { drumfactor: luBlockedSnake(4) }, expect: 'pass' },
+536:  'panels of 2, snake inside the panel': { src: { drumfactor: luBlockedSnake(2) }, expect: 'fail', failsOn: 'full size, 32' },
+549:export function conditioned(rng, n, k, kappa) {
+563:function prefixError(test, Q, R, c) {
+576:function sweepCheck(test, mem, info) {
+592:const sweepParams = () => [mat('Q', 'inout', ['n', 'k']), mat('R', 'inout', ['k', 'k']), vec('v', 'inout', ['n']), vec('h', 'scratch', ['k']), vec('w', 'scratch', ['n']), { name: 'j', kind: 'scalar', type: 'int', mode: 'in' }];
+593:export const oneSweep = {
+626:const FIN = `nrm = sqrt(dot(v, v))
+630:const CGS_PASS = (op) => `  h[1:j-1] = 0
+637:const MGS_COLS = (op) => `  for i = 1 to j-1
+647:  'modified, fused walks': { src: { extend: `if j > 1
+658:  'modified twice, fused walks': { src: { extend: `for pass = 1 to 2
+673:  'modified twice, fused walks, snake': { src: { extend: `for pass = 1 to 2
+691:  'modified once, fused walks, snake': { src: { extend: `if j > 1
+705:  'classical twice, fused sweeps': { src: { extend: `if j > 1
+
+exec
+/usr/bin/bash -lc "sed -n '633,705p' docs/expansion/track-10.md; sed -n '740,788p' docs/expansion/track-10.md; sed -n '875,954p' docs/expansion/track-10.md; sed -n '1088,1137p' docs/expansion/track-10.md; cat /tmp/claude-1000/-home-crw-Programming-MachineEpsilon/54e72898-5aff-4914-a1f6-08786ab77813/scratchpad/track10/calibrate.mjs" in /home/crw/Programming/MachineEpsilon
+ succeeded in 0ms:
+  numbers (`scratch`).
+- **Contract** (new and explicit; it is not 1.6's, which left the representation to the player):
+  - On return, A holds L below the diagonal (unit diagonal, not stored) and U on and above it.
+  - p is a row order, a permutation of 0 … n−1, with A₀[p[i], :] = (L·U)[i, :].
+  - Any choice of pivots is allowed if the result meets the acceptance test. The card does not
+    require the largest pivot, and the checker does not test for it.
+- **Family:**
+  - 1 ≤ n ≤ 32 and |a| < 10.
+  - Random decks have entries drawn uniformly with three decimals, a 1-norm condition below 10⁴,
+    and **growth below 8**: during elimination with the largest pivot in each column, no number
+    exceeds 8 times the largest entry of A. The generator checks this in float64 and redraws.
+    The card says so in words. It excludes Wilkinson's growth matrix, on which every
+    partial-pivoting program fails the backward-error test (the review found ERROR 200).
+  - Hand decks are listed below.
+- **Accept:** backward error max |A₀[p[i], j] − (L·U)[i, j]| / max |A₀| ≤ 0.02. If p is not a
+  permutation, the deck fails with "p is not a row order".
+- **TIME allowance per deck:** n³ + 700 × (lines of A and p) + 1,000.
+- **Decks:**
+
+  | Deck | Purpose |
+  |---|---|
+  | *tiny corner*, [[0.0001, 1], [1, 1.234]] | Without an exchange, 1.234 − 10000 rounds to −9999, the 1.234 is lost, and the backward error is ERROR 9.48. With the exchange it is 0. |
+  | *zero pivot in the second step* (3 × 3) | without exchanges, a division-by-zero fault |
+  | *one entry* | |
+  | *old numbers in p* | |
+  | *full size, 32* | the teaching deck |
+  | *odd size, 29* | |
+  | *half size, 16* | A is 32 lines; the naive program passes |
+  | two random (n 20–32) | |
+
+- **Intended** (panels of 8):
+
+  ```python
+  def drumfactor(A, p, w):   # n = len(p)
+      for k in range(n):
+          p[k] = k
+      for k0 in range(0, n, 8):
+          k1 = min(k0 + 8, n)
+          for k in range(k0, k1):              # the panel: its own columns only
+              q = k
+              for i in range(k + 1, n):
+                  if abs(A[i, k]) > abs(A[q, k]):
+                      q = i
+              if q != k:
+                  A[k, :], A[q, :] = A[q, :], A[k, :]
+                  p[k], p[q] = p[q], p[k]
+              for i in range(k + 1, n):
+                  A[i, k] = A[i, k] / A[k, k]
+                  A[i, k + 1:k1] -= A[i, k] * A[k, k + 1:k1]
+          if k1 < n:
+              for k in range(k0, k1):              # the panel's own rows, right of the panel
+                  for i in range(k + 1, k1):
+                      A[i, k1:] -= A[i, k] * A[k, k1:]
+              for i in range(k1, n):               # every row below: all the panel's steps at once
+                  for k in range(k0, k1):
+                      A[i, k1:] -= A[i, k] * A[k, k1:]
+  ```
+
+  On *full size, 32* it costs 86,712, with 634 misses (A 609, p 25), which is 69 %. Its worst deck
+  is at 69 %. Over 200 random decks of the family (n 16–32) its ERROR has median 0.12 and
+  maximum 0.20.
+- **Naive** (right-looking elimination with row exchanges, one step at a time; the method 1.6
+  teaches): 212,212, 1.68×. It runs to the end.
+- **Controls without the idea:**
+
+  | Program | Result |
+  |---|---|
+  | right-looking, pivot search fused into the update, with a reciprocal | 185,679, 1.47× |
+  | the same with the row direction alternating by step (snake) | 148,379, **1.18×**, the best control without panels |
+  | left-looking by columns (Crout), with exchanges | 12.95× |
+  | row by row (up-looking) without exchanges | 1.43×. Also wrong on *tiny corner* (ERROR 9.48), on *zero pivot in the second step* (fault), and on the large decks (ERROR 2.3–22.6). |
+  | rows held in named numbers | do not compile under the register limit |
+
+### 10.6 ONE SWEEP (S), after Chapter 4
+
+*From the Aeronautical Establishment, telemetry: "The gauge records come off the tape one channel at
+a time. Each must be made at right angles to those before it as it arrives; the earlier ones are
+on the drum."*
+
+- **Routine** `extend(Q, R, v, h, w, j)`:
+  - Q is n × k (`inout`), stored by rows like every table;
+  - R is k × k (`inout`);
+  - v has n numbers (`inout`). The driver loads the new channel into it before each call, which
+    evicts v's lines (§2.2);
+  - h has k numbers and w has n (`scratch`);
+  - j is the channel's number, an integer, in.
+- **Contract.** On call j (j = 0, 1, …, k−1), Q[:, :j] holds the earlier channels' columns. The
+  routine must leave Q[:, j] and R[:j+1, j] such that, **after every call**, the first j+1
+  columns satisfy the acceptance test. R's entries below the diagonal are never read.
+- **Family** (the card states it in words):
+  - each channel is a mixture of k independent signals, A = 10·U·diag(σ)·Vᵀ, where U (n × k)
+    and V (k × k) have random orthonormal columns;
+  - σ runs geometrically from 1 down to 1/κ, with κ ≤ 1000;
+  - entries are then rounded to 4 digits;
+  - 1 ≤ n ≤ 128, 1 ≤ k ≤ 16 and k ≤ n.
+
+  The family is the distribution, as for every randomised job (rule 10). Contrived members such
+  as one large entry followed by many tiny ones are not in it. The intended program's worst
+  ERROR over 200 draws is 0.44 (§7.6).
+- **Accept:** after each call j, max( max |QᵀQ − I|, max |A − Q·R| / max |A| ) ≤ 0.01 over the
+  first j+1 columns. The worst over all calls is the deck's figure. The driver computes it free,
+  from `ctx.read`, after each call, and the check reports it.
+- **TIME allowance per deck:** 54·n·k² + 400·n·k + 1,000. That is 4nk² for the arithmetic plus
+  100·n·k·(k/2 + 4) for the drum.
+- **Decks:**
+
+  | Deck | Size, κ | Purpose |
+  |---|---|---|
+  | *two columns* | 3 × 2, exact | |
+  | *one column* | | |
+  | *old numbers in Q and R* | | |
+  | *well apart* | 128 × 16, κ = 3 | the teaching deck for traffic |
+  | *somewhat parallel* | κ = 30 | classical once ERROR 4.15; modified once ERROR 1.03 |
+  | *nearly parallel* | κ = 1000 | the teaching deck for accuracy |
+  | *eight columns* | 120 × 8, κ = 300 | Q is one line per row |
+  | two random | n 96–128, k 10–16, κ log-uniform 10–1000 | |
+
+- **Intended** (classical Gram–Schmidt, twice, by rows):
+
+  ```python
+  def extend(Q, R, v, h, w, j):   # Q is n by k, R is k by k
+      if j > 0:
+## 5. The stability thread
+
+The track has one S job and two true statements about digits. All three are shown on screen. No
+contract promises more than its stated test.
+
+1. **Reordering without regrouping leaves the digits alone.** If a program's loops are reordered
+   but every sum still adds its terms in the same order, every rounding is the same. The pilot
+   compared final arrays digit for digit:
+   - column totals in row order against column order: identical on 9 of 9 decks;
+   - the product by strips, by squares of 8 and by dots against the naive order: 8 of 8;
+   - panels of 8 and of 4 against right-looking elimination: 9 of 9.
+
+   The drift view therefore does not move. That is reassurance, not an S lesson. The snake form
+   of the totals adds some columns from the bottom up, and it differs on 6 of 9 decks.
+2. **Regrouping changes the digits but stays within the bound.** Forming L₂₁·U₁₂ in w first and
+   subtracting the sum once changes the roundings:
+   - its final arrays differ on 5 of 9 decks;
+   - its backward error differs from the naive program's, sometimes lower (ERROR 0.12 against
+     0.16 on *full size, 32*), and over 200 draws its maximum is 0.18 against 0.20.
+
+   The contract is backward error, which both meet. Feasibility review 17 gives the 4-digit
+   example of why no stronger promise is possible: (10000 − 0.3) − 0.3 = 10000, but
+   10000 − (0.3 + 0.3) = 9999. The accepted-panel note of 10.5 says this.
+3. **10.6 ONE SWEEP (S).** The cheap memory schedule (classical, one walk each way) is unstable.
+   Repeating it once restores orthogonality, and still costs far less traffic than the stable
+   modified form. This is a contrast between computations of the same object, rejected by the
+   contract on the named decks *nearly parallel*, *eight columns* and *somewhat parallel*.
+
+---
+
+## 6. Request to the UI agent: the `store` view
+
+The view sits behind the reserved unlock `memory-hierarchy`. Un-reserving it is the owner's call
+(see Open questions). It appears on every job of this track, next to the memory grid. It reads
+the engine's store state (§8.3), never trace data alone, so it is right after Run and Fast as
+well as after Step.
+
+1. **The store itself: 32 slots in recency order**, most recent first.
+   - Each slot is labelled with the array, the row and the part of the row (`A row 17 · 8–15`,
+     `c · 0–7`), and coloured by array.
+   - The **next line to leave** (the least recent) is marked.
+   - In Step mode, a slot that has just arrived flashes, and the line it pushed out is named
+     under the list ("A row 3 · 0–7 went back").
+2. **On the memory grid:**
+   - thin rules at line boundaries, every 8 cells within each row, so the player sees that a row
+     of 21 is 3 lines;
+   - lines now in the store, lightly tinted;
+   - in Step mode, each touch flashes its cell: green for a hit, red for a miss.
+3. **Fetch heat (the teaching overlay).** A toggle tints every line of every array by how often
+   it has been fetched this deck, on a log scale, with the number in the hover text.
+   - A line fetched 0 times is untinted.
+   - The scale runs from 1 to the deck's largest count, and the legend shows that number.
+   - Every sentence in §3 is read off this overlay ("A's lines 8 times each", "B 24 times each",
+     "the lower right of A once per step").
+4. **Counters:**
+   - misses, and drum cycles (misses × 100) beside arithmetic cycles, so that TIME is seen as two
+     parts, with the deck's allowance marked;
+   - per array, fetches over lines (`A: 1,024 / 128`);
+   - **the last call's fetches** per array. 10.6's sentence needs them: "this call fetched Q's
+     256 lines 3,968 times".
+
+   The counters also appear on the deck's line in the results table.
+5. **Partial runs.** After a fault or a runaway stop, the view shows the state at the stop, and
+   the counters are marked "stopped at cycle *c*". A deck over its allowance has run to the end
+   (§2.5), so it shows complete counts.
+6. **Comparison.** The last verified run's per-array fetches are kept faint beside the current
+   ones, as for `trace`. That run must be of the same job, the same deck and the same job
+   revision. It is kept only for the session, and is cleared when the source is edited and run
+   again.
+7. **Sizes and access.** At 900 × 420 and 915 × 400, the slot list collapses to a strip of 32
+   coloured cells with the next-to-leave cell marked, and the counters stay. The heat overlay
+   needs no extra space. Its toggle and the slot list can be reached by keyboard, in the order
+   of the other view controls. Both themes are supported.
+
+10.6 also uses `heat` (EXPANSION §5) with |QᵀQ − I| on a log scale, over the columns written so
+far. Zero entries are untinted. PANELS keeps the existing drift view.
+
+---
+
+## 7. Evidence
+## 8. Platform needs (beyond EXPANSION §4–5)
+
+1. **Engine: `job.store`** as in §2, with:
+   - the accounting hook in `VM.read`, `VM.store` and the inline index readers, independent of
+     tracing and suspended inside natives;
+   - the layout computed at deck start from `session.memDecls` and the deck's dimensions;
+   - `ctx.load` eviction;
+   - the immediate line suspending the store, with the store's state saved beside the counters.
+
+   **Amend EXPANSION §4.5 and `API.md`.** Each array and each row of a matrix starts a fresh
+   line. Views touch the underlying cells.
+
+   Minimal example:
+
+   ```js
+   { id: 'rows-or-columns', precision: 4, features: ['vector'], dims: ['m', 'n'],
+     store: { lines: 32, words: 8, miss: 100 }, limits: { registers: 16 },
+     routines: [{ name: 'totals', params: [A_in_m_by_n, c_out_n] }], … }
+   ```
+
+2. **Allowance and runaway ceiling (§2.5).** `test.allowance(dims)` (or a field per deck). The
+   hard `cycleCap` defaults to 5 × the allowance. At the end of the deck, after the check, the
+   verdict is `over-allowance` when cycles exceed the allowance. It counts as a fault for
+   `solutions`, and the 70 % rule applies to it. Without this field, each job's `check` can do
+   the same from `info.cycles` (§2.5).
+3. **Run state for the view:** `run.store()` returns
+
+   ```js
+   { lines, words, miss, layout: [{ name, base, rows, perRow, lines }],
+     resident: [lineId, …],                  // least recent first
+     fetches: Int32Array(totalLines),        // cumulative this deck
+     misses, byArray, lastCall: { byArray },  // fetches during the most recent routine call
+     lastTouches: [{ line, cell, hit, evicted }] }  // tracing only, for the flashes
+   ```
+
+   The deck result gains `store: { misses, byArray, drumCycles }`. `cycles` already includes the
+   drum cycles, so TIME and par include them.
+4. **`limits.registers`**: a compile-time count of distinct scalar names per routine (§2.6), with
+   an error message that lists them.
+5. **Sub-matrix views as arguments** (`B[:, j0:j1]` passed as a matrix) work in the present
+   engine, since the pilot calls `eight` this way. They must survive the syntax change.
+6. **The `heat` view** for 10.6 (EXPANSION §5).
+7. **A per-job entry**, `after: 4` for 10.6, while the track's entry is after Chapter 1 (as
+   Patterns needs for its late jobs).
+8. **A track-wide card paragraph** (§2.8), which the chapter agent includes in every brief
+   through a shared helper.
+
+---
+
+## 9. Answers to the reviews
+// Calibration table for each Track 10 job: every program on every deck, with the deck's cap.
+// usage: node calibrate.mjs [jobName,...] [M=100] [verbose]
+import { pilot, registersOf } from './harness.mjs';
+import * as T from './track10.mjs';
+
+const want = (process.argv[2] || 'rowsOrColumns,turnTheTable,eightAtOnce,productOfTables').split(',');
+const M = Number(process.argv[3] || 100);
+const REG = Number(process.env.REG || 16);
+const verbose = process.argv[4] === 'v';
+const cfg = { W: 8, S: 32, M };
+
+for (const name of want) {
+  const J = T[name];
+  if (!J) { console.log('no job', name); continue; }
+  const decks = J.tests({ ...(await import('/home/crw/Programming/MachineEpsilon/src/engine/index.js')).makeRng(J.id) });
+  console.log(`\n######## ${J.id}  (W=8 S=32 M=${M})`);
+  const capOf = Object.fromEntries(decks.map((d) => [d.name, J.cap(d)]));
+  if (verbose) console.log('caps: ' + decks.map((d) => `${d.name}=${capOf[d.name]}`).join(', '));
+  for (const [label, prog] of Object.entries(J.programs)) {
+    if (!prog) continue;
+    let res;
+    try { res = pilot(J, prog.src, cfg); } catch (e) { console.log(`${label}: ERROR ${e.message}`); continue; }
+    let worstPct = 0, worstDeck = '', allOk = true, failDecks = [];
+    const rows = [];
+    for (const d of res.decks) {
+      const pct = d.total / capOf[d.name];
+      const passed = d.ok && pct <= 1;
+      if (!passed) { allOk = false; failDecks.push(`${d.name}${d.ok ? '' : ' (wrong)'} ${(pct * 100).toFixed(0)}%`); }
+      if (pct > worstPct) { worstPct = pct; worstDeck = d.name; }
+      rows.push(`    ${d.name.padEnd(26)} misses=${String(d.misses).padStart(6)} arith=${String(d.cycles).padStart(7)} total=${String(d.total).padStart(8)} cap=${String(capOf[d.name]).padStart(8)} ${(pct * 100).toFixed(0).padStart(4)}% err=${Number.isFinite(d.error) ? d.error.toFixed(2) : d.error} [${Object.entries(d.byArray).map(([a, b]) => a + ':' + b).join(' ')}]${d.fault ? ' FAULT ' + d.fault : ''}`);
+    }
+    const arrayNames = new Set((J.memory || J.routines.flatMap((r) => r.params)).filter((d) => d.kind !== 'scalar').map((d) => d.name));
+    const regs = Math.max(...Object.values(prog.src).map((src) => registersOf(src, arrayNames).size));
+    if (regs > REG) { allOk = false; failDecks.unshift(`REGISTERS ${regs} > ${REG} (compile error)`); }
+    const fo = prog.failsOn ? res.decks.find((d) => d.name === prog.failsOn) : null;
+    const foTxt = fo ? `  on '${prog.failsOn}': ${(fo.total / capOf[fo.name]).toFixed(2)}x cap` : '';
+    const verdict = allOk ? 'PASS' : 'FAIL';
+    const flag = (prog.expect === 'pass') === allOk ? '' : '   <<< UNEXPECTED';
+    console.log(`${label.padEnd(44)} r${String(regs).padStart(2)} ${verdict} worst ${(worstPct * 100).toFixed(0)}% (${worstDeck})${foTxt}${flag}${allOk ? '' : '  fails: ' + failDecks.slice(0, 3).join('; ')}`);
+    if (verbose) for (const r of rows) console.log(r);
+  }
+}
+
+exec
+/usr/bin/bash -lc "node --input-type=module <<'EOF'
+import {pilot,registersOf} from '/tmp/claude-1000/-home-crw-Programming-MachineEpsilon/54e72898-5aff-4914-a1f6-08786ab77813/scratchpad/track10/harness.mjs';
+import {oneSweep as J} from '/tmp/claude-1000/-home-crw-Programming-MachineEpsilon/54e72898-5aff-4914-a1f6-08786ab77813/scratchpad/track10/track10.mjs';
+import {makeRng} from './src/engine/index.js';
+const trans="'`b = 1
+while b+k-1 <= n
+  for x = 1 to k
+    for y = x+1 to k
+      swap Q[b+x-1,y], Q[b+y-1,x]
+  b = b+k
+`;
+const src=trans+`for pass = 1 to 2
+  for i = 1 to j-1
+    t = 0
+    for r = 1 to n
+      b = r-mod(r-1,k)
+      if b+k-1 <= n
+        t += Q[b+i-1,r-b+1] * v[r]
+      else
+        t += Q[r,i] * v[r]
+    if pass == 1
+      R[i,j] = t
+    else
+      R[i,j] += t
+    for r = 1 to n
+      b = r-mod(r-1,k)
+      if b+k-1 <= n
+        v[r] -= t * Q[b+i-1,r-b+1]
+      else
+        v[r] -= t * Q[r,i]
+`+trans+`nrm = sqrt(dot(v, v))
+R[j,j] = nrm
+Q[1:n,j] = v / nrm
+`;
+console.log('"'registers assigned', [...registersOf(src,['Q','R','v','h','w'])]);
+const caps=Object.fromEntries(J.tests(makeRng(J.id)).map(d=>[d.name,J.cap(d)]));
+console.log(pilot(J,{extend:src},{W:8,S:32,M:100}).decks.map(d=>({deck:d.name,ok:d.ok,error:d.error,cycles:d.total,cap:caps[d.name],ratio:d.total/caps[d.name],misses:d.misses,steps:d.steps})));
+EOF" in /home/crw/Programming/MachineEpsilon
+ succeeded in 428ms:
+registers assigned [
+  'b', 'x',
+  'y', 'pass',
+  'i', 't',
+  'r', 'nrm'
+]
+[
+  {
+    deck: 'two columns',
+    ok: true,
+    error: 0.03998299999999899,
+    cycles: 775,
+    cap: 4048,
+    ratio: 0.19145256916996048,
+    misses: 7,
+    steps: 134
+  },
+  {
+    deck: 'one column',
+    ok: true,
+    error: 0,
+    cycles: 419,
+    cap: 1908,
+    ratio: 0.21960167714884696,
+    misses: 4,
+    steps: 37
+  },
+  {
+    deck: 'old numbers in Q and R',
+    ok: true,
+    error: 0.041666999999989685,
+    cycles: 775,
+    cap: 4048,
+    ratio: 0.19145256916996048,
+    misses: 7,
+    steps: 134
+  },
+  {
+    deck: 'well apart',
+    ok: true,
+    error: 0.2682317837390147,
+    cycles: 2384900,
+    cap: 2589672,
+    ratio: 0.9209274379149174,
+    misses: 22495,
+    steps: 321904
+  },
+  {
+    deck: 'somewhat parallel',
+    ok: true,
+    error: 0.1592532680039782,
+    cycles: 2384900,
+    cap: 2589672,
+    ratio: 0.9209274379149174,
+    misses: 22495,
+    steps: 321904
+  },
+  {
+    deck: 'nearly parallel',
+    ok: true,
+    error: 0.28600707707499007,
+    cycles: 2384900,
+    cap: 2589672,
+    ratio: 0.9209274379149174,
+    misses: 22495,
+    steps: 321904
+  },
+  {
+    deck: 'eight columns',
+    ok: true,
+    error: 0.15272803249999356,
+    cycles: 431724,
+    cap: 799720,
+    ratio: 0.5398439453808833,
+    misses: 3990,
+    steps: 74120
+  },
+  {
+    deck: 'random, 117 by 16',
+    ok: true,
+    error: 0.1704950787999815,
+    cycles: 2662884,
+    cap: 2367208,
+    ratio: 1.1249049513181775,
+    misses: 25391,
+    steps: 291632
+  },
+  {
+    deck: 'random, 122 by 12',
+    ok: true,
+    error: 0.1800713452359659,
+    cycles: 1832550,
+    cap: 1535272,
+    ratio: 1.1936321381488102,
+    misses: 17592,
+    steps: 170868
+  }
+]
+
+exec
+/usr/bin/bash -lc "node --input-type=module <<'EOF'
+import {pilot,registersOf} from '/tmp/claude-1000/-home-crw-Programming-MachineEpsilon/54e72898-5aff-4914-a1f6-08786ab77813/scratchpad/track10/harness.mjs';
+import {oneSweep as J} from '/tmp/claude-1000/-home-crw-Programming-MachineEpsilon/54e72898-5aff-4914-a1f6-08786ab77813/scratchpad/track10/track10.mjs';
+import {makeRng} from './src/engine/index.js';
+for(const bs of [2,4,8]){
+const trans="'`b = 1
+while b+bs-1 <= n
+  a = 1
+  while a+bs-1 <= k
+    for x = 1 to bs
+      for y = x+1 to bs
+        swap Q[b+x-1,a+y-1], Q[b+y-1,a+x-1]
+    a = a+bs
+  b = b+bs
+`;
+const addr=`      b = r-mod(r-1,bs)
+      a = i-mod(i-1,bs)
+`;
+const src=`bs = min(k,${bs})'"\\n"'`+trans+`for pass = 1 to 2
+  for i = 1 to j-1
+    t = 0
+    for r = 1 to n
+`+addr+`      if b+bs-1 <= n and a+bs-1 <= k
+        t += Q[b+i-a,a+r-b] * v[r]
+      else
+        t += Q[r,i] * v[r]
+    if pass == 1
+      R[i,j] = t
+    else
+      R[i,j] += t
+    for r = 1 to n
+`+addr+`      if b+bs-1 <= n and a+bs-1 <= k
+        v[r] -= t * Q[b+i-a,a+r-b]
+      else
+        v[r] -= t * Q[r,i]
+`+trans+`nrm = sqrt(dot(v, v))
+R[j,j] = nrm
+Q[1:n,j] = v / nrm
+`;
+console.log('"'bs',bs,'registers',registersOf(src,['Q','R','v','h','w']).size+1);
+const caps=Object.fromEntries(J.tests(makeRng(J.id)).map(d=>[d.name,J.cap(d)]));
+console.log(pilot(J,{extend:src},{W:8,S:32,M:100}).decks.map(d=>({deck:d.name,ok:d.ok,error:d.error,total:d.total,ratio:d.total/caps[d.name]})));
+}
+EOF" in /home/crw/Programming/MachineEpsilon
+ succeeded in 1460ms:
+bs 2 registers 11
+[
+  {
+    deck: 'two columns',
+    ok: true,
+    error: 0.03998299999999899,
+    total: 775,
+    ratio: 0.19145256916996048
+  },
+  {
+    deck: 'one column',
+    ok: true,
+    error: 0,
+    total: 419,
+    ratio: 0.21960167714884696
+  },
+  {
+    deck: 'old numbers in Q and R',
+    ok: true,
+    error: 0.041666999999989685,
+    total: 775,
+    ratio: 0.19145256916996048
+  },
+  {
+    deck: 'well apart',
+    ok: true,
+    error: 0.2682317837390147,
+    total: 5050600,
+    ratio: 1.9502855960137038
+  },
+  {
+    deck: 'somewhat parallel',
+    ok: true,
+    error: 0.1592532680039782,
+    total: 5050600,
+    ratio: 1.9502855960137038
+  },
+  {
+    deck: 'nearly parallel',
+    ok: true,
+    error: 0.28600707707499007,
+    total: 5050600,
+    ratio: 1.9502855960137038
+  },
+  {
+    deck: 'eight columns',
+    ok: true,
+    error: 0.15272803249999356,
+    total: 1179124,
+    ratio: 1.4744210473665782
+  },
+  {
+    deck: 'random, 117 by 16',
+    ok: true,
+    error: 0.1704950787999815,
+    total: 4654984,
+    ratio: 1.9664448582465082
+  },
+  {
+    deck: 'random, 122 by 12',
+    ok: true,
+    error: 0.1800713452359659,
+    total: 2871750,
+    ratio: 1.8705154526364058
+  }
+]
+bs 4 registers 11
+[
+  {
+    deck: 'two columns',
+    ok: true,
+    error: 0.03998299999999899,
+    total: 775,
+    ratio: 0.19145256916996048
+  },
+  {
+    deck: 'one column',
+    ok: true,
+    error: 0,
+    total: 419,
+    ratio: 0.21960167714884696
+  },
+  {
+    deck: 'old numbers in Q and R',
+    ok: true,
+    error: 0.041666999999989685,
+    total: 775,
+    ratio: 0.19145256916996048
+  },
+  {
+    deck: 'well apart',
+    ok: true,
+    error: 0.2682317837390147,
+    total: 3514600,
+    ratio: 1.3571602890250194
+  },
+  {
+    deck: 'somewhat parallel',
+    ok: true,
+    error: 0.1592532680039782,
+    total: 3514600,
+    ratio: 1.3571602890250194
+  },
+  {
+    deck: 'nearly parallel',
+    ok: true,
+    error: 0.28600707707499007,
+    total: 3514600,
+    ratio: 1.3571602890250194
+  },
+  {
+    deck: 'eight columns',
+    ok: true,
+    error: 0.15272803249999356,
+    total: 843124,
+    ratio: 1.0542739958985645
+  },
+  {
+    deck: 'random, 117 by 16',
+    ok: true,
+    error: 0.1704950787999815,
+    total: 3262984,
+    ratio: 1.3784103467037963
+  },
+  {
+    deck: 'random, 122 by 12',
+    ok: true,
+    error: 0.1800713452359659,
+    total: 2096550,
+    ratio: 1.3655886383650584
+  }
+]
+bs 8 registers 11
+[
+  {
+    deck: 'two columns',
+    ok: true,
+    error: 0.03998299999999899,
+    total: 775,
+    ratio: 0.19145256916996048
+  },
+  {
+    deck: 'one column',
+    ok: true,
+    error: 0,
+    total: 419,
+    ratio: 0.21960167714884696
+  },
+  {
+    deck: 'old numbers in Q and R',
+    ok: true,
+    error: 0.041666999999989685,
+    total: 775,
+    ratio: 0.19145256916996048
+  },
+  {
+    deck: 'well apart',
+    ok: true,
+    error: 0.2682317837390147,
+    total: 2384900,
+    ratio: 0.9209274379149174
+  },
+  {
+    deck: 'somewhat parallel',
+    ok: true,
+    error: 0.1592532680039782,
+    total: 2384900,
+    ratio: 0.9209274379149174
+  },
+  {
+    deck: 'nearly parallel',
+    ok: true,
+    error: 0.28600707707499007,
+    total: 2384900,
+    ratio: 0.9209274379149174
+  },
+  {
+    deck: 'eight columns',
+    ok: true,
+    error: 0.15272803249999356,
+    total: 431724,
+    ratio: 0.5398439453808833
+  },
+  {
+    deck: 'random, 117 by 16',
+    ok: true,
+    error: 0.1704950787999815,
+    total: 2662884,
+    ratio: 1.1249049513181775
+  },
+  {
+    deck: 'random, 122 by 12',
+    ok: true,
+    error: 0.1800713452359659,
+    total: 1653650,
+    ratio: 1.0771055552371176
+  }
+]
+
+exec
+/usr/bin/bash -lc "node --input-type=module <<'EOF'
+
+import {pilot,registersOf} from '/tmp/claude-1000/-home-crw-Programming-MachineEpsilon/54e72898-5aff-4914-a1f6-08786ab77813/scratchpad/track10/harness.mjs';
+import {oneSweep as J} from '/tmp/claude-1000/-home-crw-Programming-MachineEpsilon/54e72898-5aff-4914-a1f6-08786ab77813/scratchpad/track10/track10.mjs';
+import {makeRng} from '/home/crw/Programming/MachineEpsilon/src/engine/index.js';
+const trans='b = 1\\nwhile b+bs-1 <= n\\n  a = 1\\n  while a+bs-1 <= k\\n    for x = 1 to bs\\n      for y = x+1 to bs\\n        swap Q[b+x-1,a+y-1], Q[b+y-1,a+x-1]\\n    a = a+bs\\n  b = b+bs\\n';
+const read=(i,out,ind)=>ind+'b = r-mod(r-1,bs)\\n'+ind+'a = '+i+'-mod('+i+'-1,bs)\\n'+ind+'if b+bs-1 <= n and a+bs-1 <= k\\n'+ind+'  '+out+' = Q[b+'+i+'-a,a+r-b]\\n'+ind+'else\\n'+ind+'  '+out+' = Q[r,'+i+']\\n';
+for(const bs of [8,16]){
+ const src='bs = min(k,'+bs+')\\n'+trans+'for pass = 1 to 2\\n  if j > 1\\n    t = 0\\n    for r = 1 to n\\n'+read('1','u','      ')+'      t += u * v[r]\\n    for i = 1 to j-1\\n      if pass == 1\\n        R[i,j] = t\\n      else\\n        R[i,j] += t\\n      t2 = 0\\n      for r = 1 to n\\n'+read('i','u','        ')+'        v[r] -= t * u\\n        if i < j-1\\n'+read('(i+1)','u','          ')+'          t2 += u * v[r]\\n      t = t2\\n'+trans+'nrm = sqrt(dot(v, v))\\nR[j,j] = nrm\\nQ[1:n,j] = v / nrm\\n';
+ console.log('bs',bs,'regs including jnk',registersOf(src,['Q','R','v','h','w']).size+3);
+ const caps=Object.fromEntries(J.tests(makeRng(J.id)).map(d=>[d.name,J.cap(d)]));
+ console.log(pilot(J,{extend:src},{W:8,S:32,M:100}).decks.map(d=>({deck:d.name,ok:d.ok,error:d.error,total:d.total,ratio:d.total/caps[d.name],steps:d.steps})));
+}
+
+EOF" in /home/crw/Programming/MachineEpsilon
+ succeeded in 1200ms:
+bs 8 regs including jnk 15
+[
+  {
+    deck: 'two columns',
+    ok: true,
+    error: 0.03998299999999899,
+    total: 775,
+    ratio: 0.19145256916996048,
+    steps: 188
+  },
+  {
+    deck: 'one column',
+    ok: true,
+    error: 0,
+    total: 419,
+    ratio: 0.21960167714884696,
+    steps: 54
+  },
+  {
+    deck: 'old numbers in Q and R',
+    ok: true,
+    error: 0.041666999999989685,
+    total: 775,
+    ratio: 0.19145256916996048,
+    steps: 188
+  },
+  {
+    deck: 'well apart',
+    ok: true,
+    error: 0.2682317837390147,
+    total: 2384900,
+    ratio: 0.9209274379149174,
+    steps: 457178
+  },
+  {
+    deck: 'somewhat parallel',
+    ok: true,
+    error: 0.1592532680039782,
+    total: 2384900,
+    ratio: 0.9209274379149174,
+    steps: 457178
+  },
+  {
+    deck: 'nearly parallel',
+    ok: true,
+    error: 0.28600707707499007,
+    total: 2384900,
+    ratio: 0.9209274379149174,
+    steps: 457178
+  },
+  {
+    deck: 'eight columns',
+    ok: true,
+    error: 0.15272803249999356,
+    total: 584124,
+    ratio: 0.7304106437253038,
+    steps: 103690
+  },
+  {
+    deck: 'random, 117 by 16',
+    ok: true,
+    error: 0.1704950787999815,
+    total: 2291884,
+    ratio: 0.9681802359572965,
+    steps: 414960
+  },
+  {
+    deck: 'random, 122 by 12',
+    ok: true,
+    error: 0.1800713452359659,
+    total: 1394650,
+    ratio: 0.9084058069189043,
+    steps: 228326
+  }
+]
+bs 16 regs including jnk 15
+[
+  {
+    deck: 'two columns',
+    ok: true,
+    error: 0.03998299999999899,
+    total: 775,
+    ratio: 0.19145256916996048,
+    steps: 188
+  },
+  {
+    deck: 'one column',
+    ok: true,
+    error: 0,
+    total: 419,
+    ratio: 0.21960167714884696,
+    steps: 54
+  },
+  {
+    deck: 'old numbers in Q and R',
+    ok: true,
+    error: 0.041666999999989685,
+    total: 775,
+    ratio: 0.19145256916996048,
+    steps: 188
+  },
+  {
+    deck: 'well apart',
+    ok: true,
+    error: 0.2682317837390147,
+    total: 2384900,
+    ratio: 0.9209274379149174,
+    steps: 449754
+  },
+  {
+    deck: 'somewhat parallel',
+    ok: true,
+    error: 0.1592532680039782,
+    total: 2384900,
+    ratio: 0.9209274379149174,
+    steps: 449754
+  },
+  {
+    deck: 'nearly parallel',
+    ok: true,
+    error: 0.28600707707499007,
+    total: 2384900,
+    ratio: 0.9209274379149174,
+    steps: 449754
+  },
+  {
+    deck: 'eight columns',
+    ok: true,
+    error: 0.15272803249999356,
+    total: 584124,
+    ratio: 0.7304106437253038,
+    steps: 103690
+  },
+  {
+    deck: 'random, 117 by 16',
+    ok: true,
+    error: 0.1704950787999815,
+    total: 2291884,
+    ratio: 0.9681802359572965,
+    steps: 408464
+  },
+  {
+    deck: 'random, 122 by 12',
+    ok: true,
+    error: 0.1800713452359659,
+    total: 1635750,
+    ratio: 1.0654463834421524,
+    steps: 239006
+  }
+]
+
+codex
+Several fixes hold: driver loads now evict cached lines, the wider summation tolerance covers the earlier counterexample, and ordinary touch order is clearer. I found a new 15-name ONE SWEEP control that passes every deck using modified Gram–Schmidt twice: it temporarily transposes small blocks of Q and restores them before returning. The numerical audit also found remaining family and prefix-check failures.
+
+exec
+/usr/bin/bash -lc "sed -n '549,628p' /tmp/claude-1000/-home-crw-Programming-MachineEpsilon/54e72898-5aff-4914-a1f6-08786ab77813/scratchpad/track10/track10.mjs; sed -n '954,1088p' docs/expansion/track-10.md; cat /tmp/claude-1000/-home-crw-Programming-MachineEpsilon/54e72898-5aff-4914-a1f6-08786ab77813/scratchpad/track10/robust-panels.txt" in /home/crw/Programming/MachineEpsilon
+ succeeded in 0ms:
+export function conditioned(rng, n, k, kappa) {
+  const orth = (m, c) => {
+    const M = Array.from({ length: m }, () => Array.from({ length: c }, () => rng.normal()));
+    for (let j = 0; j < c; j++) for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < j; i++) { let d = 0; for (let r = 0; r < m; r++) d += M[r][i] * M[r][j]; for (let r = 0; r < m; r++) M[r][j] -= d * M[r][i]; }
+      let s = 0; for (let r = 0; r < m; r++) s += M[r][j] ** 2; s = Math.sqrt(s); for (let r = 0; r < m; r++) M[r][j] /= s;
+    }
+    return M;
+  };
+  const U = orth(n, k), V = orth(k, k);
+  const sig = Array.from({ length: k }, (_, t) => (k === 1 ? 1 : kappa ** (-t / (k - 1))));
+  return Array.from({ length: n }, (_, r) => Array.from({ length: k }, (_, c) => rp(10 * U[r].reduce((s, u, t) => s + u * sig[t] * V[c][t], 0))));
+}
+/** max(|Q'Q - I|, |A - QR| / max|A|) over the first `c` columns (float64, free). */
+function prefixError(test, Q, R, c) {
+  const n = test.dims.n, A = test.A;
+  let orth = 0, res = 0, an = 0;
+  for (let a = 0; a < c; a++) for (let b = 0; b < c; b++) {
+    let d = 0; for (let r = 0; r < n; r++) d += Q[r][a] * Q[r][b];
+    orth = Math.max(orth, Math.abs(d - (a === b ? 1 : 0)));
+  }
+  for (let r = 0; r < n; r++) for (let cc = 0; cc < c; cc++) {
+    let s = 0; for (let t = 0; t <= cc; t++) s += Q[r][t] * R[t][cc];
+    res = Math.max(res, Math.abs(A[r][cc] - s)); an = Math.max(an, Math.abs(A[r][cc]));
+  }
+  return Math.max(orth, an === 0 ? 0 : res / an);
+}
+function sweepCheck(test, mem, info) {
+  const { n, k } = test.dims, Q = mem.Q, R = mem.R, A = test.A;
+  let orth = 0;
+  for (let a = 0; a < k; a++) for (let b = 0; b < k; b++) {
+    let d = 0; for (let r = 0; r < n; r++) d += Q[r][a] * Q[r][b];
+    orth = Math.max(orth, Math.abs(d - (a === b ? 1 : 0)));
+  }
+  let res = 0, an = 0;
+  for (let r = 0; r < n; r++) for (let c = 0; c < k; c++) {
+    let s = 0; for (let t = 0; t <= c; t++) s += Q[r][t] * R[t][c];
+    res = Math.max(res, Math.abs(A[r][c] - s)); an = Math.max(an, Math.abs(A[r][c]));
+  }
+  const prefix = info && info.result && Number.isFinite(info.result.worst) ? info.result.worst : 0;
+  const q = Math.max(orth, an === 0 ? 0 : res / an, prefix);
+  return { quantity: q, tolerance: 0.01, label: 'orthogonality / reconstruction', message: `orth=${orth.toExponential(2)} recon=${(res / an).toExponential(2)}` };
+}
+const sweepParams = () => [mat('Q', 'inout', ['n', 'k']), mat('R', 'inout', ['k', 'k']), vec('v', 'inout', ['n']), vec('h', 'scratch', ['k']), vec('w', 'scratch', ['n']), { name: 'j', kind: 'scalar', type: 'int', mode: 'in' }];
+export const oneSweep = {
+  ...job({
+    id: 'one-sweep', dims: ['n', 'k'],
+    memory: sweepParams().slice(0, 5),
+    routines: [{ name: 'extend', params: sweepParams() }],
+    tests(rng) {
+      const d = (name, A, extra = {}) => ({ name, dims: { n: A.length, k: A[0].length }, inputs: { ...extra }, A });
+      const decks = [
+        d('two columns', [[1, 1], [1, 0], [0, 1]]),
+        d('one column', [[3], [4]]),
+        d('old numbers in Q and R', [[2, 1], [0, 1], [1, 3]], { Q: [[9, 9], [9, 9], [9, 9]], R: [[9, 9], [9, 9]] }),
+        d('well apart', conditioned(rng.fork('a'), 128, 16, 3)),
+        d('somewhat parallel', conditioned(rng.fork('b'), 128, 16, 30)),
+        d('nearly parallel', conditioned(rng.fork('c'), 128, 16, 1000)),
+        d('eight columns', conditioned(rng.fork('d'), 120, 8, 300)),
+      ];
+      for (let q = 0; q < 2; q++) { const n = rng.int(96, 128), k = rng.int(10, 16), kap = Math.round(10 ** rng.uniform(1, 3)); decks.push(d(`random, ${n} by ${k}`, conditioned(rng.fork('r' + q), n, k, kap))); }
+      return decks;
+    },
+    *driver(ctx, test) {
+      let worst = 0;
+      for (let j = 1; j <= test.dims.k; j++) {
+        ctx.load('v', test.A.map((row) => row[j - 1]));
+        yield* ctx.call('extend', { j });
+        worst = Math.max(worst, prefixError(test, ctx.read('Q'), ctx.read('R'), j));
+      }
+      return { worst };
+    },
+    check: sweepCheck,
+  }),
+  // cap: 4·n·k² + 100·n·k·(k/2 + 4) + 1,000
+  cap: (t) => { const { n, k } = t.dims; return 4 * n * k * k + 100 * n * k * (k / 2 + 4) + 1000; },
+};
+const FIN = `nrm = sqrt(dot(v, v))
+R[j,j] = nrm
+Q[1:n,j] = v / nrm
+## 7. Evidence
+
+The scripts are in
+`/tmp/claude-1000/-home-crw-Programming-MachineEpsilon/54e72898-5aff-4914-a1f6-08786ab77813/scratchpad/track10/`.
+That directory is temporary. The model is reproduced in §2.4, and every decisive number is below.
+
+| Script | What it does | Output |
+|---|---|---|
+| `harness.mjs` | Hooks `VM.prototype.noteRead` and `noteWrite` on the real engine (tracing on) into the store of §2.4. Evicts on driver loads. Counts registers per routine. Returns per deck the misses, misses by array, arithmetic cycles, and total = arithmetic + 100 × misses. | |
+| `track10.mjs` | The six jobs (decks, checks, allowances) and every program named in §4 | |
+| `calibrate.mjs <jobs> <M> [v]` | Gives PASS/FAIL, register count, worst % of the allowance, and × allowance on the `failsOn` deck. Flags a program that does not do what its `expect` says. The pilot's runs complete, as §2.5 specifies. | `cal-final.txt`, `cal-final-v.txt`: no unexpected outcomes |
+| `times.mjs` | TIME over all decks | `times.txt` |
+| `m-sense.mjs` | Dependence on the miss cost | `m-sense.txt` |
+| `robust-sweep.mjs` | 200 random ONE SWEEP matrices | `robust-final.txt` |
+| `robust-panels.mjs` | 200 random PANELS matrices | `robust-panels.txt` |
+| `identical.mjs` | Digit-for-digit comparisons | |
+| `kappa-check.mjs` | Singular values of the rounded decks | |
+| `exp7-sizes.mjs` | PANELS at n = 40–48; ONE SWEEP at n = 96 and 128 | |
+| `exp1`–`exp6` | Early experiments | Used array-aligned rather than row-aligned layout; superseded except where quoted |
+
+### 7.1–7.6 Per job (W = 8, S = 32, M = 100, registers ≤ 16)
+
+| Job | Teaching deck | Intended (misses) | % allowance | Best control without the idea | × allowance |
+|---|---|---|---|---|---|
+| 10.1 | long ledger | 14,024 (130) | 65; worst 66 | snake down and up: 61,624 | 2.86; naive 4.88 |
+| 10.2 | square, 64 | 102,400 (1,024) | 62; worst 62 | snake along rows: 320,800 | 1.95; naive 2.80 |
+| 10.3 | full size, 24 | 21,216 (120) | 62; worst 62 | one product per column, alternating: 82,624 | 2.41; naive 2.58 |
+| 10.4 | full size, 24 | 63,648 (360) | 61; worst 61 | ikj alternating: 159,648 | 1.53; naive 2.06 |
+| ★10.5 | full size, 32 | 86,712 (634) | 69; worst 69 | fused right-looking, alternating: 148,379 | **1.18**; naive 1.68 |
+| 10.6 | each 128 × 16 | 1,613,900 (14,785) | 62; worst 66 | modified twice, fused, alternating: 3,761,270 | 1.45; cheaper modified and classical forms fail ERROR (22.1, 99.1) |
+
+TIME over all decks, against the intended:
+
+| Job | Intended TIME | Others |
+|---|---|---|
+| 10.1 | 81,783 | naive 5.92×; snake 3.19×; four sums 1.75× |
+| 10.2 | 540,100 | naive 4.38×; snake 2.95×; squares of 32 3.73× |
+| 10.3 | 109,362 | naive 3.63×; alternating 3.39×; two columns 2.15×; Bureau 1.41× |
+| 10.4 | 234,346 | naive 3.25×; ikj alternating 2.30×; strips of 16 2.60×; bands of 2 1.98×; with the Bureau eight 1.45× |
+| ★10.5 | 275,014 | naive 2.55×; fused 2.26×; fused alternating 1.79×; panels of 2 1.73× |
+| 10.6 | 7,853,827 | naive 2.24×; modified twice fused alternating 2.25×; classical once 0.58× but wrong |
+
+10.6's TIME is above JOB-AUTHORING's guideline of about 3 million cycles. That guideline exists
+to keep the suite quick to run. 92 % of these cycles are drum cycles, which cost no run time, and
+the arithmetic is 0.64 million.
+
+### 7.6 Accuracy over 200 random draws
+
+**ONE SWEEP** (n 96–128, k 8–16, κ log-uniform 1–1000, 4 digits):
+
+| κ | Count | Intended max ERROR | Modified once: > 1 / ≥ 3 (min) | Classical once: ≥ 3 | Modified twice max |
+|---|---|---|---|---|---|
+| 1–30 | 106 | 0.44 | 0 / 0 | 2 | 0.44 |
+| 30–100 | 31 | 0.28 | 19 / 1 | 28 | 0.23 |
+| 100–300 | 25 | 0.35 | 25 / 17 | 25 | 0.38 |
+| 300–1000 | 38 | 0.35 | 38 / 38 (3.06) | 38 | 0.31 |
+
+These are observed frequencies, not guarantees. The named deck *nearly parallel* is checked on
+its own: modified once 22.1, classical once 99.1, intended 0.33.
+
+**PANELS** (n 16–32, growth ≤ 8, cond₁ < 10⁴):
+
+| Program | Median ERROR | Max ERROR |
+|---|---|---|
+| intended | 0.12 | 0.20 |
+| right-looking | 0.12 | 0.20 |
+| product formed first | 0.10 | 0.18 |
+
+The largest growth among accepted draws was 7.59.
+
+### 7.7 Why square tiles are not forced (feasibility review 15)
+
+At n = 48 (an earlier run, M = 40):
+
+| Program | Cycles |
+|---|---|
+| 2-D tiles | 347,904–382,464 |
+| bands of 2 rows of C | 520,704 |
+| ikj | 797,184 |
+
+An allowance that puts the tiles at 70 % lets bands of 2 through with any margin worth having,
+and bands of 3–6 do better still. At n ≤ 24, every blocking that fits passes, and every unblocked
+order fails by ≥ 1.53×. The track teaches "block so that the reused operand fits", which the
+pilot can force, and leaves the shape of the block to the player.
+
+### 7.8 Why 100 cycles a miss
+
+Ratio of the control to the intended on the teaching deck:
+
+| Job, control | M = 20 | M = 40 | M = 100 |
+|---|---|---|---|
+| 10.1 snake | 3.63 | 4.06 | 4.39 |
+| 10.1 four sums | 1.72 | 1.84 | 1.93 |
+| 10.2 snake | 3.13 | 3.13 | 3.13 |
+| 10.3 one per column, alternating | 2.04 | 2.74 | 3.89 |
+| 10.3 two columns | 1.50 | 1.82 | 2.36 |
+| 10.4 ikj alternating | 1.55 | 1.91 | 2.51 |
+| 10.4 bands of 2 | 1.37 | 1.62 | 2.02 |
+| 10.5 fused alternating | **1.31** | 1.49 | 1.71 |
+| 10.6 modified twice, fused, alternating | 2.00 | 2.18 | 2.33 |
+
+With the intended at ≤ 70 % of the allowance, a control needs a ratio above 1.43 just to fail. At
+M = 20, PANELS and PRODUCT have no margin at all. M = 100 is the smallest round value at which
+every job separates.
+
+### 7.9 Why each row starts a new line
+
+When arrays are aligned but rows are packed, odd sizes break blocking, because a strip of 8
+columns straddles lines differently on every row. In an early run, strips on n = 23 cost 537 % of
+the allowance, and the 8 × 8 transpose cost 116 %. Row padding makes "a row of n numbers is ⌈n/8⌉
+lines" exact, so the card can state it and the odd decks test sizes, not alignment luck.
+
+### 7.10 Larger sizes (why PANELS stays at n ≤ 32 and ONE SWEEP moved to n ≤ 128)
+
+- **The snake bound.** The alternating-direction trick saves at most 32 lines per pass. A deck
+  weakens it only when a pass is much longer than the store.
+  - ONE SWEEP at n = 64 let modified-twice-alternating pass at 1.17× of a loose allowance. At
+    n = 128 it fails at 1.45× while the intended stays at 62 %.
+  - TURN THE TABLE at 40 × 40 let the snake reach 1.14×. At 64 × 64 it fails at 1.95×.
+- **PANELS at n = 48.** Here the panel of 8 itself (48 rows) and the U rows of the update (40
+  lines) no longer fit. At 700 per line:
+
+  | Program | × allowance |
+  |---|---|
+  | plain panels of 8 | 1.99× |
+  | panels of 8 with the update in strips of 16 columns | 1.22× |
+  | fused alternating | 1.79× |
+
+  The ratio of the best control to the best blocked program falls to 1.47, from 1.71 at
+  n = 32. Larger n does not help without making the job "tiles inside the update", which is a
+  second idea.
+
+---
+
+## 8. Platform needs (beyond EXPANSION §4–5)
+intended                                 ERROR median 0.122 max 0.201 >0.5: 0
+naive: 1.6 factor (right-looking)        ERROR median 0.122 max 0.201 >0.5: 0
+panels of 8, product formed first        ERROR median 0.102 max 0.183 >0.5: 0
+largest growth among accepted draws 7.59
+
+exec
+/usr/bin/bash -lc "rg -n 'floor|ceil|int\\(|integer|round\\(' src/engine/API.md | head -45; sed -n '1188,1217p' docs/expansion/track-10.md; sed -n '400,411p' /tmp/claude-1000/-home-crw-Programming-MachineEpsilon/54e72898-5aff-4914-a1f6-08786ab77813/scratchpad/track10/track10.mjs; sed -n '261,284p' docs/expansion/track-10.md; rg -n 'registers|allowance|cycleCap' test/curriculum.test.js" in /home/crw/Programming/MachineEpsilon
+ succeeded in 0ms:
+48:      const n = rng.int(3, 6);
+131:| `shape` | matrix: 2 entries, vector: 1, scalar: none. Each entry is an integer, a dimension name `'n'`, or `'n+k'` / `'n-k'` | — |
+139:- **`int` vectors** hold permutations and counters (integers within ±10⁹).
+167:Input values: matrices as arrays of rows, vectors as arrays, scalars as single values. Each real is a JS number or a decimal string, **read as decimal text** (a number through its shortest round-trip form, so `0.155` means 0.155) and correctly rounded to p digits, ties to even. Its shadow starts equal to the rounded value. Int inputs must be integers within ±10⁹. Masked-out cells are ignored. Inputs not given are zero (arrays) or unset (scalars). An unknown input name or a malformed shape throws an `Error` (an authoring bug); an input above 9.99…×10³⁰⁰ faults the deck (`overflow`); one below 10⁻³⁰⁰ loads as 0.
+257:- `io.args[name]` for scalars: `{ value, shadow }` (machine value as a double, and its shadow). For `out` and `inout` scalars the handle also has `set(value, shadow = value)`; an `out` scalar's `value` is `undefined` until set, an `inout` scalar's is the caller's value. `set` on an `int` parameter requires an integer within ±10⁹ (else a `type` fault); on a `real` one it rounds like inputs.
+523:| `integer-overflow` | an integer value or intermediate outside ±10⁹ |
+553:The static checks: syntax; unknown names, routines and functions; argument counts and kinds (array vs scalar, vector vs matrix); `out` arguments must be variable names; feature gating (`vector`, `acc`); disabled built-ins; `break` outside a loop; assignment to dimensions, built-ins, routines or `in` arrays; passing a read-only array to a writable parameter; vectors stored in scalars; sub-matrix slices outside call arguments; conditions that are not comparisons; comparisons used as numbers; real literals out of range; integer literals above 10⁹; recursion in the call graph.
+563:**Numbers.** Integers are exact within ±10⁹; every integer value and intermediate outside that faults (`integer-overflow`). Reals are p-digit decimals, every operation computed exactly and rounded once, ties to even. Literals with `.` or an exponent (`0.5`, `1e-3`, `2.`) are reals, correctly rounded from their text at compile time; others are ints.
+567:**Built-ins** (expressions only): `sqrt(x)`, `abs(x)`, `sign(x)` (int ±1, `sign(0) = 1`), `max(a, b)`, `min(a, b)`, `div(a, b)` and `mod(a, b)` (integers only: floored division, so `mod` has the sign of `b` and `a = b·div(a, b) + mod(a, b)`; `mod(-7, 2) = 1`, `div(-7, 2) = -4`; a real argument faults `type`, `b = 0` faults `divide-by-zero`), and with the vector unit `dot(u, v)` (always real). Routines are called only as statements and return results through `out` parameters; in statement position a declared routine wins over a built-in of the same name.
+569:**Costs (cycles, §2.2).** Real `+ − ×`: 1; real comparison (including int-vs-real): 1; real `max`/`min`: 1; real `/`: 4; `sqrt`: 8. Free: integer arithmetic and comparison (including `div` and `mod`), int↔real conversion, `abs`, unary minus, `sign`, assignment, `swap`, indexing, slicing, control flow, calls. Natives cost their stated cost. Statements assigning to `acc` cost the same per operation. `dot(u, v)` of length n is n multiplications and n − 1 additions (int elements are converted to reals first, so an int dot costs the same); vector expressions cost per element exactly as the scalar loop would.
+575:**Shadows.** Every real carries a float64 shadow computed by the same operations without rounding (`max`/`min`/`abs`/negation apply to the shadow too; conversion from int gives the exact int). Literals and loaded inputs start with shadow = machine value. Control flow uses machine values only. `sign(x)` is an integer, machine-only observation: its result has no shadow of its own (like a branch, it follows the machine value). A NaN or infinite shadow never faults.
+595:| `int(lo, hi)` | uniform integer in [lo, hi], inclusive |
+627:A real is `Real { m, e, s }`: value m × 10^e with m an integer normalised to P digits (10^(P−1) ≤ |m| < 10^P), zero is (0, 0), s is the shadow. Treat Reals as immutable.
+631:| `add(a, b, P)`, `sub`, `mul`, `div`, `sqrt(a, P)` | exact, rounded once to P digits, ties to even; P ≤ 7 uses float64 integers, larger P uses BigInt. Throw `MachineFault` (`divide-by-zero`, `sqrt-negative`, `overflow`); results below 10⁻³⁰⁰ flush to zero |
+633:| `neg(a)`, `abs(a)`, `cmp(a, b)` (−1/0/1, exact for any normalisation), `round(a, P)` | |
+658:3. Division rounds from the integer quotient of m₁·10^(P+1) by m₂ with the remainder as a sticky bit; square root from the integer root of a 2P−1 or 2P digit integer with the remainder test "round up iff N − r² > r" (ties are impossible).
+680:21. A routine's dimension names are the names in its params' shapes (bound from argument shapes at each call) plus its job's `dims` (taken from the running deck when no argument fixes them). Shape entries may be `n`, `n+k`, `n-k` or an integer.
+693:32. `sign(x)` is an integer, machine-only observation with no shadow of its own (coordinator's decision).
+696:35. `div`/`mod` are floored (Python's convention, `mod` takes the sign of `b`), free, and int-only at run time (types are dynamic, so a real argument is a `type` fault rather than a compile error). Like the other built-ins they become reserved names, and jobs may disable them.
+- **ELIMINATE has no idea (§11):** cut, with the evidence (§1).
+
+---
+
+## 10. Open questions for the owner
+
+Each was decided as shown so that the work can continue.
+
+1. **Constants** 32 / 8 / 100 and 16 registers. The curriculum review proposed 4 / 8 / 20.
+   Chosen from §7.8 and §2.6.
+2. **Running past the allowance (§2.5).** This differs from the core, where the cycle cap stops
+   the run. Chosen because the whole bill is the lesson, and because it lets 10.6's naive
+   program show its accuracy failure. The alternative is to stop at the cap and teach from
+   partial counts.
+3. **Simplifications:** no write-back cost, full associativity and exact LRU (§2.7). Chosen so
+   that the rule fits on a card; the accepted-panel notes name what real caches add.
+4. **Un-reserving the unlock `memory-hierarchy`** (`src/ui/unlocks.js`, `test/unlocks.test.js`).
+   JOB-AUTHORING reserves this for the owner.
+5. **PANELS' margin.** Its best control fails by 1.18× (§4, 10.5; §7.10). Chosen: keep it as ★,
+   with the margin stated. The alternatives are to cut it, or to grow it into "tiles inside the
+   update" at n = 48.
+6. **Exports.** Only `eight` (used by 10.4). `drumfactor` could serve a later track as an
+   n ≤ 32 factor. Chosen: `exports: []` for every job except 10.3, so no other Bureau stand-in
+   is needed.
+7. **The suite guideline.** 10.6's TIME is 7.9 million cycles, 92 % of them drum cycles.
+   Chosen: keep it, and note it in the job file.
+8. **`acc`** is not offered in the track. It would add an extended-precision lesson unrelated
+   to the drum, and the 10.6 controls were not piloted with it.
+
+### Still open after review
+export function growth(A0) {
+  const A = A0.map((r) => r.slice()), n = A.length; let big0 = 0, big = 0;
+  for (const r of A) for (const x of r) big0 = Math.max(big0, Math.abs(x));
+  for (let k = 0; k < n - 1; k++) {
+    let q = k; for (let i = k + 1; i < n; i++) if (Math.abs(A[i][k]) > Math.abs(A[q][k])) q = i;
+    [A[k], A[q]] = [A[q], A[k]];
+    for (let i = k + 1; i < n; i++) { const l = A[i][k] / A[k][k]; for (let j = k; j < n; j++) { A[i][j] -= l * A[k][j]; big = Math.max(big, Math.abs(A[i][j])); } }
+  }
+  return big0 === 0 ? 1 : Math.max(1, big / big0);
+}
+export const randGeneral = (rng, n) => { for (;;) { const A = randMat(rng, n, n, -9.999, 9.999, 3); if (ref.cond1(A) < 1e4 && growth(A) <= 8) return A; } };
+export const panels = {
+### 2.8 The card paragraph (the same on every card of the track, as a rule)
+
+> **The drum.** Your arrays live on the drum. The machine works only on numbers in its fast
+> store, which holds **32 lines of 8 numbers**. Each list, and each row of a table, starts a new
+> line (a row of 21 numbers fills 3 lines). Reading or writing a number whose line is not in the
+> store first fetches that line from the drum: **100 cycles**. When the store is full, the line
+> that has gone longest without use goes back to the drum, free. Named numbers and counters are
+> not on the drum, but a routine may use at most **16 names**. The store is empty when each deck
+> starts. A deck that goes over its allowance still runs to the end, so that you can see the
+> whole bill, and then fails.
+
+### 2.9 The manual paragraph (`timing` section)
+
+> **The drum (Track 10).** On jobs with the drum, arrays are kept on a magnetic drum, and the
+> machine computes only from its fast store of 32 lines. Each line holds 8 consecutive numbers of
+> a list or of one row of a table, and each row starts a fresh line. Any read or write of a number
+> whose line is absent costs 100 cycles to fetch the whole line. The store then gives up the line
+> that has waited longest since it was last used. Hits, named numbers, counters and integer work
+> are free, as before. A routine has 16 registers for names. The store starts empty on every deck,
+> and the immediate line does not touch it. Its view shows which lines are in the store, which is
+> about to leave, and how often each line of each array has been fetched.
+
+---
+
+135:      const cap = session.decks[i].cycleCap ?? job.limits?.cyclesPerTest;
+
+exec
+/usr/bin/bash -lc "node --input-type=module <<'EOF'
+import {pilot} from '/tmp/claude-1000/-home-crw-Programming-MachineEpsilon/54e72898-5aff-4914-a1f6-08786ab77813/scratchpad/track10/harness.mjs';
+import * as T from '/tmp/claude-1000/-home-crw-Programming-MachineEpsilon/54e72898-5aff-4914-a1f6-08786ab77813/scratchpad/track10/track10.mjs';
+import {ref} from './src/engine/index.js';
+const A=Array.from({length:32},(_,i)=>Array.from({length:32},(_,j)=>i===j?2:i===31?-1.98:j===31?(i<5?2:.005):0));
+let J={...T.panels,tests:()=>[{name:'growth bounded',dims:{n:32},inputs:{A}}]};
+console.log('LU cond',ref.cond1(A),'growth',T.growth(A),pilot(J,J.programs.intended.src,{W:8,S:32,M:100}).decks);
+const B=Array.from({length:128},(_,i)=>[i===0?3.17:.069,i===1?7.071:i===2?-7.071:0]);
+J={...T.oneSweep,tests:()=>[{name:'distribution member',dims:{n:128,k:2},inputs:{},A:B}]};
+console.log('QR norm',pilot(J,J.programs.intended.src,{W:8,S:32,M:100}).decks);
+J=T.oneSweep;
+const s='if j == 2\\n  Q[1,1] = R[2,2]\\n'+J.programs.intended.src.extend+'if j == 1 and k > 1\\n  R[2,2] = Q[1,1]\\n  Q[1,1] = 1e200\\n';
+console.log('broken prefix restored',pilot(J,{extend:s},{W:8,S:32,M:100}).decks.map(d=>({name:d.name,ok:d.ok,error:d.error,total:d.total})));
+for(const [name,routine,src,inputs,dims] of [['rowsOrColumns','totals','c[1] = 0.03',{A:[[0]]},{m:1,n:1}],['eightAtOnce','eight','Y[1,1] = 0.01',{A:[[0]],X:[[1]]},{n:1,k:1}],['productOfTables','product','C[1,1] = 0.01',{A:[[0]],B:[[1]]},{n:1}]]) {
+ const K={...T[name],tests:()=>[{name:'zero',dims,inputs}]};
+ console.log(name,pilot(K,{...K.programs.intended.src,[routine]:src},{W:8,S:32,M:100}).decks);
+}
+EOF" in /home/crw/Programming/MachineEpsilon
+ succeeded in 243ms:
+LU cond 12.1149240981985 growth 6.014349999999989 [
+  {
+    name: 'growth bounded',
+    ok: false,
+    error: 3.217499999999429,
+    cycles: 23312,
+    misses: 283,
+    byArray: { p: 4, A: 279 },
+    total: 51612,
+    steps: 14230,
+    fault: null,
+    message: ''
+  }
+]
+QR norm [
+  {
+    name: 'distribution member',
+    ok: false,
+    error: 6.018947830001076,
+    cycles: 2575,
+    misses: 867,
+    byArray: { v: 94, R: 4, Q: 768, h: 1 },
+    total: 89275,
+    steps: 2070,
+    fault: null,
+    message: 'orth=6.02e-2 recon=1.54e-6'
+  }
+]
+broken prefix restored [
+  {
+    name: 'two columns',
+    ok: true,
+    error: 0.03998299999999899,
+    total: 875
+  },
+  { name: 'one column', ok: true, error: 0, total: 419 },
+  {
+    name: 'old numbers in Q and R',
+    ok: true,
+    error: 0.041666999999989685,
+    total: 875
+  },
+  {
+    name: 'well apart',
+    ok: true,
+    error: 0.24054759517599944,
+    total: 1614000
+  },
+  {
+    name: 'somewhat parallel',
+    ok: true,
+    error: 0.13750414235355057,
+    total: 1614000
+  },
+  {
+    name: 'nearly parallel',
+    ok: true,
+    error: 0.3297064024189944,
+    total: 1614000
+  },
+  {
+    name: 'eight columns',
+    ok: true,
+    error: 0.1098704144000262,
+    total: 524524
+  },
+  {
+    name: 'random, 117 by 16',
+    ok: true,
+    error: 0.10565779124805941,
+    total: 1479884
+  },
+  {
+    name: 'random, 122 by 12',
+    ok: true,
+    error: 0.15494264420006232,
+    total: 1005850
+  }
+]
+rowsOrColumns [
+  {
+    name: 'zero',
+    ok: true,
+    error: 0.75,
+    cycles: 0,
+    misses: 1,
+    byArray: { c: 1 },
+    total: 100,
+    steps: 2,
+    fault: null,
+    message: ''
+  }
+]
+eightAtOnce [
+  {
+    name: 'zero',
+    ok: true,
+    error: 0.5,
+    cycles: 0,
+    misses: 1,
+    byArray: { Y: 1 },
+    total: 100,
+    steps: 2,
+    fault: null,
+    message: ''
+  }
+]
+productOfTables [
+  {
+    name: 'zero',
+    ok: true,
+    error: 0.5,
+    cycles: 0,
+    misses: 1,
+    byArray: { C: 1 },
+    total: 100,
+    steps: 2,
+    fault: null,
+    message: ''
+  }
+]
+
+exec
+/usr/bin/bash -lc "sed -n '57,77p' /tmp/claude-1000/-home-crw-Programming-MachineEpsilon/54e72898-5aff-4914-a1f6-08786ab77813/scratchpad/track10/track10.mjs; sed -n '350,375p' /tmp/claude-1000/-home-crw-Programming-MachineEpsilon/54e72898-5aff-4914-a1f6-08786ab77813/scratchpad/track10/track10.mjs" in /home/crw/Programming/MachineEpsilon
+ succeeded in 0ms:
+const regBlockSnake = (k) => {
+  const names = Array.from({ length: k }, (_, t) => `s${t}`);
+  return `j = 1
+g = 0
+while j + ${k - 1} <= n
+${names.map((s) => `  ${s} = 0`).join('\n')}
+  for ii = 1 to m
+    i = ii
+    if mod(g, 2) == 1
+      i = m + 1 - ii
+${names.map((s, t) => `    ${s} += A[i,j+${t}]`).join('\n')}
+${names.map((s, t) => `  c[j+${t}] = ${s}`).join('\n')}
+  j = j + ${k}
+  g = g + 1
+if j <= n
+  c[j:n] = 0
+  for i = 1 to m
+    c[j:n] += A[i,j:n]
+`;
+};
+rowsOrColumns.programs = {
+  'copy a column of B into w, then dots': { src: { product: `for j = 1 to n\n  w[1:n] = B[1:n,j]\n  for i = 1 to n\n    C[i,j] = dot(A[i,1:n], w[1:n])\n`, eight: EIGHT }, expect: 'fail', failsOn: 'full size, 24' },
+  'copy a row of A into w, then rank-one rows (ikj)': { src: { product: `for i = 1 to n\n  w[1:n] = A[i,1:n]\n  C[i,1:n] = 0\n  for k = 1 to n\n    C[i,1:n] += w[k] * B[k,1:n]\n`, eight: EIGHT }, expect: 'fail', failsOn: 'full size, 24' },
+  'ikj, snake (k direction alternates by row)': { src: { product: `for i = 1 to n\n  C[i,1:n] = 0\n  for kk = 1 to n\n    k = kk\n    if mod(i, 2) == 0\n      k = n+1-kk\n    C[i,1:n] += A[i,k] * B[k,1:n]\n`, eight: EIGHT }, expect: 'fail', failsOn: 'full size, 24' },
+  'dot with a column of B, snake': { src: { product: `for i = 1 to n\n  for jj = 1 to n\n    j = jj\n    if mod(i, 2) == 0\n      j = n+1-jj\n    C[i,j] = dot(A[i,1:n], B[1:n,j])\n`, eight: EIGHT }, expect: 'fail', failsOn: 'full size, 24' },
+  'kij, snake (i direction alternates by k)': { src: { product: `for i = 1 to n\n  C[i,1:n] = 0\nfor k = 1 to n\n  for ii = 1 to n\n    i = ii\n    if mod(k, 2) == 0\n      i = n+1-ii\n    C[i,1:n] += A[i,k] * B[k,1:n]\n`, eight: EIGHT }, expect: 'fail', failsOn: 'full size, 24' },
+  'bands of 2 rows of C, snake': { failsOn: 'full size, 24', src: { product: `ii = 1
+while ii <= n
+  ie = min(ii + 1, n)
+  for i = ii to ie
+    C[i,1:n] = 0
+  for kk = 1 to n
+    k = kk
+    if mod(ii, 4) == 3
+      k = n+1-kk
+    for i = ii to ie
+      C[i,1:n] += A[i,k] * B[k,1:n]
+  ii = ii + 2
+`, eight: EIGHT }, expect: 'fail' },
+  'dot with a column of B': { src: { product: `for i = 1 to n\n  for j = 1 to n\n    C[i,j] = dot(A[i,1:n], B[1:n,j])\n`, eight: EIGHT }, expect: 'fail', failsOn: 'full size, 24' },
+  'rank-one updates (kij)': { src: { product: `for i = 1 to n\n  C[i,1:n] = 0\nfor k = 1 to n\n  for i = 1 to n\n    C[i,1:n] += A[i,k] * B[k,1:n]\n`, eight: EIGHT }, expect: 'fail', failsOn: 'full size, 24' },
+  'by columns (jki)': { src: { product: `for i = 1 to n\n  C[i,1:n] = 0\nfor j = 1 to n\n  for k = 1 to n\n    C[1:n,j] += B[k,j] * A[1:n,k]\n`, eight: EIGHT }, expect: 'fail', failsOn: 'full size, 24' },
+  'strips of 4': { src: { product: strips(4), eight: EIGHT }, expect: 'pass' },
+  'strips of 16': { src: { product: strips(16), eight: EIGHT }, expect: 'fail', failsOn: 'full size, 24' },
+  'bands of 2 rows of C': { src: { product: rowPanel(2), eight: EIGHT }, expect: 'fail', failsOn: 'full size, 24' },
+  'bands of 3 rows of C': { src: { product: rowPanel(3), eight: EIGHT }, expect: 'pass' },
+  'bands of 4 rows of C': { src: { product: rowPanel(4), eight: EIGHT }, expect: 'pass' },
+
+exec
+/usr/bin/bash -lc "node --input-type=module <<'EOF'
+import {pilot,registersOf} from '/tmp/claude-1000/-home-crw-Programming-MachineEpsilon/54e72898-5aff-4914-a1f6-08786ab77813/scratchpad/track10/harness.mjs';
+import {rowsOrColumns as J} from '/tmp/claude-1000/-home-crw-Programming-MachineEpsilon/54e72898-5aff-4914-a1f6-08786ab77813/scratchpad/track10/track10.mjs';
+import {makeRng} from './src/engine/index.js';
+const src=J.programs['four registers per group, snake'].src.totals.replace('  for i = 1 to m\\n    c[j:n]', '  for ii = 1 to m\\n    i = ii\\n    if mod(g, 2) == 1\\n      i = m+1-ii\\n    c[j:n]');
+console.log('names incldimensions',registersOf(src,['A','c']).size+2);
+const ds=J.tests(makeRng(J.id));
+console.log(pilot(J,{totals:src},{W:8,S:32,M:100}).decks.map((d,i)=>({deck:d.name,ok:d.ok,total:d.total,allowance:J.cap(ds[i]),error:d.error})));
+EOF" in /home/crw/Programming/MachineEpsilon
+ succeeded in 0ms:
+names incldimensions 10
+[
+  {
+    deck: 'three weeks',
+    ok: true,
+    total: 412,
+    allowance: 1612,
+    error: 0
+  },
+  {
+    deck: 'one account',
+    ok: true,
+    total: 706,
+    allowance: 2056,
+    error: 0
+  },
+  {
+    deck: 'old numbers in c',
+    ok: true,
+    total: 306,
+    allowance: 1456,
+    error: 0
+  },
+  {
+    deck: 'short ledger',
+    ok: true,
+    total: 2892,
+    allowance: 5242,
+    error: 0.009307905514417264
+  },
+  {
+    deck: 'long ledger',
+    ok: true,
+    total: 20824,
+    allowance: 21524,
+    error: 0.0029962494007478952
+  },
+  {
+    deck: 'long, odd width',
+    ok: true,
+    total: 19293,
+    allowance: 20393,
+    error: 0.0028888279942277276
+  },
+  {
+    deck: 'random, 51 by 17',
+    ok: true,
+    total: 20667,
+    allowance: 25267,
+    error: 0.00474814131849802
+  },
+  {
+    deck: 'random, 43 by 22',
+    ok: true,
+    total: 17946,
+    allowance: 21746,
+    error: 0.003584627268144022
+  },
+  {
+    deck: 'random, 61 by 17',
+    ok: true,
+    total: 25837,
+    allowance: 29937,
+    error: 0.003789183603168137
+  }
+]
+
+exec
+/usr/bin/bash -lc 'node /tmp/claude-1000/-home-crw-Programming-MachineEpsilon/54e72898-5aff-4914-a1f6-08786ab77813/scratchpad/track10/calibrate.mjs panels,oneSweep 100; git status --short' in /home/crw/Programming/MachineEpsilon
+ succeeded in 3646ms:
+
+######## panels  (W=8 S=32 M=100)
+intended                                     r 5 PASS worst 69% (full size, 32)
+naive: 1.6 factor (right-looking)            r 4 FAIL worst 168% (full size, 32)  on 'full size, 32': 1.68x cap  fails: full size, 32 168%; odd size, 29 161%; random, n = 26 151%
+right-looking, pivot search fused, reciprocal r 5 FAIL worst 147% (full size, 32)  on 'full size, 32': 1.47x cap  fails: full size, 32 147%; odd size, 29 140%; random, n = 26 137%
+right-looking, fused, snake (row direction alternates by step) r 6 FAIL worst 118% (full size, 32)  on 'full size, 32': 1.18x cap  fails: full size, 32 118%; odd size, 29 111%; random, n = 26 106%
+row by row (up-looking), no exchanges        r 2 FAIL worst 143% (full size, 32)  on 'tiny corner': 0.10x cap  fails: tiny corner (wrong) 10%; zero pivot in the second step (wrong) 11%; full size, 32 (wrong) 143%
+left-looking by columns (Crout), with exchanges r 4 FAIL worst 1295% (full size, 32)  on 'full size, 32': 12.95x cap  fails: full size, 32 1295%; odd size, 29 1018%; random, n = 26 768%
+panels of 2                                  r 5 FAIL worst 118% (full size, 32)  on 'full size, 32': 1.18x cap  fails: full size, 32 118%; odd size, 29 109%; random, n = 28 103%
+panels of 4                                  r 5 PASS worst 85% (full size, 32)
+panels of 8, snake inside the panel          r 6 PASS worst 62% (full size, 32)
+panels of 4, snake inside the panel          r 6 PASS worst 77% (full size, 32)
+panels of 2, snake inside the panel          r 6 FAIL worst 108% (full size, 32)  on 'full size, 32': 1.08x cap  fails: full size, 32 108%; odd size, 29 102%
+panels of 16                                 r 5 FAIL worst 154% (full size, 32)  on 'full size, 32': 1.54x cap  fails: full size, 32 154%; odd size, 29 146%; random, n = 26 139%
+panels of 8, product formed first            r 5 PASS worst 70% (full size, 32)
+
+######## one-sweep  (W=8 S=32 M=100)
+intended                                     r 2 PASS worst 66% (eight columns)
+naive: 4.3 by columns                        r 3 FAIL worst 145% (random, 117 by 16)  on 'nearly parallel': 1.45x cap  fails: well apart 145%; somewhat parallel (wrong) 145%; nearly parallel (wrong) 145%
+twice, by columns                            r 3 FAIL worst 282% (random, 117 by 16)  on 'nearly parallel': 2.81x cap  fails: well apart 281%; somewhat parallel 281%; nearly parallel 281%
+classical once, by rows                      r 2 FAIL worst 40% (eight columns)  on 'nearly parallel': 0.36x cap  fails: somewhat parallel (wrong) 36%; nearly parallel (wrong) 36%; eight columns (wrong) 40%
+modified, fused walks                        r 5 FAIL worst 91% (random, 117 by 16)  on 'nearly parallel': 0.91x cap  fails: somewhat parallel (wrong) 91%; nearly parallel (wrong) 91%; eight columns (wrong) 75%
+modified twice, fused walks                  r 6 FAIL worst 172% (random, 117 by 16)  on 'nearly parallel': 1.72x cap  fails: well apart 172%; somewhat parallel 172%; nearly parallel 172%
+modified twice, fused walks, snake           r 7 FAIL worst 145% (well apart)  on 'well apart': 1.45x cap  fails: well apart 145%; somewhat parallel 145%; nearly parallel 145%
+modified once, fused walks, snake            r 6 FAIL worst 77% (well apart)  on 'nearly parallel': 0.77x cap  fails: nearly parallel (wrong) 77%; eight columns (wrong) 64%; random, 117 by 16 (wrong) 76%
+classical twice, fused sweeps                r 2 PASS worst 54% (eight columns)
+classical, again only if the length fell     r 3 PASS worst 66% (random, 122 by 12)
+?? docs/expansion/track-09.md
+?? docs/expansion/track-10.md
+?? docs/expansion/track-12.md
+
+exec
+/usr/bin/bash -lc "node --input-type=module <<'EOF'
+import {pilot,registersOf} from '/tmp/claude-1000/-home-crw-Programming-MachineEpsilon/54e72898-5aff-4914-a1f6-08786ab77813/scratchpad/track10/harness.mjs';
+import {panels as J} from '/tmp/claude-1000/-home-crw-Programming-MachineEpsilon/54e72898-5aff-4914-a1f6-08786ab77813/scratchpad/track10/track10.mjs';
+import {makeRng} from './src/engine/index.js';
+const eight=Array.from({length:8},(_,i)=>i); const pre="'`      if k < n-8'"\\n        A[i,k+1:n-8] -= A[i,k] * A[k,k+1:n-8]\\n"'`; const tail=eight.map(t=>`      if k < n-${t}'"\\n        A[i,n-"'${t}] -= A[i,k]*u${t}'"\\n"'`).join('"'');const visit=(rev)=>"'`    for i = ${rev?'"'n downto k+1':'k+1 to n'}\\n      A[i,k] = A[i,k] * r\\n"'`+(rev?pre+tail:tail+pre)+`      if i < k+4 and abs(A[i,k+1]) > big'"\\n        big = abs(A[i,k+1])\\n        q = i\\n"'`;const code=`lo = 0'"\\nhi = 0\\nq = 1\\nfor i = 2 to min(n,3)\\n  if abs(A[i,1]) > abs(A[q,1])\\n    q = i\\nbig = abs(A[q,1])\\nfor k = 1 to n-1\\n  i = 0\\n  if q "'!= k and abs(A[k,k]) < 0.25 * big'"\\n    swap A[k,1:n], A[q,1:n]\\n    i = q-k\\n  if k <= 16\\n    lo = 3*lo+i\\n  else\\n    hi = 3*hi+i\\n  q = k+1\\n  big = 0\\n  r = 1/A[k,k]\\n"'`+eight.map(t=>`  if k < n-${t}'"\\n    u"'${t} = A[k,n-${t}]'"\\n"'`).join('"'')+"'`  if mod(k,2)==1'"\\n"'`+visit(true)+`  else'"\\n"'`+visit(false)+`for k = 1 to n'"\\n  p[k] = k\\nfor k = 1 to n-1\\n  q = 1\\n  if k <= 16\\n    for i = k+1 to min(n-1,16)\\n      q = q*3\\n    i = k+div(lo,q)\\n    lo = mod(lo,q)\\n  else\\n    for i = k+1 to n-1\\n      q = q*3\\n    i = k+div(hi,q)\\n    hi = mod(hi,q)\\n  swap p[k],p[i]\\n"'`;
+const caps=J.tests(makeRng(J.id));console.log('"'names', [...registersOf(code,['A','p','w'])],'plus n');
+console.log(pilot(J,{drumfactor:code},{W:8,S:32,M:100}).decks.map((d,i)=>({deck:d.name,ok:d.ok,error:d.error,total:d.total,allowance:J.cap(caps[i]),steps:d.steps})));
+EOF" in /home/crw/Programming/MachineEpsilon
+ succeeded in 4ms:
+names [
+  'lo',  'hi', 'q',  'i',
+  'big', 'k',  'r',  'u0',
+  'u1',  'u2', 'u3', 'u4',
+  'u5',  'u6', 'u7'
+] plus n
+[
+  {
+    deck: 'tiny corner',
+    ok: true,
+    error: 0.0009481361426303797,
+    total: 311,
+    allowance: 3108,
+    steps: 63
+  },
+  {
+    deck: 'zero pivot in the second step',
+    ok: true,
+    error: 0,
+    total: 428,
+    allowance: 3827,
+    steps: 127
+  },
+  {
+    deck: 'one entry',
+    ok: true,
+    error: 0,
+    total: 200,
+    allowance: 2401,
+    steps: 11
+  },
+  {
+    deck: 'old numbers in p',
+    ok: true,
+    error: 0,
+    total: 311,
+    allowance: 3108,
+    steps: 57
+  },
+  {
+    deck: 'full size, 32',
+    ok: true,
+    error: 0.9712890312249721,
+    total: 126084,
+    allowance: 126168,
+    steps: 18928
+  },
+  {
+    deck: 'odd size, 29',
+    ok: true,
+    error: 0.7519000200160099,
+    total: 103971,
+    allowance: 109389,
+    steps: 14818
+  },
+  {
+    deck: 'half size, 16',
+    ok: true,
+    error: 0.4578014077425585,
+    total: 6128,
+    allowance: 28896,
+    steps: 3637
+  },
+  {
+    deck: 'random, n = 26',
+    ok: true,
+    error: 0.4978689344672234,
+    total: 80183,
+    allowance: 94176,
+    steps: 11248
+  },
+  {
+    deck: 'random, n = 28',
+    ok: true,
+    error: 0.515898425749597,
+    total: 97258,
+    allowance: 104152,
+    steps: 13667
+  }
+]
+
+codex
+PANELS also has a new control that passes all nine supplied decks within 16 names, although its pivot search fails some additional inputs. That makes it a deck-coverage gap, distinct from the sound MGS2 layout alternative. I also confirmed that an infinite intermediate QR error is discarded by the prefix checker, allowing a corrupted early output to be restored later and accepted.
+
+codex
+**Material objections remain.** The revision fixes several round‑1 issues, but I found new passing controls for both PANELS and ONE SWEEP, legal inputs that still reject intended solutions, and checker failures.
+
+No repository files changed. I reran `node calibrate.mjs panels,oneSweep 100` and ran additional programs with `node --input-type=module`, importing the revised harness and jobs. All costs below include drum misses. ERROR above 1 fails.
+
+1. **Blocker — material: ONE SWEEP still accepts modified Gram–Schmidt twice within the register limit.**  
+   **Location:** [10.6 controls and claimed separation](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:824), §11 item 3.
+
+   A new control temporarily transposes each complete 8×8 tile of Q, performs ordinary MGS twice with the next dot fused into the current subtraction, then reverses the transpositions before normalization and return. Partial tiles retain their original layout.
+
+   It uses **15 names including `j`, `n`, and `k`**, and fewer than 458,000 steps. It passes every supplied deck and every prefix check:
+
+   | Deck | Cycles | Allowance | ERROR |
+   |---|---:|---:|---:|
+   | well apart | 2,384,900 | 2,589,672 | 0.26823 |
+   | nearly parallel | 2,384,900 | 2,589,672 | 0.28601 |
+   | eight columns | 584,124 | 799,720 | 0.15273 |
+   | random, 117 × 16 | 2,291,884 | 2,367,208 | 0.17050 |
+   | random, 122 × 12 | 1,394,650 | 1,535,272 | 0.18007 |
+
+   This is legal: Q is `inout`, and its required representation is checked after each call. Projections retain their modified, sequential dependency. The control uses the earlier transposition lesson; it never batches classical projections.
+
+   **Fix:** retain this as a passing alternative and narrow the forced lesson. If the original layout must remain fixed during orthogonalization, expose the previous basis through a read-only view and supply a separate writable output column, then recalibrate. The register restriction alone does not force CGS.
+
+2. **Blocker — material: defining the QR family as a distribution does not remove the normalization counterexample.**  
+   **Location:** [10.6 family](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:756), the numerical-independence claim near line 849, §11 items 6 and 10.
+
+   The sentence excluding “contrived members” is mathematically false. The stated random-orientation distribution has support near those orientations.
+
+   A concrete 128×2 member has pre-round columns
+   $$
+   x=(3.17,\underbrace{0.069,\ldots,0.069}_{127}),\qquad
+   y=10(e_2-e_3)/\sqrt2.
+   $$
+   They are orthogonal, with lengths approximately 3.264 and 10, so they have exactly the specified decomposition for $\kappa\approx3.064$. After input rounding, the intended program returns **ERROR 6.01895**, costing 89,275 cycles. The failure occurs while normalizing the first column.
+
+   An independent construction at the exact *well apart* dimensions, **128×16 and κ=3**, also fails: its first rounded column is `(3.241, .069, …, .069)`, producing **ERROR 5.761863**. Small orientation perturbations preserve that rounded first column, so this is a positive-probability failure region, not merely an isolated exact orientation.
+
+   **Fix:** repair normalization and recalibrate. A piloted balanced sum of squares using `w` passes the existing decks, costs **64.4%** of the allowance on the 128×16 decks, and fixes the demonstrated normalization failure. Then distinguish tested frequencies from a full-family accuracy guarantee. Merely stating κ≤1000 does not establish the claimed tolerance.
+
+3. **Blocker — material: PANELS’ growth restriction still admits inputs on which the intended program fails.**  
+   **Location:** [10.5 family and accuracy](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:639), §11 item 4.
+
+   Construct a 32×32 matrix from `2I`:
+
+   - set the final row, left of the diagonal, to −1.98;
+   - set the final column above the diagonal to five 2s followed by twenty-six 0.005s.
+
+   Every entry satisfies the stated decimal and magnitude restrictions. The pilot reports:
+
+   | Quantity | Value |
+   |---|---:|
+   | $\kappa_1$ | 12.114924 |
+   | float64 growth | 6.01435 |
+   | intended cycles | 51,612 |
+   | intended ERROR | **3.2175** |
+
+   The final pivot reaches 11.90, then loses twenty-six increments of 0.00495. Even four-digit growth remains below 8, so changing only the precision of the growth screening does not solve this example. The rounded uniform distribution assigns positive probability to this matrix.
+
+   **Fix:** establish a sufficient accuracy restriction, strengthen the accumulation, or explicitly screen generated decks for the required four-digit accuracy. Report such screening honestly; growth below 8 and 200 successful draws do not prove the printed guarantee.
+
+4. **Major — material: PANELS has another all-deck bypass using at most 16 names.**  
+   **Location:** [10.5 controls](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:699), §10 item 5, §11 items 2 and 9.
+
+   The control uses immediate right-looking updates, alternating row direction, eight hoisted pivot-row entries, and a pivot search over the current row and next two rows. It swaps when the current pivot is below one quarter of that local maximum. Two base‑3 integer logs record swaps; the permutation is materialized afterward.
+
+   It has **15 assigned names plus `n`**. No elimination update is delayed or grouped into a panel.
+
+   | Deck | Cycles | Allowance | ERROR |
+   |---|---:|---:|---:|
+   | full size, 32 | **126,084** | 126,168 | 0.97129 |
+   | odd size, 29 | 103,971 | 109,389 | 0.75190 |
+   | random, 26 | 80,183 | 94,176 | 0.49787 |
+   | random, 28 | 97,258 | 104,152 | 0.51590 |
+
+   All nine decks pass. This is a **deck-coverage counterexample**, not a uniformly sound solver: it passes both criteria on 173 of the separate 200 draws.
+
+   **Fix:** retain the control and add cases that defeat inadequate pivot searches; do not rely on the claimed 18% margin. Alternatively, strengthen the output contract with a directly checkable multiplier bound if that matches the intended exercise. That would change the current “any pivots” contract and must be stated.
+
+5. **Major — material: the prefix checker discards infinite errors and accepts invalid earlier outputs.**  
+   **Location:** [10.6 acceptance](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:769), §11 item 11; `track10.mjs:588`.
+
+   The checker substitutes zero whenever `info.result.worst` is nonfinite.
+
+   I prepended this old-syntax code to the intended routine:
+
+   ```text
+   if j == 2
+     Q[1,1] = R[2,2]
+   ```
+
+   and appended:
+
+   ```text
+   if j == 1 and k > 1
+     R[2,2] = Q[1,1]
+     Q[1,1] = 1e200
+   ```
+
+   The first returned prefix is grossly invalid. Its float64 Gram calculation overflows, and the checker subsequently erases that failure. Restoring the entry on the next call lets the program **pass all nine decks**, including *nearly parallel* at ERROR 0.32971 and 1,614,000 cycles.
+
+   **Fix:** make nonfinite prefix measurements explicit failures, retain the offending call, and test a program that corrupts an early output and repairs it later.
+
+6. **Major — material: zero-scale acceptance differs from the printed formulas.**  
+   **Location:** [10.1 acceptance](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:337), [10.3 acceptance](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:468), 10.4’s inherited test.
+
+   When every term is zero, the printed relative formulas require exact zero. The pilot instead compares the absolute output with the ordinary positive tolerance.
+
+   Confirmed custom-deck results:
+
+   | Job/input | Incorrect output | Pilot result |
+   |---|---:|---|
+   | totals, `A=[[0]]` | `c[1]=0.03` | PASS, ERROR 0.75 |
+   | eight, `A=[[0]], X=[[1]]` | `Y[1,1]=0.01` | PASS, ERROR 0.5 |
+   | product, `A=[[0]], B=[[1]]` | `C[1,1]=0.01` | PASS, ERROR 0.5 |
+
+   **Fix:** branch explicitly on zero scale and require exact equality. Add zero-column and structurally zero-product decks.
+
+7. **Major — material: the allowance fix works for the headline naïves, but the pilot still does not implement the specified runaway ceiling or verdict semantics.**  
+   **Location:** [§2.5](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:202), §7, [§8.2](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:1108).
+
+   Drum charges are still added after execution. Consequently, recorded control runs exceeding five allowances cannot produce the advertised completed results in the proposed engine.
+
+   Immediate-charge VM replays give:
+
+   | Control | Hard ceiling | Actual stop | Result |
+   |---|---:|---:|---|
+   | 10.3, columns of A | 171,080 | 175,580 | `cycle-cap` |
+   | 10.4, `jki` | 521,240 | 521,792 | `cycle-cap` |
+   | PANELS, Crout | 630,840 | 636,476 | `cycle-cap` |
+
+   Overshoot occurs because checks follow statements. The shared card’s unconditional “runs to the end” promise is therefore false.
+
+   Separately, the proposed `{ok:false,message}` fallback produces infinite ERROR rather than preserving the numeric accuracy result. Existing curriculum headroom tests use `cycleCap`; leaving them unchanged would test against five allowances.
+
+   **Fix:** choose one concrete allowance schema and independent timing/accuracy result fields. Update the harness, renderer, and curriculum assertions together. Label completed measurements beyond five allowances as uncapped research measurements, and qualify the card’s promise.
+
+8. **Major — material to the engine/chapter handoff: register counting and compile-failure tests are not fully specified.**  
+   **Location:** [§2.1 registers](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:72), [§2.6](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:220), §8.4.
+
+   Section 2.1 includes dimensions among limited registers, while §2.6 enumerates parameters, counters and assigned names. The regex pilot omits scalar input parameters such as `j`, dimensions, and bindings introduced through other syntax. Its reported register counts are therefore not the stated compiler counts.
+
+   Also, the design puts over-limit programs in `solutions`, but the existing curriculum suite requires every `solutions` program—including expected failures—to compile.
+
+   **Fix:** define dimension and reserved-name treatment explicitly, count compiler symbols, and validate resolved library routines. Put expected compile failures in separate fixtures or extend the solution schema. Neither passing control above depends on undercounting dimensions.
+
+9. **Major — material to the teaching observation: the QR traffic explanation remains wrong, and its required telemetry is not retained.**  
+   **Location:** [10.6 memo 1](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:855), [§6 counters](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:929), §8.3.
+
+   The final naïve call fetches **3,968 lines from a 256-line Q**: **15.5 whole-table equivalents**, not approximately 30. There are 30 individual column reads, each covering half Q’s physical lines, plus the output-column write.
+
+   Section 6 requires last-call counters on every deck’s results row, but §8.3’s persisted deck result omits `lastCall`. Verify discards earlier run objects, so their data cannot subsequently be displayed.
+
+   **Fix:** distinguish column traversals from complete-basis traversals. Persist call-local counters with routine identity and completion status, and define nested-call and interrupted-call behavior.
+
+10. **Minor — nonmaterial to the main locality lesson: the four-register snake control still passes when its final partial group is handled consistently.**  
+    **Location:** [10.1 half-repairs](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:373), §11 item 9.
+
+    The revised control reverses complete groups but always traverses the leftover columns forward. Applying the same alternating direction to that final group produces an all-nine-deck pass with ten names including dimensions:
+
+    - *long ledger*: **20,824 / 21,524**;
+    - *long, odd width*: **19,293 / 20,393**.
+
+    This still demonstrates useful line reuse, so it is a valid alternative rather than a bypass of the broad lesson.
+
+    **Fix:** preserve the stronger program as a passing alternative. The 110% odd-width failure is specific to the weaker implementation.
+
+11. **Minor — nonmaterial to successful deck scores, but remaining cost-model conformance gaps need explicit fixtures.**  
+    **Location:** [§2.3 faults](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:152), §2.4 tests.
+
+    “Touches made before a fault have happened” does not determine when validation happens. The current VM, using a physically lower-triangular matrix through an unmasked parameter, behaves asymmetrically:
+
+    - assigning an entire invalid masked row reads the RHS, then validates all target cells before writing any;
+    - reading that row faults after its valid prefix has already been read;
+    - an invalid scalar target address faults before reading the RHS.
+
+    Implementers can preserve the general sentence while choosing different validation points and thus different counts.
+
+    **Fix:** specify those validation boundaries with expected ordered touches and counts. Also clarify that metadata operations themselves are free while array reads used to construct their view arguments still touch.
+
+12. **Major — material to discovery: some player-facing text still states the method before the final memo.**  
+    **Location:** [EIGHT AT ONCE title](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:460), [PANELS title](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:627), [ONE SWEEP memo 2](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:857).
+
+    “EIGHT AT ONCE” names the batching decision the player is supposed to discover. “PANELS” names the intended blocking unit. ONE SWEEP’s second memo explicitly directs attention to traversing rows to encounter all earlier columns together.
+
+    The final memos are now prose, and the transpose endpoint repair holds. The earlier method disclosure remains.
+
+    **Fix:** use task-based titles such as “Eight forecasts,” keep memo 2 about the observed dependency/cost, and reserve the simultaneous-measurement strategy for memo 3. Verify this with the required blind player-surface test.
+
+13. **Minor — nonmaterial local corrections remain in numerical and explanatory claims.**
+
+    | Location | Evidence | Concrete fix |
+    |---|---|---|
+    | [10.4 memo 2](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:619) | 72 lines of B plus complete three-line rows of A and C is **78**, not 76. | Correct the arithmetic or identify the smaller active subset being counted. |
+    | [10.2 snake explanation](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:440) | Destination misses per source row are `[64,39,39,39,39,39,39,39]`, repeated eight times. Ordinary turns reuse **25** destination lines, not 32; the store also contains A. | Explain the actual competing working set. Qualify the “whichever loop order” first memo to exclude the already-listed snake. |
+    | [10.3 accepted note](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:530) | `2k` describes reuse of A, not total traffic. The teaching run performs 9,216 operations for 960 fetched words: **9.6**, not 16, operations per fetched word. | State that the simplified ratio counts A traffic only. |
+    | [10.6 robustness claim](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:848) | The table and `robust-final.txt` give modified-twice maximum **0.44**, not 0.38. | Correct the stated maximum. |
+    | [10.3 family](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:467) | The three-by-three hand deck contains 10 despite strict `|a|<10`. | Amend the bound or state hand-deck exceptions. |
+    | [10.6 family](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:756) | The `[3,4]` hand column has norm 5, whereas the stated one-column distribution produces norm 10 before rounding. | State the hand-deck exceptions explicitly. |
+
+The disposition of each round‑1 fix is:
+
+| Round‑1 finding | Round‑2 disposition |
+|---:|---|
+| 1. Hard cap hid teaching observations | **Partial.** Headline naïves now fit the proposed runway; ceiling behavior, result fields and fallback remain inconsistent. |
+| 2. PANELS register bypass | **Original program blocked; objective still open.** A new 16-name control passes all decks. |
+| 3. MGS2 register bypass | **Original program blocked; objective still open.** Tiled-layout MGS2 passes with 15 names. |
+| 4. PANELS accuracy family | **Not closed.** Low-growth, well-conditioned counterexamples remain. |
+| 5. Ledger summation tolerance | **Holds mathematically.** Four percent exceeds the stated summation bound. The zero-scale checker issue is separate. |
+| 6. QR normalization | **Not closed.** The new distribution still supports failing orientations. |
+| 7. Touch-order wording | **Mostly holds.** Ordinary successful operations are clearer; fault validation needs exact fixtures. |
+| 8. Driver-load invalidation | **Holds for successful replacements.** The revised harness evicts the loaded array. |
+| 9. Stronger snake controls | **Partial.** Controls were added, but stronger survivors remain. |
+| 10. QR generator/bounds | **Partial.** The pre-round definition matches the random generator; its claimed exclusion and accuracy guarantee do not hold. |
+| 11. Pivot and prefix promises | **Partial.** Removing the largest-pivot requirement is coherent; the prefix checker accepts nonfinite failures. |
+| 12. Working sets and traversals | **Partial.** Several corrections hold, but the QR count and smaller arithmetic explanations remain wrong. |
+| 13. One-column/intensity claims | **Mostly holds.** The one-column comparison is fixed; the intensity denominator still needs qualification. |
+| 14. Native accounting | **Holds in the specification.** Suspension now explicitly covers cost calculation and execution. |
+| 15. Row-padding amendment | **Holds as a design requirement.** The binding API amendment remains implementation work. |
+| 16. Core 1.6 representation | **Holds.** PANELS now states its own explicit contract. |
+| 17. Memo policy | **Partial.** Code recipes and the short-band omission are fixed; early method disclosures remain. |
+| 18. Accuracy/library wording | **Partial.** Array comparisons and NumPy wording improve; distribution/theorem claims and a robustness maximum still overreach. |
+| 19. UI states and stale evidence | **Partial.** More states are specified, but persisted telemetry, capped-run evidence and remaining inconsistent figures need correction. |
+
+**Overall verdict: not ready for implementation—the revision makes substantial progress, but algorithm separation, intended-solution accuracy, checker soundness and allowance semantics still have material failures.**
+tokens used
+220,327
+**Material objections remain.** The revision fixes several round‑1 issues, but I found new passing controls for both PANELS and ONE SWEEP, legal inputs that still reject intended solutions, and checker failures.
+
+No repository files changed. I reran `node calibrate.mjs panels,oneSweep 100` and ran additional programs with `node --input-type=module`, importing the revised harness and jobs. All costs below include drum misses. ERROR above 1 fails.
+
+1. **Blocker — material: ONE SWEEP still accepts modified Gram–Schmidt twice within the register limit.**  
+   **Location:** [10.6 controls and claimed separation](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:824), §11 item 3.
+
+   A new control temporarily transposes each complete 8×8 tile of Q, performs ordinary MGS twice with the next dot fused into the current subtraction, then reverses the transpositions before normalization and return. Partial tiles retain their original layout.
+
+   It uses **15 names including `j`, `n`, and `k`**, and fewer than 458,000 steps. It passes every supplied deck and every prefix check:
+
+   | Deck | Cycles | Allowance | ERROR |
+   |---|---:|---:|---:|
+   | well apart | 2,384,900 | 2,589,672 | 0.26823 |
+   | nearly parallel | 2,384,900 | 2,589,672 | 0.28601 |
+   | eight columns | 584,124 | 799,720 | 0.15273 |
+   | random, 117 × 16 | 2,291,884 | 2,367,208 | 0.17050 |
+   | random, 122 × 12 | 1,394,650 | 1,535,272 | 0.18007 |
+
+   This is legal: Q is `inout`, and its required representation is checked after each call. Projections retain their modified, sequential dependency. The control uses the earlier transposition lesson; it never batches classical projections.
+
+   **Fix:** retain this as a passing alternative and narrow the forced lesson. If the original layout must remain fixed during orthogonalization, expose the previous basis through a read-only view and supply a separate writable output column, then recalibrate. The register restriction alone does not force CGS.
+
+2. **Blocker — material: defining the QR family as a distribution does not remove the normalization counterexample.**  
+   **Location:** [10.6 family](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:756), the numerical-independence claim near line 849, §11 items 6 and 10.
+
+   The sentence excluding “contrived members” is mathematically false. The stated random-orientation distribution has support near those orientations.
+
+   A concrete 128×2 member has pre-round columns
+   $$
+   x=(3.17,\underbrace{0.069,\ldots,0.069}_{127}),\qquad
+   y=10(e_2-e_3)/\sqrt2.
+   $$
+   They are orthogonal, with lengths approximately 3.264 and 10, so they have exactly the specified decomposition for $\kappa\approx3.064$. After input rounding, the intended program returns **ERROR 6.01895**, costing 89,275 cycles. The failure occurs while normalizing the first column.
+
+   An independent construction at the exact *well apart* dimensions, **128×16 and κ=3**, also fails: its first rounded column is `(3.241, .069, …, .069)`, producing **ERROR 5.761863**. Small orientation perturbations preserve that rounded first column, so this is a positive-probability failure region, not merely an isolated exact orientation.
+
+   **Fix:** repair normalization and recalibrate. A piloted balanced sum of squares using `w` passes the existing decks, costs **64.4%** of the allowance on the 128×16 decks, and fixes the demonstrated normalization failure. Then distinguish tested frequencies from a full-family accuracy guarantee. Merely stating κ≤1000 does not establish the claimed tolerance.
+
+3. **Blocker — material: PANELS’ growth restriction still admits inputs on which the intended program fails.**  
+   **Location:** [10.5 family and accuracy](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:639), §11 item 4.
+
+   Construct a 32×32 matrix from `2I`:
+
+   - set the final row, left of the diagonal, to −1.98;
+   - set the final column above the diagonal to five 2s followed by twenty-six 0.005s.
+
+   Every entry satisfies the stated decimal and magnitude restrictions. The pilot reports:
+
+   | Quantity | Value |
+   |---|---:|
+   | $\kappa_1$ | 12.114924 |
+   | float64 growth | 6.01435 |
+   | intended cycles | 51,612 |
+   | intended ERROR | **3.2175** |
+
+   The final pivot reaches 11.90, then loses twenty-six increments of 0.00495. Even four-digit growth remains below 8, so changing only the precision of the growth screening does not solve this example. The rounded uniform distribution assigns positive probability to this matrix.
+
+   **Fix:** establish a sufficient accuracy restriction, strengthen the accumulation, or explicitly screen generated decks for the required four-digit accuracy. Report such screening honestly; growth below 8 and 200 successful draws do not prove the printed guarantee.
+
+4. **Major — material: PANELS has another all-deck bypass using at most 16 names.**  
+   **Location:** [10.5 controls](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:699), §10 item 5, §11 items 2 and 9.
+
+   The control uses immediate right-looking updates, alternating row direction, eight hoisted pivot-row entries, and a pivot search over the current row and next two rows. It swaps when the current pivot is below one quarter of that local maximum. Two base‑3 integer logs record swaps; the permutation is materialized afterward.
+
+   It has **15 assigned names plus `n`**. No elimination update is delayed or grouped into a panel.
+
+   | Deck | Cycles | Allowance | ERROR |
+   |---|---:|---:|---:|
+   | full size, 32 | **126,084** | 126,168 | 0.97129 |
+   | odd size, 29 | 103,971 | 109,389 | 0.75190 |
+   | random, 26 | 80,183 | 94,176 | 0.49787 |
+   | random, 28 | 97,258 | 104,152 | 0.51590 |
+
+   All nine decks pass. This is a **deck-coverage counterexample**, not a uniformly sound solver: it passes both criteria on 173 of the separate 200 draws.
+
+   **Fix:** retain the control and add cases that defeat inadequate pivot searches; do not rely on the claimed 18% margin. Alternatively, strengthen the output contract with a directly checkable multiplier bound if that matches the intended exercise. That would change the current “any pivots” contract and must be stated.
+
+5. **Major — material: the prefix checker discards infinite errors and accepts invalid earlier outputs.**  
+   **Location:** [10.6 acceptance](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:769), §11 item 11; `track10.mjs:588`.
+
+   The checker substitutes zero whenever `info.result.worst` is nonfinite.
+
+   I prepended this old-syntax code to the intended routine:
+
+   ```text
+   if j == 2
+     Q[1,1] = R[2,2]
+   ```
+
+   and appended:
+
+   ```text
+   if j == 1 and k > 1
+     R[2,2] = Q[1,1]
+     Q[1,1] = 1e200
+   ```
+
+   The first returned prefix is grossly invalid. Its float64 Gram calculation overflows, and the checker subsequently erases that failure. Restoring the entry on the next call lets the program **pass all nine decks**, including *nearly parallel* at ERROR 0.32971 and 1,614,000 cycles.
+
+   **Fix:** make nonfinite prefix measurements explicit failures, retain the offending call, and test a program that corrupts an early output and repairs it later.
+
+6. **Major — material: zero-scale acceptance differs from the printed formulas.**  
+   **Location:** [10.1 acceptance](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:337), [10.3 acceptance](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:468), 10.4’s inherited test.
+
+   When every term is zero, the printed relative formulas require exact zero. The pilot instead compares the absolute output with the ordinary positive tolerance.
+
+   Confirmed custom-deck results:
+
+   | Job/input | Incorrect output | Pilot result |
+   |---|---:|---|
+   | totals, `A=[[0]]` | `c[1]=0.03` | PASS, ERROR 0.75 |
+   | eight, `A=[[0]], X=[[1]]` | `Y[1,1]=0.01` | PASS, ERROR 0.5 |
+   | product, `A=[[0]], B=[[1]]` | `C[1,1]=0.01` | PASS, ERROR 0.5 |
+
+   **Fix:** branch explicitly on zero scale and require exact equality. Add zero-column and structurally zero-product decks.
+
+7. **Major — material: the allowance fix works for the headline naïves, but the pilot still does not implement the specified runaway ceiling or verdict semantics.**  
+   **Location:** [§2.5](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:202), §7, [§8.2](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:1108).
+
+   Drum charges are still added after execution. Consequently, recorded control runs exceeding five allowances cannot produce the advertised completed results in the proposed engine.
+
+   Immediate-charge VM replays give:
+
+   | Control | Hard ceiling | Actual stop | Result |
+   |---|---:|---:|---|
+   | 10.3, columns of A | 171,080 | 175,580 | `cycle-cap` |
+   | 10.4, `jki` | 521,240 | 521,792 | `cycle-cap` |
+   | PANELS, Crout | 630,840 | 636,476 | `cycle-cap` |
+
+   Overshoot occurs because checks follow statements. The shared card’s unconditional “runs to the end” promise is therefore false.
+
+   Separately, the proposed `{ok:false,message}` fallback produces infinite ERROR rather than preserving the numeric accuracy result. Existing curriculum headroom tests use `cycleCap`; leaving them unchanged would test against five allowances.
+
+   **Fix:** choose one concrete allowance schema and independent timing/accuracy result fields. Update the harness, renderer, and curriculum assertions together. Label completed measurements beyond five allowances as uncapped research measurements, and qualify the card’s promise.
+
+8. **Major — material to the engine/chapter handoff: register counting and compile-failure tests are not fully specified.**  
+   **Location:** [§2.1 registers](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:72), [§2.6](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:220), §8.4.
+
+   Section 2.1 includes dimensions among limited registers, while §2.6 enumerates parameters, counters and assigned names. The regex pilot omits scalar input parameters such as `j`, dimensions, and bindings introduced through other syntax. Its reported register counts are therefore not the stated compiler counts.
+
+   Also, the design puts over-limit programs in `solutions`, but the existing curriculum suite requires every `solutions` program—including expected failures—to compile.
+
+   **Fix:** define dimension and reserved-name treatment explicitly, count compiler symbols, and validate resolved library routines. Put expected compile failures in separate fixtures or extend the solution schema. Neither passing control above depends on undercounting dimensions.
+
+9. **Major — material to the teaching observation: the QR traffic explanation remains wrong, and its required telemetry is not retained.**  
+   **Location:** [10.6 memo 1](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:855), [§6 counters](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:929), §8.3.
+
+   The final naïve call fetches **3,968 lines from a 256-line Q**: **15.5 whole-table equivalents**, not approximately 30. There are 30 individual column reads, each covering half Q’s physical lines, plus the output-column write.
+
+   Section 6 requires last-call counters on every deck’s results row, but §8.3’s persisted deck result omits `lastCall`. Verify discards earlier run objects, so their data cannot subsequently be displayed.
+
+   **Fix:** distinguish column traversals from complete-basis traversals. Persist call-local counters with routine identity and completion status, and define nested-call and interrupted-call behavior.
+
+10. **Minor — nonmaterial to the main locality lesson: the four-register snake control still passes when its final partial group is handled consistently.**  
+    **Location:** [10.1 half-repairs](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:373), §11 item 9.
+
+    The revised control reverses complete groups but always traverses the leftover columns forward. Applying the same alternating direction to that final group produces an all-nine-deck pass with ten names including dimensions:
+
+    - *long ledger*: **20,824 / 21,524**;
+    - *long, odd width*: **19,293 / 20,393**.
+
+    This still demonstrates useful line reuse, so it is a valid alternative rather than a bypass of the broad lesson.
+
+    **Fix:** preserve the stronger program as a passing alternative. The 110% odd-width failure is specific to the weaker implementation.
+
+11. **Minor — nonmaterial to successful deck scores, but remaining cost-model conformance gaps need explicit fixtures.**  
+    **Location:** [§2.3 faults](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:152), §2.4 tests.
+
+    “Touches made before a fault have happened” does not determine when validation happens. The current VM, using a physically lower-triangular matrix through an unmasked parameter, behaves asymmetrically:
+
+    - assigning an entire invalid masked row reads the RHS, then validates all target cells before writing any;
+    - reading that row faults after its valid prefix has already been read;
+    - an invalid scalar target address faults before reading the RHS.
+
+    Implementers can preserve the general sentence while choosing different validation points and thus different counts.
+
+    **Fix:** specify those validation boundaries with expected ordered touches and counts. Also clarify that metadata operations themselves are free while array reads used to construct their view arguments still touch.
+
+12. **Major — material to discovery: some player-facing text still states the method before the final memo.**  
+    **Location:** [EIGHT AT ONCE title](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:460), [PANELS title](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:627), [ONE SWEEP memo 2](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:857).
+
+    “EIGHT AT ONCE” names the batching decision the player is supposed to discover. “PANELS” names the intended blocking unit. ONE SWEEP’s second memo explicitly directs attention to traversing rows to encounter all earlier columns together.
+
+    The final memos are now prose, and the transpose endpoint repair holds. The earlier method disclosure remains.
+
+    **Fix:** use task-based titles such as “Eight forecasts,” keep memo 2 about the observed dependency/cost, and reserve the simultaneous-measurement strategy for memo 3. Verify this with the required blind player-surface test.
+
+13. **Minor — nonmaterial local corrections remain in numerical and explanatory claims.**
+
+    | Location | Evidence | Concrete fix |
+    |---|---|---|
+    | [10.4 memo 2](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:619) | 72 lines of B plus complete three-line rows of A and C is **78**, not 76. | Correct the arithmetic or identify the smaller active subset being counted. |
+    | [10.2 snake explanation](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:440) | Destination misses per source row are `[64,39,39,39,39,39,39,39]`, repeated eight times. Ordinary turns reuse **25** destination lines, not 32; the store also contains A. | Explain the actual competing working set. Qualify the “whichever loop order” first memo to exclude the already-listed snake. |
+    | [10.3 accepted note](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:530) | `2k` describes reuse of A, not total traffic. The teaching run performs 9,216 operations for 960 fetched words: **9.6**, not 16, operations per fetched word. | State that the simplified ratio counts A traffic only. |
+    | [10.6 robustness claim](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:848) | The table and `robust-final.txt` give modified-twice maximum **0.44**, not 0.38. | Correct the stated maximum. |
+    | [10.3 family](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:467) | The three-by-three hand deck contains 10 despite strict `|a|<10`. | Amend the bound or state hand-deck exceptions. |
+    | [10.6 family](/home/crw/Programming/MachineEpsilon/docs/expansion/track-10.md:756) | The `[3,4]` hand column has norm 5, whereas the stated one-column distribution produces norm 10 before rounding. | State the hand-deck exceptions explicitly. |
+
+The disposition of each round‑1 fix is:
+
+| Round‑1 finding | Round‑2 disposition |
+|---:|---|
+| 1. Hard cap hid teaching observations | **Partial.** Headline naïves now fit the proposed runway; ceiling behavior, result fields and fallback remain inconsistent. |
+| 2. PANELS register bypass | **Original program blocked; objective still open.** A new 16-name control passes all decks. |
+| 3. MGS2 register bypass | **Original program blocked; objective still open.** Tiled-layout MGS2 passes with 15 names. |
+| 4. PANELS accuracy family | **Not closed.** Low-growth, well-conditioned counterexamples remain. |
+| 5. Ledger summation tolerance | **Holds mathematically.** Four percent exceeds the stated summation bound. The zero-scale checker issue is separate. |
+| 6. QR normalization | **Not closed.** The new distribution still supports failing orientations. |
+| 7. Touch-order wording | **Mostly holds.** Ordinary successful operations are clearer; fault validation needs exact fixtures. |
+| 8. Driver-load invalidation | **Holds for successful replacements.** The revised harness evicts the loaded array. |
+| 9. Stronger snake controls | **Partial.** Controls were added, but stronger survivors remain. |
+| 10. QR generator/bounds | **Partial.** The pre-round definition matches the random generator; its claimed exclusion and accuracy guarantee do not hold. |
+| 11. Pivot and prefix promises | **Partial.** Removing the largest-pivot requirement is coherent; the prefix checker accepts nonfinite failures. |
+| 12. Working sets and traversals | **Partial.** Several corrections hold, but the QR count and smaller arithmetic explanations remain wrong. |
+| 13. One-column/intensity claims | **Mostly holds.** The one-column comparison is fixed; the intensity denominator still needs qualification. |
+| 14. Native accounting | **Holds in the specification.** Suspension now explicitly covers cost calculation and execution. |
+| 15. Row-padding amendment | **Holds as a design requirement.** The binding API amendment remains implementation work. |
+| 16. Core 1.6 representation | **Holds.** PANELS now states its own explicit contract. |
+| 17. Memo policy | **Partial.** Code recipes and the short-band omission are fixed; early method disclosures remain. |
+| 18. Accuracy/library wording | **Partial.** Array comparisons and NumPy wording improve; distribution/theorem claims and a robustness maximum still overreach. |
+| 19. UI states and stale evidence | **Partial.** More states are specified, but persisted telemetry, capped-run evidence and remaining inconsistent figures need correction. |
+
+**Overall verdict: not ready for implementation—the revision makes substantial progress, but algorithm separation, intended-solution accuracy, checker soundness and allowance semantics still have material failures.**

@@ -1,0 +1,101 @@
+
+######## rows-or-columns  (W=8 S=32 M=100, ceiling 5x allowance)
+intended                                       r 3 PASS worst 66% (random, 61 by 17)
+naive: down each column                        r 5 FAIL worst 488% (long ledger)  on 'long ledger': 4.88x  fails: long ledger 488%; long, odd width 399%; random, 51 by 17 353%
+snake: down, then up                           r 5 FAIL worst 286% (long ledger)  on 'long ledger': 2.86x  fails: long ledger 286%; long, odd width 232%; random, 51 by 17 182%
+along rows, scalar loop                        r 4 PASS worst 66% (random, 61 by 17)
+eight registers per group of columns           r12 PASS worst 66% (random, 61 by 17)
+four registers per group of columns            r 8 FAIL worst 126% (long ledger)  on 'long ledger': 1.26x  fails: long ledger 126%; long, odd width 125%; random, 51 by 17 106%
+two columns per walk                           r 6 FAIL worst 246% (long ledger)  on 'long ledger': 2.46x  fails: long ledger 246%; long, odd width 216%; random, 51 by 17 189%
+two columns per walk, snake                    r 8 FAIL worst 160% (long ledger)  on 'long ledger': 1.60x  fails: long ledger 160%; long, odd width 140%; random, 51 by 17 115%
+four registers per group, snake (leftover too) r10 PASS worst 97% (long ledger)
+
+######## turn-the-table  (W=8 S=32 M=100, ceiling 5x allowance)
+intended                                       r 6 PASS worst 62% (square, 64)
+naive: along the rows of A                     r 4 FAIL worst 280% (square, 64)  on 'square, 64': 2.80x  fails: square, 64 280%; wide, 56 by 64 279%; tall, 64 by 56 279%
+along the rows of B                            r 4 FAIL worst 280% (square, 64)  on 'square, 64': 2.80x  fails: square, 64 280%; wide, 56 by 64 279%; tall, 64 by 56 279%
+vector unit, row to column                     r 3 FAIL worst 280% (square, 64)  on 'square, 64': 2.80x  fails: square, 64 280%; wide, 56 by 64 279%; tall, 64 by 56 279%
+bands of 8 rows of A                           r 5 PASS worst 62% (square, 64)
+bands of 16 rows of A                          r 5 PASS worst 62% (square, 64)
+bands of 4 rows of A                           r 5 PASS worst 93% (random, 63 by 56)
+squares of 4                                   r 6 PASS worst 93% (random, 63 by 56)
+squares of 16                                  r 6 PASS worst 62% (square, 64)
+squares of 32                                  r 6 FAIL worst 280% (square, 64)  on 'square, 64': 2.80x  fails: square, 64 280%; wide, 56 by 64 279%; tall, 64 by 56 186%
+snake: along the rows of A, alternate direction r 5 FAIL worst 195% (square, 64)  on 'square, 64': 1.95x  fails: square, 64 195%; wide, 56 by 64 194%; tall, 64 by 56 182%
+copy a column of A into w, then a row of B     r 3 FAIL worst 311% (square, 64)  on 'square, 64': 3.11x  fails: square, 64 311%; wide, 56 by 64 310%; tall, 64 by 56 310%
+eight registers down a column                  r13 PASS worst 86% (random, 63 by 56)
+
+######## eight-at-once  (W=8 S=32 M=100, ceiling 5x allowance)
+intended                                       r 4 PASS worst 62% (full size, 24)
+naive: one column at a time                    r 6 FAIL worst 263% (odd size, 21)  on 'full size, 24': 2.58x  fails: full size, 24 258%; odd size, 21 263%; five columns, 24 183%
+one column at a time, dot                      r 4 FAIL worst 262% (odd size, 21)  on 'full size, 24': 2.58x  fails: full size, 24 258%; odd size, 21 262%; five columns, 24 182%
+one column at a time, by columns of A          r 4 FAIL worst 513% (full size, 24)  on 'full size, 24': stopped at ceiling; uncapped 27.84x  fails: full size, 24 (cycle-cap) 513%; odd size, 21 (cycle-cap) 500%; five columns, 24 (cycle-cap) 506%
+row of A, eight dots                           r 4 PASS worst 61% (full size, 24)
+eight registers per row                        r 6 PASS worst 62% (full size, 24)
+rank-one updates (j outer)                     r 4 FAIL worst 461% (one column, 24)  on 'full size, 24': 3.76x  fails: full size, 24 376%; odd size, 21 339%; five columns, 24 407%
+one column at a time, snake                    r 5 FAIL worst 243% (odd size, 21)  on 'full size, 24': 2.41x  fails: full size, 24 241%; odd size, 21 243%; five columns, 24 172%
+two columns at a time, snake                   r 8 FAIL worst 139% (full size, 24)  on 'full size, 24': 1.39x  fails: full size, 24 139%; odd size, 21 138%; five columns, 24 115%
+copy a column of X into w, then dots           r 4 FAIL worst 314% (odd size, 21)  on 'full size, 24': 3.08x  fails: full size, 24 308%; odd size, 21 314%; five columns, 24 214%
+two columns at a time                          r 6 FAIL worst 147% (odd size, 21)  on 'full size, 24': 1.46x  fails: full size, 24 146%; odd size, 21 147%; five columns, 24 120%
+Bureau stand-in: four columns at a time        r 6 PASS worst 90% (full size, 24)
+
+######## product-of-tables  (W=8 S=32 M=100, ceiling 5x allowance)
+intended                                       r 5 PASS worst 61% (full size, 24)
+naive: 10.3 eight on all of B (rows of B)      r 4 FAIL worst 206% (full size, 24)  on 'full size, 24': 2.06x  fails: full size, 24 206%; odd size, 21 191%; half size, 16 154%
+strips via eight()                             r 4 PASS worst 61% (full size, 24)
+strips via the Bureau eight                    r 6 PASS worst 89% (full size, 24)
+copy a column of B into w, then dots           r 4 FAIL worst 303% (full size, 24)  on 'full size, 24': 3.03x  fails: full size, 24 303%; odd size, 21 279%; half size, 16 258%
+copy a row of A into w, then rank-one rows (ikj) r 4 FAIL worst 213% (full size, 24)  on 'full size, 24': 2.13x  fails: full size, 24 213%; odd size, 21 196%; half size, 16 154%
+ikj, snake (k direction alternates by row)     r 4 FAIL worst 153% (full size, 24)  on 'full size, 24': 1.53x  fails: full size, 24 153%; odd size, 21 138%; random, n = 18 118%
+dot with a column of B, snake                  r 4 FAIL worst 153% (full size, 24)  on 'full size, 24': 1.53x  fails: full size, 24 153%; odd size, 21 141%; random, n = 18 128%
+kij, snake (i direction alternates by k)       r 4 FAIL worst 210% (full size, 24)  on 'full size, 24': 2.10x  fails: full size, 24 210%; odd size, 21 188%; half size, 16 122%
+bands of 2 rows of C, snake                    r 6 FAIL worst 107% (full size, 24)  on 'full size, 24': 1.07x  fails: full size, 24 107%; random, n = 23 106%
+dot with a column of B                         r 4 FAIL worst 206% (full size, 24)  on 'full size, 24': 2.06x  fails: full size, 24 206%; odd size, 21 190%; half size, 16 153%
+rank-one updates (kij)                         r 4 FAIL worst 261% (full size, 24)  on 'full size, 24': 2.61x  fails: full size, 24 261%; odd size, 21 242%; half size, 16 214%
+by columns (jki)                               r 4 FAIL worst 506% (half size, 16)  on 'full size, 24': stopped at ceiling; uncapped 27.41x  fails: full size, 24 (cycle-cap) 501%; odd size, 21 (cycle-cap) 504%; half size, 16 (cycle-cap) 506%
+strips of 4                                    r 5 PASS worst 89% (full size, 24)
+strips of 2 (fits, too little work per fetch)  r 5 FAIL worst 145% (random, n = 23)  on 'full size, 24': 1.44x  fails: full size, 24 144%; odd size, 21 137%; half size, 16 116%
+strips of 16                                   r 5 FAIL worst 160% (full size, 24)  on 'full size, 24': 1.60x  fails: full size, 24 160%; odd size, 21 149%; half size, 16 154%
+bands of 2 rows of C                           r 5 FAIL worst 124% (random, n = 23)  on 'full size, 24': 1.23x  fails: full size, 24 123%; odd size, 21 117%; random, n = 18 102%
+bands of 3 rows of C                           r 5 PASS worst 96% (full size, 24)
+bands of 4 rows of C                           r 5 PASS worst 82% (full size, 24)
+bands of 6 rows of C                           r 5 PASS worst 68% (full size, 24)
+squares of 8                                   r 6 PASS worst 82% (full size, 24)
+squares of 12                                  r 6 PASS worst 89% (full size, 24)
+registers: 1 by 8 block of C                   r24 FAIL worst 206% (full size, 24)  on 'full size, 24': 2.06x  fails: REGISTERS 24 > 16; full size, 24 206%; odd size, 21 149%
+registers: 2 by 8 block of C                   r33 FAIL worst 123% (full size, 24)  on 'full size, 24': 1.23x  fails: REGISTERS 33 > 16; full size, 24 123%; odd size, 21 102%
+registers: 4 by 8 block of C                   r51 FAIL worst 96% (full size, 24)  fails: REGISTERS 51 > 16
+registers: 8 by 8 block of C                   r87 FAIL worst 110% (random, n = 23)  fails: REGISTERS 87 > 16; random, n = 23 110%
+
+######## panels  (W=8 S=32 M=100, ceiling 5x allowance)
+intended                                       r 6 PASS worst 69% (full size, 32)
+naive: 1.6 factor (right-looking)              r 5 FAIL worst 168% (full size, 32)  on 'full size, 32': 1.68x  fails: full size, 32 168%; odd size, 29 161%; random, n = 26 151%
+right-looking, pivot search fused, reciprocal  r 6 FAIL worst 147% (full size, 32)  on 'full size, 32': 1.47x  fails: full size, 32 147%; odd size, 29 140%; random, n = 26 137%
+right-looking, fused, snake (row direction alternates by step) r 7 FAIL worst 118% (full size, 32)  on 'full size, 32': 1.18x  fails: full size, 32 118%; odd size, 29 111%; random, n = 26 106%
+row by row (up-looking), no exchanges          r 3 FAIL worst 143% (full size, 32)  on 'tiny corner': 0.10x ERROR 9.48  fails: tiny corner (ERROR 9.48) 10%; zero pivot in the second step (divide-by-zero) 11%; full size, 32 (ERROR 5.73) 143%
+left-looking by columns (Crout), with exchanges r 5 FAIL worst 504% (full size, 32)  on 'full size, 32': stopped at ceiling; uncapped 12.95x  fails: full size, 32 (cycle-cap) 504%; odd size, 29 (cycle-cap) 503%; random, n = 26 (cycle-cap) 503%
+panels of 2                                    r 6 FAIL worst 118% (full size, 32)  on 'full size, 32': 1.18x  fails: full size, 32 118%; odd size, 29 109%; random, n = 28 103%
+panels of 4                                    r 6 PASS worst 85% (full size, 32)
+panels of 8, snake inside the panel            r 7 PASS worst 62% (full size, 32)
+panels of 4, snake inside the panel            r 7 PASS worst 77% (full size, 32)
+panels of 2, snake inside the panel            r 7 FAIL worst 108% (full size, 32)  on 'full size, 32': 1.08x  fails: full size, 32 108%; odd size, 29 102%
+panels of 16                                   r 6 FAIL worst 154% (full size, 32)  on 'full size, 32': 1.54x  fails: full size, 32 154%; odd size, 29 146%; random, n = 26 139%
+panels of 8, product formed first              r 6 PASS worst 70% (full size, 32)
+review: immediate updates, pivot search over 3 rows, 8 pivot-row entries held r16 FAIL worst 100% (full size, 32)  on 'pivot far below': 0.18x ERROR 30.18  fails: pivot far below (ERROR 30.18) 18%
+the same with a full pivot search              r14 FAIL worst 115% (full size, 32)  on 'full size, 32': 1.15x  fails: full size, 32 115%; odd size, 29 111%; random, n = 26 102%
+
+######## one-sweep  (W=8 S=32 M=100, ceiling 5x allowance)
+intended                                       r 5 PASS worst 61% (random, 122 by 12)
+naive: 4.3 by columns                          r 6 FAIL worst 149% (random, 117 by 16)  on 'nearly parallel': 1.49x ERROR 22.06  fails: well apart 149%; somewhat parallel (ERROR 1.03) 149%; nearly parallel (ERROR 22.06) 149%
+twice, by columns                              r 6 FAIL worst 298% (random, 117 by 16)  on 'nearly parallel': 2.97x  fails: well apart 297%; somewhat parallel 297%; nearly parallel 297%
+classical once, by rows                        r 5 FAIL worst 31% (random, 122 by 12)  on 'nearly parallel': 0.30x ERROR 99.08  fails: somewhat parallel (ERROR 4.15) 30%; nearly parallel (ERROR 99.08) 30%; eight columns (ERROR 87.45) 31%
+modified, fused walks                          r 8 FAIL worst 90% (random, 117 by 16)  on 'nearly parallel': 0.90x ERROR 22.06  fails: somewhat parallel (ERROR 1.03) 90%; nearly parallel (ERROR 22.06) 90%; eight columns (ERROR 3.94) 72%
+modified twice, fused walks                    r 9 FAIL worst 178% (random, 117 by 16)  on 'nearly parallel': 1.78x  fails: well apart 178%; somewhat parallel 178%; nearly parallel 178%
+modified twice, fused walks, snake             r10 FAIL worst 150% (well apart)  on 'well apart': 1.50x  fails: well apart 150%; somewhat parallel 150%; nearly parallel 150%
+modified once, fused walks, snake              r 9 FAIL worst 76% (well apart)  on 'nearly parallel': 0.76x ERROR 20.28  fails: nearly parallel (ERROR 20.28) 76%; eight columns (ERROR 3.98) 60%; random, 117 by 16 (ERROR 1.01) 75%
+classical twice, fused sweeps                  r 5 PASS worst 48% (random, 122 by 12)
+classical, again only if the length fell       r 6 PASS worst 61% (random, 122 by 12)
+writes the earlier basis (tile transposition needs this) COMPILE ERROR compile errors: extend:1 'Q' is read-only: it is an 'in' parameter, so this routine cannot change it
+returns a column too large to check once, then behaves r 5 FAIL worst 13% (one column)  on 'well apart': 0.00x ERROR Infinity  fails: two columns (ERROR Infinity) 7%; one column (ERROR Infinity) 13%; old numbers in c (ERROR Infinity) 7%
+
+unexpected outcomes: 0

@@ -1,0 +1,27 @@
+screen: {"drawn":200,"kept":200,"failedScreen":0}
+intended
+  kappa 1-30 count 106 ERROR min 0.04 median 0.16 max 0.44 >1: 0 >=3: 0
+  kappa 30-100 count 31 ERROR min 0.07 median 0.19 max 0.28 >1: 0 >=3: 0
+  kappa 100-300 count 25 ERROR min 0.07 median 0.19 max 0.35 >1: 0 >=3: 0
+  kappa 300-1001 count 38 ERROR min 0.05 median 0.18 max 0.35 >1: 0 >=3: 0
+naive: 4.3 by columns
+  kappa 1-30 count 106 ERROR min 0.06 median 0.22 max 1.00 >1: 0 >=3: 0
+  kappa 30-100 count 31 ERROR min 0.45 median 1.12 max 3.73 >1: 19 >=3: 1
+  kappa 100-300 count 25 ERROR min 1.13 median 3.51 max 10.80 >1: 25 >=3: 17
+  kappa 300-1001 count 38 ERROR min 3.06 median 10.29 max 21.57 >1: 38 >=3: 38
+classical once, by rows
+  kappa 1-30 count 106 ERROR min 0.03 median 0.24 max 5.90 >1: 16 >=3: 2
+  kappa 30-100 count 31 ERROR min 1.33 median 8.76 max 45.88 >1: 31 >=3: 28
+  kappa 100-300 count 25 ERROR min 5.49 median 47.38 max 94.99 >1: 25 >=3: 25
+  kappa 300-1001 count 38 ERROR min 71.18 median 93.84 max 99.77 >1: 38 >=3: 38
+twice, by columns
+  kappa 1-30 count 106 ERROR min 0.06 median 0.16 max 0.44 >1: 0 >=3: 0
+  kappa 30-100 count 31 ERROR min 0.09 median 0.18 max 0.23 >1: 0 >=3: 0
+  kappa 100-300 count 25 ERROR min 0.10 median 0.19 max 0.38 >1: 0 >=3: 0
+  kappa 300-1001 count 38 ERROR min 0.09 median 0.19 max 0.31 >1: 0 >=3: 0
+classical twice, fused sweeps
+  kappa 1-30 count 106 ERROR min 0.04 median 0.16 max 0.44 >1: 0 >=3: 0
+  kappa 30-100 count 31 ERROR min 0.07 median 0.19 max 0.28 >1: 0 >=3: 0
+  kappa 100-300 count 25 ERROR min 0.07 median 0.19 max 0.35 >1: 0 >=3: 0
+  kappa 300-1001 count 38 ERROR min 0.05 median 0.18 max 0.35 >1: 0 >=3: 0
+review counterexample: reference ERROR 6.02 (screen rejects); intended on the engine ERROR 6.02

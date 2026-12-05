@@ -1,0 +1,8 @@
+panels: 'intended' vs 'naive: 1.6 factor (right-looking)': identical on 10 of 10 decks
+panels: 'panels of 4' vs 'naive: 1.6 factor (right-looking)': identical on 10 of 10 decks
+panels: 'panels of 8, product formed first' vs 'naive: 1.6 factor (right-looking)': identical on 4 of 10 decks
+productOfTables: 'intended' vs 'naive: 10.3 eight on all of B (rows of B)': identical on 9 of 9 decks
+productOfTables: 'squares of 8' vs 'naive: 10.3 eight on all of B (rows of B)': identical on 9 of 9 decks
+productOfTables: 'dot with a column of B' vs 'naive: 10.3 eight on all of B (rows of B)': identical on 9 of 9 decks
+rowsOrColumns: 'intended' vs 'naive: down each column': identical on 10 of 10 decks
+rowsOrColumns: 'snake: down, then up' vs 'naive: down each column': identical on 4 of 10 decks

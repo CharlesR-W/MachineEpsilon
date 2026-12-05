@@ -1,0 +1,97 @@
+
+## rows-or-columns
+intended                                       TIME     82295  misses     774  1.00x intended
+naive: down each column                        TIME    484695  misses    4798  5.89x intended
+snake: down, then up                           TIME    261495  misses    2566  3.18x intended
+along rows, scalar loop                        TIME     82295  misses     774  1.00x intended
+eight registers per group of columns           TIME     82295  misses     774  1.00x intended
+four registers per group of columns            TIME    143495  misses    1386  1.74x intended
+two columns per walk                           TIME    255795  misses    2509  3.11x intended
+two columns per walk, snake                    TIME    159695  misses    1548  1.94x intended
+four registers per group, snake (leftover too) TIME    109395  misses    1045  1.33x intended
+
+## turn-the-table
+intended                                       TIME    540100  misses    5401  1.00x intended
+naive: along the rows of A                     TIME   2364100  misses   23641  4.38x intended
+along the rows of B                            TIME   2367100  misses   23671  4.38x intended
+vector unit, row to column                     TIME   2364100  misses   23641  4.38x intended
+bands of 8 rows of A                           TIME    540100  misses    5401  1.00x intended
+bands of 16 rows of A                          TIME    540100  misses    5401  1.00x intended
+bands of 4 rows of A                           TIME    799000  misses    7990  1.48x intended
+squares of 4                                   TIME    799000  misses    7990  1.48x intended
+squares of 16                                  TIME    540100  misses    5401  1.00x intended
+squares of 32                                  TIME   2016000  misses   20160  3.73x intended
+snake: along the rows of A, alternate direction TIME   1594500  misses   15945  2.95x intended
+copy a column of A into w, then a row of B     TIME   2637700  misses   26377  4.88x intended
+eight registers down a column                  TIME    591000  misses    5910  1.09x intended
+
+## eight-at-once
+intended                                       TIME    110316  misses     715  1.00x intended
+naive: one column at a time                    TIME    397916  misses    3591  3.61x intended
+one column at a time, dot                      TIME    397038  misses    3591  3.60x intended
+one column at a time, by columns of A          TIME   4011516  misses   39727  36.36x intended
+row of A, eight dots                           TIME    109438  misses     715  0.99x intended
+eight registers per row                        TIME    110316  misses     715  1.00x intended
+rank-one updates (j outer)                     TIME    692116  misses    6533  6.27x intended
+one column at a time, snake                    TIME    371438  misses    3335  3.37x intended
+two columns at a time, snake                   TIME    224216  misses    1854  2.03x intended
+copy a column of X into w, then dots           TIME    471138  misses    4332  4.27x intended
+two columns at a time                          TIME    236316  misses    1975  2.14x intended
+Bureau stand-in: four columns at a time        TIME    155516  misses    1167  1.41x intended
+
+## product-of-tables
+intended                                       TIME    235300  misses    1448  1.00x intended
+naive: 10.3 eight on all of B (rows of B)      TIME    763700  misses    6732  3.25x intended
+strips via eight()                             TIME    235300  misses    1448  1.00x intended
+strips via the Bureau eight                    TIME    340900  misses    2504  1.45x intended
+copy a column of B into w, then dots           TIME   1130548  misses   10422  4.80x intended
+copy a row of A into w, then rank-one rows (ikj) TIME    786800  misses    6963  3.34x intended
+ikj, snake (k direction alternates by row)     TIME    539900  misses    4494  2.29x intended
+dot with a column of B, snake                  TIME    559148  misses    4708  2.38x intended
+kij, snake (i direction alternates by k)       TIME    747500  misses    6570  3.18x intended
+bands of 2 rows of C, snake                    TIME    392200  misses    3017  1.67x intended
+dot with a column of B                         TIME    761548  misses    6732  3.24x intended
+rank-one updates (kij)                         TIME    976300  misses    8858  4.15x intended
+by columns (jki)                               TIME   9371100  misses   92806  39.83x intended
+strips of 4                                    TIME    340900  misses    2504  1.45x intended
+strips of 16                                   TIME    611100  misses    5206  2.60x intended
+bands of 2 rows of C                           TIME    464200  misses    3737  1.97x intended
+bands of 3 rows of C                           TIME    360000  misses    2695  1.53x intended
+bands of 4 rows of C                           TIME    313700  misses    2232  1.33x intended
+bands of 6 rows of C                           TIME    258900  misses    1684  1.10x intended
+squares of 8                                   TIME    317900  misses    2274  1.35x intended
+squares of 12                                  TIME    355400  misses    2649  1.51x intended
+registers: 1 by 8 block of C                   TIME    659100  misses    5686  2.80x intended
+registers: 2 by 8 block of C                   TIME    425600  misses    3351  1.81x intended
+registers: 4 by 8 block of C                   TIME    346000  misses    2555  1.47x intended
+registers: 8 by 8 block of C                   TIME    346800  misses    2563  1.47x intended
+
+## panels
+intended                                       TIME    278956  misses    2053  1.00x intended
+naive: 1.6 factor (right-looking)              TIME    705956  misses    6323  2.53x intended
+right-looking, pivot search fused, reciprocal  TIME    626473  misses    5575  2.25x intended
+right-looking, fused, snake (row direction alternates by step) TIME    494873  misses    4259  1.77x intended
+row by row (up-looking), no exchanges          TIME    605454  misses    5336  2.17x intended  (wrong on some deck)
+left-looking by columns (Crout), with exchanges TIME   4451256  misses   43776  15.96x intended
+panels of 2                                    TIME    479156  misses    4055  1.72x intended
+panels of 4                                    TIME    345556  misses    2719  1.24x intended
+panels of 8, snake inside the panel            TIME    260756  misses    1871  0.93x intended
+panels of 4, snake inside the panel            TIME    322656  misses    2490  1.16x intended
+panels of 2, snake inside the panel            TIME    449356  misses    3757  1.61x intended
+panels of 16                                   TIME    648156  misses    5745  2.32x intended
+panels of 8, product formed first              TIME    285755  misses    2095  1.02x intended
+review: immediate updates, pivot search over 3 rows, 8 pivot-row entries held TIME    418640  misses    3510  1.50x intended  (wrong on some deck)
+
+## one-sweep
+intended                                       TIME   6697127  misses   60609  1.00x intended
+naive: 4.3 by columns                          TIME  16539123  misses  161902  2.47x intended  (wrong on some deck)
+twice, by columns                              TIME  32996275  misses  323612  4.93x intended
+classical once, by rows                        TIME   3440299  misses   30908  0.51x intended  (wrong on some deck)
+modified, fused walks                          TIME  10046019  misses   96966  1.50x intended  (wrong on some deck)
+modified twice, fused walks                    TIME  19910867  misses  192748  2.97x intended
+modified twice, fused walks, snake             TIME  16672667  misses  160366  2.49x intended
+modified once, fused walks, snake              TIME   8458419  misses   81090  1.26x intended  (wrong on some deck)
+classical twice, fused sweeps                  TIME   5238427  misses   46022  0.78x intended
+classical, again only if the length fell       TIME   5856442  misses   52550  0.87x intended
+writes the earlier basis (tile transposition needs this) compile errors: extend:1 'Q' is read-only: it is an 'in' parameter, so this routine cannot change it
+returns a column too large to check once, then behaves TIME    102567  misses     965  0.02x intended  (wrong on some deck)
