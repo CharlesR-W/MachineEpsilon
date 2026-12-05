@@ -1402,8 +1402,267 @@ const FAMILY_B = { renumber: [20000, 1e-3, 1e5], fewest: [4000, 1e-3, 1e4] };
 // ============================================================================ end of SECTION B
 
 // ============================================================================ SECTION C: 9.6 WEAK LINKS
-const SECTION_C = [];
-const FAMILY_C = {};
+// An unsymmetric arrow with the exchange numbered last (stations 0 … n − 2 on the diagonal, row and
+// column n − 1 full), stored as a full table as in Chapter 2. Design: track-09.md §2.6. Departures
+// (see the chapter report): b is A times loads in [−1, 1] instead of uniform(−9, 9), because with a
+// random b the solution is dominated by one huge x[j] and Chapter 2's balance then forgives a lost
+// last row (no exchanges failed "one cut off" by 1.9× in the design); "one cut off" has its tie at
+// station 2 with |A[2, 39]|, |A[39, 2]| near 5; A may be scaled by any number from 1e-4 to 1e5.
+import { rowScaledError as weakLinksBalance } from './ch02-structure.js';
+
+const WL_TOL = 1e-3;
+const WL_PER = 40;
+const WL_LABEL = 'in the worst equation, the difference between the two sides, in % of that equation\'s size,';
+
+/** The arrow with stations d (diagonal), c (column n − 1), a (row n − 1) and corner h. */
+export function weakLinksArrow(d, c, a, h) {
+  const n = d.length + 1, A = zeros(n);
+  d.forEach((v, j) => { A[j][j] = v; A[j][n - 1] = c[j]; A[n - 1][j] = a[j]; });
+  A[n - 1][n - 1] = h;
+  return A;
+}
+
+/**
+ * The card's conditions on an arrow (after removing a whole-matrix scale): the scale s that brings
+ * the exchange row into [0.5, 5], the number of weak stations (|d/a| < 0.2), the smallest and largest
+ * |d/a|, the no-cancellation ratio rho and the 1-norm condition number.
+ */
+export function weakLinksFamily(A) {
+  const n = A.length, m = n - 1;
+  let lo = Infinity, hi = 0, weak = 0, s = A[m][m], t = Math.abs(s), sumA = 0, edges = [];
+  for (let j = 0; j < m; j++) {
+    const r = Math.abs(A[j][j] / A[m][j]);
+    lo = Math.min(lo, r); hi = Math.max(hi, r); if (r < 0.2) weak++;
+    const q = A[j][m] * A[m][j] / A[j][j];
+    s -= q; t += Math.abs(q); sumA += Math.abs(A[m][j]);
+    edges.push(Math.abs(A[m][j]), Math.abs(A[j][m]));
+  }
+  let offPattern = 0;
+  A.forEach((row, i) => row.forEach((v, j) => { if (v !== 0 && i !== j && i !== m && j !== m) offPattern++; }));
+  return { n, edgeMin: Math.min(...edges), edgeMax: Math.max(...edges), ratioMin: lo, ratioMax: hi, weak,
+    corner: m ? Math.abs(A[m][m]) / (1.5 * sumA) : 1, rho: Math.abs(s) / t, cond: ref.cond1(A), offPattern };
+}
+
+/**
+ * A random arrow of the family: |a_j|, |c_j| uniform in [lo, 5] (lo = 0.5 unless given per station),
+ * |d_j| = ratio(j)·|a_j|, corner 1.5·Σ|a_j|, random signs, then the whole matrix times `scale`.
+ * b = A·x for loads x uniform in [−1, 1] (with |x[n − 1]| ≥ lastAtLeast), redrawn until no |b[i]| is
+ * below 10⁻³ of the scale. Retries until the card's conditions hold (rho ≥ 0.01, cond ≤ 1e7, ≤ 3 weak).
+ */
+export function weakLinksDeck(rng, n, ratio, { scale = 1, edgeLo = () => 0.5, lastAtLeast = 0 } = {}) {
+  const sg = () => (rng.next() < 0.5 ? -1 : 1);
+  for (;;) {
+    const a = [], c = [], d = [];
+    for (let j = 0; j < n - 1; j++) {
+      a.push(r6(sg() * rng.uniform(edgeLo(j), 5)));
+      c.push(r6(sg() * rng.uniform(edgeLo(j), 5)));
+      d.push(r6(sg() * Math.abs(a[j]) * ratio(j)));
+    }
+    const h = r6(sg() * 1.5 * a.reduce((s, v) => s + Math.abs(v), 0));
+    const A = weakLinksArrow(d, c, a, h).map((row) => row.map((v) => r6(v * scale)));
+    const f = weakLinksFamily(A);
+    if (f.rho < 0.01 || f.cond > 1e7 || f.weak > 3) continue;
+    for (;;) {
+      const x = Array.from({ length: n }, () => rng.uniform(-1, 1));
+      if (n > 1) x[n - 1] = sg() * rng.uniform(lastAtLeast, 1);
+      const b = A.map((row) => r6(row.reduce((s, v, j) => s + v * x[j], 0)));
+      if (b.every((v) => Math.abs(v) >= 1e-3 * scale)) return { A, b };
+    }
+  }
+}
+
+/** The program for a pivot rule `swap` (a condition on row j); k[i] = 1 marks a row full to its right. */
+const weakLinksProgram = (swap) => `k[:] = 0
+k[n - 1] = 1
+for j in range(n - 1):
+    if ${swap}:
+        A[j, :], A[n - 1, :] = A[n - 1, :], A[j, :]
+        b[j], b[n - 1] = b[n - 1], b[j]
+        k[j], k[n - 1] = k[n - 1], k[j]
+    m = A[n - 1, j] / A[j, j]
+    if k[j] == 1:
+        A[n - 1, j + 1:n] = A[n - 1, j + 1:n] - m * A[j, j + 1:n]
+        k[n - 1] = 1
+    else:
+        A[n - 1, n - 1] -= m * A[j, n - 1]
+    b[n - 1] -= m * b[j]
+x[n - 1] = b[n - 1] / A[n - 1, n - 1]
+for j in range(n - 2, -1, -1):
+    if k[j] == 1:
+        x[j] = (b[j] - dot(A[j, j + 1:n], x[j + 1:n])) / A[j, j]
+    else:
+        x[j] = (b[j] - A[j, n - 1] * x[n - 1]) / A[j, j]
+`;
+const WL_LINKSOLVE = weakLinksProgram('abs(A[j, j]) < 0.1 * abs(A[n - 1, j])');
+/** ARROW's elimination with the exchange last: no row exchanges. */
+const WL_NO_EXCHANGES = `for j in range(n - 1):
+    m = A[n - 1, j] / A[j, j]
+    A[n - 1, n - 1] -= m * A[j, n - 1]
+    b[n - 1] -= m * b[j]
+x[n - 1] = b[n - 1] / A[n - 1, n - 1]
+for j in range(n - 1):
+    x[j] = (b[j] - A[j, n - 1] * x[n - 1]) / A[j, j]
+`;
+/** Exchange whenever the entry below is larger (SMALL PIVOT's rule), keeping the arrow's cheap steps. */
+const WL_EXCHANGE_SMALLER = weakLinksProgram('abs(A[j, j]) < abs(A[n - 1, j])');
+/** SMALL PIVOT's rule with whole rows at every step: no use of the arrow's zeros. */
+const WL_WHOLE_ROWS = `for j in range(n - 1):
+    if abs(A[j, j]) < abs(A[n - 1, j]):
+        A[j, :], A[n - 1, :] = A[n - 1, :], A[j, :]
+        b[j], b[n - 1] = b[n - 1], b[j]
+    m = A[n - 1, j] / A[j, j]
+    A[n - 1, j + 1:n] = A[n - 1, j + 1:n] - m * A[j, j + 1:n]
+    b[n - 1] -= m * b[j]
+x[n - 1] = b[n - 1] / A[n - 1, n - 1]
+for j in range(n - 2, -1, -1):
+    x[j] = (b[j] - dot(A[j, j + 1:n], x[j + 1:n])) / A[j, j]
+`;
+/** The review's passing alternative: move the weakest station to the front, then SMALL PIVOT's rule. */
+const WL_WEAKEST_FIRST = `q = 0
+for j in range(1, n - 1):
+    if abs(A[j, j]) * abs(A[n - 1, q]) < abs(A[q, q]) * abs(A[n - 1, j]):
+        q = j
+A[q, :], A[0, :] = A[0, :], A[q, :]
+A[:, q], A[:, 0] = A[:, 0], A[:, q]
+b[q], b[0] = b[0], b[q]
+${WL_EXCHANGE_SMALLER}x[q], x[0] = x[0], x[q]
+`;
+
+export const weakLinks = {
+  id: 'weak-links', chapter: 9, order: 6, title: 'WEAK LINKS',
+  brief: card({
+    ret: `Solve A&middot;x = b for <code>x</code>, where A is zero except on the diagonal, in the last
+row and in the last column.`,
+    budget: `Each deck has its own cycle limit: ${WL_PER}&middot;n cycles (1,600 for n = 40, and 80 on
+<em>two by two</em>).`,
+    given: `<code>A</code> is an <code>n</code> by <code>n</code> matrix and <code>b</code> a vector of
+<code>n</code> numbers, where n (at most 50) is the number of equations. A is stored in full, zeros
+included, and A[i, j] = 0 unless i = j, i = n &minus; 1 or j = n &minus; 1. Rows 0 to n &minus; 2 are
+the stations; row n &minus; 1 is the exchange. For each station j, |A[j, n&minus;1]| and
+|A[n&minus;1, j]| are between 0.5 and 5, and |A[j, j]| is between 10<sup>&minus;6</sup> and 3 times
+|A[n&minus;1, j]|. At most three stations have |A[j, j]| &lt; 0.2 &times; |A[n&minus;1, j]|.
+|A[n&minus;1, n&minus;1]| is 1.5 &times; (|A[n&minus;1, 0]| + &hellip; + |A[n&minus;1, n&minus;2]|),
+to 6 digits. Eliminating every station without exchanging rows would leave
+A[n&minus;1, n&minus;1] = s = A[n&minus;1, n&minus;1] &minus; (t<sub>0</sub> + &hellip; +
+t<sub>n&minus;2</sub>), where t<sub>j</sub> = A[j, n&minus;1]&middot;A[n&minus;1, j] / A[j, j]; in
+exact arithmetic |s| is at least 0.01 &times; (|A[n&minus;1, n&minus;1]| + |t<sub>0</sub>| + &hellip;
++ |t<sub>n&minus;2</sub>|). |A|<sub>1</sub>&middot;|A<sup>&minus;1</sup>|<sub>1</sub> is at most
+10<sup>7</sup>, where |M|<sub>1</sub> is the largest sum of |M[i, j]| down a column of M. A deck may
+also send such a matrix multiplied through by one number between 10<sup>&minus;4</sup> and
+10<sup>5</sup>. One deck is an exception to these bounds: <em>two by two</em>,
+A = [[0.000001, 2], [3, 1]], whose A[1, 1] is 1 instead of 4.5. Every number in <code>b</code> is
+between 10<sup>&minus;8</sup> and 10<sup>8</sup> in size. You may write over <code>A</code> and
+<code>b</code>. <code>k</code> is a vector of n whole numbers for your own use, and starts at 0.
+<code>x</code> may hold old numbers when your routine starts: write every entry.`,
+    accept: `|b[i] &minus; (A[i, 0]x[0] + &hellip; + A[i, n&minus;1]x[n&minus;1])| &le; 10<sup>&minus;3</sup>
+&times; ((|A[i, 0]| + &hellip; + |A[i, n&minus;1]|) &times; (largest |x[j]|) + |b[i]|) for every i,
+with A and b as sent`,
+    acceptPlain: `Put <code>x</code> into each equation of the A and b that were sent: the two sides
+must agree to within 0.1 % of that equation's size, which is the sum of its |A[i, j]| times the
+largest |x[j]|, plus |b[i]|.`,
+    from: 'Post Office Engineering Department, rural exchanges',
+    body: `<p>A rural exchange is wired to up to 49 stations, and no station is wired to another. Some
+stations hang on a line much weaker than their link to the exchange, down to a millionth of it. The
+Department pays for machine time by the line, ${WL_PER} cycles a line.</p>`,
+    acceptedNote: `Exchanging rows only when the pivot (the number you divide by) is less than a
+fixed fraction of the entry it eliminates is called threshold pivoting; sparse solvers use it to keep
+an order that creates few new nonzero entries.`,
+  }),
+  hints: [
+    `<p>Without row exchanges, <em>two by two</em> (A = [[0.000001, 2], [3, 1]] and b = [2, 4]; the
+exact x is close to [1, 1]) comes out x = [0, 1]. The multiplier for row 1 is 3 / 0.000001 =
+3,000,000, so A[1, 1] becomes 1 &minus; 6,000,000 and b[1] becomes 4 &minus; 6,000,000, and both are
+stored as &minus;6,000,000. <em>one cut off, n = 40</em> has one station like that, station 2, where
+|A[2, 2]| is 10<sup>&minus;6</sup> times |A[39, 2]|: step through it and watch A[39, 39].</p>
+<p>If you exchange rows j and n &minus; 1 whenever |A[j, j]| &lt; |A[n &minus; 1, j]|, as in SMALL
+PIVOT (Chapter 1), those decks pass, but <em>weaker down the line</em> stops at its limit of 1,600
+cycles. Look at the picture "Pattern of A" when it stops: dots in the warning colour are entries
+that were zero when the deck was sent.</p>`,
+    `<p>On <em>one cut off, n = 40</em> the multiplier at station 2 is 1,000,000, and A[39, 39]
+goes from &minus;180.039 to 4,967,300. A 6-digit number of that size is kept to the nearest 10, so
+the &minus;180.039 is lost, and from station 3 on A[39, 39] does not change at all: each later
+station's share is a few units and rounds away. x[2] comes out 4.18 where the exact value is
+0.104. An exchange of rows 2 and 39 avoids the large multiplier.</p>
+<p>An exchange also costs cycles. Row n &minus; 1 has an entry in every column. Exchanged into row
+j, it keeps them, and eliminating x[j] with it fills the new row n &minus; 1 from column j + 1 on;
+going back up, row j then needs all of its entries. Without an exchange, station j's row changes
+only A[n &minus; 1, n &minus; 1] and b[n &minus; 1]. On <em>weaker down the line</em>
+|A[j, j]| / |A[n &minus; 1, j]| falls from 0.9 at station 0 to 0.2 at station 38, so every station
+is smaller than the entry below it: 39 exchanges, 3,553 cycles. Without any exchange the deck takes
+550 cycles and passes: its worst equation is out by 0.0007 % of its size. A multiplier of at most 5
+does not do the damage that 1,000,000 does.</p>`,
+    `<p>Exchange rows j and n &minus; 1 (and b[j] and b[n &minus; 1]) only when |A[j, j]| &lt; 0.1
+&times; |A[n &minus; 1, j]|, that is, when the multiplier would be larger than 10. Otherwise
+eliminate x[j] with station j's own row, which changes only A[n &minus; 1, n &minus; 1] and
+b[n &minus; 1]. Use k to remember which rows are full to the right of the diagonal: set
+k[n &minus; 1] = 1 at the start, swap k[j] and k[n &minus; 1] with the rows, and when you eliminate
+with a row whose k is 1, update all of A[n &minus; 1, j + 1] to A[n &minus; 1, n &minus; 1] and set
+k[n &minus; 1] = 1. Going back up, x[n &minus; 1] = b[n &minus; 1] / A[n &minus; 1, n &minus; 1];
+then for j from n &minus; 2 down to 0, a row with k[j] = 1 subtracts the dot product of
+A[j, j + 1:n] with x[j + 1:n] from b[j], and any other row subtracts only
+A[j, n &minus; 1]&middot;x[n &minus; 1]; divide by A[j, j]. On these decks this makes at most one
+exchange, and a fraction of 0.01 in place of 0.1 gives the same results.</p>`,
+  ],
+  notes: {
+    syntax: [
+      { id: 'weak-links:row-swap', manual: 'vector',
+        html: `<code>A[j, :], A[i, :] = A[i, :], A[j, :]</code> exchanges rows j and i of A: both
+rows are copied before either is stored. A swap costs no cycles, and neither does work on the whole
+numbers in <code>k</code>.`,
+        code: `A[0, :], A[n - 1, :] = A[n - 1, :], A[0, :]\nb[0], b[n - 1] = b[n - 1], b[0]\nk[0] = 1` },
+    ],
+    tips: [
+      { id: 'over-limit', on: 'fault', kind: 'cycle-cap',
+        html: `This deck allows ${WL_PER}&middot;n cycles. In the picture "Pattern of A", dots in the
+warning colour are entries that were zero when the deck was sent.` },
+    ],
+  },
+  precision: P, features: ['vector'], library: [], dims: [], exports: [],
+  routines: [{ name: 'linksolve', params: [matrix('A', 'inout'), vector('b', 'inout'), vector('x', 'out'), vector('k', 'scratch', ['n'], 'int')], starter: '' }],
+  limits: { cyclesStated: true },
+  tests(rng) {
+    const deck = (name, { A, b }, extra = {}) => ({ name, dims: { n: A.length }, inputs: { A, b, ...extra }, cycleCap: WL_PER * A.length });
+    const tie = () => 1e-5 * rng.uniform(1, 9);
+    const decks = [
+      deck('three stations', { A: weakLinksArrow([2, -3, 2.5], [1, 2, -1], [1.5, -1, 2], 6.75), b: [3, 5, 0.25, 10.25] }, { x: [9, 9, 9, 9] }),
+      deck('two by two', { A: [[0.000001, 2], [3, 1]], b: [2, 4] }),
+      deck('strong stations, n = 40', weakLinksDeck(rng, 40, () => rng.uniform(1.2, 3))),
+      deck('weak ties, n = 40', weakLinksDeck(rng, 40, () => rng.uniform(0.2, 0.9))),
+      deck('one cut off, n = 40', weakLinksDeck(rng, 40, (j) => (j === 2 ? 1e-6 : rng.uniform(1.2, 3)),
+        { edgeLo: (j) => (j === 2 ? 4.5 : 0.5), lastAtLeast: 0.5 })),
+      deck('three cut off, n = 40', weakLinksDeck(rng, 40, (j) => ([5, 20, 33].includes(j) ? tie() : rng.uniform(1.2, 3)))),
+      deck('weaker down the line', weakLinksDeck(rng, 40, (j) => 0.9 * (0.2 / 0.9) ** (j / 38))),
+      deck('tiny everywhere', weakLinksDeck(rng, 40, () => rng.uniform(0.2, 0.9), { scale: 1e-4 })),
+      deck('large everywhere', weakLinksDeck(rng, 20, (j) => (j === 3 ? 1e-6 : rng.uniform(1.2, 3)), { scale: 1e5 })),
+    ];
+    for (const n of [30, 40, 50]) decks.push(deck(`random, n = ${n}`, weakLinksDeck(rng, n, () => (rng.next() < 0.05 ? tie() : rng.uniform(0.2, 3)))));
+    return decks;
+  },
+  check(test, mem, info) {
+    return verdict(weakLinksBalance(info.loaded.A, mem.x, info.loaded.b), WL_TOL, WL_LABEL, '', { percent: true });
+  },
+  views: [
+    { kind: 'spy', title: 'Pattern of A', about: 'A as it is in memory now: the last row in full, and every other row from its diagonal entry to the right. Dots in the warning colour are entries that were zero when the deck was sent; entries smaller than 10⁻⁹ of the largest are not drawn.',
+      data(test, mem, info) {
+        const n = mem.A.length;
+        return { cells: mem.A.map((row, i) => row.map((v, j) => (j < i && i < n - 1 ? 0 : v))), base: patternOf(info.loaded.A), threshold: 1e-9 };
+      } },
+  ],
+  par: { cycles: 6688, size: 18, error: 0.00725 },
+  solutions: {
+    intended: { sources: { linksolve: WL_LINKSOLVE }, expect: 'pass' },
+    naive: { sources: { linksolve: WL_NO_EXCHANGES }, expect: 'fail', failsOn: 'two by two' },
+    'exchange whenever smaller': { sources: { linksolve: WL_EXCHANGE_SMALLER }, expect: 'fail', failsOn: 'weaker down the line' },
+    'exchange below 0.001': { sources: { linksolve: weakLinksProgram('abs(A[j, j]) < 0.001') }, expect: 'fail', failsOn: 'large everywhere' },
+    'exchange only on a zero': { sources: { linksolve: weakLinksProgram('A[j, j] == 0') }, expect: 'fail', failsOn: 'two by two' },
+    'whole rows every step': { sources: { linksolve: WL_WHOLE_ROWS }, expect: 'fail', failsOn: 'strong stations, n = 40' },
+    'threshold 0.01': { sources: { linksolve: weakLinksProgram('abs(A[j, j]) < 0.01 * abs(A[n - 1, j])') }, expect: 'pass' },
+    'weakest station first': { sources: { linksolve: WL_WEAKEST_FIRST }, expect: 'pass' },
+  },
+};
+
+const SECTION_C = [weakLinks];
+const FAMILY_C = { 'weak-links': [50, 1e-11, 1e8] };
 // ============================================================================ end of SECTION C
 
 // ============================================================================ SECTION D: 9.7 HELPER, 9.8 PARTIAL FACTOR, 9.9 BREAKDOWN
