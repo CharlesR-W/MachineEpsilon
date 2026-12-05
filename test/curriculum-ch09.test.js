@@ -228,7 +228,7 @@ function secBNetDeck(d, nMax) {
   const A = listDeck(d), n = d.dims.n;
   assert.ok(n <= nMax, `'${d.name}': n ${n}`);
   A.forEach((r, i) => r.forEach((v, j) => assert.equal(v, A[j][i], `'${d.name}': not symmetric at ${i}, ${j}`)));
-  assert.ok(A.every((r, i) => r[i] !== 0), `'${d.name}': a zero diagonal entry`);
+  assert.ok(A.every((r, i) => r[i] > 0), `'${d.name}': a diagonal entry that is not positive`);
   assert.ok(ch9.dominance(A) >= 1.01, `'${d.name}': dominance ${ch9.dominance(A)}`);
   for (const v of [...d.inputs.val, ...d.inputs.b]) assert.ok(Math.abs(v) >= 1e-3 && Math.abs(v) <= 1e3, `'${d.name}': ${v}`);
   assert.ok(secBLevels(secBLinks(d.inputs), 0).every((l) => l >= 0), `'${d.name}': not connected`);
@@ -320,7 +320,26 @@ test('FEWEST NEW ENTRIES: every deck is inside the card, and the card states eac
     assert.ok(text.includes(`${want[d.name].toLocaleString('en-US')} on <em>${d.name}</em>`), `'${d.name}': limit not on the card`);
   }
   assert.equal(job.limits.stepsPerTest, 5e7); assert.ok(job.limits.stepsStated);
-  assert.match(text, /at most 50,000,000 steps on each deck/);
+  assert.match(text, /At most 50,000,000 steps on each deck, counting one for each of the machine's two calls/);
+  assert.match(text, /The cycles are the Bureau's charge plus any arithmetic on real numbers your routine does/);
+  assert.match(text, /charged even when its value happens to cancel to exactly zero/);
+  assert.match(text, /every diagonal entry is positive/);
+  for (const d of decks) assert.ok(d.inputs.p.length === d.dims.n && d.inputs.p.every((v) => v === d.dims.n - 1), `'${d.name}': p arrives holding old numbers`);
+  // links of both signs on the second net, so a link cannot be known by its sign
+  const second = listDeck(decks.find((d) => d.name === 'second net 14 × 14'));
+  let pos = 0, neg = 0;
+  second.forEach((r, i) => r.forEach((v, j) => { if (j > i && v > 0) pos++; if (j > i && v < 0) neg++; }));
+  assert.ok(pos >= 0.2 * (pos + neg) && neg >= 0.5 * (pos + neg), `second net: ${pos} positive links, ${neg} negative`);
+});
+
+test('FEWEST NEW ENTRIES: the Bureau charges by pattern, and a singular A outside the card faults instead of throwing', () => {
+  // exact cancellation: L[2, 1] is zero in value but charged (Codex's example; identity order)
+  const L = ch9.toCSR([[4, 1, 1], [1, 4.25, 0.25], [1, 0.25, 4.25]]);
+  assert.deepEqual(ch9.columnCounts(ch9.factorRows(L, [0, 1, 2])), [2, 1, 0]);
+  const job = byId.fewest;
+  const odd = { ...job, tests: () => [{ name: 'singular', dims: { n: 2, nz: 1 }, inputs: { ...ch9.toCSR([[2, 0], [0, 0]]), b: [1, 1] } }] };
+  const r = runJob(odd, { order: 'p[0] = 0\np[1] = 1\n' }, { library: referenceLibrary });
+  assert.equal(r.decks[0].fault?.kind, 'native'); assert.match(r.decks[0].fault.message, /A is singular/);
 });
 
 test('FEWEST NEW ENTRIES: the memos\' figures are the engine\'s and the Bureau\'s charge', () => {
@@ -336,6 +355,8 @@ test('FEWEST NEW ENTRIES: the memos\' figures are the engine\'s and the Bureau\'
   assert.equal(fresh.reduce((s, x) => s + x, 0), 2066);
   assert.equal(fresh.filter((x) => x > 0).length, 144);
   assert.match(job.hints[0], /2,599 entries below the diagonal, and 2,066 of them are new/); assert.match(job.hints[0], /144 of the 196 steps/);
+  // they fill 2,599 of the 2,679 places between each row's first entry and the diagonal
+  assert.equal(ch9.envelopeOf(L, p) - 196, 2679); assert.match(job.hints[0].replace(/\s+/g, ' '), /fill 2,599 of the 2,679 places/);
   // the wheel: the hub is unknown 0 with 8 neighbours; hub first creates 20 new entries, a rim station first 1
   const wheel = decks.find((d) => d.name === 'wheel of 8').inputs, nb = secBLinks(wheel);
   assert.equal(nb[0].length, 8); assert.ok(nb.slice(1).every((a) => a.length === 3));

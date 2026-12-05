@@ -1314,6 +1314,10 @@ compares it with ns. p[r] = r is the numbering as given.` },
 // notes-b/fw_steps.mjs). Controls (charge / limit, from the tariff the native charges): least new
 // entries first 41–58 %; least degree, worst of 20 random tie-breaks 49–64 %; dissection by breadth-
 // first levels 70–95 %; static degree (sorted once by initial count) 383–463 %; v1 118–121 %.
+// Round 4 (Codex accuracy review): about a quarter of the second net's links are positive (a fixed hash,
+// no random draws, so every pattern and limit is as before), and a routine that knows a link by
+// val[k] < 0 charges 174,410 / 56,964 there; p arrives holding n − 1 in every entry; bureausolve faults
+// on a singular A (outside the card) instead of throwing.
 
 const FW_TOL = 1e-4;
 const FW_LABEL = 'the residual as a fraction of |A|·|x| + |b|,';
@@ -1321,6 +1325,15 @@ const FW_SMALL = 1.5;         // decks with n ≤ 40: 1.5 × the charge for leas
 const FW_LARGE = 0.8;         // larger decks: 0.8 × the charge for the band numbering
 const FW_STEPS = 5e7;         // the step limit, stated: the intended takes at most 594,830; least degree with every count
                               // worked out afresh at each step 35,251,337 and least new entries first 42,249,587 (both pass)
+
+/** Turns about a quarter of A's links positive, chosen by a fixed hash of the pair (no random draws), keeping A symmetric. */
+function fwSomePositive(A) {
+  const n = A.length;
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    if (A[i][j] !== 0 && (i * 7919 + j * 104729) % 1000 < 250) { A[i][j] = -A[i][j]; A[j][i] = -A[j][i]; }
+  }
+  return A;
+}
 
 /** Least degree as the intended program computes it (ties to the lowest index), for the small decks' limits. */
 function fwLeastDegree(nb) {
@@ -1346,7 +1359,9 @@ const bureausolve = {
   },
   run(io) {
     const { rowstart, col, val } = io.test.inputs, n = io.dims.n;
-    const x = ref.solve(fromCSR(rowstart, col, val, n), Array.from({ length: n }, (_, i) => io.args.b.get(i)));
+    let x;
+    // the card's A is positive definite; a deck outside it must fault, not throw out of the run
+    try { x = ref.solve(fromCSR(rowstart, col, val, n), Array.from({ length: n }, (_, i) => io.args.b.get(i))); } catch { io.fault('A is singular: bureausolve has no answer for it'); }
     x.forEach((v, i) => io.args.x.set(i, v));
   },
 };
@@ -1435,13 +1450,16 @@ export const fewest = {
 for which the Bureau's solve of A&middot;x = b stays within each deck's cycle limit.`,
     budget: `Each deck has its own cycle limit, shown with the deck: ${n0(588)} on <em>wheel of 8</em>,
 ${n0(3816)} on <em>net 6 × 6</em>, ${n0(55708)} on <em>survey net 14 × 14</em>, ${n0(56964)} on
-<em>second net 14 × 14</em> and ${n0(158554)} on <em>survey net 18 × 18</em>. Only the Bureau's charge
-counts: your routine works on whole numbers, which cost nothing. Your routine may take at most
-${n0(FW_STEPS)} steps on each deck (a step is one statement carried out, and a vector operation takes
-one step for each entry).`,
+<em>second net 14 × 14</em> and ${n0(158554)} on <em>survey net 18 × 18</em>. The cycles are the
+Bureau's charge plus any arithmetic on real numbers your routine does; work on whole numbers costs
+nothing. At most ${n0(FW_STEPS)} steps on each deck, counting one for each of the machine's two calls
+(of <code>order</code> and of <code>bureausolve</code>). A step is one statement carried out, one loop
+test or one call; a slice assignment takes one more step for each entry it stores, and
+<code>dot</code> one more for each entry it uses.`,
     given: `${LISTS_GIVEN} A is symmetric (both A[i, j] and A[j, i] are listed), the entries of a row are
-listed in any column order, n &le; 330, and every row is dominated by its diagonal by at least 1 %:
-A[i, i] &ge; 1.01 &times; (the sum of the other |A[i, j]| in row i). Every nonzero number is between
+listed in any column order, n &le; 330, every diagonal entry is positive, and every row is dominated
+by its diagonal by at least 1 %: A[i, i] &ge; 1.01 &times; (the sum of the other |A[i, j]| in row i).
+Every nonzero number is between
 10<sup>&minus;3</sup> and 10<sup>3</sup> in size. <code>p</code> may hold old numbers when your routine
 starts: write every entry. <code>g</code> (n by n), <code>deg</code>, <code>e</code> and
 <code>nb</code> (n each) hold whole numbers, are scratch and start at zero.
@@ -1452,7 +1470,9 @@ the two triangular solves: 8 + 4c<sub>t</sub> + c<sub>t</sub>(c<sub>t</sub> + 1)
 t of L (a square root, c<sub>t</sub> divisions and the multiply-and-subtract pairs), where
 c<sub>t</sub> is the number of nonzero entries below the diagonal in column t of L, plus 4 cycles for
 each of those entries and 8 for each unknown for the two triangular solves. An entry of L may be
-nonzero where B is zero: a new entry. If p does not list each of 0 to n &minus; 1 once, bureausolve
+nonzero where B is zero: a new entry. The Bureau counts entries by where B's nonzero entries lie, not
+by their values: an entry of L that B's pattern makes nonzero is charged even when its value happens
+to cancel to exactly zero. If p does not list each of 0 to n &minus; 1 once, bureausolve
 stops with a fault and charges nothing.`,
     accept: `|b &minus; A&middot;x|<sub>max</sub> / (|A|<sub>&infin;</sub>&middot;|x|<sub>max</sub> +
 |b|<sub>max</sub>) &le; 10<sup>&minus;4</sup>, with x as bureausolve writes it`,
@@ -1470,7 +1490,8 @@ degree ordering, in use since the 1960s and still the usual first choice for spa
 reverse) and <em>survey net 14 × 14</em> (196 stations on a 14 by 14 grid, each square cut by one
 diagonal) goes over its limit: ${n0(68066)} cycles against ${n0(55708)}. Look at the picture "Your
 factor": L has ${n0(2599)} entries below the diagonal, and ${n0(2066)} of them are new (zero in A).
-They fill the band between the diagonal and A's entries farthest from it. "New entries per step"
+They lie between each row's first entry and the diagonal, where they fill ${n0(2599)} of the
+${n0(2679)} places. "New entries per step"
 shows new entries at 144 of the 196 steps. Then run <em>wheel of 8</em> (one hub joined to 8
 stations on a rim, each also joined to the two beside it) with the hub first in p, as given (the hub
 is unknown 0), and again with a rim station first, and compare the new entries at step 0.</p>`,
@@ -1515,14 +1536,16 @@ next, and changing only those an elimination touches, takes under 1 million.` },
     const deck = (name, A0, keep) => {
       const A = netScramble(rng, A0, keep), n = A.length, lists = toCSR(A, { rng });
       const cap = n <= 40 ? Math.ceil(FW_SMALL * tariffOf(lists, fwLeastDegree(netLinks(lists)))) : Math.ceil(FW_LARGE * tariffOf(lists, netNumbering(lists, 'farFewest')));
-      return { name, dims: { n, nz: lists.col.length }, inputs: { ...lists, b: rhs(rng, n) }, cycleCap: cap, bandFresh: freshPerStep(lists, netNumbering(lists, 'far')) };
+      // p arrives holding old numbers (all n − 1, not a numbering): a routine must write every entry
+      return { name, dims: { n, nz: lists.col.length }, inputs: { ...lists, b: rhs(rng, n), p: new Array(n).fill(n - 1) }, cycleCap: cap, bandFresh: freshPerStep(lists, netNumbering(lists, 'far')) };
     };
     return [
       // the hub (old 8) is unknown 0, so the order as given eliminates it first: 672 cycles against 588
       deck('wheel of 8', netMatrix(9, netWheel(8), rng), (q) => q[0] === 8),
       deck('net 6 × 6', netMatrix(36, netTriangles(rng, 6), rng)),
       deck('survey net 14 × 14', netMatrix(196, netTriangles(rng, 14), rng)),
-      deck('second net 14 × 14', netMatrix(196, netTriangles(rng, 14), rng)),
+      // about a quarter of its links are positive: a routine that knows a link by its sign fails here
+      deck('second net 14 × 14', fwSomePositive(netMatrix(196, netTriangles(rng, 14), rng))),
       deck('survey net 18 × 18', netMatrix(324, netTriangles(rng, 18), rng)),
     ];
   },
@@ -1545,13 +1568,18 @@ next, and changing only those an elimination touches, takes under 1 million.` },
         return { x, series, xlabel: 'step t', ylabel: 'new entries' };
       } },
   ],
-  par: { cycles: 139152, size: 28, error: 0.00371 },
+  par: { cycles: 139152, size: 28, error: 0.0053 },
   solutions: {
     intended: { sources: { order: ORDER }, expect: 'pass' },
     naive: { sources: { order: ORDER_FROM_RENUMBER(RN_FARSTART) }, expect: 'fail', failsOn: 'survey net 14 × 14' },
     'as given': { sources: { order: 'for t in range(n):\n    p[t] = t\n' }, expect: 'fail', failsOn: 'wheel of 8' },
     'reversed, from fewest links': { sources: { order: ORDER_FROM_RENUMBER(RN_FEWESTSTART) }, expect: 'fail', failsOn: 'survey net 14 × 14' },
     'counts afresh at every step': { sources: { order: ORDER_RECOUNT }, expect: 'pass' },
+    'knows a link by its sign': {
+      sources: { order: ORDER.replace('        if col[k] != i:\n            g[i, col[k]] = 1\n    deg[i] = rowstart[i + 1] - rowstart[i] - 1', '        if val[k] < 0:\n            g[i, col[k]] = 1\n            deg[i] += 1') },
+      expect: 'fail', failsOn: 'second net 14 × 14',
+    },
+    'leaves p alone where v is 0': { sources: { order: ORDER.replace('    p[t] = v\n', '    if v != 0:\n        p[t] = v\n') }, expect: 'fail', failsOn: 'wheel of 8' },
   },
 };
 
