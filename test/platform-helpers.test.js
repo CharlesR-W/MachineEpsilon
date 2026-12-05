@@ -2,8 +2,8 @@
 // tableDriver, machineOps, memoLast, thinRows, validateChapters.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { JobSession, runJob, ref } from '../src/engine/index.js';
-import { drawNative, operatorNative, tableDriver, machineOps, memoLast, thinRows, validateChapters, MachineFault } from '../src/jobs/util.js';
+import { JobSession, runJob, ref, fp, settleError } from '../src/engine/index.js';
+import { verdict, drawNative, operatorNative, tableDriver, machineOps, memoLast, thinRows, validateChapters, MachineFault } from '../src/jobs/util.js';
 
 const vec = (name, mode, shape = ['n'], type = 'real') => ({ name, kind: 'vector', type, shape, mode });
 const sca = (name, mode, type = 'real') => ({ name, kind: 'scalar', type, mode });
@@ -91,6 +91,31 @@ test('drawNative: normal draws round to the machine; a uniform draw never return
   assert.throws(() => drawNative({ kind: 'cauchy' }), /kind must be/);
 });
 
+// ------------------------------------------------- ERROR at the pass mark
+
+test('a quantity equal to its tolerance up to float64 rounding passes with ERROR 1; nothing else is loosened', () => {
+  const q = Math.abs(0.997 - 1) / 1;
+  assert.equal(q / 0.003, 1.0000000000000009);           // the float64 quotient is 4 units in the last place over 1
+  const v = verdict(q, 0.003, 'the error');
+  assert.equal(v.error, 1);
+  assert.match(v.message, /is 1; the ERROR figure is the largest/);
+  const job = (check) => ({ id: 'edge', precision: 4, routines: [{ name: 'f', params: [sca('r', 'out')] }], tests: () => [{ name: 'd' }], check });
+  const run = (check) => runJob(job(check), { f: 'return 1\n' }).decks[0];
+  for (const c of [() => verdict(q, 0.003, 'e'), () => ({ quantity: q, tolerance: 0.003 }), () => ({ error: 1 + 4 * Number.EPSILON })]) {
+    const d = run(c);
+    assert.deepEqual([d.ok, d.error], [true, 1]);
+  }
+  // one part in 10¹⁴ over the tolerance still fails, with its own ERROR
+  for (const e of [1 + 9 * Number.EPSILON, 1 + 1e-14, 1.0001]) {
+    assert.equal(settleError(e), e);
+    const d = run(() => ({ error: e }));
+    assert.deepEqual([d.ok, d.error], [false, e]);
+  }
+  assert.equal(settleError(1 + 8 * Number.EPSILON), 1);
+  for (const e of [0, 0.5, 1 - Number.EPSILON, 1, Infinity]) assert.equal(settleError(e), e);
+  assert.ok(Number.isNaN(settleError(NaN)));
+});
+
 // --------------------------------------------------------- operatorNative
 
 test('operatorNative: y = A·x rounded once, shadows unrounded; Aᵀ; alias and shape faults; quotas', () => {
@@ -127,6 +152,53 @@ test('operatorNative: y = A·x rounded once, shadows unrounded; Aᵀ; alias and 
   const q = runJob(jq, { f: 'op(x, y)\nop(y, x)\n' }).decks[0];
   assert.deepEqual([q.fault.kind, q.calls.op], ['call-quota', 2]);
   assert.throws(() => operatorNative({ cost: 1 }), /exactly one/);
+});
+
+test('operatorNative with a matrix: the exact decimal product rounded once (cancellation, ties, transpose)', () => {
+  const opJob = (A, x, p, transpose = false) => ({
+    id: 'opx', precision: p, features: ['vector'], dims: ['n'],
+    natives: { op: operatorNative({ matrix: (t) => t.A, cost: 1, transpose }) },
+    routines: [{ name: 'f', params: [vec('x', 'inout', ['n']), vec('y', 'inout', ['n'])] }],
+    memory: [vec('x', 'inout', ['n']), vec('y', 'inout', ['n'])],
+    tests: () => [{ name: 'd', dims: { n: x.length }, inputs: { x }, A }],
+    check: () => true,
+  });
+  const yOf = (A, x, p = 6, transpose = false) => {
+    const run = new JobSession(opJob(A, x, p, transpose), { f: 'op(x, y)\n' }).startDeck(0);
+    run.run();
+    return run.memory().arrays.find((a) => a.name === 'y').toPlain();
+  };
+  // THREE PROBES, deck four: 2.1 − 2·2.2 + 2.3 is 0 in decimals; the float64 sum is −4.44e−16
+  const T = [[1.1, 1.2, 0, 0], [2.1, 2.2, 2.3, 0], [0, 3.2, 3.3, 3.4], [0, 0, 4.3, 4.4]];
+  assert.notEqual(2.1 - 2 * 2.2 + 2.3, 0);
+  assert.deepEqual(yOf(T, [1, -2, 1, 0]), [-1.3, 0, -3.1, 4.3]);
+  const Tt = T[0].map((_, j) => T.map((row) => row[j]));
+  assert.deepEqual(yOf(Tt, [1, -2, 1, 0], 6, true), [-1.3, 0, -3.1, 4.3]);
+  // cancellation that leaves a small exact remainder: 0.1·3 − 0.3·1 + 1e−20·1
+  assert.deepEqual(yOf([[0.1, -0.3, 1e-20], [0, 0, 0], [0, 0, 0]], [3, 1, 1]), [1e-20, 0, 0]);
+  // a tie goes to even, and one unit past the tie goes up: 1.000005 and 1.0000050000001 at 6 digits
+  assert.deepEqual(yOf([[1, 5e-6], [1, 5.0000001e-6]], [1, 1]), [1, 1.00001]);
+  assert.deepEqual(yOf([[1.00001, 5e-6], [1.00001, 5.0000001e-6]], [1, 1]), [1.00002, 1.00002]);
+  assert.deepEqual(yOf([[1.00002, 5e-6], [1.00002, 4.9999999e-6]], [1, 1]), [1.00002, 1.00002]);
+  // agreement with a BigInt reference on random rows, including rows that nearly cancel
+  const rng = ref.makeRng('opx');
+  for (let trial = 0; trial < 40; trial++) {
+    const n = 6, p = 4 + (trial % 4);
+    const x = Array.from({ length: n }, () => Number(rng.uniform(-9, 9).toPrecision(p)));
+    const A = Array.from({ length: n }, (_, i) => {
+      const row = Array.from({ length: n }, () => rng.uniform(-3, 3));
+      if (i % 2 && x[0] !== 0) row[0] -= row.reduce((t, a, j) => t + a * x[j], 0) / x[0];   // A[i]·x ≈ 0
+      return row;
+    });
+    const want = A.map((row) => {
+      const parts = (v) => { const d = fp.parseDecimal(String(v)); return [BigInt((d.neg ? '-' : '') + (d.digits || '0')), d.exp]; };
+      const terms = row.map((a, j) => { const [ma, ea] = parts(a), [mx, ex] = parts(x[j]); return [ma * mx, ea + ex]; });
+      const E = Math.min(...terms.map((t) => t[1]));
+      const sum = terms.reduce((t, [m, e]) => t + m * 10n ** BigInt(e - E), 0n);
+      return fp.toNumber(fp.fromString(`${sum}e${E}`, p));
+    });
+    assert.deepEqual(yOf(A, x, p), want, `trial ${trial}`);
+  }
 });
 
 // ------------------------------------------------------------ tableDriver

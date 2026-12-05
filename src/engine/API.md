@@ -192,6 +192,7 @@ Normalisation:
 - `error` if given; else `quantity / tolerance` if both are given (with `tolerance` 0: error 0 when `quantity` is 0, else Infinity); else 0, or Infinity when `ok === false`.
 - `error`, `quantity` and `tolerance` must be finite and ≥ 0 when present. A negative, NaN, infinite or non-numeric value makes the verdict **invalid**: the deck fails with `checkError: 'invalid check verdict: …'`. (So compute residuals with the scaled helpers in `ref.js`, which do not overflow.)
 - A deck is accepted when it did not fault, `ok !== false`, and `error ≤ 1`.
+- **At the pass mark.** `quantity / tolerance` is a float64 quotient of float64 results, so a quantity that equals its tolerance on paper can come out a few units in the last place above 1 (|0.997 − 1| / 0.003 is 1.0000000000000009). An `error` in (1, 1 + 8·2⁻⁵²] is read as exactly 1 and accepted (`settleError(error)`, exported by `runner.js`; `verdict()` in `src/jobs/util.js` applies it too, so its message says 1). The band is about 1.8·10⁻¹⁵ wide; nothing else is loosened.
 - If `check` throws, the deck fails with `checkError` set (an authoring bug, reported in the deck message).
 
 ### 2.5 Drivers
@@ -1931,10 +1932,20 @@ natives: { apply: operatorNative({ matrix: (test) => test.T, cost: ({ n }) => 5 
   12, but x has 10 entries`.
 - **Aliasing**: if `x` and `y` share any cell (`io.overlaps`), the call faults `native` before
   anything is written or charged: `apply: x and y must be different vectors`.
-- **Machine and shadow**: the machine result is the float64 product of A and `x`'s machine values,
-  each entry rounded once to p digits (an entry of size 10³⁰¹ or more faults `overflow`, a
-  non-finite one faults `native`); the shadow is the float64 product of A and `x`'s shadows,
-  unrounded. All of `y` is computed before any of it is written.
+- **Machine and shadow**: with `matrix`, the machine result is the **exact product rounded once**:
+  each entry of A and each machine value of `x` is read as a decimal (a double through its shortest
+  round-trip text, as a deck's numbers are read, §2.3), entry i is the exact sum of the products
+  and is rounded once to p digits, ties to even. So with rows written in decimals,
+  2.1 − 2·2.2 + 2.3 is 0, where the float64 sum gave −4.44·10⁻¹⁶. (Why not machine arithmetic:
+  the result would depend on the order of the sum and would round A itself to p digits, and the
+  rig is meant to be a black box that is right to the last digit it reports. The float64 sum is
+  used when every number within its error bound rounds to the same p digits, and an exact integer
+  sum otherwise, so the cost is that of the float64 product except on cancelling rows.) With
+  `apply`, the author's function is the product: its float64 result is rounded once to p digits,
+  so a matrix-free operator whose rows can cancel should add them up carefully. Either way an
+  entry of size 10³⁰¹ or more faults `overflow` and a non-finite one faults `native`; the shadow is
+  the float64 product of A and `x`'s shadows, unrounded. All of `y` is computed before any of it
+  is written.
 - **Quotas and the store**: an ordinary native: `limits.calls: { apply: q }` counts it (§10.2);
   under `store` it touches nothing and costs only `cost` (§10.7).
 

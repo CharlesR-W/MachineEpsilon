@@ -20,8 +20,8 @@ A&middot;x into y. Each call is one <b>test</b> of the rig and costs 9 cycles fo
 (1,296 for a vector of 144 numbers). Some jobs also limit how many tests you may make, and some
 limit how many vectors you may keep.</p>
 <p>The machine is the Mark IV: 7 significant digits, the vector unit and the accumulator.
-<code>apply</code> works out A&middot;x from the numbers in x to about 16 digits (in float64) and
-rounds each entry of the response to 7 digits.</p>`,
+<code>apply</code> works out A&middot;x from the numbers in x to 16 digits or more and
+rounds each entry of the response once to 7 digits.</p>`,
 };
 
 // ============================================================================= float64 helpers

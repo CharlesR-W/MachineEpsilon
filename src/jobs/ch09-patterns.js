@@ -2882,7 +2882,7 @@ for lo[i] against T[i, i &minus; 1] (i &ge; 1) and up[i] against T[i, i + 1] (i 
     acceptPlain: `Every entry you return must agree with the entry of T it stands for to within one
 millionth of that entry's size.`,
     note: `You may call <code>apply(v, y)</code>, a Bureau routine that you cannot read: it sets
-y = T&middot;v, working each entry out to about 16 digits and then rounding it to 6, and costs
+y = T&middot;v, working each entry out exactly and then rounding it once to 6 digits, and costs
 5&middot;n cycles. v and y must be different
 vectors.`,
     from: 'Telephone Board, repeater chains',
@@ -3146,7 +3146,7 @@ listed entry k, where i is its row`,
     acceptPlain: `Every entry you return must agree with the entry of A it stands for to within one
 millionth of that entry's size.`,
     note: `You may call <code>apply(v, y)</code>, a Bureau routine that you cannot read: it sets
-y = A&middot;v, working each entry out to about 16 digits and then rounding it to 6, and costs
+y = A&middot;v, working each entry out exactly and then rounding it once to 6 digits, and costs
 5&middot;n cycles. v and y must be different
 vectors.`,
     from: 'Telephone Board, exchange networks',

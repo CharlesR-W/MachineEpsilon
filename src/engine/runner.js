@@ -407,6 +407,17 @@ export class MemArray {
  * from ok. Negative, NaN or infinite error/quantity/tolerance values make the
  * verdict invalid: the deck fails with checkError set.
  */
+/**
+ * ERROR at the pass mark. quantity / tolerance is a float64 quotient of float64 results, so a
+ * quantity that equals its tolerance on paper (|0.997 − 1| against 0.003) can come out a few
+ * units in the last place above 1. An ERROR in (1, 1 + 8·2⁻⁵²] is therefore read as exactly 1.
+ * Nothing else moves: the band is about 1.8·10⁻¹⁵ wide.
+ */
+export const ERROR_SLACK = 8 * Number.EPSILON;
+export function settleError(error) {
+  return error > 1 && error <= 1 + ERROR_SLACK ? 1 : error;
+}
+
 function normalizeCheck(c) {
   if (c === true || c === false) c = { ok: c };
   if (!c || typeof c !== 'object') return invalid('check returned nothing');
@@ -418,6 +429,7 @@ function normalizeCheck(c) {
       error = c.tolerance > 0 ? c.quantity / c.tolerance : (c.quantity === 0 ? 0 : Infinity);
     } else error = c.ok === false ? Infinity : 0;
   }
+  error = settleError(error);
   return {
     ok: c.ok !== false && error <= 1,
     error,
