@@ -71,6 +71,41 @@ export function makeRng(seed) {
   return rng;
 }
 
+// ------------------------------------------- serialisable generator (API.md §10.12)
+// The same sfc32 stream as makeRng, with its state in plain data, so it can live in a deck run's
+// state (io.state) and be copied with structuredClone.
+
+/** A fresh generator state for seedText: { w: [a, b, c, d], spare: null }. */
+export function rngState(seedText) {
+  const st = { w: cyrb128(String(seedText)), spare: null };
+  for (let i = 0; i < 15; i++) rngU32(st);
+  return st;
+}
+/** The next 32-bit word of st (advances st.w). */
+export function rngU32(st) {
+  const w = st.w;
+  let a = w[0] >>> 0, b = w[1] >>> 0, c = w[2] >>> 0, d = w[3] >>> 0;
+  let t = (a + b) | 0;
+  a = b ^ (b >>> 9);
+  b = (c + (c << 3)) | 0;
+  c = (c << 21) | (c >>> 11);
+  d = (d + 1) | 0;
+  t = (t + d) | 0;
+  c = (c + t) | 0;
+  w[0] = a >>> 0; w[1] = b >>> 0; w[2] = c >>> 0; w[3] = d >>> 0;
+  return t >>> 0;
+}
+/** A uniform double in [0, 1) from 53 random bits (two words), as makeRng(seed).next(). */
+export function rngNext(st) { return (rngU32(st) * 2 ** 21 + (rngU32(st) >>> 11)) / 2 ** 53; }
+/** A standard normal deviate (Box–Muller; the second deviate of each pair is kept in st.spare). */
+export function rngNormal(st) {
+  if (st.spare !== null && st.spare !== undefined) { const z = st.spare; st.spare = null; return z; }
+  let u = 0; while (u === 0) u = rngNext(st);
+  const v = rngNext(st), r = Math.sqrt(-2 * Math.log(u));
+  st.spare = r * Math.sin(2 * Math.PI * v);
+  return r * Math.cos(2 * Math.PI * v);
+}
+
 // ------------------------------------------------------------- vectors
 
 export function zeros(r, c) {
@@ -232,3 +267,75 @@ export function symEig(A, { tol = 1e-15, maxSweeps = 100 } = {}) {
 }
 /** column j of a matrix */
 export function column(A, j) { return A.map((row) => row[j]); }
+
+/**
+ * Singular value decomposition of any real m × n matrix (API.md §10.12), without forming AᵀA:
+ * one-sided Jacobi (Hestenes) rotations on the columns of A (of Aᵀ when m < n), on a copy scaled by
+ * its largest |entry|. Returns { U (m × k), s (k, descending, ≥ 0), V (n × k) }, k = min(m, n),
+ * with A ≈ U·diag(s)·Vᵀ and orthonormal columns in U and V.
+ */
+export function svd(A, { maxSweeps = 60 } = {}) {
+  const m = A.length, n = m ? A[0].length : 0;
+  if (m === 0 || n === 0) return { U: Array.from({ length: m }, () => []), s: [], V: Array.from({ length: n }, () => []) };
+  if (m < n) { const r = svd(transpose(A), { maxSweeps }); return { U: r.V, s: r.s, V: r.U }; }
+  let scl = 0;
+  for (const row of A) for (const v of row) {
+    if (!Number.isFinite(v)) throw new Error(`svd: the matrix has a non-finite entry (${v})`);
+    scl = Math.max(scl, Math.abs(v));
+  }
+  if (scl === 0) return { U: identity(m).map((r) => r.slice(0, n)), s: new Array(n).fill(0), V: identity(n) };
+  // columns of the scaled copy, and of V, as Float64Arrays
+  const W = Array.from({ length: n }, (_, j) => Float64Array.from(A, (row) => row[j] / scl));
+  const Vc = Array.from({ length: n }, (_, j) => { const v = new Float64Array(n); v[j] = 1; return v; });
+  const tol = Number.EPSILON * m;
+  const sq = (x) => { let s = 0; for (let i = 0; i < x.length; i++) s += x[i] * x[i]; return s; };
+  const rot = (x, y, c, s) => { for (let i = 0; i < x.length; i++) { const a = x[i], b = y[i]; x[i] = c * a - s * b; y[i] = s * a + c * b; } };
+  let converged = false;
+  for (let sweep = 0; sweep < maxSweeps && !converged; sweep++) {
+    converged = true;
+    for (let p = 0; p < n - 1; p++) for (let q = p + 1; q < n; q++) {
+      const wp = W[p], wq = W[q];
+      const alpha = sq(wp), beta = sq(wq);
+      let gamma = 0;
+      for (let i = 0; i < m; i++) gamma += wp[i] * wq[i];
+      if (gamma === 0 || alpha === 0 || beta === 0 || Math.abs(gamma) <= tol * Math.sqrt(alpha) * Math.sqrt(beta)) continue;
+      converged = false;
+      const zeta = (beta - alpha) / (2 * gamma);
+      const t = (zeta >= 0 ? 1 : -1) / (Math.abs(zeta) + Math.hypot(1, zeta));
+      const c = 1 / Math.hypot(1, t), s = c * t;
+      rot(wp, wq, c, s);
+      rot(Vc[p], Vc[q], c, s);
+    }
+  }
+  if (!converged) throw new Error(`svd: no convergence in ${maxSweeps} sweeps`);
+  const norms = W.map((w) => Math.sqrt(sq(w)));
+  const order = [...Array(n).keys()].sort((i, j) => norms[j] - norms[i] || i - j);
+  const s = order.map((j) => norms[j] * scl);
+  // U: normalised columns; a column whose singular value is negligible (≤ m·eps·s₁, rank
+  // deficiency) is replaced by a unit vector orthogonal to the others (Gram–Schmidt, twice)
+  const negligible = norms[order[0]] * Number.EPSILON * m;
+  const Ucols = [];
+  for (const j of order) Ucols.push(norms[j] > negligible ? W[j].map((v) => v / norms[j]) : null);
+  const kept = Ucols.filter(Boolean);
+  for (let k = 0; k < n; k++) {
+    if (Ucols[k]) continue;
+    // the coordinate vector farthest from the span of the columns so far (its residual norm is at
+    // least √((m − r)/m) for r columns), orthogonalised twice
+    let best = null, bestNorm = -1;
+    for (let e = 0; e < m; e++) {
+      const u = new Float64Array(m); u[e] = 1;
+      for (let pass = 0; pass < 2; pass++) for (const w of kept) { let d = 0; for (let i = 0; i < m; i++) d += w[i] * u[i]; for (let i = 0; i < m; i++) u[i] -= d * w[i]; }
+      const nu = Math.sqrt(sq(u));
+      if (nu > bestNorm) { best = u; bestNorm = nu; }
+    }
+    for (let i = 0; i < m; i++) best[i] /= bestNorm;
+    Ucols[k] = best; kept.push(best);
+  }
+  return {
+    U: Array.from({ length: m }, (_, i) => Ucols.map((u) => u[i])),
+    s,
+    V: Array.from({ length: n }, (_, i) => order.map((j) => Vc[j][i])),
+  };
+}
+/** The singular values of A, descending: svd(A).s. */
+export function singularValues(A) { return svd(A).s; }
