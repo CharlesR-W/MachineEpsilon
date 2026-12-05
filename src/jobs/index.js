@@ -10,6 +10,7 @@ import * as ch5 from './ch05-resonance.js';
 import * as ch6 from './ch06-fields.js';
 import * as ch7 from './ch07-compression.js';
 import * as ch10 from './ch10-drum.js';
+import * as ch12 from './ch12-small-routines.js';
 
 // One line per chapter, so parallel chapter branches merge without conflicts.
 // Order here does not matter: chapters are sorted by number.
@@ -23,6 +24,7 @@ const modules = [
   ch6,
   ch7,
   ch10,
+  ch12,
 ].sort((a, b) => a.chapter.number - b.chapter.number);
 
 export const chapters = modules.map((m) => m.chapter);
