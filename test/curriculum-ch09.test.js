@@ -686,6 +686,48 @@ test('PROBES BY PATTERN: the memos give the engine\'s figures', () => {
   assert.ok(view.ok && view.data.groups.length === 100 && view.data.caption === 'columns in 7 groups', JSON.stringify(view.data?.caption));
 });
 
+test('PROBES BY PATTERN: rows of at most 3 entries need not be three diagonals; the step limit is on the card', () => {
+  const job = byId['probes-by-pattern'];
+  const d = decksOf(job).find((x) => x.name === 'chain, renumbered'), rows = pbpRowsE(d);
+  assert.ok(rows.every((cols) => cols.length <= 3));
+  // columns j % 3 share a row, so j % 3 cannot be read straight off; first fit needs the deck's quota
+  assert.ok(rows.some((cols) => cols.some((a) => cols.some((b) => a < b && a % 3 === b % 3))));
+  const shortcut = runJob(job, job.solutions['j % 3 when rows are short'].sources, { library: referenceLibrary });
+  assert.ok(shortcut.decks.slice(0, -1).every((x) => x.ok), 'the shortcut passes every other deck');
+  // the step limit: stated, the intended well inside it, and first fit testing pairs row by row (the tip's 14 million) fits
+  assert.ok(job.limits.stepsStated && cardText(job.brief).includes(`at most ${job.limits.stepsPerTest.toLocaleString('en-US')} steps on each`));
+  const ok = runJob(job, job.solutions.intended.sources, { library: referenceLibrary });
+  ok.decks.forEach((x) => assert.ok(x.steps <= 0.7 * job.limits.stepsPerTest && x.stepCap === job.limits.stepsPerTest, `'${x.name}'`));
+  const pairs = `ng = 0
+for j in range(n):
+    work[:] = 0
+    for c in range(j):
+        share = 0
+        for i in range(n):
+            a = 0
+            b = 0
+            for k in range(rowstart[i], rowstart[i + 1]):
+                if col[k] == j:
+                    a = 1
+                if col[k] == c:
+                    b = 1
+            if a == 1 and b == 1:
+                share = 1
+        if share == 1:
+            work[group[c]] = 1
+    g = 0
+    while work[g] == 1:
+        g += 1
+    group[j] = g
+    if g + 1 > ng:
+        ng = g + 1
+for g in range(ng):${job.solutions.intended.sources.recoverall.split('for g in range(ng):')[1]}`;
+  const s = session(job, { recoverall: pairs }), k = s.decks.findIndex((x) => x.name === 'nine-point plate 10 × 10');
+  const run = s.startDeck(k, { tracing: false }); run.run();
+  assert.ok(run.result.ok && run.result.steps > 13.5e6 && run.result.steps < 14.5e6, `${run.result.steps} steps`);
+  assert.match(job.notes.tips.find((t) => t.id === 'steps').html.replace(/\s+/g, ' '), /about 14 million steps on <em>nine-point plate 10 × 10<\/em>, which fits/);
+});
+
 test('RANKING: every deck is inside the card (n ≤ 1,000, nz ≤ 5,000, no self or repeated citation, cited ≤ 200 times)', () => {
   const job = byId.ranking;
   const decks = decksOf(job);
