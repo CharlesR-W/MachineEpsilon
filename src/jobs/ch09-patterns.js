@@ -1101,8 +1101,226 @@ ${HELPSOLVE.replace('1e-8 * bb', '1e-10 * bb')}`,
   },
 };
 
-const SECTION_D = [helperSolve];
-const FAMILY_D = { 'helper-solve': [1920, 1e-3, 1e4] };
+// ============================================================================ 9.8 PARTIAL FACTOR
+
+const PART_TOL = 1e-4;
+const PART_LABEL = 'on the worst entry of the pattern, the difference between L·Lᵀ and A, as a fraction of √(A[i, i]·A[j, j]),';
+
+/** Every diagonal entry raised to at least 1.01 × the sum of the other sizes in its row, kept so after rounding to 6 digits. */
+function secdLeak(A) {
+  return A.map((r, i) => r.map((v, j) => {
+    if (j !== i) return v;
+    const off = r.reduce((s, u, k) => (k === i ? s : s + Math.abs(u)), 0);
+    let d = r6(1.01 * Math.max(v, off));
+    while (d < 1.01 * off) d = r6(d + 10 ** (Math.floor(Math.log10(d)) - 5));
+    return d;
+  }));
+}
+
+/** A triangulated survey net of m × m stations: grid ties and one diagonal in each square, ties 0.5 to 3, 1 % dominant. */
+function surveyNet(rng, m) {
+  const n = m * m, A = zeros(n), id = (i, j) => i * m + j;
+  const tie = (a, b) => { const c = r6(10 ** rng.uniform(Math.log10(0.5), Math.log10(3))); A[a][b] = A[b][a] = -c; };
+  for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) {
+    if (j + 1 < m) tie(id(i, j), id(i, j + 1));
+    if (i + 1 < m) tie(id(i, j), id(i + 1, j));
+    if (i + 1 < m && j + 1 < m) { if (rng.next() < 0.5) tie(id(i, j), id(i + 1, j + 1)); else tie(id(i, j + 1), id(i + 1, j)); }
+  }
+  return secdLeak(A);
+}
+
+/** The partial factor in order code (design §2.8, 0-based): each entry from the products of the two rows' common columns. */
+const PARTIAL = `for i in range(n):
+    for t in range(lstart[i], lstart[i + 1]):
+        j = lcol[t]
+        s = 0.0
+        for k in range(rowstart[i], rowstart[i + 1]):
+            if col[k] == j:
+                s = val[k]
+        u = lstart[i]
+        v = lstart[j]
+        while u < t and v < lstart[j + 1] - 1:
+            if lcol[u] == lcol[v]:
+                s -= lval[u] * lval[v]
+                u += 1
+                v += 1
+            elif lcol[u] < lcol[v]:
+                u += 1
+            else:
+                v += 1
+        if j == i:
+            lval[t] = sqrt(s)
+        else:
+            lval[t] = s / lval[lstart[j + 1] - 1]
+`;
+/** The lower half of A scaled: L[i, j] = A[i, j] / √A[j, j], L[i, i] = √A[i, i] (no products at all). */
+const SCALED_LOWER = `for i in range(n):
+    for t in range(lstart[i], lstart[i + 1]):
+        j = lcol[t]
+        s = 0.0
+        d = 0.0
+        for k in range(rowstart[i], rowstart[i + 1]):
+            if col[k] == j:
+                s = val[k]
+        for k in range(rowstart[j], rowstart[j + 1]):
+            if col[k] == j:
+                d = val[k]
+        lval[t] = s / sqrt(d)
+`;
+/** The products subtracted on the diagonal only (enough on a 5-point plate, where off-diagonal updates are empty). */
+const DIAGONAL_ONLY = PARTIAL.replace('        u = lstart[i]\n', '        u = lstart[i]\n        if j != i:\n            u = t\n');
+
+function partialDecks(rng) {
+  const deck = (name, A, extra = {}) => {
+    const n = A.length, c = toCSR(A, { rng }), { lstart, lcol } = lowerLists(A);
+    return { name, dims: { n, nz: c.col.length, nl: lcol.length }, inputs: { ...c, lstart, lcol, ...extra } };
+  };
+  const plate = (rows, cols, cell) => secdLeak(conductionPlate(rows, cols, cell));
+  const ring = [[4, -1, -1], [-1, 4, -1], [-1, -1, 4]];
+  return [
+    deck('three by three plate', plate(3, 3, () => 1)),
+    deck('three in a ring', ring, { lval: [9, 9, 9, 9, 9, 9] }),
+    deck('one unknown', [[2.5]], { lval: [9] }),
+    deck('copper inlay 16 × 16', plate(16, 16, (i, j) => (i >= 5 && i < 11 && j >= 5 && j < 11 ? 100 : 1))),
+    deck('survey net 12 × 12', surveyNet(rng, 12)),
+    deck('long strip 8 × 40', plate(8, 40, () => 1)),
+    deck('layers 20 × 20', plate(20, 20, (i) => (i % 4 < 2 ? 1 : 30))),
+  ];
+}
+
+/** |(L·Lᵀ − A)[i, j]| / √(A[i, i]·A[j, j]) over the whole matrix, L from its lists (lstart, lcol as sent). */
+function partialMisfit(A, lstart, lcol, lval) {
+  const n = A.length, M = zeros(n), cols = Array.from({ length: n }, () => []);
+  for (let i = 0; i < n; i++) for (let t = lstart[i]; t < lstart[i + 1]; t++) cols[lcol[t]].push([i, lval[t]]);
+  for (const c of cols) for (const [i, a] of c) for (const [j, b] of c) M[i][j] += a * b;
+  return M.map((r, i) => r.map((v, j) => Math.abs(v - A[i][j]) / Math.sqrt(A[i][i] * A[j][j])));
+}
+
+function partialCheck(test, mem, info) {
+  const { rowstart, col, val, lstart, lcol } = info.loaded, n = rowstart.length - 1;
+  if (!mem.lval.every(Number.isFinite)) return { ok: false, label: PART_LABEL, message: 'lval holds a number that is not finite' };
+  return verdict(patternError(fromCSR(rowstart, col, val, n), lstart, lcol, mem.lval), PART_TOL, PART_LABEL);
+}
+
+export const partialFactor = {
+  id: 'partial-factor', chapter: 9, order: 8, title: 'PARTIAL FACTOR', after: [6],
+  brief: card({
+    ret: `Set <code>lval</code> so that the lower triangular L it lists, on the pattern given by
+<code>lstart</code> and <code>lcol</code>, has (L&middot;L<sup>T</sup>)[i, j] = A[i, j] for every
+entry (i, j) of that pattern.`,
+    given: `${LISTS_GIVEN} A is symmetric (both A[i, j] and A[j, i] are listed), n &le; 400, and the
+entries of a row are listed in any column order. A[i, i] is positive and every other entry is negative
+or zero. Every row is dominated by its diagonal by at least 1 %: A[i, i] &ge; 1.01 &times; (the sum of
+the other |A[i, j]| in row i), and no row has more than 8 entries off the diagonal. Every nonzero number
+is between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size.
+<code>lstart</code> and <code>lcol</code> give the pattern of L: the entries of A on and below the
+diagonal, and the diagonal itself. Row i of L has its entries in columns lcol[k] for k from lstart[i]
+to lstart[i + 1] &minus; 1, and in each row the columns increase, so the last entry of row i is
+L[i, i]. Write L[i, lcol[k]] into lval[k]; every other entry of L is zero. <code>lstart</code> has
+n + 1 entries, and <code>lcol</code> and <code>lval</code> have nl. <code>lval</code> may hold old
+numbers when your routine starts: write every entry. For every A of this kind such an L exists, with a
+positive diagonal.`,
+    accept: `|(L&middot;L<sup>T</sup> &minus; A)[i, j]| / &radic;(A[i, i]&middot;A[j, j]) &le;
+10<sup>&minus;4</sup> for every entry (i, j) of the pattern`,
+    acceptPlain: `On every entry of the pattern, L&middot;L<sup>T</sup> must equal A to within
+10<sup>&minus;4</sup> of &radic;(A[i, i]&middot;A[j, j]).`,
+    note: `Once accepted, this routine is filed in the library as
+<code>partial(rowstart, col, val, lstart, lcol, lval)</code>.`,
+    from: 'Survey Office, triangulation nets',
+    body: `<p>The Gas Board's slabs in HELPER came with a partial factor L that the Bureau worked out.
+The Survey Office now wants the same for its triangulation nets, whose stations are tied to as many as
+8 others, and the Bureau's routine for it has to be written. L keeps exactly the pattern of A's lower
+half, so it fits in the room A's lists take.</p>`,
+    acceptedNote: `Filed in the library as <code>partial(rowstart, col, val, lstart, lcol, lval)</code>.
+This L is the incomplete factor with no fill, IC(0); for matrices like these it exists (Meijerink and
+van der Vorst, 1977).`,
+  }),
+  hints: [
+    `<p>Take L[i, j] = A[i, j] / &radic;A[j, j] below the diagonal and L[i, i] = &radic;A[i, i], and
+the deck <em>three by three plate</em> fails (9 cells numbered row by row: 4.04 on the diagonal, and
+&minus;1 for each pair of neighbouring cells). The picture "L·Lᵀ − A" shows 0.061 or 0.12 on every
+diagonal entry after the first, where at most 0.0001 is allowed. Row 4 of L (the middle cell) has
+entries in columns 1, 3 and 4. Work out (L&middot;L<sup>T</sup>)[4, 4] by hand from them.</p>`,
+    `<p>(L&middot;L<sup>T</sup>)[i, j] is the dot product of rows i and j of L: the sum of
+L[i, k]&middot;L[j, k] over the columns k where both rows have an entry. On the diagonal that is
+L[i, i]<sup>2</sup> plus the squares of the other entries of row i, so L[i, i] = &radic;A[i, i] is too
+large by those squares: in row 4, 2 &times; 1/4.04 = 0.495, which is 0.12 of 4.04. Off the diagonal,
+L[i, j]&middot;L[j, j] is only the last term of the sum. Where rows i and j both have entries in an
+earlier column, their products must be taken off too. The deck <em>three in a ring</em> (three unknowns,
+each tied to both others) is the smallest case of that.</p>`,
+    `<p>Fill L row by row, and each row from left to right along its pattern, as ENVELOPE's factor
+does, but only at the entries of the pattern. For each entry (i, j): s = A[i, j] minus the sum of
+L[i, k]&middot;L[j, k] over the columns k &lt; j where both row i and row j of L have an entry. The
+columns of each row increase, so walk the two rows together, one position in each, and move on in the
+row whose column is smaller. Then L[i, j] = s / L[j, j] for j &lt; i, and L[i, i] = &radic;s. Every
+entry outside the pattern is taken as zero, even where a full factor would have one. This L is the
+incomplete factor with no fill, IC(0).</p>`,
+  ],
+  notes: {
+    tips: [
+      { id: 'ring', on: 'checked', accepted: false, failedDeck: 'three in a ring',
+        html: `In <em>three in a ring</em> every unknown is tied to both others, so rows 1 and 2 of L
+both have an entry in column 0: (L&middot;L<sup>T</sup>)[2, 1] = L[2, 0]&middot;L[1, 0] +
+L[2, 1]&middot;L[1, 1].` },
+      { id: 'negative-root', on: 'fault', kind: 'sqrt-negative',
+        html: `For every A in this job the number under the root is positive when it is A[i, i] minus
+the squares of the other entries of row i of L.` },
+    ],
+  },
+  precision: P, features: ['vector'], library: [], dims: [],
+  routines: [{ name: 'partial', params: [...LIST_PARAMS(), ...L_PATTERN(), vector('lval', 'out', ['nl'])], starter: '' }],
+  tests: partialDecks,
+  check: partialCheck,
+  views: [
+    { kind: 'heat', title: 'L·Lᵀ − A',
+      about: '|(L·Lᵀ − A)[i, j]| / √(A[i, i]·A[j, j]) over the whole matrix, for the L in lval. On the pattern it must be at most 10⁻⁴; off it, it is what L leaves out.',
+      data(test, mem, info) {
+        const { rowstart, col, val, lstart, lcol } = info.loaded, n = rowstart.length - 1;
+        if (!mem.lval.every(Number.isFinite)) return null;
+        const A = fromCSR(rowstart, col, val, n), M = partialMisfit(A, lstart, lcol, mem.lval);
+        let on = 0, off = 0;
+        M.forEach((r, i) => r.forEach((e, j) => { if (A[i][j] !== 0 || i === j) on = Math.max(on, e); else off = Math.max(off, e); }));
+        return { cells: M, log: true, caption: `largest on the pattern ${fmtMeasure(on)}; off it ${fmtMeasure(off)}` };
+      } },
+  ],
+  par: { cycles: 22942, size: 20, error: 0.0991 },
+  reference: {
+    partial: `# Bureau standard routine: multiplies across row i's whole span left of column j, zeros included
+for i in range(n):
+    for t in range(lstart[i], lstart[i + 1]):
+        j = lcol[t]
+        s = 0.0
+        for k in range(rowstart[i], rowstart[i + 1]):
+            if col[k] == j:
+                s = val[k]
+        u = lstart[i]
+        v = lstart[j]
+        for c in range(lcol[lstart[i]], j):
+            a = 0.0
+            if u < t and lcol[u] == c:
+                a = lval[u]
+                u += 1
+            e = 0.0
+            while v < lstart[j + 1] - 1 and lcol[v] < c:
+                v += 1
+            if v < lstart[j + 1] - 1 and lcol[v] == c:
+                e = lval[v]
+            s -= a * e
+        if j == i:
+            lval[t] = sqrt(s)
+        else:
+            lval[t] = s / lval[lstart[j + 1] - 1]
+`,
+  },
+  solutions: {
+    intended: { sources: { partial: PARTIAL }, expect: 'pass' },
+    naive: { sources: { partial: SCALED_LOWER }, expect: 'fail', failsOn: 'three by three plate' },
+    'products on the diagonal only': { sources: { partial: DIAGONAL_ONLY }, expect: 'fail', failsOn: 'three in a ring' },
+  },
+};
+
+const SECTION_D = [helperSolve, partialFactor];
+const FAMILY_D = { 'helper-solve': [1920, 1e-3, 1e4], 'partial-factor': [1920, 1e-3, 1e4] };
 // ============================================================================ end of SECTION D
 
 // ============================================================================ SECTION E: 9.10 THREE PROBES, 9.11 PROBES BY PATTERN, 9.12 RANKING

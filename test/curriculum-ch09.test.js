@@ -278,6 +278,49 @@ test('HELPER: the memos\' figures are the engine\'s', () => {
   for (const [text, n] of [[job.hints[0], '307,200'], [job.hints[0], '3,968'], [job.hints[1], '6.8 %'], [job.hints[1], '201 steps'], [job.hints[2], '14\nsteps'], [cardText(job.brief), '172,800']]) assert.ok(text.includes(n), n);
 });
 
+/** The view `k` of a job after a full run of deck `d` with `sources`. */
+function secdView(job, sources, d, k = 0) {
+  const run = new JobSession(job, sources, { library: referenceLibrary }).startDeck(d, { tracing: false });
+  run.run({});
+  return run.viewData(k);
+}
+
+test('PARTIAL FACTOR: every deck is inside the card (symmetric, signs, 1 % dominant, ≤ 8 off the diagonal, 10⁻³ to 10³) with L\'s pattern sorted', () => {
+  const job = byId['partial-factor'];
+  for (const d of decksOf(job)) {
+    const A = listDeck(d), n = d.dims.n;
+    assert.ok(n <= 400, d.name);
+    A.forEach((r, i) => r.forEach((v, j) => {
+      assert.equal(v, A[j][i], `'${d.name}': not symmetric at ${i}, ${j}`);
+      if (i === j) assert.ok(v > 0, `'${d.name}': A[${i}, ${i}]`); else assert.ok(v <= 0, `'${d.name}': A[${i}, ${j}] = ${v}`);
+    }));
+    assert.ok(ch9.dominance(A) >= 1.01, `'${d.name}': dominance ${ch9.dominance(A)}`);
+    assert.ok(A.every((r, i) => r.filter((v, j) => v !== 0 && j !== i).length <= 8), `'${d.name}': a row with more than 8 off the diagonal`);
+    for (const v of d.inputs.val) assert.ok(Math.abs(v) >= 1e-3 && Math.abs(v) <= 1e3, `'${d.name}': ${v}`);
+    secdLowerPattern(d, A);
+  }
+  const names = decksOf(job).map((d) => d.name);
+  assert.ok(decksOf(job).some((d) => d.inputs.lval?.every((v) => v === 9)), 'a deck whose lval holds old numbers');
+  const net = listDeck(decksOf(job)[names.indexOf('survey net 12 × 12')]);
+  assert.ok(net.some((r, i) => r.filter((v, j) => v !== 0 && j !== i).length >= 6), 'the net has stations tied to 6 or more');
+});
+
+test('PARTIAL FACTOR: the memos\' figures and the picture are the engine\'s; the shortcut passes every plate', () => {
+  const job = byId['partial-factor'];
+  const plate = listDeck(decksOf(job)[0]);
+  assert.ok(plate.every((r, i) => r[i] === 4.04 && r.every((v, j) => j === i || v === 0 || v === -1)));
+  assert.deepEqual(listDeck(decksOf(job)[1]), [[4, -1, -1], [-1, 4, -1], [-1, -1, 4]]);
+  const naive = secdView(job, job.solutions.naive.sources, 0);
+  const diag = naive.data.cells.map((r, i) => Math.round(r[i] * 1000) / 1000);
+  assert.deepEqual(diag, [0, 0.061, 0.061, 0.061, 0.123, 0.123, 0.061, 0.123, 0.123]);
+  assert.deepEqual(ch9.lowerLists(plate).lcol.slice(ch9.lowerLists(plate).lstart[4], ch9.lowerLists(plate).lstart[5]), [1, 3, 4]);
+  const ok = secdView(job, job.solutions.intended.sources, 0);
+  assert.match(ok.data.caption, /largest on the pattern \d(\.\d)? × 10⁻⁶; off it 0\.07/);
+  const short = runJob(job, job.solutions['products on the diagonal only'].sources, { library: referenceLibrary });
+  for (const d of short.decks) assert.equal(d.ok, !['three in a ring', 'survey net 12 × 12'].includes(d.name), d.name);
+  for (const s of ['0.061', '0.12', '4.04', '0.495', 'columns 1, 3 and 4']) assert.ok(job.hints.join(' ').includes(s), s);
+});
+
 // ============================================================================ end of SECTION D tests
 
 // ============================================================================ SECTION E tests (9.10–9.12)
