@@ -440,8 +440,8 @@ export const span = {
   brief: card({
     budget: `At most 70,000 cycles on each deck.`,
     ret: `Write into the first m columns of <code>Q</code> vectors of length 1 at right angles to
-one another, with Q[:, 0] along b and each response A&middot;Q[:, j] with j &lt; m &minus; 1 a combination of
-columns 0 to j + 1, and return <code>m</code>, the number of columns you wrote (k, or fewer if the rig has
+one another: Q[:, 0] must point along b, and for each j &lt; m &minus; 1 the response
+A&middot;Q[:, j] must be a combination of columns 0 to j + 1. Return <code>m</code>, the number of columns you wrote (k, or fewer if the rig has
 nothing new to give).`,
     given: `A, n by n, which you cannot read: <code>apply(x, y)</code> sets y to A&middot;x
 (${PER_ENTRY} cycles for each entry of x). A is symmetric. Its eigenvalues lie between 0 and
@@ -452,10 +452,10 @@ digits; the largest |b[i]| is between 10<sup>&minus;2</sup> and 10<sup>2</sup>. 
 n by k, where k (2 &le; k &le; 10, k &le; n) is the number of columns of Q. <code>w</code> and
 <code>v</code> are spare vectors of n numbers. Q, v and w may hold old numbers when your routine
 starts. The response A&middot;b has length at least 10<sup>&minus;6</sup>&middot;&lambda;<sub>max</sub>&middot;|b|.
-The rig's step promise: if you build columns of length 1 at right angles one at a time, starting from
-b/|b|, each new one the part of the response to the one before that is not a combination of the
-columns so far, then at each of the first k &minus; 1 steps that part is either at least 5 % of the
-response's length or less than 10<sup>&minus;9</sup> of it (in exact arithmetic).`,
+The rig's step promise (in exact arithmetic): suppose you build columns of length 1 at right angles
+one at a time, starting from b/|b|. Take the response to the previous column, and make each new column
+from the part that is not a combination of the columns so far. At each of the first k &minus; 1 steps,
+that part is either at least 5 % of the response's length or less than 10<sup>&minus;9</sup> of it.`,
     accept: `With Q<sub>m</sub> = columns 0 to m &minus; 1 of Q, all in float64: 1 &le; m &le; k;
 &Vert;Q<sub>m</sub><sup>T</sup>Q<sub>m</sub> &minus; I&Vert; &le; 10<sup>&minus;3</sup> (the square
 root of the sum of the squares of the entries); the sine of the angle between Q[:, 0] and b is at most
@@ -712,12 +712,12 @@ other deck. At most 140,000 cycles on each deck.`,
 &lambda;<sub>1</sub>, the largest. k is the number of columns of <code>Q</code>. The deck <em>in the
 plane</em> is n = 3, k = 2, A = [[2, 1, 0], [1, 2, 0], [0, 0, 0.5]], b = (1, 0, 0). Every other deck
 has k = 10 and 40 &le; n &le; 60; &lambda;<sub>1</sub> is between 10<sup>&minus;2</sup> and
-10<sup>2</sup>; the next eigenvalue is at most 0.8&middot;&lambda;<sub>1</sub>; the part of
-<code>b</code> along the eigenvector of &lambda;<sub>1</sub> is between 0.12 and 0.3 of b's length;
-and if you build vectors of length 1 at right angles one at a time, starting from b/|b|, each new
-one the part of the rig's response to the one before that is not a combination of the vectors so far,
-then at each of the first k &minus; 1 steps that part is at least 5 % of the response's length (in
-exact arithmetic). b has n numbers
+10<sup>2</sup>; the next eigenvalue is at most 0.8&middot;&lambda;<sub>1</sub>; and the part of
+<code>b</code> along the eigenvector of &lambda;<sub>1</sub> is between 0.12 and 0.3 of b's length. On those decks, suppose you build vectors
+of length 1 at right angles one at a time, starting from b/|b|: take the rig's response to the
+previous vector, and make each new vector from the part that is not a combination of the vectors so
+far. In exact arithmetic, at each of the first k &minus; 1 steps that part is at least 5 % of the
+response's length. b has n numbers
 with 3 significant digits, the largest between 10<sup>&minus;2</sup> and 10<sup>2</sup> in size.
 <code>Q</code> (n by k), <code>S</code> (k by k), <code>v</code> and <code>w</code> (n numbers each)
 are yours to use, and may hold old numbers when your routine starts.`,
@@ -744,9 +744,9 @@ another test. Which x makes it largest?</p>`,
 q<sub>1</sub> spanning the plane, entry (i, j) is q<sub>i</sub>&middot;A&middot;q<sub>j</sub>. Its
 larger eigenvalue (by NO SHEAR's turn, or by power steps on this small matrix) is the largest
 quotient over the plane. With k tests the same matrix is k by k, on the k orthonormal vectors that
-SPAN builds, and you computed its entries while cleaning in SPAN: for i &le; j, entry (i, j) is the sum
+SPAN builds, and you computed its entries while cleaning in SPAN. For i &le; j, entry (i, j) is the sum
 of the two coefficients of column i removed from A&middot;q<sub>j</sub>, and the matrix is symmetric,
-so entry (j, i) is the same. Its largest eigenvalue is the largest quotient over the span the k tests
+so entry (j, i) is the same. Its largest eigenvalue is the largest quotient over the span that the k tests
 built, and power steps on the small matrix cost no tests. This is the
 Rayleigh&ndash;Ritz method.</p>`,
   ],
@@ -913,10 +913,10 @@ y to A&middot;x (${PER_ENTRY * 150} cycles). A is symmetric with eigenvalues bet
 &lambda;<sub>1</sub>, the largest, which is between 10<sup>&minus;2</sup> and 10<sup>2</sup>; the next
 eigenvalue is at most 0.95&middot;&lambda;<sub>1</sub>. <code>b</code> has n numbers with 3
 significant digits, the largest between 10<sup>&minus;2</sup> and 10<sup>2</sup> in size, and its part
-along the eigenvector of &lambda;<sub>1</sub> is at least 0.05 of its length. If you build vectors of length 1 at right angles one at a time, starting from b/|b|, each new one the
-part of the rig's response to the one before that is not a combination of the vectors so far, then at
-each of the first k &minus; 1 steps that part is at least 5 % of the response's length (in exact
-arithmetic). k = 30 is the length of <code>d</code>;
+along the eigenvector of &lambda;<sub>1</sub> is at least 0.05 of its length. Suppose you build vectors of length 1 at right angles one at a time, starting from b/|b|: take the
+rig's response to the previous vector, and make each new vector from the part that is not a
+combination of the vectors so far. In exact arithmetic, at each of the first k &minus; 1 steps that
+part is at least 5 % of the response's length. k = 30 is the length of <code>d</code>;
 <code>e</code> has k &minus; 1 numbers. d, e, u, v and w may hold old numbers when your routine
 starts.`,
     accept: `With &theta;<sub>1</sub> the largest note of the chain (d, e), computed by the Bureau in
@@ -930,9 +930,9 @@ numbers and nothing else, and we can spare 30 tests. Give us a chain of 30 weigh
 rings at the hull's strongest note, and the Bureau will sound it.</p>`,
   }),
   hints: [
-    `<p>On <em>three 47</em> power steps end about 1 % below the largest eigenvalue after 30 tests.
+    `<p>On <em>three 47</em>, power steps end about 1 % below the largest eigenvalue after 30 tests.
 A program like BEST IN SPAN's, which keeps every clean vector, would need a table of 150 by 30
-numbers here, and there is room for three vectors. Run your accepted BEST IN SPAN program again and look at its picture
+numbers here, but there is room for only three vectors. Run your accepted BEST IN SPAN program again and look at its picture
 <i>QᵀAQ on your columns</i> on <em>random, n = 60</em>, or any deck with k = 10: which entries of the small matrix are not tiny?</p>`,
     `<p>Everything more than one place from the diagonal was rounding, 10<sup>&minus;5</sup> or
 less of the entries beside it. For a symmetric A, the response to column j has no part along columns 0 to
@@ -941,8 +941,7 @@ q<sub>j&minus;1</sub> had anything to remove. So the small matrix is a chain, an
 last two clean vectors to make the next.</p>`,
     `<p>Keep the last two clean vectors. Apply the rig to the newest, remove from the response its
 parts along those two, and normalise what is left: that is the next clean vector. The part you
-removed along the newest is d[j]; the length of what was left before normalising is e[j], and it is
-also the part to remove along this vector at the next step. In exact arithmetic the chain is the
+removed along the newest is d[j]; the length of what was left before normalising is e[j], and it is also the part you will remove along that same newest vector at the next step. In exact arithmetic the chain is the
 operator's matrix on the clean vectors. This is the Lanczos process (1950).</p>`,
   ],
   precision: P, features: ['vector', 'acc'], library: [], exports: [], dims: ['n', 'k'],
@@ -1036,10 +1035,10 @@ eigenvalues are equal. &lambda;<sub>2</sub> is between 0.6 and 0.7 of &lambda;<s
 &lambda;<sub>5</sub> &minus; 0.03&middot;&lambda;<sub>1</sub>, and at least 25 of the 100 are below
 &lambda;<sub>1</sub>/4. <code>b</code> has n numbers with 3 significant digits, the largest between
 10<sup>&minus;2</sup> and 10<sup>2</sup> in size, and at least 0.02 of its length along each of the
-eigenvectors of &lambda;<sub>1</sub> to &lambda;<sub>4</sub>. If you build vectors of length 1 at right angles one at a time, starting from b/|b|, each new one the
-part of the rig's response to the one before that is not a combination of the vectors so far, then at
-each of the first k &minus; 1 steps that part is at least 5 % of the response's length (in exact
-arithmetic). k = 40 is the length of <code>d</code>; <code>e</code> has
+eigenvectors of &lambda;<sub>1</sub> to &lambda;<sub>4</sub>. Suppose you build vectors of length 1 at right angles one at a time, starting from b/|b|: take the
+rig's response to the previous vector, and make each new vector from the part that is not a
+combination of the vectors so far. In exact arithmetic, at each of the first k &minus; 1 steps that
+part is at least 5 % of the response's length. k = 40 is the length of <code>d</code>; <code>e</code> has
 k &minus; 1 numbers. <code>Q</code> (n by k) and <code>w</code> (n numbers) are yours to use. d, e, Q
 and w may hold old numbers when your routine starts.`,
     accept: `With &theta;<sub>1</sub> &ge; &theta;<sub>2</sub> &ge; &theta;<sub>3</sub> &ge; &theta;<sub>4</sub>
@@ -1061,7 +1060,7 @@ all A's highest, to five digits, while A's next eigenvalue is 0.66 of the larges
     `<p><i>Right angles of the tests</i> shows the dot products of the vectors you sent to the rig.
 The early ones are at right angles; the late ones are not at right angles to the early ones. The loss comes as the top note converges: once the top direction has been found, rounding
 puts a little of it back into each new vector, the rig magnifies it, and the run finds the same note
-again. The picture <i>Part along the top direction</i> shows the part of each vector sent along A's
+again. The picture <i>Part along the top direction</i> shows the part of each sent vector along A's
 top eigenvector falling to about 10<sup>&minus;3</sup> and growing back to about 0.7, three
 times.</p>`,
     `<p>The table is granted for this. Keep every clean vector. After the three-term step of THREE
@@ -1214,7 +1213,7 @@ const plateDeck = (name, plate, load, perm = name, extra = {}) => {
   return { name, dims: { n: CELLS }, spec, inputs: { f: plateOf({ spec }).f, ...(extra.inputs || {}) }, ...(extra.fields || {}) };
 };
 const PLATE_GIVEN = (what) => `A plate of 12 by 12 cells; A is n by n with n = 144, one row for each
-cell's equation (at most 5 numbers that are not zero in each row), and you cannot read it:
+cell's equation (at most 5 numbers that are not zero in each row), and you cannot read A:
 <code>apply(x, y)</code> sets y to A&middot;x (${PLATE_COST.toLocaleString('en-GB')} cycles). ${what}
 The Office's clerk numbers the cells in his own order, fixed for each deck, so neighbouring cells
 need not have neighbouring numbers. <code>f</code> has n numbers, each zero or between 0.5 and 5 in
@@ -1345,18 +1344,18 @@ conductors than the rest. We will measure the residual f &minus; A&middot;u ours
   hints: [
     `<p>The check stops first on <em>strips 1/100, rivet</em>. Select <em>strips 1/10000,
 rivet</em> (strips 10<sup>4</sup> times better conductors, heat put into one cell), where the gap is
-larger, and run it: your r ends at 2.9&middot;10<sup>&minus;6</sup> of f, and the Office measures
+larger, and run it: your r ends at 2.9&middot;10<sup>&minus;6</sup> of f, but the Office measures
 3.9&middot;10<sup>&minus;5</sup>. The picture <i>Your r and the true residual</i> shows where the two
 lines part, near test 77.</p>`,
     `<p>Your r is never measured. Each step adds a&middot;p to u and subtracts a&middot;w from r, and
 the machine rounds the two updates separately, so nothing keeps r equal to f &minus; A&middot;u: the
 rounding errors made in u are never passed on to r. On the strips the conductance is 10<sup>4</sup>
-times larger in places, so A turns a small rounding in u into a much larger error in
-f &minus; A&middot;u. r knows nothing of it.</p>`,
+times larger in places, so A turns a small rounding error in u into a much larger error in f &minus; A&middot;u, and r
+shows none of it.</p>`,
     `<p>When r says done, measure f &minus; A&middot;u with one more test. If that is within the
 Office's 10<sup>&minus;5</sup>, stop. If not, start the directions again from what you measured: put
 the measured residual in r, set p = r, and carry on until r says done again. The measured residual
-cannot fall far below a floor set by rounding, so let r aim a little below 10<sup>&minus;5</sup>, not
+cannot fall far below a floor set by rounding, so set your target for r a little below 10<sup>&minus;5</sup>, not
 far below it. This is residual replacement (van der Vorst and Ye, 2000); the gap
 between the updated and the true residual was studied by Greenbaum (1997).</p>`,
   ],
@@ -1568,19 +1567,17 @@ picture's faint line shows what 26 tests could give without rounding, from f and
 products: 3&middot;10<sup>&minus;5</sup> of f. Your program's line climbs instead: after 25 tests
 the residual of your u is 6 times the length of f (the residual of u = 0 is f itself), and the run
 uses up its 100 tests.</p>`,
-    `<p>CLAIMED AND TRUE's directions choose each step's weight as if A were symmetric. In a
-stream, A pushes heat one way, and those weights no longer bring u closer. Two things go wrong at
+    `<p>CLAIMED AND TRUE's program chooses each step's weight as if A were symmetric. In a
+stream, A pushes heat one way, so those weights no longer bring u closer. Two things go wrong at
 once: the directions you test drift away from a clean basis of the vectors f, A&middot;f,
 A&middot;A&middot;f, &hellip; (the best u you could make from your own tested vectors is still 0.12
 of f after 26 tests), and the weights follow the wrong rule.</p>`,
-    `<p>Keep a clean basis of f, A&middot;f, &hellip;, as in SPAN: q<sub>0</sub> = f/|f|, and each
-new q from the response to the last, cleaned against all the earlier ones. The numbers you remove
+    `<p>Keep a clean basis of f, A&middot;f, &hellip;, as in SPAN: q<sub>0</sub> = f/|f|, and each new q comes from the response to the last, cleaned against all the earlier ones. The numbers you remove
 give A&middot;Q<sub>j</sub> = Q<sub>j+1</sub>&middot;H, with H a matrix one row taller than it is wide
 (a staircase). For u = Q<sub>j</sub>&middot;y the residual is |f|&middot;e<sub>0</sub> &minus; H&middot;y
 in the basis, so choose y to make that smallest. Turn the staircase into a triangle one column at a
-time with 2 by 2 rotations, as in STAIRCASE, applying each rotation to the right-hand side too: the
-size of the last entry of the turned right-hand side is then, in exact arithmetic, the length of the
-residual of the best u, so you know when to stop before you form u. Then solve the triangle and add up u = &Sigma; y<sub>i</sub>&middot;q<sub>i</sub>. (Or keep
+time with 2 by 2 rotations, as in STAIRCASE, and apply each rotation to the right-hand side too. In exact arithmetic, the size of
+the last entry of the turned right-hand side is the residual length of the best u, so you know when to stop before you form u. Then solve the triangle and add up u = &Sigma; y<sub>i</sub>&middot;q<sub>i</sub>. (Or keep
 each A&middot;p at right angles to the earlier ones, so that each step's best weight does not depend
 on the others.) This is GMRES (Saad and Schultz, 1986); the other is GCR.</p>`,
   ],
@@ -1678,8 +1675,8 @@ at most 10<sup>&minus;4</sup> of f in length.`,
 readings and a small table of 8 by 8 numbers. It may make up to 200 tests on each plate.</p>`,
   }),
   hints: [
-    `<p>ONE-WAY FLOW's program keeps 101 readings, and here there is room for six. On
-<em>eddy 2, rivet</em> (a slow eddy, heat put into one cell), the smallest residual along r alone
+    `<p>ONE-WAY FLOW's program keeps 101 readings, but here there is room for only six. On
+<em>eddy 2, rivet</em> (a slow eddy, heat put into one cell), minimising the residual along r alone
 uses up all 200 tests with its line still near 10<sup>&minus;3</sup> of f (it would need about 300),
 while the faint line is below 10<sup>&minus;4</sup> after 44.</p>`,
     `<p>Five clean readings and their small staircase give the best u over a five-dimensional span.
