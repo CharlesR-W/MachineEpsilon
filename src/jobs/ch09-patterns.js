@@ -191,6 +191,21 @@ function randomLists(rng, n, per, { cap = 20, lo = 0.01, hi = 5, wide = false } 
   return A;
 }
 
+/**
+ * A random pattern of n rows with one row (`row`) and one column (`column`) holding the card's
+ * largest count, 20 entries each; every other row and column keeps at most 6.
+ */
+function crowdedLists(rng, n, row, column) {
+  const A = randomLists(rng, n, 2, { cap: 4 });
+  const value = () => { for (;;) { const v = r6(rng.uniform(-5, 5)); if (Math.abs(v) >= 0.01) return v; } };
+  const pick = (skip) => { const ks = Array.from({ length: n }, (_, k) => k).filter((k) => k !== skip); rng.shuffle(ks); return [skip, ...ks.slice(0, 19)]; };
+  A[row].fill(0);
+  for (const j of pick(column)) A[row][j] = value();
+  for (let i = 0; i < n; i++) if (i !== row) A[i][column] = 0;
+  for (const i of pick(row).slice(1)) A[i][column] = value();
+  return A;
+}
+
 const LISTMUL = `for i in range(n):
     s = 0.0
     for k in range(rowstart[i], rowstart[i + 1]):
@@ -205,8 +220,9 @@ export const lists = {
 entries.`,
     given: `${LISTS_GIVEN} The entries of a row may be listed in any column order, a row may have no
 entries at all, and A need not be symmetric. n &le; 400, nz &le; 4,000, and no row and no column of A
-has more than 20 nonzero entries. <code>x</code> has n numbers and is read only. Every nonzero number
-in <code>val</code> and <code>x</code> is between 10<sup>&minus;6</sup> and 10<sup>6</sup> in size.
+has more than 20 nonzero entries. <code>x</code> has n numbers and is read only; it may hold zeros.
+Every nonzero number in <code>val</code> is between 10<sup>&minus;6</sup> and 10<sup>6</sup> in size,
+and every nonzero number in <code>x</code> between 10<sup>&minus;30</sup> and 10<sup>6</sup>.
 <code>y</code> has n entries and may hold old numbers when your routine starts: write every entry.`,
     accept: `|y[i] &minus; (A[i, 0]x[0] + &hellip; + A[i, n&minus;1]x[n&minus;1])| &le; 10<sup>&minus;3</sup>
 &times; (|A[i, 0]x[0]| + &hellip; + |A[i, n&minus;1]x[n&minus;1]|) for every i; where that sum is 0,
@@ -260,11 +276,20 @@ entry.</p>`,
     // the widest x the card allows, on the deck whose entries are spread widest
     const wideDeck = decks.find((d) => d.name === 'sizes far apart');
     wideDeck.inputs.x = wideDeck.inputs.x.map((v) => r6(Math.sign(v) * 10 ** (Math.abs(v) / 9 * 12 - 6)));
+    // Drawn after the others so that their numbers stay as they were, then shown in place. Zeros in x
+    // where the row has other entries (x[0] = x[2] = 0), and x[4] far below 10⁻⁶: a routine that
+    // skips row i when x[i] is 0, or treats a tiny x as 0, fails here.
+    const zerosInX = deck('zeros in x', [[0, 2, 0, 0, 1], [3, 0, 0, 0, 0], [0, 0, 4, 1, 0], [0, 0, 0, 0, -2], [1, 0, 0, 5, 0]],
+      { x: [0, 1.5, 0, 2.5, 3.1e-12] });
+    // row 5 and column 7 hold 20 entries each, the card's largest count
+    const crowded = deck('twenty in a row', crowdedLists(rng, 40, 5, 7));
+    decks.splice(2, 0, zerosInX);
+    decks.splice(decks.findIndex((d) => d.name === 'random, n = 60') + 1, 0, crowded);
     return decks;
   },
   check: productCheck(false),
   views: [spyOfA()],
-  par: { cycles: 7592, size: 5, error: 0.00685 },
+  par: { cycles: 7878, size: 5, error: 0.00685 },
   reference: {
     listmul: `# Bureau standard routine: tests each entry for zero before multiplying
 for i in range(n):
@@ -288,6 +313,18 @@ for i in range(n):
     'clears y first': {
       sources: { listmul: `y[:] = 0\nfor i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[i] += val[k] * x[col[k]]\n` },
       expect: 'pass',
+    },
+    'skips row i when x[i] is 0': {
+      sources: { listmul: `for i in range(n):\n    s = 0.0\n    if x[i] != 0:\n        for k in range(rowstart[i], rowstart[i + 1]):\n            s += val[k] * x[col[k]]\n    y[i] = s\n` },
+      expect: 'fail', failsOn: 'zeros in x',
+    },
+    'treats a tiny x as 0': {
+      sources: { listmul: `for i in range(n):\n    s = 0.0\n    for k in range(rowstart[i], rowstart[i + 1]):\n        if abs(x[col[k]]) >= 1e-6:\n            s += val[k] * x[col[k]]\n    y[i] = s\n` },
+      expect: 'fail', failsOn: 'zeros in x',
+    },
+    'first eight entries of a row': {
+      sources: { listmul: `for i in range(n):\n    s = 0.0\n    for k in range(rowstart[i], min(rowstart[i + 1], rowstart[i] + 8)):\n        s += val[k] * x[col[k]]\n    y[i] = s\n` },
+      expect: 'fail', failsOn: 'twenty in a row',
     },
   },
 };
@@ -316,11 +353,12 @@ export const otherWay = {
 y[j] = A[0, j]x[0] + &hellip; + A[n&minus;1, j]x[n&minus;1] for every j, where A is given as lists of
 its nonzero entries row by row.`,
     budget: `At most ${STEPS_PER}&middot;(n + nz) steps per deck (1,900 on <em>random, n = 20</em>, which
-lists 75 entries). A step
-is one statement executed; each loop test counts as one, and a slice or <code>dot</code> of k entries
-as k more.`,
+lists 75 entries). A step is one statement carried out or one loop test (a loop that runs k times
+makes k + 1 tests). A slice assignment takes one more step for each entry it stores, and
+<code>dot</code> one more for each entry it uses. The machine's call of your routine takes one.`,
     given: `${LISTS_GIVEN} The entries of a row may be listed in any column order, and a row or a
-column may have no entries. A is not symmetric: where A[i, j] is listed, A[j, i] is usually zero.
+column may have no entries. A need not be symmetric: A[i, j] may be listed where A[j, i] is zero, and
+on the larger decks it usually is.
 n &le; 400, nz &le; 4,000, and no row and no column of A has more than 20 nonzero entries.
 <code>x</code> has n numbers and is read only. Every nonzero number in <code>val</code> and
 <code>x</code> is between 10<sup>&minus;6</sup> and 10<sup>6</sup> in size. <code>y</code> has n
@@ -378,11 +416,19 @@ Here y[j] needs column j of A, which is spread over many rows.` },
       deck('random, n = 200', randomLists(rng, 200, 4)),
       deck('random, n = 400', randomLists(rng, 400, 5)),
     ];
+    // Drawn after the others so that their numbers stay as they were, then shown in place. Column 3
+    // has no entries and y arrives holding 7s: a routine that clears only the listed columns fails.
+    const emptyColumn = deck('an empty column', [[2, 0, 0, 0, 1], [0, 0, 3, 0, 0], [1, 0, 0, 0, 0], [0, 4, 0, 0, 2], [0, 0, 5, 0, 0]],
+      { y: [7, 7, 7, 7, 7] });
+    // row 5 and column 7 hold 20 entries each, the card's largest count
+    const crowded = deck('twenty in a row', crowdedLists(rng, 40, 5, 7));
+    decks.splice(2, 0, emptyColumn);
+    decks.splice(decks.findIndex((d) => d.name === 'random, n = 60') + 1, 0, crowded);
     return decks;
   },
   check: productCheck(true),
   views: [spyOfA()],
-  par: { cycles: 7524, size: 4, error: 0.00742 },
+  par: { cycles: 7828, size: 4, error: 0.00742 },
   reference: {
     othermul: `# Bureau standard routine: tests each entry for zero before multiplying
 y[:] = 0
@@ -403,6 +449,14 @@ for i in range(n):
     'clears y in a loop': {
       sources: { othermul: `for j in range(n):\n    y[j] = 0\nfor i in range(n):\n    xi = x[i]\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[col[k]] += val[k] * xi\n` },
       expect: 'pass',
+    },
+    'clears only the listed columns': {
+      sources: { othermul: `for k in range(nz):\n    y[col[k]] = 0\nfor i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[col[k]] += val[k] * x[i]\n` },
+      expect: 'fail', failsOn: 'an empty column',
+    },
+    'first eight entries of a row': {
+      sources: { othermul: `y[:] = 0\nfor i in range(n):\n    for k in range(rowstart[i], min(rowstart[i + 1], rowstart[i] + 8)):\n        y[col[k]] += val[k] * x[i]\n` },
+      expect: 'fail', failsOn: 'twenty in a row',
     },
   },
 };
@@ -3137,6 +3191,6 @@ export const jobs = [lists, otherWay, envelope, ...SECTION_B, ...SECTION_C, ...S
 
 export const family = {
   // [largest dimension (n, nz or ns), smallest nonzero size, largest size]; index lists count as numbers here
-  lists: [4000, 1e-6, 1e6], 'other-way': [4000, 1e-6, 1e6], envelope: [20000, 1e-3, 1e5],
+  lists: [4000, 1e-30, 1e6], 'other-way': [4000, 1e-6, 1e6], envelope: [20000, 1e-3, 1e5],
   ...FAMILY_B, ...FAMILY_C, ...FAMILY_D, ...FAMILY_E,
 };

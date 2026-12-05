@@ -88,17 +88,41 @@ function listDeck(d) {
   return ch9.fromCSR(rowstart, col, val, n);
 }
 
-test('LISTS, OTHER WAY: every deck is inside the card (n ≤ 400, nz ≤ 4000, ≤ 20 a row and a column, sizes 1e-6 to 1e6)', () => {
-  for (const id of ['lists', 'other-way']) {
+test('LISTS, OTHER WAY: every deck is inside the card (n ≤ 400, nz ≤ 4000, ≤ 20 a row and a column, val 1e-6 to 1e6, x from 1e-30 (LISTS) or 1e-6)', () => {
+  for (const [id, xLo] of [['lists', 1e-30], ['other-way', 1e-6]]) {
+    assert.match(cardText(byId[id].brief), id === 'lists' ? /<code>x<\/code> between 10<sup>&minus;30<\/sup> and 10<sup>6<\/sup>/ : /<code>x<\/code> is between 10<sup>&minus;6<\/sup> and 10<sup>6<\/sup>/);
     for (const d of decksOf(byId[id])) {
       const A = listDeck(d), n = d.dims.n;
       assert.ok(n <= 400 && d.dims.nz <= 4000, `${id} '${d.name}'`);
       const { row, col } = ch9.degrees(A);
       assert.ok(row <= 20 && col <= 20, `${id} '${d.name}': ${row} a row, ${col} a column`);
-      for (const v of [...d.inputs.val, ...d.inputs.x]) assert.ok(v === 0 || (Math.abs(v) >= 1e-6 && Math.abs(v) <= 1e6), `${id} '${d.name}': ${v}`);
-      assert.ok(d.inputs.val.every((v) => v !== 0), `${id} '${d.name}': a listed zero`);
+      for (const v of d.inputs.val) assert.ok(Math.abs(v) >= 1e-6 && Math.abs(v) <= 1e6, `${id} '${d.name}': ${v}`);
+      for (const v of d.inputs.x) assert.ok(v === 0 || (Math.abs(v) >= xLo && Math.abs(v) <= 1e6), `${id} '${d.name}': x ${v}`);
     }
+    // a row and a column with the card's largest count, 20 entries
+    const crowded = decksOf(byId[id]).find((d) => d.name === 'twenty in a row');
+    assert.deepEqual(ch9.degrees(listDeck(crowded)), { row: 20, col: 20 }, id);
   }
+});
+
+test('LISTS: its card covers the x that HELPER and BREAKDOWN send to listmul (0, or 1e-30 to 1e6)', () => {
+  const guard = `for i in range(n):\n    if x[i] != 0:\n        if abs(x[i]) < 1e-30 or abs(x[i]) > 1e6:\n            z = 0.0\n            q = 1.0 / z\n`;
+  const lib = { ...referenceLibrary, listmul: { ...referenceLibrary.listmul, source: guard + byId.lists.solutions.intended.sources.listmul } };
+  for (const id of ['helper-solve', 'breakdown'].filter((k) => byId[k])) {
+    const job = byId[id], uncapped = { ...job, tests: (rng) => job.tests(rng).map((d) => ({ ...d, cycleCap: undefined })) };
+    const r = runJob(uncapped, job.solutions.intended.sources, { library: lib });
+    r.decks.forEach((d) => assert.ok(!d.fault, `${id} '${d.name}': ${d.fault?.routine} ${d.fault?.message}`));
+  }
+});
+
+test('LISTS, OTHER WAY: the hand decks catch the shortcuts (zeros and a tiny entry in x, an empty column with old y)', () => {
+  const z = decksOf(byId.lists).find((d) => d.name === 'zeros in x'), A = listDeck(z), x = z.inputs.x;
+  // x[i] = 0 on a row whose other products are not zero, and an x far below 10⁻⁶ that is a row's only product
+  assert.ok([0, 2].every((i) => x[i] === 0 && A[i].some((v, j) => v !== 0 && x[j] !== 0)));
+  assert.ok(x.some((v) => v !== 0 && Math.abs(v) < 1e-6));
+  const e = decksOf(byId['other-way']).find((d) => d.name === 'an empty column'), B = listDeck(e);
+  assert.ok(B.every((r) => r[3] === 0), 'column 3 has no entries');
+  assert.ok(e.inputs.y.every((v) => v === 7));
 });
 
 test('OTHER WAY: the larger decks are far from symmetric, so the product with A cannot pass', () => {
@@ -123,6 +147,18 @@ test('OTHER WAY: the card and memos give the engine\'s step figures', () => {
   assert.ok(d400.dims.n * d400.dims.nz > 900000);
   const caps = decksOf(job).map((d) => d.stepCap);
   ok.decks.forEach((d, i) => assert.ok(d.steps <= 0.2 * caps[i], `'${d.name}': ${d.steps} steps`));
+});
+
+test('OTHER WAY: steps count as the card says (a statement, a loop test, an entry a slice stores or dot uses, the call)', () => {
+  const job = byId['other-way'], steps = (src) => runJob(job, { othermul: src }, { library: referenceLibrary }).decks[0].steps;
+  assert.equal(decksOf(job)[0].dims.n, 3);
+  const base = steps('y[:] = 0\n');
+  assert.equal(base, 1 + 1 + 3, 'the call, the statement, three entries stored');
+  assert.equal(steps('y[:] = 0\nfor t in range(3):\n    q = t\n') - base, 4 + 3, 'a loop of 3 makes 4 tests');
+  assert.equal(steps('y[:] = 0\nq = dot(x, x)\n') - base, 1 + 3);
+  assert.equal(steps('y[:] = 0\nq = len(x[:])\n') - base, 1, 'reading a slice adds nothing');
+  assert.match(cardText(job.brief), /loop that runs k times\s+makes k \+ 1 tests/);
+  assert.match(cardText(job.brief), /The machine's call of your routine takes one/);
 });
 
 test('LISTS: the empty row and old numbers in y catch both half-repairs', () => {
