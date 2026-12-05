@@ -312,11 +312,14 @@ export function svd(A, { maxSweeps = 60 } = {}) {
   // columns of the (scaled) copy, and of V, as Float64Arrays
   const W = Array.from({ length: n }, (_, j) => Float64Array.from(A, (row) => mul2(row[j], -e)));
   const Vc = Array.from({ length: n }, (_, j) => { const v = new Float64Array(n); v[j] = 1; return v; });
+  // ‖x‖, scaled by its largest entry and summed with compensation (as the cosines are)
+  const sc = new Float64Array(m);
   const norm = (x) => {
     let mx = 0; for (let i = 0; i < x.length; i++) mx = Math.max(mx, Math.abs(x[i]));
     if (mx === 0) return 0;
-    let s = 0; for (let i = 0; i < x.length; i++) { const r = x[i] / mx; s += r * r; }
-    return mx * Math.sqrt(s);
+    const r = x.length === m ? sc : new Float64Array(x.length);
+    for (let i = 0; i < x.length; i++) r[i] = x[i] / mx;
+    return mx * Math.sqrt(dot2(r, r));
   };
   const rot = (x, y, c, s) => { for (let i = 0; i < x.length; i++) { const a = x[i], b = y[i]; x[i] = c * a - s * b; y[i] = s * a + c * b; } };
   // Two columns count as orthogonal when the cosine between them is at most 4ε. The cosine is the
@@ -355,9 +358,10 @@ export function svd(A, { maxSweeps = 60 } = {}) {
   const norms = W.map(norm);
   const order = [...Array(n).keys()].sort((i, j) => norms[j] - norms[i] || i - j);
   const s = order.map((j) => mul2(norms[j], e));
-  // U: normalised columns; a column whose singular value is negligible (≤ m·eps·s₁, rank
-  // deficiency) is replaced by a unit vector orthogonal to the others
-  const negligible = norms[order[0]] * Number.EPSILON * m;
+  // U: normalised columns; a column at or below the noise level (≤ m·ε·‖A‖_F, rank deficiency) is
+  // replaced by a unit vector orthogonal to the others. The same level as convergence uses, so
+  // every column kept was held to the angular test.
+  const negligible = noise;
   const Ucols = [];
   for (const j of order) Ucols.push(norms[j] > negligible ? W[j].map((v) => v / norms[j]) : null);
   const kept = Ucols.filter(Boolean);

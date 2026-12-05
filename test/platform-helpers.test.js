@@ -207,4 +207,9 @@ test("review: operatorNative copies apply's result before computing shadows; dra
   run.run();
   assert.equal(run.memory().arrays.find((a) => a.name === 'y').value(0), 0); // 3000·0.3333 − 999.9·1 = 0
   for (const key of ['constructor', 'toString', '__proto__']) assert.throws(() => drawNative({ kind: 'sign', key }), /key must be/);
+  // entries that are not numbers are an authoring error, never silently converted
+  for (const bad of [null, '3', true]) {
+    const opb = operatorNative({ apply: () => [bad], cost: 1, shape: ['m', 'n'] });
+    assert.throws(() => runJob({ ...j, natives: { op: opb } }, { f: 'op(x, y)\n' }), /must return numbers/);
+  }
 });

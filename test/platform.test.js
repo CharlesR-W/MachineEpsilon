@@ -4,7 +4,7 @@
 // samples.test.js; helpers: platform-helpers.test.js; the drum: store.test.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { JobSession, runJob, validateJob } from '../src/engine/index.js';
+import { JobSession, runJob, validateJob, frozenCopy } from '../src/engine/index.js';
 
 const vec = (name, mode, shape = ['n'], type = 'real') => ({ name, kind: 'vector', type, shape, mode });
 const sca = (name, mode, type = 'real') => ({ name, kind: 'scalar', type, mode });
@@ -330,13 +330,20 @@ test('review: a deck holding a Map or a cycle cannot be changed through the diag
   const j = job({
     tests: () => [deck],
     driver: function* (ctx, test) { yield* ctx.call('f'); ctx.load('x', test.inputs.x); },
-    samples: { at: ['f'], measure(t) { const m = t.cache.get('inputs'); if (m) m.x[0] = 9; assert.equal(t.self, undefined); return 0; } },
+    samples: { at: ['f'], measure(t) { assert.equal(t.self, undefined); assert.throws(() => { t.inputs.x[0] = 9; }); return t.cache === undefined ? 1 : 0; } },
     check: (t, mem) => ({ ok: mem.x[0] === 1 }),
   });
   const d = runJob(j, { f: 'x[0] = 5\n' }).decks[0];
   assert.equal(d.ok, true);
   assert.deepEqual(d.samples.errors, []);
+  assert.deepEqual(d.samples.points.map((p) => p.y[0]), [1, 1]); // the Map is left out of the copy
   assert.deepEqual(inputs.x, [1, 2, 3]);
+  // shared memory, a Map and a class instance are left out; plain data and functions stay
+  const cells = new Int32Array(new SharedArrayBuffer(4));
+  const copy = frozenCopy({ cells, nested: { cells, m: new Map(), d: new Date(0) }, x: new Float64Array([1]), f: Math.abs }, false);
+  assert.deepEqual(Object.keys(copy), ['cells', 'nested', 'x', 'f']);
+  assert.deepEqual([copy.cells, copy.nested.cells, copy.nested.m, copy.nested.d, copy.x, copy.f], [undefined, undefined, undefined, undefined, [1], Math.abs]);
+  assert.throws(() => frozenCopy({ m: new Map() }), /not plain data: a Map/);
 });
 
 test("review: an immediate call made between driver calls does not become the run's end frame", () => {

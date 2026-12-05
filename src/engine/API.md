@@ -1511,11 +1511,10 @@ numbers are stored as `null`. Any other return value is a diagnostic error.
 
 **What `measure` receives (noninterference, platform review 6).**
 - `test`: a deep-frozen copy of the deck, made once per deck run on first use, in which typed
-  arrays have become frozen plain arrays. Nothing of the live deck is reachable through it: a
-  `Map`, `Set`, `Date` or class instance on the deck becomes a detached `structuredClone` copy
-  (left out if it cannot be cloned), and a cycle is cut (left out). Functions on the deck are
-  kept as they are: they are the job's own code, and what they close over is the author's
-  business. A helper that caches on the deck object must use a `WeakMap` (the copy cannot take
+  arrays have become frozen plain arrays. It holds the deck's plain data only: a `Map`, `Set`,
+  `Date`, class instance, shared-memory array or cycle on the deck is **left out** of it, so
+  nothing of the live deck is reachable through it. Functions on the deck are kept as they are:
+  they are the job's own code, and what they close over is the author's business. A helper that caches on the deck object must use a `WeakMap` (the copy cannot take
   new properties).
 - `mem`: memory as plain copies (as `check` sees it), built lazily and freshly for each call: an
   array is copied when `measure` first reads it. Mutating it changes nothing.
@@ -1949,14 +1948,14 @@ the author's to keep pure.
 `svd(A, { maxSweeps = 60 } = {}) → { U, s, V }` for any real m × n matrix (float64, `number[][]`),
 without forming AᵀA: one-sided Jacobi rotations on the columns of A (of Aᵀ when m < n). No square
 of an entry is ever formed (column norms are computed scaled, and each rotation from the cosine
-between normalised columns, a compensated dot product), so tiny entries do not underflow; a
+between normalised columns; both sums are compensated), so tiny entries do not underflow; a
 matrix whose largest entry is above 2⁵⁰⁰ or below 2⁻⁵⁰⁰ is first scaled by a power of two near it
 (exact), so subnormal matrices work too. Two columns count as orthogonal when that cosine is at
 most 4ε, whatever m is (zero rows change nothing). Entries must be finite (else an `Error`).
 
 - k = min(m, n). `s`: the k singular values, descending, ≥ 0. `V`: n × k with orthonormal columns.
-  `U`: m × k with orthonormal columns; uᵢ = Avᵢ / sᵢ where sᵢ > m·ε·s₁, and the columns for
-  smaller sᵢ (rank-deficient A) complete an orthonormal set (each from the coordinate vector
+  `U`: m × k with orthonormal columns; uᵢ = Avᵢ / sᵢ where sᵢ > m·ε·‖A‖_F (the noise level
+  below), and the columns for smaller sᵢ (rank-deficient A) complete an orthonormal set (each from the coordinate vector
   least represented in the columns so far, orthogonalised twice: O(m·n·k) work). ‖A − U·diag(s)·Vᵀ‖ is about
   10⁻¹⁵·‖A‖.
 - Accuracy: every sᵢ to about 10⁻¹⁵·s₁ (an absolute bound). Beyond that, one-sided Jacobi keeps
@@ -2009,9 +2008,12 @@ seed, `rngNext` gives the same sequence as `makeRng(seed).next()` (the same 15-w
 - **8 (sweeps).** The review's option 1: a multipoint driver retaining outputs (`ctx.keep`,
   `info.table`, `tableDriver`), plus `machineOps` for a specified evaluator of returned
   coefficients (§10.5, §10.11).
-- **9 (dependency gate).** Process, not engine. Every example in §10 is run by
-  `test/platform.test.js`; a chapter agent checks its design's minimal examples against §10 before
-  building jobs.
+- **9 (dependency gate).** Process, not engine. Every feature of §10 is exercised by
+  `test/platform.test.js`, `test/platform-samples.test.js`, `test/platform-helpers.test.js` and
+  `test/store.test.js` (the snippets in §10 are illustrations, not all run verbatim); the three
+  complete jobs of `docs/JOB-AUTHORING.md` §4.1 are run as written by
+  `test/platform-examples.test.js`. A chapter agent checks its design's minimal examples against
+  §10 before building jobs.
 - **10 (serialisable state).** `io.state`/`ctx.state`: plain data, fresh per deck run, namespaced
   by key, copied with `structuredClone`; `drawNative` keeps explicit generator words and the normal
   spare in it (§10.1, §10.11, §10.12).

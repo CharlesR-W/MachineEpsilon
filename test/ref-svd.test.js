@@ -133,6 +133,13 @@ test('svd: review regressions: subnormal entries, zero rows, fast completion, th
   const r = svd(P);
   assert.ok(performance.now() - t < 1000, 'rank-1 128 × 128 took over a second');
   orthonormalCols(r.U, 1e-15, 'rank-1 U');
+  // compensated norms: a tall, well-conditioned matrix whose small squares used to be lost
+  const e = Number.EPSILON;
+  const T = [[1, 5 * e], [0, 1 - 8 * e], ...Array.from({ length: 62 }, () => [1e-8, 0])];
+  orthonormalCols(svd(T).U, 1e-15, '64 × 2');
+  // every column of U kept from A was held to the angular test (one noise level for both)
+  const G = Array.from({ length: 9 }, (_, i) => Array.from({ length: 9 }, (_, j) => (i < 3 ? +(i === j) : i === j ? 12 * e : j === i + 1 ? 3 * e : 0)));
+  orthonormalCols(svd(G).U, 1e-15, 'graded 9 × 9');
   // the zero matrix's U is built thin (m × n), never m × m
   const z = svd(Array.from({ length: 20000 }, () => [0]));
   assert.equal(z.U.length, 20000);
