@@ -70,18 +70,18 @@ export function spyModel(data, box = { w: 240, h: 240 }) {
     if (!isNum(v)) return bad('cells may hold numbers and null only');
     stored++;
     const a = Math.abs(v);
-    if (a > max || Number.isNaN(a)) max = Number.isNaN(a) ? Infinity : a;
+    if (Number.isFinite(a) && a > max) max = a;       // NaN and ±∞ are not sizes: they do not move the threshold
   }
   if (!stored) return EMPTY;
-  const cut = Number.isFinite(max) ? th * max : 0;
+  const cut = th * max;
   const b = binFor(rows, cols, box.w, box.h, 2), R = Math.ceil(rows / b), C = Math.ceil(cols / b);
   const cell = new Uint8Array(R * C).fill(255);
-  const counts = { nonzero: 0, fresh: 0, gone: 0, absent: 0 };
-  const rank = [1, 3, 4, 2, 0];     // which state wins a bin: new, then not zero, then gone, then zero, then not stored
+  const counts = { nonzero: 0, fresh: 0, gone: 0, absent: 0, odd: 0 };
+  const rank = [1, 3, 4, 2, 0, 5];  // which state wins a bin: not a number, then new, then not zero, then gone, then zero, then not stored
   for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) {
     const v = data.cells[i][j], inBase = base ? !!base[i][j] : true;
     let s;
-    if (v === null || v === undefined) { s = 4; counts.absent++; } else if (Math.abs(v) > cut || Number.isNaN(v)) { counts.nonzero++; if (base && !inBase) { s = 2; counts.fresh++; } else s = 1; } else if (base && inBase) { s = 3; counts.gone++; } else s = 0;
+    if (v === null || v === undefined) { s = 4; counts.absent++; } else if (!Number.isFinite(v)) { s = 5; counts.odd++; } else if (Math.abs(v) > cut) { counts.nonzero++; if (base && !inBase) { s = 2; counts.fresh++; } else s = 1; } else if (base && inBase) { s = 3; counts.gone++; } else s = 0;
     const k = Math.floor(i / b) * C + Math.floor(j / b);
     if (cell[k] === 255 || rank[s] > rank[cell[k]]) cell[k] = s;
   }
@@ -89,6 +89,7 @@ export function spyModel(data, box = { w: 240, h: 240 }) {
   if (base) parts.push(`${fmtInt(counts.fresh)} new`);
   if (base && counts.gone) parts.push(`${fmtInt(counts.gone)} now zero`);
   if (counts.absent) parts.push(`${fmtInt(counts.absent)} not stored`);
+  if (counts.odd) parts.push(plural(counts.odd, 'entry is not a number', 'entries are not numbers'));
   if (b > 1) parts.push(binNote(b, 'dot'));
   return { state: 'ok', kind: 'spy', rows, cols, bin: b, R, C, cell, counts, hasBase: !!base, groups: groups ? [...groups] : null, summary: parts.join(' · ') };
 }

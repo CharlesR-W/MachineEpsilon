@@ -343,11 +343,16 @@ test('spy: counts, new entries against the pattern as sent, entries not stored, 
   const m = spyModel({ cells: [[1, 0, 0], [2, 3, 0], [0, 0, null]], base: [[1, 0, 0], [1, 0, 0], [0, 1, 0]] }, { w: 200, h: 200 });
   assert.equal(m.state, 'ok');
   assert.deepEqual([...m.cell], [1, 0, 0, 1, 2, 0, 0, 3, 4]);
-  assert.deepEqual(m.counts, { nonzero: 3, fresh: 1, gone: 1, absent: 1 });
+  assert.deepEqual(m.counts, { nonzero: 3, fresh: 1, gone: 1, absent: 1, odd: 0 });
   assert.equal(m.summary, '3 not zero · 1 new · 1 now zero · 1 not stored');
   assert.equal(m.bin, 1);
   // threshold: a fraction of the largest size
   assert.equal(spyModel({ cells: [[100, 0.5], [2, 0]], threshold: 0.01 }).counts.nonzero, 2);
+  // NaN and ±∞ are not sizes: they are their own state, do not count as not zero and do not move the threshold
+  const odd = spyModel({ cells: [[NaN, 0.001, 6], [Infinity, 0, null]], threshold: 0.5 });
+  assert.deepEqual([[...odd.cell], odd.counts.nonzero, odd.counts.odd, odd.counts.absent], [[5, 0, 1, 5, 0, 4], 1, 2, 1]);
+  assert.match(odd.summary, /^1 not zero · 1 not stored · 2 entries are not numbers$/);
+  assert.equal(spyModel({ cells: [[NaN, NaN]] }, { w: 240, h: 240 }).state, 'ok');
   // 330 × 330 in 240 pixels: bins of 3, and a lone entry still shows
   const n = 330, big = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j || (i === 7 && j === 301) ? 1 : 0)));
   const b = spyModel({ cells: big }, { w: 240, h: 240 });

@@ -837,10 +837,11 @@ export class JobScreen {
         // including the first line of a later driver call
         const k0 = run.vm.active ? posKey(run.vm.position()) : null;
         if (k0 !== null && bps.has(k0) && k0 !== this.resumeKey) hitBp = true;
-        // with breakpoints set the slice is bounded by its statements alone: a slice that ends on the clock may end
-        // between two driver calls, and the engine then passes a breakpoint on the next call's first line
-        else run.run({ maxSteps: n - 24, ms: bps.size ? Infinity : FRAME_MS - 2, breakpoints: bps.size ? bps : null });
+        else run.run({ maxSteps: n - 24, ms: FRAME_MS - 2, breakpoints: bps.size ? bps : null });
         this.resumeKey = null;
+        // a slice that ended on the clock between two driver calls: enter the next call, so that a breakpoint on its
+        // first line is seen below (the engine stops there before running it) and the traced burst starts on a line
+        if (bps.size && !run.finished && !run.vm.active) run.run({ maxSteps: 1, breakpoints: bps });
         run.setTracing(true);
         if (!run.finished && bps.has(posKey(run.vm.position()))) hitBp = true;
         n = 24;

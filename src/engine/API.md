@@ -1259,7 +1259,7 @@ Where DESIGN.md is silent or ambiguous, the engine does the following. These dec
 28. `limits.cyclesPerTest` is a per-deck cap that faults; `limits.cycles` and `limits.size` are budgets that fail the job without a fault. Default step cap 5,000,000 per deck; default cycle cap 10⁹.
 29. The immediate line counts no cycles, steps or statements; a successful state-changing line marks the run `tampered`, a failed line is undone; calls from it are capped at 200,000 steps by default. Verify always starts from fresh inputs, so only Verify results should be scored or pinned.
 30. Decks are generated once per `JobSession`, from `makeRng(job.seed ?? job.id)`.
-31. Step counting: see §6. A breakpoint never stops on the statement a run resumes from.
+31. Step counting: see §6. A breakpoint never stops on the statement a run resumes from. The first statement of a call the driver begins during `run()` is not such a statement, also when the run was paused between two calls (§10.4) and nothing has run yet: a breakpoint there stops with `ran === 0`.
 32. `sign(x)` is an integer, machine-only observation with no shadow of its own (coordinator's decision).
 33. Time slices: the clock is read between statements only, after about 1000 units of work (steps + cycles); one statement is never interrupted, and its work is bounded by the array sizes involved.
 34. A fault keeps the call stack for inspection (§3.3); `state().position` is then the faulting statement rather than null.

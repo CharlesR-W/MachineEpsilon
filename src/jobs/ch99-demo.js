@@ -356,6 +356,8 @@ const ODD = {
       data() { return { x: [1, 2, 3, 4, 5, 6, 7, 8], series: [{ label: 'residual', y: [1, 0.1, 1e-3, 0, 1e-6, -1e-6, null, 1e-9] }], logy: true, floor: 1e-10 }; } },
     { kind: 'heat', title: 'Not numbers', data() { return { cells: [[1, 1e-3, 0], [Infinity, 1e-6, NaN], [null, 1e-9, 1]], log: true }; } },
     { kind: 'spy', title: 'All zero', data() { return { cells: grid(6, 6, () => 0) }; } },
+    { kind: 'spy', title: 'Odd pattern', about: 'A pattern with entries that are not numbers and entries that are not stored.',
+      data() { return { cells: [[6, 0.001, NaN, 0], [0, 6, 0, null], [Infinity, 0, 6, null], [0, 0, 0.001, 6]], threshold: 0.5 }; } },
     { kind: 'trace', title: 'Nothing yet', data() { return { series: [{ label: 'residual', from: 'samples' }], logy: true }; } },
     { kind: 'heat', title: 'Throws', data() { throw new Error('a view that fails'); } },
     { kind: 'spy', title: 'Nonsense', data() { return { cells: 'not a grid' }; } },

@@ -274,6 +274,11 @@ export class ViewPanel {
       if (s === 0 || s === 255) continue;
       const cx = x + j * cs, cy = y + i * cs;
       if (s === 4) { ctx.fillStyle = this.hatch; ctx.fillRect(cx, cy, cs, cs); continue; }
+      if (s === 5) {                       // not a number: hatched, and outlined so it is not taken for a cell that is not stored
+        ctx.fillStyle = cs >= 3 ? this.hatch : css(T.fail); ctx.fillRect(cx, cy, cs, cs);
+        if (cs >= 5) { ctx.strokeStyle = css(T.fail); ctx.lineWidth = 1; ctx.strokeRect(cx + 0.5, cy + 0.5, cs - 1, cs - 1); }
+        continue;
+      }
       const col = s === 2 ? T.d4 : s === 3 ? T['rule-strong'] : m.groups && m.bin === 1 ? this.groupColour(m.groups[j]) : T.ink;
       if (s === 3) {                       // was in the pattern, zero now: a ring
         if (!round) continue;
@@ -284,6 +289,7 @@ export class ViewPanel {
     this.swatch('dot', 'not zero', { background: css(T.ink) });
     if (m.hasBase) { this.swatch('dot', 'new', { background: css(T.d4) }); if (m.counts.gone && round) this.swatch('ring', 'zero now'); }
     if (m.counts.absent) this.swatch('hatch', 'not stored');
+    if (m.counts.odd) this.swatch('hatch', 'not a number', { outline: `1px solid ${css(T.fail)}` });
   }
 
   paintMap(m, W, H) {
@@ -488,7 +494,7 @@ export class ViewPanel {
       const b = m.bin, span = (a, n) => (b === 1 ? String(a) : `${a * b}–${Math.min(n, a * b + b) - 1}`);
       const where = `${b === 1 ? 'row' : 'rows'} ${span(i, m.rows)}, ${b === 1 ? 'column' : 'columns'} ${span(j, m.cols)}`;
       const k = i * m.C + j;
-      const what = m.kind === 'spy' ? ['zero', 'not zero', 'new: not zero now, zero in the pattern as sent', 'zero now, not zero in the pattern as sent', 'not stored'][m.cell[k]] || 'zero'
+      const what = m.kind === 'spy' ? ['zero', 'not zero', 'new: not zero now, zero in the pattern as sent', 'zero now, not zero in the pattern as sent', 'not stored', 'not a number'][m.cell[k]] || 'zero'
         : !m.has[k] ? 'not stored' : `${b > 1 ? 'largest ' : ''}${Number.isFinite(m.value[k]) ? fmtNum(m.value[k], 3) : 'not a number'}`;
       html = `<div class="tt-h">${where}</div><div class="tt-note">${what}</div>`;
     } else if (g.chart) {
