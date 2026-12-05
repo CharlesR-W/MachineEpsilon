@@ -806,8 +806,8 @@ x&#8309;/5! &minus; &hellip;.`,
     accept: `|p(x) &minus; sin x| &le; ${EVEN_TOL} &times; sin x for every value of x on the deck.`,
     acceptPlain: `For every value of x, p(x) must be within 0.15 % of sin x.`,
     from: 'Admiralty, tide tables',
-    body: `<p>ANGLE's routine sums six terms. The tide machine's routine has room for three
-coefficients, and the 0.15 % must hold over the whole quarter turn, up to x = 1.571.</p>`,
+    body: `<p>A routine for ANGLE can sum as many terms of the series as it needs. The tide machine's
+routine has room for three coefficients, and the 0.15 % must hold over the whole quarter turn, up to x = 1.571.</p>`,
     acceptedNote: `Coefficients chosen so the error peaks evenly are a minimax approximation (Chebyshev;
 Remez, 1934). Hastings's <i>Approximations for Digital Computers</i> (1955) is tables of such
 coefficients, and the polynomial kernels of library sines and exponentials today are tuned the same way.`,
@@ -901,6 +901,13 @@ export function advLevels(widths, n = 1024) {
   return v;
 }
 
+/** Σv in float64 with Neumaier's compensation: the correctly rounded sum here (0.1 + 0.2 + 0.3 gives 0.6). */
+export function exactSum(v) {
+  let s = 0, c = 0;
+  for (const x of v) { const t = s + x; c += Math.abs(s) >= Math.abs(x) ? (s - t) + x : (x - t) + s; s = t; }
+  return s + c;
+}
+
 export const takings = {
   id: 'takings', chapter: 12, order: 9, title: 'TAKINGS',
   brief: card({
@@ -960,7 +967,7 @@ divides i.</p>`,
   check(test, mem, info) {
     const label = 'the error in s, in % of the exact sum,';
     if (mem.s === undefined) return { ok: false, label, message: 'the routine did not return s' };
-    const t = info.loaded.v.reduce((a, b) => a + b, 0);
+    const t = exactSum(info.loaded.v);
     return verdict(Math.abs(mem.s - t) / t, TAKE_TOL, label, `The exact sum is ${fmtValue(t)}`, { percent: true });
   },
   limits: { size: 30 },
