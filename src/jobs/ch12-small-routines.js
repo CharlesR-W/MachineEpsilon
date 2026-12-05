@@ -1032,8 +1032,9 @@ had from the other. On <em>nearly equal roots</em> (b&sup2; and 4ac agree in thr
 has no correct digit, and both roots move.</p>`,
     `<p>Compute q = &minus;(b + sign(b)&middot;&radic;D)/2, which adds two numbers of the same sign, and
 take the roots q/a and c/q (if q is 0, both roots are 0). Form D = b&sup2; &minus; 4ac in
-<code>acc</code>, which keeps eight digits, so the products lose far less and the small difference
-keeps its digits (Kahan's repair).</p>`,
+<code>acc</code>, which works to eight digits, so the subtraction cancels digits the four-digit
+answer does not need (Kahan's repair). Only when b&sup2; and 4ac agree in nearly all eight digits
+does D still round to 0, and the two roots come out equal.</p>`,
   ],
   notes: {
     syntax: [
