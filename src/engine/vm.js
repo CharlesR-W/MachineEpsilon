@@ -128,6 +128,7 @@ export class Frame {
     this.outs = null;
     this.callerLine = 0;
     this.extra = null; // names added by the immediate line: Map name -> slot
+    this.sampleArgs = null; // copies of watched arguments, for the `after` sample (API §10.4)
   }
 }
 
@@ -167,6 +168,16 @@ export function prepareProgram(spec) {
         callables, extraDims: r.dims || [],
       });
       for (const e of analysis.errors) errors.push(e);
+      // the register limit (API §10.7): in scalar parameters, dimensions and assigned names
+      if (spec.registers != null && !analysis.errors.length) {
+        const names = new Set([
+          ...r.params.filter((p) => p.kind === 'scalar' && p.mode === 'in').map((p) => p.name),
+          ...analysis.dims, ...analysis.locals,
+        ]);
+        if (names.size > spec.registers) {
+          errors.push(new LangError(`too many names: the machine has ${spec.registers} registers, and this routine uses ${names.size} names (${[...names].join(', ')}); reuse a name, or keep values in an array`, 1, 1, r.name));
+        }
+      }
     } catch (e) {
       if (e instanceof LangError) { e.routine = r.name; errors.push(e); } else throw e;
     }
@@ -220,6 +231,21 @@ export class VM {
     this.curLine = 0;
     this.compiled = new Map();
     this.root = null; // memory-level frame (set by the runner)
+    // track platform (API §10): all inert unless the runner sets them
+    this.jobId = opts.jobId ?? null;
+    this.runState = {};            // per-run state, io.state / ctx.state (§10.1)
+    this.calls = Object.create(null);    // invocations by name (§10.1)
+    this.returns = Object.create(null);  // completed calls by name
+    for (const n of program.routines.keys()) { this.calls[n] = 0; this.returns[n] = 0; }
+    for (const n of Object.keys(program.natives || {})) { this.calls[n] = 0; this.returns[n] = 0; }
+    this.quotas = null;            // { name: quota } (§10.2)
+    this.quotaHook = null;         // (name, count, quota) => never returns: raises the call-quota fault
+    this.mem = null;               // the drum (store.js), null when the job has no store (§10.7)
+    this.sampler = null;           // samples (§10.4): { watched(name), before(name, args), after(name, copy, results) }
+    this.immediate = false;        // true while the immediate line runs: nothing is counted
+    this.clockDue = false;         // read the clock at the next statement boundary (after a measure call)
+    this.cycleMsg = opts.cycleMsg || CYCLE_CAP;
+    this.stepMsg = opts.stepMsg || STEP_CAP;
     for (const [name, info] of program.routines) this.compiled.set(name, compileRoutine(this, info));
   }
 
@@ -319,6 +345,7 @@ export class VM {
   // ---------------------------------------------------------------- memory
   read(V, k) {
     if (this.tracing) this.noteRead(V.buf, k);
+    if (this.mem !== null) this.mem.touch(V.buf, k, false);
     const b = V.buf;
     return b.isReal ? new Real(b.m[k], b.e[k], b.s[k]) : b.iv[k];
   }
@@ -333,6 +360,7 @@ export class VM {
       b.iv[k] = val;
     }
     if (this.tracing) this.noteWrite(b, k);
+    if (this.mem !== null) this.mem.touch(b, k, true);
   }
   readVec(V) {
     const n = V.n0, out = new Array(n);
@@ -402,7 +430,10 @@ export class VM {
       if (p.mode === 'in') bound[k] = this.coerceScalar(a, p, name);
       else bound[k] = a; // reference
     }
-    if (native) return this.runNative(name, native, params, bound, dims, caller, line);
+    if (native) {
+      const copy = this.enter(name, params, bound);
+      return this.runNative(name, native, params, bound, dims, caller, line, copy);
+    }
     const f = new Frame(routine);
     f.callerLine = line;
     f.acc = null;
@@ -424,8 +455,29 @@ export class VM {
         f.vars[slot] = dd[d];
       } else f.vars[slot] = dims.get(d);
     }
+    f.sampleArgs = this.enter(name, params, bound);
     this.stack.push(f);
     return f;
+  }
+  /**
+   * The invocation boundary (API §10.1): binding has succeeded and the callee has not started.
+   * Counts the call, applies its quota, opens a driver-level store record and takes a `before`
+   * sample. Returns the copies of the watched arguments for a later `after` sample (or null).
+   * Nothing here happens on the immediate line.
+   */
+  enter(name, params, bound) {
+    if (this.immediate) return null;
+    const n = ++this.calls[name];
+    if (this.quotas !== null && this.quotas[name] !== undefined && n > this.quotas[name]) this.quotaHook(name, n, this.quotas[name]);
+    if (this.mem !== null && this.stack.length === 0) this.mem.openCall(name);
+    return this.sampler === null ? null : this.sampler.enter(name, params, bound);
+  }
+  /** A call has completed and its results have reached the caller. */
+  leave(name, copy, results) {
+    if (this.immediate) return;
+    this.returns[name]++;
+    if (this.mem !== null && this.stack.length === 0) this.mem.closeCall('done');
+    if (this.sampler !== null) this.sampler.after(name, copy, results);
   }
   coerceScalar(v, p, name) {
     if (v === undefined) fault('unassigned', `argument '${p.name}' of ${name} has no value`);
@@ -440,10 +492,11 @@ export class VM {
    * body or a bare return). Every value is checked and converted before any reaches the caller.
    */
   doReturn(f, values = null) {
+    let vals = null;
     if (f.outs) {
       const name = f.routine.name, outs = f.outs;
       if (values === null) fault('unassigned', `${name} ended without returning ${outs.map((o) => o.name).join(', ')}: end it with return ${outs.map((o) => o.name).join(', ')}`);
-      const vals = outs.map((o, k) => {
+      vals = outs.map((o, k) => {
         const v = values[k];
         if (o.type === 'int') { if (typeof v !== 'number') fault('type', `${name} returns ${o.name} as a whole number, but this value is the real ${fp.toText(v)}`); return v; }
         return typeof v === 'number' ? this.conv(v, this.p) : v;
@@ -452,19 +505,35 @@ export class VM {
       this.checkCaps();
       outs.forEach((o, k) => {
         o.ref.frame.vars[o.ref.slot] = vals[k];
-        if (this.tracing) this.noteVar(o.ref.frame, o.ref.name);
+        if (this.tracing && o.ref.name !== null) this.noteVar(o.ref.frame, o.ref.name);
       });
-    }
+    } else if (!this.immediate) this.checkCaps(); // a call completes only within the caps (§10.1)
     // the job's routine is returning: keep its variables for display (DeckRun.endFrame)
     if (this.stack.length === 1 && !this.returned) this.returned = { routine: f.routine.name, scalars: this.frameScalars(f) };
     this.stack.pop();
+    if (!this.immediate) this.leave(f.routine.name, f.sampleArgs, this.sampler === null ? null : resultsOf(f.outs, vals));
   }
   /** The cycle and step caps (checked between statements, after natives, before results are published). */
   checkCaps() {
-    if (this.cycles > this.cycleCap) fault('cycle-cap', CYCLE_CAP(this.cycleCap));
-    if (this.steps > this.stepCap) fault('step-cap', STEP_CAP(this.stepCap));
+    if (this.cycles > this.cycleCap) fault('cycle-cap', this.cycleMsg(this.cycleCap));
+    if (this.steps > this.stepCap) fault('step-cap', this.stepMsg(this.stepCap));
   }
-  runNative(name, native, params, bound, dims, caller, line) {
+  runNative(name, native, params, bound, dims, caller, line, copy = null) {
+    // natives are the job's machinery: the drum is suspended while they run (API §10.7)
+    const mem = this.mem;
+    this.mem = null;
+    try { this.runNativeBody(name, native, params, bound, dims); } finally { this.mem = mem; }
+    if (!this.immediate) {
+      let results = null;
+      if (this.sampler !== null) {
+        results = {};
+        params.forEach((p, k) => { if (p.kind === 'scalar' && p.mode === 'out') { const v = bound[k].frame.vars[bound[k].slot]; results[p.name] = typeof v === 'number' ? v : fp.toNumber(v); } });
+      }
+      this.leave(name, copy, results);
+    }
+    return null;
+  }
+  runNativeBody(name, native, params, bound, dims) {
     const vm = this;
     const args = {};
     const staged = new Map(), outNames = [];
@@ -494,8 +563,21 @@ export class VM {
       }
       args[p.name] = nativeArray(vm, b);
     });
-    const io = { args, dims: Object.fromEntries(dims), p: this.p, test: this.test, fault: (msg) => fault('native', msg) };
-    const cost = typeof native.cost === 'function' ? native.cost(io) : (native.cost || 0);
+    const io = {
+      args, dims: Object.fromEntries(dims), p: this.p, test: this.test, job: this.jobId,
+      state: this.runState,
+      fault: (msg, kind = 'native') => {
+        if (!NATIVE_FAULT_KINDS.has(kind)) throw new Error(`native ${name}: io.fault kind '${kind}' is not one of ${[...NATIVE_FAULT_KINDS].join(', ')}`);
+        fault(kind, msg);
+      },
+      overlaps: (a, b) => {
+        const k1 = params.findIndex((p) => p.name === a), k2 = params.findIndex((p) => p.name === b);
+        if (k1 < 0 || k2 < 0 || params[k1].kind === 'scalar' || params[k2].kind === 'scalar') throw new Error(`native ${name}: io.overlaps('${a}', '${b}') needs two array parameters`);
+        return viewsOverlap(bound[k1], bound[k2]);
+      },
+    };
+    const cost = typeof native.cost === 'function' ? native.cost(io) : (native.cost ?? 0);
+    if (typeof cost !== 'number' || !Number.isFinite(cost) || cost < 0) throw new Error(`native ${name}: cost must be a finite number ≥ 0, got ${cost}`);
     native.run(io);
     for (const n of outNames) if (!staged.has(n)) fault('native', `native ${name} did not give a value for ${n}`);
     this.cycles += cost;
@@ -505,9 +587,8 @@ export class VM {
     for (const n of outNames) {
       const { ref, value } = staged.get(n);
       ref.frame.vars[ref.slot] = value;
-      if (this.tracing) this.noteVar(ref.frame, ref.name);
+      if (this.tracing && ref.name !== null) this.noteVar(ref.frame, ref.name);
     }
-    return null;
   }
 
   // ------------------------------------------------------------------- run
@@ -533,9 +614,10 @@ export class VM {
       if (op.stop) {
         if (n >= maxSteps) return 'paused';
         if ((n > 0 || stopAtFirst) && breakpoints !== null && breakpoints.has(f.routine.name + ':' + op.line)) return 'paused';
-        if (this.steps + this.cycles >= nextCheck) {
+        if (this.steps + this.cycles >= nextCheck || this.clockDue) {
+          this.clockDue = false;
           if (now() > deadline) return 'paused';
-          nextCheck = this.steps + this.cycles + WORK_PER_CHECK;
+          nextCheck = deadline === Infinity ? Infinity : this.steps + this.cycles + WORK_PER_CHECK;
         }
         n++;
         this.ran = n;
@@ -547,8 +629,8 @@ export class VM {
       try {
         f.pc = op.exec(f);
         if (op.step) {
-          if (this.cycles > this.cycleCap) fault('cycle-cap', CYCLE_CAP(this.cycleCap));
-          if (this.steps > this.stepCap) fault('step-cap', STEP_CAP(this.stepCap));
+          if (this.cycles > this.cycleCap) fault('cycle-cap', this.cycleMsg(this.cycleCap));
+          if (this.steps > this.stepCap) fault('step-cap', this.stepMsg(this.stepCap));
         }
       } catch (e) {
         if (e instanceof MachineFault) {
@@ -688,7 +770,13 @@ export class VM {
     };
     let result;
     const depth = this.stack.length;
+    // the immediate line changes memory only: no counts, quotas, samples or drum, and natives it
+    // calls see a temporary copy of the run state (API §10.1)
+    const platform = { immediate: this.immediate, mem: this.mem, runState: this.runState };
     try {
+      this.immediate = true;
+      this.mem = null;
+      this.runState = structuredClone(platform.runState);
       this.tracing = true;
       this.cycleCap = Infinity;
       const cap = opts.stepCap ?? IMMEDIATE_STEP_CAP;
@@ -732,7 +820,7 @@ export class VM {
       if (result) { result.tape = this.tape; result.access = this.lastAccess(); }
       // a line that fails changes nothing: memory, variables and acc go back to how they were
       if (!result || !result.ok) this.restoreState(memo);
-      Object.assign(this, saved);
+      Object.assign(this, saved, platform);
     }
     return result;
   }
@@ -814,6 +902,47 @@ export function describeValue(v) {
   if (v === undefined || v === null) return { type: null, value: null, text: '—', shadow: null };
   if (typeof v === 'number') return { type: 'int', value: v, text: String(v), shadow: v };
   return { type: 'real', value: fp.toNumber(v), text: fp.toText(v), shadow: v.s };
+}
+
+const NATIVE_FAULT_KINDS = new Set(['native', 'divide-by-zero', 'sqrt-negative', 'overflow', 'shape', 'index', 'type']);
+
+/** The flat cells of a view that exist (within its triangle and the buffer's mask). */
+function viewCells(V) {
+  const out = [];
+  const b = V.buf;
+  if (!V.isMatrix) {
+    for (let t = 0; t < V.n0; t++) { const k = V.off + t * V.s0; if (b.exists === null || b.exists[k]) out.push(k); }
+    return out;
+  }
+  for (let i = 0; i < V.n0; i++) for (let j = 0; j < V.n1; j++) {
+    const d = i - j;
+    if (d < V.dlo || d > V.dhi) continue;
+    const k = V.off + i * V.s0 + j * V.s1;
+    if (b.exists === null || b.exists[k]) out.push(k);
+  }
+  return out;
+}
+/** Whether two views share any cell of memory (API §10.9, io.overlaps). */
+export function viewsOverlap(A, B) {
+  if (A.buf !== B.buf) return false;
+  const a = new Set(viewCells(A));
+  for (const k of viewCells(B)) if (a.has(k)) return true;
+  return false;
+}
+/** A view's machine values as plain numbers, read directly (no touch, never faults; masked cells 0). */
+export function viewPlain(V) {
+  const b = V.buf;
+  const val = (k) => (b.exists !== null && !b.exists[k] ? 0 : b.isReal ? fp.toNumber({ m: b.m[k], e: b.e[k] }) : b.iv[k]);
+  if (!V.isMatrix) return Array.from({ length: V.n0 }, (_, t) => val(V.off + t * V.s0));
+  return Array.from({ length: V.n0 }, (_, i) => Array.from({ length: V.n1 }, (_, j) => {
+    const d = i - j;
+    return d < V.dlo || d > V.dhi ? 0 : val(V.off + i * V.s0 + j * V.s1);
+  }));
+}
+function resultsOf(outs, vals) {
+  const r = {};
+  if (outs) outs.forEach((o, k) => { const v = vals[k]; r[o.name] = typeof v === 'number' ? v : fp.toNumber(v); });
+  return r;
 }
 
 function nativeArray(vm, V) {
@@ -1261,6 +1390,7 @@ class Compiler {
             const V = f.arrays[slot];
             const k = addr1(V, I(f));
             if (vm.tracing) vm.noteRead(V.buf, k);
+            if (vm.mem !== null) vm.mem.touch(V.buf, k, false);
             const b = V.buf;
             return b.isReal ? new Real(b.m[k], b.e[k], b.s[k]) : b.iv[k];
           };
@@ -1270,6 +1400,7 @@ class Compiler {
           const V = f.arrays[slot];
           const k = addr2(V, I(f), J(f));
           if (vm.tracing) vm.noteRead(V.buf, k);
+          if (vm.mem !== null) vm.mem.touch(V.buf, k, false);
           const b = V.buf;
           return b.isReal ? new Real(b.m[k], b.e[k], b.s[k]) : b.iv[k];
         };
