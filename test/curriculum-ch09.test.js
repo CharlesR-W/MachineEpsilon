@@ -266,6 +266,7 @@ function secBNetDeck(d, nMax) {
   return A;
 }
 const secBIdentity = (n) => Array.from({ length: n }, (_, i) => i);
+const secBRowOf = (L, k) => { let i = 0; while (L.rowstart[i + 1] <= k) i++; return i; };
 
 test('RENUMBER: every deck is inside the card, and ns follows the 1.7 × rule and stays within 20,000', () => {
   for (const d of decksOf(byId.renumber)) {
@@ -319,7 +320,7 @@ test('RENUMBER: the card, memos and tips give the decks\' figures', () => {
 });
 
 test('RENUMBER: the numberings the design names fit w where it says and fail where it says', () => {
-  const fits = { far: [1, 1, 1, 1, 1, 1], farFewest: [1, 1, 1, 1, 1, 1], fewestStart: [1, 1, 1, 1, 1, 0], forward: [1, 0, 1, 1, 0, 0] };
+  const fits = { far: [1, 1, 1, 1, 1, 1, 1], farFewest: [1, 1, 1, 1, 1, 1, 1], fewestStart: [1, 1, 1, 1, 1, 1, 0], forward: [1, 0, 1, 1, 1, 0, 0] };
   decksOf(byId.renumber).forEach((d, k) => {
     const L = d.inputs, ns = d.dims.ns;
     assert.ok(ch9.envelopeOf(L, secBIdentity(d.dims.n)) > ns, `'${d.name}': A as given fits`);
@@ -329,6 +330,27 @@ test('RENUMBER: the numberings the design names fit w where it says and fail whe
       if (kind === 'far' || kind === 'farFewest') assert.ok(e <= 0.6 * ns, `'${d.name}': ${kind} uses ${e} of ${ns}`);
     }
   });
+});
+
+test('RENUMBER: memo 3 promises only what is true (under 60 % of w here; a tree where it is not the smallest)', () => {
+  for (const d of decksOf(byId.renumber)) assert.ok(ch9.envelopeOf(d.inputs, ch9.netNumbering(d.inputs, 'far')) < 0.6 * d.dims.ns, `'${d.name}'`);
+  const n = 127, edges = Array.from({ length: n - 1 }, (_, k) => [k >> 1, k + 1]);
+  const L = ch9.toCSR(ch9.netMatrix(n, edges, null)), post = [];
+  const walk = (i) => { for (const c of [2 * i + 1, 2 * i + 2]) if (c < n) walk(c); post.push(i); };
+  walk(0);
+  assert.equal(ch9.envelopeOf(L, ch9.netNumbering(L, 'far')), 1239); assert.equal(ch9.envelopeOf(L, post), 511);
+  const memo = byId.renumber.hints[2].replace(/\s+/g, ' ');
+  assert.match(memo, /uses under 60 % of w/); assert.match(memo, /it needs 1,239 places, and numbering every unknown after all those below it needs 511/);
+});
+
+test('RENUMBER: survey net, n = 36 has positive links, so copying each link as −|A[i, j]| fails; the residual is read in size', () => {
+  const job = byId.renumber, d = decksOf(job).find((x) => x.name === 'survey net, n = 36'), L = d.inputs;
+  const links = L.val.filter((v, k) => L.col[k] !== secBRowOf(L, k)), pos = links.filter((v) => v > 0).length;
+  assert.ok(pos >= 0.2 * links.length && pos <= 0.3 * links.length, `${pos} of ${links.length}`);
+  const r = runJob(job, job.solutions['copies each link as minus its size'].sources, { library: referenceLibrary });
+  assert.deepEqual(r.decks.filter((x) => !x.ok).map((x) => x.name), ['survey net, n = 36']);
+  assert.ok(r.decks.find((x) => x.name === 'survey net, n = 36').error >= 3);
+  assert.match(cardText(job.brief).replace(/\s+/g, ' '), /Every entry of b &minus; A&middot;x must be, in size, within 1 %/);
 });
 
 test('RENUMBER: as given stops in envfactor with w out of range; a hidden numbering fails the check', () => {

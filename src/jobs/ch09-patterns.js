@@ -1080,6 +1080,11 @@ const netIdentity = (n) => Array.from({ length: n }, (_, i) => i);
 //   unstated 20,000,000); a local search that recomputes the whole envelope per swap (64 M) is over it,
 //   one that recomputes only the rows a swap touches (2.8 M) fits; p arrives holding 9s, so a
 //   routine must write every entry; the card promises some numbering fits in ns / 1.7.
+// - Round 5 (second review): a seventh deck, survey net n = 36 (drawn last, shown third), has about a
+//   quarter of its links positive, so copying each link as −|A[i, j]| fails (ERROR 27.9; intended 3,466
+//   / 11,550 cycles, composed with the Bureau 4,303). Memo 3 says the numbering is shown to fit these
+//   decks only: on a 127-unknown binary tree in heap order it needs 1,239 places, a depth-first
+//   postorder 511 (with ns = 869 the intended faults in envfactor; notes-b/r5/rn_tree.mjs).
 
 const RN_TOL = 1e-2;
 const RN_PER_PLACE = 30;      // the cycle limit: 30 cycles per place of w
@@ -1232,9 +1237,9 @@ each).`,
     accept: `p lists each of the numbers 0 to n &minus; 1 once; the envelope of A renumbered by p is at
 most ns; and |b &minus; A&middot;x|<sub>max</sub> / (|A|<sub>&infin;</sub>&middot;|x|<sub>max</sub> +
 |b|<sub>max</sub>) &le; 10<sup>&minus;2</sup>`,
-    acceptPlain: `p must be a numbering whose envelope fits in w. The largest entry of
-b &minus; A&middot;x must be within 1 % of (the largest row sum of |A| times the largest |x|, plus the
-largest |b|).`,
+    acceptPlain: `p must be a numbering whose envelope fits in w. Every entry of b &minus; A&middot;x
+must be, in size, within 1 % of (the largest row sum of |A| times the largest |x|, plus the largest
+|b|).`,
     note: `You may call <code>envfactor(rowstart, col, val, w, iw, jw)</code> and
 <code>envsolve(w, iw, jw, b, x)</code> from ENVELOPE: envfactor stores in w, iw and jw the factor of
 the matrix whose lists it is given, and envsolve then solves that matrix's system for one b.`,
@@ -1268,7 +1273,9 @@ repeat while the greatest distance keeps growing. From that start list the unkno
 once more, and number them in reverse: the last listed gets 0, the start gets n &minus; 1, so p[r] =
 ka[n &minus; 1 &minus; r]. Build the renumbered lists in ia, ja and va (row r is old row p[r], with
 column j written as its new number) and u[r] = b[p[r]]; call envfactor and envsolve on them, then set
-x[p[r]] = v[r].</p>`,
+x[p[r]] = v[r]. On this job's decks that numbering uses under 60 % of w. It is not the smallest on
+every network: on a tree of 127 unknowns, each joined to two below it, it needs ${n0(1239)} places,
+and numbering every unknown after all those below it needs 511.</p>`,
   ],
   notes: {
     tips: [
@@ -1303,7 +1310,7 @@ numbering you gave them. The picture "Your numbering" shows that envelope's size
     };
     const fe = netFeeders(rng, 4, 3, 3), leaf = netGrid(18);
     leaf.push([9 * 18 + 9, 324]);
-    return [
+    const decks = [
       deck('a chain', netMatrix(12, netChain(12), rng)),
       // the exchange (unknown 0 before the scramble) lands in the first half, so A as given does not fit
       deck('the exchange again', netMatrix(40, netStar(40), rng), (q) => q.indexOf(0) < 20),
@@ -1314,6 +1321,10 @@ numbering you gave them. The picture "Your numbering" shows that envelope's size
       // starts from unknown 0 fails here as v1 does, by 7 % (the far start passes from any start)
       deck('the centre leaf, n = 325', netMatrix(325, leaf, null), (q) => q[0] === 8 * 18 + 8),
     ];
+    // Round 5, drawn last and shown third: about a quarter of the links are positive (FEWEST's fixed
+    // hash), so a routine that copies each link as −|A[i, j]| solves the wrong system here.
+    decks.splice(2, 0, deck('survey net, n = 36', fwSomePositive(netMatrix(36, netTriangles(rng, 6), rng))));
+    return decks;
   },
   check: rnCheck,
   views: [
@@ -1329,7 +1340,7 @@ numbering you gave them. The picture "Your numbering" shows that envelope's size
         return { cells: s.cells, base: s.base, caption: `envelope ${n0(s.envelope)} places; w has ${n0(test.dims.ns)}` };
       } },
   ],
-  par: { cycles: 297824, size: 58, error: 0.000378 },
+  par: { cycles: 301290, size: 58, error: 0.000378 },
   solutions: {
     intended: { sources: { rsolve: RSOLVE }, expect: 'pass' },
     naive: { sources: { rsolve: RSOLVE_AS_GIVEN }, expect: 'fail', failsOn: 'a chain' },
@@ -1338,6 +1349,7 @@ numbering you gave them. The picture "Your numbering" shows that envelope's size
     'reversed, from unknown 0': { sources: { rsolve: 's0 = 0\n' + RN_BREADTH + RN_SOLVE() }, expect: 'fail', failsOn: 'the centre leaf, n = 325' },
     'hides its numbering': { sources: { rsolve: RN_FEWESTSTART + RN_BREADTH + RN_SOLVE({ hide: true }) }, expect: 'fail', failsOn: 'a chain' },
     'links taken fewest first': { sources: { rsolve: RN_FARSTART + RN_BREADTH_FEWEST + RN_SOLVE() }, expect: 'pass' },
+    'copies each link as minus its size': { sources: { rsolve: RSOLVE.replace('        va[pos] = val[k]\n', '        if col[k] == i:\n            va[pos] = val[k]\n        else:\n            va[pos] = -abs(val[k])\n') }, expect: 'fail', failsOn: 'survey net, n = 36' },
     'leaves p alone where the old number is 0': { sources: { rsolve: RSOLVE.replace('    p[r] = i\n', '    if i != 0:\n        p[r] = i\n') }, expect: 'fail', failsOn: 'a chain' },
   },
 };
