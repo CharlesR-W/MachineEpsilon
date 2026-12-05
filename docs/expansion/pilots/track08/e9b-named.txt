@@ -1,0 +1,4 @@
+named "e9b best10 3": cos 0.16 step ratio 0.34 printed 2.7e-7 power 0.014 aitken 0.0012 plane 4.6e-4 chebyshev best of 20 4.4e-5 off-band/band 1.5e-5
+named "e9b best10 4": cos 0.14 step ratio 0.34 printed 8.7e-7 power 0.016 aitken 0.0020 plane 5.0e-4 chebyshev best of 20 3.0e-5 off-band/band 2.4e-5
+named "e9b best10 11": cos 0.14 step ratio 0.30 printed 5.6e-8 power 0.023 aitken 0.0059 plane 0.0013 chebyshev best of 20 4.7e-5 off-band/band 1.2e-5
+named "e9b best10 14": cos 0.13 step ratio 0.29 printed 3.4e-7 power 0.021 aitken 0.0039 plane 8.1e-4 chebyshev best of 20 7.3e-5 off-band/band 9.4e-6

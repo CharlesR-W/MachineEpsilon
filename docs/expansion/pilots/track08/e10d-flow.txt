@@ -1,0 +1,4 @@
+ONE-WAY FLOW (tests to 0.4 tol, quota 100; true/1e-4 if above tol)
+  stream 3, edge   GMRES 26, ERROR 0.35 | CG true after 25/26/100: 6.0/6.3/26 | along r 71 | GCR1 31 | GCR2 29 | GCR(49) 26 | BiCGSTAB 36
+  eddy 4, rivet    GMRES 57, ERROR 0.36 | CG true after 25/26/100: 0.99/1.1/7.0 | along r 365 | GCR1 178 | GCR2 171 | GCR(49) 57 | BiCGSTAB 73
+  eddy 6, corners  GMRES 65, ERROR 0.33 | CG true after 25/26/100: 3.6/3.8/15 | along r 250 | GCR1 155 | GCR2 150 | GCR(49) 69 | BiCGSTAB 99

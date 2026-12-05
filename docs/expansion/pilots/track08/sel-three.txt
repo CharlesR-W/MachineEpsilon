@@ -1,0 +1,4 @@
+THREE seed 1: threeTerm 2.8e-8  power 0.0023  plane 3.7e-5
+THREE seed 2: threeTerm 5.0e-8  power 0.019  plane 0.0013
+THREE seed 3: threeTerm 2.6e-8  power 3.1e-4  plane 0.061
+THREE seed 4: threeTerm 1.1e-7  power 0.0029  plane 4.8e-5

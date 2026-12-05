@@ -1,0 +1,5 @@
+seed 1: top4 1.00 0.603 0.578 0.557  plain@K 0.44  plain best 0.061 @12  full1@K 2.5e-7 (<=2e-6 from k=28)
+seed 2: top4 1.00 0.645 0.616 0.591  plain@K 0.41  plain best 0.0094 @16  full1@K 3.3e-7 (<=2e-6 from k=25)
+seed 3: top4 1.00 0.690 0.663 0.642  plain@K 0.36  plain best 0.021 @16  full1@K 3.8e-7 (<=2e-6 from k=27)
+K=50 gaps 0.02-0.03 lam2 0.6-0.7, 60 decks min/median/max: plain@K 0.35/0.39/0.45  plain at best k' 5.6e-5/0.015/0.066  full1@K 3.2e-8/2.2e-7/8.4e-7  full1 first k with <=2e-6 22/25/28
+  plain best k' passes 1e-5 on 0 decks; full1 > 2e-6 at K on 0

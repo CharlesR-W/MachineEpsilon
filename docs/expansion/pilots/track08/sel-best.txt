@@ -1,0 +1,6 @@
+BEST k=8 seed 228: ritzUp 9.1e-7  ritzLo 9.6e-7  power 0.0015  aitken 2.5e-4  plane 1.0e-4
+BEST k=8 seed 391: ritzUp 8.6e-7  ritzLo 9.6e-7  power 0.0014  aitken 3.2e-4  plane 9.4e-5
+BEST k=10 seed 1: ritzUp 2.3e-8  ritzLo 4.0e-7  power 0.0090  aitken 4.1e-4  plane 3.6e-4
+BEST k=10 seed 2: ritzUp 9.4e-8  ritzLo 1.1e-7  power 0.0038  aitken 2.4e-4  plane 1.5e-4
+BEST k=10 seed 3: ritzUp 2.7e-7  ritzLo 9.4e-8  power 0.0052  aitken 9.6e-5  plane 1.6e-4
+BEST k=10 seed 4: ritzUp 4.8e-7  ritzLo 6.1e-7  power 0.015  aitken 8.2e-4  plane 6.2e-4

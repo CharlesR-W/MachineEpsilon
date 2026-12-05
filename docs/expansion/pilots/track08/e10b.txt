@@ -1,0 +1,18 @@
+three stations         exact min new part 0.41 | naive: m 3 ERROR 0 (orth 0, res 0) | one: m 3 ERROR 0 (orth 0, res 0) | two: m 3 ERROR 0 (orth 0, res 0)
+small                  exact min new part 0.24 | naive: m 4 ERROR 0.11 (orth 1.0e-6, res 1.1e-5) | one: m 4 ERROR 0.019 (orth 1.9e-5, res 1.7e-7) | two: m 4 ERROR 0.0091 (orth 9.7e-7, res 1.9e-7)
+bridge, k = 8          exact min new part 0.29 | naive: m 8 ERROR 37 (orth 2.0e-6, res 0.0037) | one: m 8 ERROR 0.077 (orth 7.7e-5, res 3.3e-7) | two: m 8 ERROR 0.015 (orth 1.2e-6, res 2.2e-7)
+bridge, k = 10 (40)    exact min new part 0.32 | naive: m 10 ERROR 1.5e+3 (orth 2.2e-6, res 0.15) | one: m 10 ERROR 0.11 (orth 1.1e-4, res 6.6e-7) | two: m 10 ERROR 0.014 (orth 1.8e-6, res 3.4e-7)
+bridge, k = 10 (60)    exact min new part 0.31 | naive: m 10 ERROR 1.5e+3 (orth 2.1e-6, res 0.15) | one: m 10 ERROR 0.31 (orth 3.1e-4, res 3.8e-7) | two: m 10 ERROR 0.012 (orth 1.5e-6, res 3.0e-7)
+low bulk 1             exact min new part 0.17 | naive: m 10 ERROR 2.7e+3 (orth 1.8e-6, res 0.27) | one: m 10 ERROR 29 (orth 0.029, res 3.6e-7) | two: m 10 ERROR 0.011 (orth 2.4e-6, res 2.9e-7)
+low bulk 2             exact min new part 0.20 | naive: m 10 ERROR 2.4e+3 (orth 1.3e-6, res 0.24) | one: m 10 ERROR 46 (orth 0.046, res 2.7e-7) | two: m 10 ERROR 0.012 (orth 3.1e-6, res 2.1e-7)
+low bulk 3             exact min new part 0.19 | naive: m 10 ERROR 2.7e+3 (orth 1.5e-6, res 0.27) | one: m 10 ERROR 49 (orth 0.049, res 4.9e-7) | two: m 10 ERROR 0.015 (orth 2.6e-6, res 3.7e-7)
+low bulk 4             exact min new part 0.13 | naive: m 10 ERROR 2.5e+3 (orth 1.4e-6, res 0.25) | one: m 10 ERROR 70 (orth 0.070, res 4.9e-7) | two: m 10 ERROR 0.014 (orth 3.5e-6, res 3.2e-7)
+low bulk 5             exact min new part 0.19 | naive: m 10 ERROR 2.3e+3 (orth 7.1e-6, res 0.23) | one: m 10 ERROR 35 (orth 0.035, res 5.3e-7) | two: m 10 ERROR 0.014 (orth 1.8e-6, res 3.0e-7)
+low bulk 6             exact min new part 0.20 | naive: m 10 ERROR 2.5e+3 (orth 1.9e-6, res 0.25) | one: m 10 ERROR 47 (orth 0.047, res 4.6e-7) | two: m 10 ERROR 0.012 (orth 2.7e-6, res 4.0e-7)
+no new direction       exact min new part NaN | naive: fault (division by zero) | one: m 1 ERROR 0 (orth 0, res 0) | two: m 1 ERROR 0 (orth 0, res 0)
+three notes 1          exact min new part 1.6e-15 | naive: m 6 ERROR 5.8e+3 STOP WRONG (orth 7.0e-6, res 0.58) | one: m 3 ERROR 0.014 (orth 8.0e-6, res 2.1e-7) | two: m 3 ERROR 0.014 (orth 1.2e-6, res 2.7e-7)
+three notes 2          exact min new part 2.1e-15 | naive: m 6 ERROR 4.7e+3 STOP WRONG (orth 9.3e-6, res 0.47) | one: m 3 ERROR 0.014 (orth 3.9e-6, res 2.4e-7) | two: m 3 ERROR 0.014 (orth 1.2e-6, res 2.6e-7)
+reviewer 12-point      exact min new part 0.20 | naive: m 10 ERROR 6.7e+3 (orth 3.4e-6, res 0.67) | one: m 10 ERROR 0.48 (orth 4.8e-4, res 1.2e-7) | two: m 10 ERROR 0.0012 (orth 1.1e-6, res 1.2e-7)
+  two passes: forward sine against the exact Krylov space 1.00
+bridge, k = 10 (40): power j outside powers 0..j-1: 1.0 0.51 0.17 0.057 0.018 0.0040 9.5e-4 2.1e-4 4.4e-5 1.0e-5
+  naive: recurrence residual per column j = 0..8: 2.6e-7 8.8e-7 4.1e-6 1.4e-5 9.4e-5 4.5e-4 0.0041 0.020 0.15

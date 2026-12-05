@@ -1,0 +1,3 @@
+intended: m 1 {"orth":0,"start":0,"res":0,"newMin":null,"stopOk":true}
+Q = [e0, e1], m = 2: {"orth":0,"start":0,"res":0,"newMin":0,"stopOk":false}
+m = 0: {"orth":null,"start":null,"res":null,"newMin":0,"stopOk":false}

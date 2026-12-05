@@ -1,0 +1,9 @@
+200 decks, min/median/max:
+  smallest new-direction ratio in the reference: 0.12/0.32/0.38 (200)
+  one pass MGS: orth 5.1e-6/3.1e-5/2.2e-4 (200)  sine 1.1e-6/2.8e-6/1.8e-5 (200)
+  one pass CGS: orth 5.8e-6/4.2e-5/4.9e-4 (200)  sine 1.1e-6/2.7e-6/2.1e-5 (200)
+  naive (powers, MGS twice) sine at k = 6: 1.4e-4/2.6e-4/6.6e-4 (25)
+  naive (powers, MGS twice) sine at k = 7: 3.8e-4/0.0012/0.0047 (54)
+  naive (powers, MGS twice) sine at k = 8: 0.0019/0.0062/0.019 (51)
+  naive (powers, MGS twice) sine at k = 9: 0.010/0.035/0.074 (34)
+  naive (powers, MGS twice) sine at k = 10: 0.069/0.20/0.69 (36)

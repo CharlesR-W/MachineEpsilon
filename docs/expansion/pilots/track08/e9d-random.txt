@@ -1,0 +1,1 @@
+40 decks min/median/max: printed 7.7e-8/4.1e-7/9.1e-7  plain 0.36/0.42/0.48  last 20 0.30/0.34/0.40  best stop 2.3e-5/0.0039/0.038  orth printed 1.7e-7/2.9e-7/4.7e-7

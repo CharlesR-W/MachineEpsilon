@@ -1,0 +1,6 @@
+clear leader 1: one pass 0.129  two passes 8.14e-7  power 1.6e-7
+best 3: cos 0.16 two passes 2.7e-7 one pass 2.7e-7 power 0.014 plane 4.6e-4 Chebyshev (2, 1.175) 2.1e-6
+best 4: cos 0.14 two passes 8.7e-7 one pass 8.7e-7 power 0.016 plane 5.0e-4 Chebyshev (2, 1.175) 4.3e-6
+best 11: cos 0.14 two passes 8.3e-7 one pass 5.6e-8 power 0.023 plane 0.0013 Chebyshev (2, 1.175) 2.4e-6
+best 14: cos 0.13 two passes 3.4e-7 one pass 3.4e-7 power 0.021 plane 8.1e-4 Chebyshev (2, 1.175) 5.8e-6
+in the plane: two passes 3.000001

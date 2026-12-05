@@ -1,0 +1,1 @@
+100 decks (lam2 0.85-0.95) min/median/max: printed 9.1e-13/8.5e-8/9.1e-7  power 2.3e-6/2.0e-4/0.0047  plane 1.6e-6/0.054/1.5

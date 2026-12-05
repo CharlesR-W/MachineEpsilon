@@ -1,0 +1,1 @@
+naive stops after 115 tests: own r 2.9e-6 of |f|, true 3.9e-5; lines first differ 2x at test 77 (own 1.2e-5, true 3.0e-5)

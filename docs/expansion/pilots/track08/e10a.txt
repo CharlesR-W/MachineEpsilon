@@ -1,0 +1,13 @@
+decks kept 818 of 864 (exact new part >= 0.05 at every step)
+naive   max orth 1.2e-5  max start 1.9e-7  max res 0.72  min new 0.037  stop inconsistent 0  stopped early 0  max forward sine 1.0  fail (orth 1e-4, start 1e-5, res 1e-4) 553/818
+one     max orth 0.64  max start 1.9e-7  max res 7.4e-7  min new 0.050  stop inconsistent 0  stopped early 0  max forward sine 5.1e-4  fail (orth 1e-4, start 1e-5, res 1e-4) 294/818
+oneCGS  max orth 0.75  max start 1.9e-7  max res 8.3e-7  min new 0.050  stop inconsistent 0  stopped early 0  max forward sine 4.7e-4  fail (orth 1e-4, start 1e-5, res 1e-4) 351/818
+two     max orth 3.3e-6  max start 1.9e-7  max res 4.7e-7  min new 0.050  stop inconsistent 0  stopped early 0  max forward sine 0.0019  fail (orth 1e-4, start 1e-5, res 1e-4) 0/818
+twoCGS  max orth 3.9e-6  max start 1.9e-7  max res 5.0e-7  min new 0.050  stop inconsistent 0  stopped early 0  max forward sine 4.8e-4  fail (orth 1e-4, start 1e-5, res 1e-4) 0/818
+
+per layout, max orth / max res:
+  naive   uniform 3.3e-6/0.38  clusters 4.2e-6/0.64  outlier 3.6e-6/0.71  narrow 3.2e-6/0.72  geometric 4.0e-6/0.66  lowbulk 1.2e-5/0.35
+  one     uniform 0.040/7.4e-7  clusters 0.10/5.9e-7  outlier 0.21/6.3e-7  narrow 0.0097/6.5e-7  geometric 4.7e-4/5.4e-7  lowbulk 0.64/6.7e-7
+  oneCGS  uniform 0.045/6.0e-7  clusters 0.13/8.3e-7  outlier 0.24/7.0e-7  narrow 0.014/7.4e-7  geometric 0.0015/5.9e-7  lowbulk 0.75/7.1e-7
+  two     uniform 2.9e-6/4.7e-7  clusters 2.8e-6/4.4e-7  outlier 2.7e-6/4.1e-7  narrow 2.9e-6/4.7e-7  geometric 3.3e-6/4.5e-7  lowbulk 2.9e-6/4.5e-7
+  twoCGS  uniform 3.9e-6/4.0e-7  clusters 3.0e-6/4.5e-7  outlier 2.8e-6/4.9e-7  narrow 3.4e-6/4.7e-7  geometric 3.3e-6/4.0e-7  lowbulk 2.7e-6/5.0e-7

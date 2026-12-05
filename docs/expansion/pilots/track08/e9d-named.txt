@@ -1,0 +1,4 @@
+named "e9d copies 1": top5/l1 1.000 0.6629 0.6290 0.5956 0.5539  printed 2.5e-7 (orth 1.8e-7)  plain 0.40 (orth 0.59)  last 20 0.34  best stop 0.026
+named "e9d copies 2": top5/l1 1.000 0.6965 0.6523 0.6177 0.5728  printed 3.5e-7 (orth 3.2e-7)  plain 0.38 (orth 0.55)  last 20 0.30  best stop 0.0024
+named "e9d copies 3": top5/l1 1.000 0.6741 0.6340 0.6024 0.5629  printed 4.1e-7 (orth 3.6e-7)  plain 0.40 (orth 0.56)  last 20 0.33  best stop 0.014
+named "e9d copies 4": top5/l1 1.000 0.6548 0.6110 0.5701 0.5267  printed 3.7e-7 (orth 2.5e-7)  plain 0.43 (orth 0.72)  last 20 0.35  best stop 3.7e-4

@@ -1,0 +1,5 @@
+CLAIMED AND TRUE (true residual / 1e-5, tests; methods aim at 0.4 tol; 2000-test cap)
+  plain plate, rivet       naive 0.57 in 32 | intended 0.23 in 35 | aim 100x lower 0.53 in 42 | every step 0.20 in 64 | replace every 10 0.27 in 35
+  strips 1/100, rivet      naive 2.0 in 85 | intended 0.29 in 95 | aim 100x lower 2.1 in 116 | every step 0.33 in 182 | replace every 10 0.65 in 125
+  strips 1/10000, rivet    naive 3.9 in 115 | intended 0.39 in 127 | aim 100x lower 3.7 in 197 | every step 0.52 in 2000 | replace every 10 1.3 in 183
+  strips 1/10000, random   naive 4.6 in 255 | intended 0.36 in 273 | aim 100x lower 4.6 in 317 | every step 0.24 in 584 | replace every 10 0.30 in 323

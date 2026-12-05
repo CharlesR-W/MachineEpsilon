@@ -1,0 +1,5 @@
+kept 595 of 600 decks after checking every stated bound on the loaded b
+  lam2 < 0.4    decks 243: two passes worst 1.5e-6 | one pass worst 0.34, fails 57 | power best 3.1e-10 | Chebyshev (m0 2, g 1.175) fails 135
+  all           decks 595: two passes worst 1.6e-6 | one pass worst 0.38, fails 148 | power best 3.1e-10 | Chebyshev (m0 2, g 1.175) fails 191
+  lam2 0.4-0.6  decks 172: two passes worst 1.5e-6 | one pass worst 0.38, fails 52 | power best 2.5e-8 | Chebyshev (m0 2, g 1.175) fails 29
+  lam2 0.6-0.8  decks 180: two passes worst 1.6e-6 | one pass worst 0.17, fails 39 | power best 1.2e-7 | Chebyshev (m0 2, g 1.175) fails 27

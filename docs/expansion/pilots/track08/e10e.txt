@@ -1,0 +1,3 @@
+uniform, rivet     separate 111 (27,26,23,18,11,6)  warm, largest first 99  one run plain 27 (worst true 3.0e-5)  one run full 27 (worst 3.1e-5)
+copper x4, random  separate 160 (38,37,34,26,16,9)  warm, largest first 137  one run plain 39 (worst true 2.3e-5)  one run full 34 (worst 3.3e-5)
+halves 1/3, rivet  separate 176 (43,42,37,28,17,9)  warm, largest first 145  one run plain 43 (worst true 3.2e-5)  one run full 42 (worst 4.0e-5)

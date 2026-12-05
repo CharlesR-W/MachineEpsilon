@@ -1,0 +1,3 @@
+named "e9c three 47": cos 0.053 printed 2.7e-7 power 0.010 plane 7.3e-4 chebyshev best of 21 3.2e-5
+named "e9c three 96": cos 0.050 printed 1.1e-8 power 0.0097 plane 5.8e-4 chebyshev best of 21 3.1e-5
+named "e9c three 105": cos 0.060 printed 2.1e-8 power 0.013 plane 0.0010 chebyshev best of 21 3.2e-5

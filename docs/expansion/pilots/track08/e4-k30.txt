@@ -1,0 +1,7 @@
+seed 1: top4 1.00 0.891 0.803 0.716  plain@30 0.17  plain best 9.6e-7 @k=19  full1 2.1e-7  full2 2.5e-7
+seed 2: top4 1.00 0.895 0.816 0.701  plain@30 0.19  plain best 4.2e-7 @k=19  full1 2.2e-7  full2 1.9e-7
+seed 3: top4 1.00 0.911 0.818 0.730  plain@30 0.18  plain best 1.9e-7 @k=20  full1 3.4e-7  full2 1.6e-7
+seed 4: top4 1.00 0.914 0.813 0.704  plain@30 0.21  plain best 2.0e-7 @k=18  full1 2.7e-7  full2 2.2e-7
+k = 30, 200 decks, min/median/max of the worst top-4 error (relative to lam1):
+  plain 0.083/0.17/0.23  plain stopped at its best k' 2.8e-8/1.9e-7/1.8e-4  full1 3.6e-8/2.3e-7/5.6e-7  full2 5.3e-8/2.2e-7/5.6e-7
+  decks where plain at k passes 1e-5: 0; plain at best k' passes 1e-5: 188; full1 > 5e-6: 0

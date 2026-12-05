@@ -1,0 +1,5 @@
+SHORT MEMORY (tests to 0.4 tol, quota 200)
+  stream 3, edge   GMRES(5) 39 | GCR1 31 | GCR2 29 | along r 71 | along r to the public tol 66 | BiCGSTAB 38
+  eddy 2, rivet    GMRES(5) 133 | GCR1 109 | GCR2 101 | along r 327 | along r to the public tol 291 | BiCGSTAB 61
+  eddy 2, edge     GMRES(5) 135 | GCR1 117 | GCR2 111 | along r 302 | along r to the public tol 265 (1.00x) | BiCGSTAB 73
+  eddy 2, random   GMRES(5) 140 | GCR1 123 | GCR2 116 | along r 315 | along r to the public tol 279 | BiCGSTAB 71

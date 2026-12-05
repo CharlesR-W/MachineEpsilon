@@ -1,0 +1,4 @@
+COPIES seed 14: top5 1.000 0.6777 0.6433 0.6076 0.5611  copies of lam1 in plain T: 3  full1 within 1e-6 from k=21  full1 1.8e-7  plain 0.39  plainBestStop 0.0035  dropRepeats 0.0053
+COPIES seed 27: top5 1.000 0.6561 0.6255 0.5870 0.5486  copies of lam1 in plain T: 3  full1 within 1e-6 from k=22  full1 1.6e-7  plain 0.39  plainBestStop 0.0020  dropRepeats 0.32
+COPIES seed 30: top5 1.000 0.6148 0.5706 0.5312 0.4875  copies of lam1 in plain T: 4  full1 within 1e-6 from k=21  full1 3.3e-7  plain 0.47  plainBestStop 0.0026  dropRepeats 0.32
+COPIES seed 35: top5 1.000 0.6648 0.6203 0.5826 0.5459  copies of lam1 in plain T: 3  full1 within 1e-6 from k=22  full1 2.9e-7  plain 0.38  plainBestStop 0.0026  dropRepeats 0.15

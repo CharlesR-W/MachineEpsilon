@@ -1,0 +1,25 @@
+plain               rivet   naive 0.44x tol in 32   intended 0.19x in 35   every-step 0.22x in 64
+plain               edge    naive 0.28x tol in 28   intended 0.28x in 29   every-step 0.24x in 56
+plain               plates  naive 1.1x tol in 20   intended 0.28x in 23   every-step 0.25x in 40
+plain               corners naive 0.41x tol in 32   intended 0.13x in 35   every-step 0.19x in 64
+plain               random  naive 0.43x tol in 31   intended 0.20x in 34   every-step 0.39x in 62
+strips 1/100        rivet   naive 2.2x tol in 85   intended 0.33x in 92   every-step 0.40x in 3000
+strips 1/100        edge    naive 1.4x tol in 102   intended 0.26x in 110   every-step 0.39x in 220
+strips 1/100        plates  naive 0.90x tol in 63   intended 0.35x in 68   every-step 0.29x in 142
+strips 1/100        corners naive 0.62x tol in 103   intended 0.37x in 112   every-step 0.35x in 210
+strips 1/100        random  naive 0.84x tol in 96   intended 0.38x in 108   every-step 0.27x in 214
+strips 1/10000      rivet   naive 6.3x tol in 116   intended 0.39x in 124   every-step 1.0x in 3000
+strips 1/10000      edge    naive 5.9x tol in 271   intended 0.30x in 309   every-step 0.35x in 664
+strips 1/10000      plates  naive 2.1x tol in 110   intended 0.24x in 118   every-step 0.36x in 312
+strips 1/10000      corners naive 3.0x tol in 274   intended 0.29x in 307   every-step 0.33x in 620
+strips 1/10000      random  naive 6.0x tol in 273   intended 0.31x in 313   every-step 0.39x in 944
+strips 1/3000 rows  rivet   naive 1.3x tol in 97   intended 0.39x in 105   every-step 0.77x in 3000
+strips 1/3000 rows  edge    naive 1.5x tol in 68   intended 0.32x in 72   every-step 0.34x in 186
+strips 1/3000 rows  plates  naive 4.5x tol in 80   intended 0.44x in 3000   every-step 0.73x in 3000
+strips 1/3000 rows  corners naive 2.5x tol in 95   intended 0.31x in 105   every-step 0.60x in 3000
+strips 1/3000 rows  random  naive 2.1x tol in 95   intended 0.38x in 101   every-step 0.36x in 278
+checker 1/1000      rivet   naive 0.85x tol in 92   intended 0.25x in 98   every-step 0.28x in 200
+checker 1/1000      edge    naive 1.4x tol in 127   intended 0.37x in 131   every-step 0.39x in 234
+checker 1/1000      plates  naive 1.9x tol in 99   intended 0.36x in 103   every-step 0.37x in 220
+checker 1/1000      corners naive 1.3x tol in 104   intended 0.35x in 111   every-step 0.28x in 220
+checker 1/1000      random  naive 1.3x tol in 117   intended 0.31x in 121   every-step 0.37x in 254
