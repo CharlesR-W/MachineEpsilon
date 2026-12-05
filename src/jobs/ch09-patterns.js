@@ -2859,6 +2859,25 @@ const RECOVER_UNIT = `for j in range(n):
         lo[j + 1] = y[j + 1]
 `;
 
+/** Unit vectors up to n = 3; above, columns 3 apart, but a last group of fewer than three columns gets only its first column (Codex, round 5). */
+const RECOVER_SHORT_TAIL_E = `if n <= 3:
+${RECOVER_UNIT.trimEnd().split('\n').map((l) => `    ${l}`).join('\n')}
+else:
+    for k in range(3):
+        v[:] = 0
+        for j in range(k, n, 3):
+            if j - j % 3 + 2 < n or j % 3 == 0:
+                v[j] = 1
+        apply(v, y)
+        for j in range(k, n, 3):
+            if j - j % 3 + 2 < n or j % 3 == 0:
+                d[j] = y[j]
+                if j > 0:
+                    up[j - 1] = y[j - 1]
+                if j < n - 1:
+                    lo[j + 1] = y[j + 1]
+`;
+
 export const threeProbes = {
   id: 'three-probes', chapter: 9, order: 10, title: 'THREE PROBES',
   brief: card({
@@ -2930,7 +2949,7 @@ read more than one column of T.` },
     const hand = (rows) => ({ td: rows.map((r, i) => r[i]), tlo: rows.map((r, i) => (i > 0 ? r[i - 1] : 0)), tup: rows.map((r, i) => (i + 1 < rows.length ? r[i + 1] : 0)) });
     const four = Array.from({ length: 4 }, (_, i) => Array.from({ length: 4 }, (__, j) => (Math.abs(i - j) <= 1 ? r6(i + 1 + (j + 1) / 10) : 0)));
     const old = (n) => ({ lo: new Array(n).fill(9), d: new Array(n).fill(9), up: new Array(n).fill(9), v: new Array(n).fill(9), y: new Array(n).fill(9) });
-    return [
+    const [two, three, fourD, twelve, forty, ninety] = [
       deck('two', hand([[3, -1.5], [0.25, 2]])),
       deck('three', sealedTridiagE(rng, 3, 1)),
       deck('four', hand(four)),
@@ -2938,6 +2957,9 @@ read more than one column of T.` },
       deck('forty, wide range', sealedTridiagE(rng, 40, 3)),
       deck('ninety', sealedTridiagE(rng, 90, 2)),
     ];
+    // round 5: n = 5 ends with a group of two columns (3 and 4); drawn last, so the other decks keep their numbers
+    const five = deck('five', sealedTridiagE(rng, 5, 1));
+    return [two, three, fourD, five, twelve, forty, ninety];
   },
   check(test, mem) {
     const n = test.td.length;
@@ -2953,7 +2975,7 @@ read more than one column of T.` },
     }
     return verdict(worst, PROBE_TOL_E, PROBE_LABEL_E, worst > PROBE_TOL_E ? `The worst is ${where}` : '');
   },
-  par: { cycles: 2265, size: 11, error: 0 },
+  par: { cycles: 2340, size: 11, error: 0 },
   solutions: {
     intended: { sources: { recover: RECOVER }, expect: 'pass' },
     naive: { sources: { recover: RECOVER_UNIT }, expect: 'fail', failsOn: 'four' },
@@ -2962,6 +2984,7 @@ read more than one column of T.` },
       expect: 'fail', failsOn: 'three',
     },
     'does not clear v': { sources: { recover: RECOVER.replace('    v[:] = 0\n', '') }, expect: 'fail', failsOn: 'two' },
+    'a last group of two gets one column': { sources: { recover: RECOVER_SHORT_TAIL_E }, expect: 'fail', failsOn: 'five' },
   },
 };
 
@@ -3061,6 +3084,33 @@ for g in range(s):
 const orderedGreedy = (expr) => RECOVERALL.replace('for j in range(n):\n    for i in range(n):', `for t in range(n):\n    j = ${expr}\n    for i in range(n):`)
   .replace('                if col[k] < j:\n                    work[group[col[k]]] = j', '                if group[col[k]] >= 0:\n                    work[group[col[k]]] = j')
   .replace('work[:] = -1\n', 'work[:] = -1\ngroup[:] = -1\n');
+/** First fit over the columns reached through shared rows from column 0, smallest reached column next, with no new
+ * start when none is left (Codex, round 5): v marks the columns reached, y marks groups. On a connected pattern it
+ * takes the columns in the same order as first fit, j = 0, 1, …. */
+const reachedFromZeroE = `v[:] = 0
+y[:] = -1
+ng = 0
+v[0] = 1
+j = 0
+while j < n:
+    for kk in range(rowstart[j], rowstart[j + 1]):
+        i = col[kk]
+        v[i] = 1
+        for k in range(rowstart[i], rowstart[i + 1]):
+            if group[col[k]] >= 0:
+                y[group[col[k]]] = j
+    g = 0
+    while g < ng and y[g] == j:
+        g += 1
+    group[j] = g
+    if g == ng:
+        ng += 1
+    nxt = n
+    for c in range(n):
+        if v[c] == 1 and group[c] < 0 and c < nxt:
+            nxt = c
+    j = nxt
+for g in range(ng):${RECOVERALL.split('for g in range(ng):')[1]}`;
 /** Columns j % 3 share a probe when no row lists more than 3 entries (THREE PROBES' rule), first fit otherwise. */
 const threeWhenNarrowE = (() => {
   const [grouping, probing] = RECOVERALL.split('for g in range(ng):');
@@ -3082,7 +3132,7 @@ for g in range(ng):${probing}`;
 const PBP_STEPS_E = 5e7;
 
 /** Each deck's quota (greedy grouping in natural column order; the chapter test recomputes them). */
-export const PBP_QUOTAS = { 'three diagonals, n = 12': 3, 'five diagonals, n = 20': 5, 'plate 10 × 10': 7, 'nine-point plate 10 × 10': 9, 'net 10 × 10': 11, 'plate, renumbered': 9, 'chain, renumbered': 4 };
+export const PBP_QUOTAS = { 'three diagonals, n = 12': 3, 'five diagonals, n = 20': 5, 'plate 10 × 10': 7, 'nine-point plate 10 × 10': 9, 'net 10 × 10': 11, 'plate, renumbered': 9, 'chain, renumbered': 4, 'two networks, n = 40': 7 };
 
 export const probesByPattern = {
   id: 'probes-by-pattern', chapter: 9, order: 11, title: 'PROBES BY PATTERN', optional: true,
@@ -3193,6 +3243,9 @@ shared row by going through every row's list takes about 14 million steps on <em
       deck('plate, renumbered', renumberRowsE(plate, p)),
       // a chain of 12 (three diagonals) numbered at random: rows of at most 3 entries whose columns j % 3 share rows
       deck('chain, renumbered', renumberRowsE(band(12, 1), rng.shuffle([...Array(12).keys()]))),
+      // round 5: two networks with no wire between them, a 5 × 5 plate (0 to 24) and a chain of 15 (25 to 39), so a
+      // grouping that follows shared rows out from column 0 never reaches the chain
+      deck('two networks, n = 40', patternRowsE(40, [...gridEdgesE(5), ...Array.from({ length: 14 }, (_, i) => [25 + i, 26 + i])])),
     ];
   },
   check(test, mem, info) {
@@ -3216,7 +3269,7 @@ shared row by going through every row's list takes about 14 million steps on <em
       return { cells, base, ...(ok ? { groups: g } : {}), caption: ok ? `columns in ${used} group${used === 1 ? '' : 's'}` : 'no colours until every group[j] is 0 or more' };
     },
   }],
-  par: { cycles: 18920, size: 28, error: 0 },
+  par: { cycles: 20320, size: 28, error: 0 },
   solutions: {
     intended: { sources: { recoverall: RECOVERALL }, expect: 'pass' },
     naive: { sources: { recoverall: strideProbes(null) }, expect: 'fail', failsOn: 'plate 10 × 10' },
@@ -3225,6 +3278,7 @@ shared row by going through every row's list takes about 14 million steps on <em
     'first fit, last column first': { sources: { recoverall: orderedGreedy('n - 1 - t') }, expect: 'pass' },
     'first fit, jumbled order': { sources: { recoverall: orderedGreedy('(37 * t) % n') }, expect: 'fail', failsOn: 'plate 10 × 10' },
     'j % 3 when rows are short': { sources: { recoverall: threeWhenNarrowE }, expect: 'fail', failsOn: 'chain, renumbered' },
+    'first fit, out from column 0': { sources: { recoverall: reachedFromZeroE }, expect: 'fail', failsOn: 'two networks, n = 40' },
   },
 };
 
@@ -3242,6 +3296,9 @@ const RANK_MAX_CITED_E = 200;
 // random, n = 1000 (Codex's variant 101,903,076): over the stated 50,000,000 (as FEWEST), which keeps a
 // runaway loop to a few seconds a deck; the tip says how to fit.
 const RANK_STEPS_E = 5e7;
+// Round 5: papers 0 and 1 cite each other, and paper 2 cites nothing (Codex's three papers).
+const RANK_RING_NAME_E = 'two cite each other';
+const RANK_RING_E = [[1], [0], []];
 const RANK_LABEL_E = 'for the worst paper, the difference from its true share, as a fraction of that share,';
 
 /**
@@ -3339,6 +3396,36 @@ for j in range(n):
     tot += s[j]
 s[:] = s / tot
 `;
+/** Papers that no remaining paper cites are taken out one by one, each handing 0.85·s[i]/c[i] on (exact when no
+ * citations go round in a ring), then the shares are scaled to 1; the rounds run only when no paper could be taken
+ * out at all (Codex, round 5): a ring left behind after some papers are taken out is treated as finished. */
+const SHARES_PEELED_E = `t[:] = 0
+for i in range(n):
+    for k in range(rowstart[i], rowstart[i + 1]):
+        t[col[k]] += 1
+s[:] = 1
+removed = 0
+more = 1
+while more == 1:
+    more = 0
+    for q in range(n):
+        i = n - 1 - q
+        if t[i] == 0:
+            t[i] = -1
+            removed += 1
+            more = 1
+            c = rowstart[i + 1] - rowstart[i]
+            for k in range(rowstart[i], rowstart[i + 1]):
+                s[col[k]] += 0.85 * s[i] / c
+                t[col[k]] -= 1
+if removed == 0:
+${SHARES.trimEnd().split('\n').map((l) => `    ${l}`).join('\n')}
+else:
+    tot = 0.0
+    for j in range(n):
+        tot += s[j]
+    s[:] = s / tot
+`;
 /** Pass 0.85 along the citations, add 0.15/n, then divide by the total every round: the total is 1, but the lost share goes to every paper in proportion to its own share. */
 const SHARES_RESCALED = SHARES_LEAKY.replace('    e = 0.0\n', '    tot = 0.0\n    for j in range(n):\n        tot += t[j]\n    t[:] = t / tot\n    e = 0.0\n');
 
@@ -3425,7 +3512,10 @@ list once a round, adding each citing paper's part to the paper it cites.` },
     const p = Array.from({ length: 300 }, (_, i) => i); rng.shuffle(p);
     const chain = Array.from({ length: 300 }, () => []);
     for (let t = 1; t < 300; t++) chain[p[t]] = [p[t - 1]];
-    return [...first, deck('a long chain', chain), big];
+    const chainDeck = deck('a long chain', chain);
+    // round 5: citations that go round in a ring, and a paper that cites nothing; drawn last, so the others keep their numbers
+    const ring = deck(RANK_RING_NAME_E, RANK_RING_E);
+    return [...first.slice(0, 2), ring, ...first.slice(2), chainDeck, big];
   },
   check(test, mem, info) {
     const { rowstart, col } = info.loaded, n = rowstart.length - 1, truth = rankingTruthE(test, rowstart, col);
@@ -3452,7 +3542,7 @@ list once a round, adding each citing paper's part to the paper it cites.` },
       };
     },
   }],
-  par: { cycles: 438199, size: 19, error: 0.0081 },
+  par: { cycles: 438583, size: 19, error: 0.0081 },
   solutions: {
     intended: { sources: { shares: SHARES }, expect: 'pass' },
     naive: { sources: { shares: SHARES_LEAKY }, expect: 'fail', failsOn: 'papers citing nothing' },
@@ -3461,6 +3551,7 @@ list once a round, adding each citing paper's part to the paper it cites.` },
     'loses the share, then scales to 1': { sources: { shares: SHARES_SCALED }, expect: 'pass' },
     'loses the share, rescales every round': { sources: { shares: SHARES_RESCALED }, expect: 'fail', failsOn: 'papers citing nothing' },
     'ten sweeps, last paper first': { sources: { shares: SHARES_SWEEPS_E }, expect: 'fail', failsOn: 'a long chain' },
+    'papers taken out in turn, rounds only if none can be': { sources: { shares: SHARES_PEELED_E }, expect: 'fail', failsOn: RANK_RING_NAME_E },
   },
 };
 

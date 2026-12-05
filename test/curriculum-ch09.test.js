@@ -882,6 +882,11 @@ test('THREE PROBES: every deck is inside the card (2 ≤ n ≤ 90, three nonzero
   }
   assert.ok(decks.some((d) => ['lo', 'd', 'up', 'v', 'y'].every((k) => d.inputs[k]?.every((x) => x === 9))), 'a deck with old numbers everywhere');
   assert.ok(decks.some((d) => Math.max(...d.td.map(Math.abs)) > 100 && Math.min(...d.td.map(Math.abs)) < 0.01), 'a deck over the whole range');
+  // round 5: a size above 2 whose last group of columns 3 apart has two columns (n = 5), so a program that reads only
+  // the first column of a short last group fails there and nowhere else
+  assert.ok(decks.some((d) => d.dims.n > 2 && d.dims.n % 3 === 2), 'a deck with n ≡ 2 (mod 3) above 2');
+  const tail = runJob(job, job.solutions['a last group of two gets one column'].sources, { library: referenceLibrary });
+  assert.deepEqual(tail.decks.filter((d) => !d.ok).map((d) => d.name), ['five']);
 });
 
 test('THREE PROBES: the memos give the engine\'s figures', () => {
@@ -978,7 +983,7 @@ test('PROBES BY PATTERN: rows of at most 3 entries need not be three diagonals; 
   // columns j % 3 share a row, so j % 3 cannot be read straight off; first fit needs the deck's quota
   assert.ok(rows.some((cols) => cols.some((a) => cols.some((b) => a < b && a % 3 === b % 3))));
   const shortcut = runJob(job, job.solutions['j % 3 when rows are short'].sources, { library: referenceLibrary });
-  assert.ok(shortcut.decks.slice(0, -1).every((x) => x.ok), 'the shortcut passes every other deck');
+  assert.deepEqual(shortcut.decks.filter((x) => !x.ok).map((x) => x.name), ['chain, renumbered'], 'the shortcut passes every other deck');
   // the step limit: stated, the intended well inside it, and first fit testing pairs row by row (the tip's 14 million) fits
   assert.ok(job.limits.stepsStated && cardText(job.brief).includes(`at most ${job.limits.stepsPerTest.toLocaleString('en-US')} steps on each`));
   const ok = runJob(job, job.solutions.intended.sources, { library: referenceLibrary });
@@ -1011,6 +1016,27 @@ for g in range(ng):${job.solutions.intended.sources.recoverall.split('for g in r
   const run = s.startDeck(k, { tracing: false }); run.run();
   assert.ok(run.result.ok && run.result.steps > 13.5e6 && run.result.steps < 14.5e6, `${run.result.steps} steps`);
   assert.match(job.notes.tips.find((t) => t.id === 'steps').html.replace(/\s+/g, ' '), /about 14 million steps on <em>nine-point plate 10 × 10<\/em>, which fits/);
+});
+
+test('PROBES BY PATTERN: one pattern falls apart, so first fit that only follows shared rows out from column 0 fails there', () => {
+  const job = byId['probes-by-pattern'];
+  // the parts of each deck's pattern (columns joined when they share a row)
+  const parts = (d) => {
+    const rows = pbpRowsE(d), seen = new Array(d.dims.n).fill(false);
+    let count = 0;
+    for (let s = 0; s < d.dims.n; s++) {
+      if (seen[s]) continue;
+      count++; seen[s] = true;
+      const todo = [s];
+      while (todo.length) for (const c of rows[todo.pop()]) if (!seen[c]) { seen[c] = true; todo.push(c); }
+    }
+    return count;
+  };
+  const decks = decksOf(job);
+  assert.deepEqual(decks.filter((d) => parts(d) > 1).map((d) => d.name), ['two networks, n = 40']);
+  const r = runJob(job, job.solutions['first fit, out from column 0'].sources, { library: referenceLibrary });
+  assert.deepEqual(r.decks.filter((x) => !x.ok).map((x) => x.name), ['two networks, n = 40']);
+  assert.ok(!r.decks.at(-1).fault && r.decks.at(-1).error >= 1e5, 'it leaves the second part unread');
 });
 
 test('RANKING: every deck is inside the card (n ≤ 1,000, nz ≤ 5,000, no self or repeated citation, cited ≤ 200 times)', () => {
@@ -1094,6 +1120,28 @@ test('RANKING: the step limit is on the card, and no sweep order follows the lon
   // the steps tip's 89 million (every list gone through once for each paper, every round, on random, n = 1000) is a
   // pilot figure (notes-e/r4/steps_pilot.mjs: 88,903,063 steps), too slow to rerun here
   assert.match(job.notes.tips.find((t) => t.id === 'steps').html.replace(/\s+/g, ' '), /takes 89 million steps on <em>random, n = 1000<\/em>: go through each list once a round/);
+});
+
+test('RANKING: one deck has citations in a ring and a paper citing nothing, where taking papers out in turn stops short', () => {
+  const job = byId.ranking;
+  // a ring: following citations from some paper comes back to it; and a paper that cites nothing
+  const hasBoth = (d) => {
+    const { rowstart, col } = d.inputs, n = d.dims.n;
+    const cites = (i) => col.slice(rowstart[i], rowstart[i + 1]);
+    const state = new Array(n).fill(0);
+    let ring = false;
+    const visit = (i) => { state[i] = 1; for (const c of cites(i)) { if (state[c] === 1) ring = true; else if (state[c] === 0) visit(c); } state[i] = 2; };
+    for (let i = 0; i < n; i++) if (state[i] === 0) visit(i);
+    return ring && [...Array(n).keys()].some((i) => cites(i).length === 0);
+  };
+  const decks = decksOf(job);
+  assert.deepEqual(decks.filter(hasBoth).map((d) => d.name), ['two cite each other']);
+  const r = runJob(job, job.solutions['papers taken out in turn, rounds only if none can be'].sources, { library: referenceLibrary });
+  assert.deepEqual(r.decks.filter((d) => !d.ok).map((d) => d.name), ['two cite each other']);
+  // Codex's figures: paper 2's true share is 3/43, and the program gives it about 1/3, 377.78 % high
+  const d = r.decks.find((x) => x.name === 'two cite each other');
+  assert.ok(Math.abs(ch9.rankingShares([0, 1, 2, 2], [1, 0])[2] - 3 / 43) < 1e-15);
+  assert.ok(Math.abs(d.error * 1e-2 - 3.7778) < 1e-3, String(d.error));
 });
 
 // ============================================================================ end of SECTION E tests
