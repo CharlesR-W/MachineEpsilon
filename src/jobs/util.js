@@ -178,8 +178,10 @@ export function drawNative(opts = {}) {
   };
 }
 
+const MIN_NORMAL = 2.2250738585072014e-308;
 /** A finite double as [m, e] with value m·10^e (m a BigInt): its shortest round-trip decimal, as a deck's numbers are read. */
 function decimalParts(x) {
+  if (!Number.isFinite(x)) return null;
   if (x === 0) return [0n, 0];
   const d = fp.parseDecimal(String(x));
   return [BigInt(d.neg ? `-${d.digits}` : d.digits), d.exp];
@@ -246,10 +248,15 @@ export function operatorNative(opts = {}) {
         const prod = (v, sizes) => {
           const out = new Float64Array(Y.length);
           for (let i = 0; i < Y.length; i++) {
-            let s = 0, a = 0;
-            for (let j = 0; j < v.length; j++) { const t = (transpose ? M[j][i] : M[i][j]) * v[j]; s += t; a += Math.abs(t); }
+            let s = 0, a = 0, exact = false;
+            for (let j = 0; j < v.length; j++) {
+              const m = transpose ? M[j][i] : M[i][j], t = m * v[j];
+              s += t; a += Math.abs(t);
+              // a subnormal entry of A is not within half a unit in the last place of its decimal
+              if (sizes && m !== 0 && Math.abs(m) < MIN_NORMAL) exact = true;
+            }
             out[i] = s;
-            if (sizes) sizes[i] = a;
+            if (sizes) sizes[i] = exact ? NaN : a;
           }
           return out;
         };
@@ -271,22 +278,30 @@ export function operatorNative(opts = {}) {
       // each double within half a unit in the last place of the decimal it stands for). When
       // every number that near rounds to the same p digits, that is the exact product rounded
       // once; otherwise (cancellation, or a sum beside a rounding boundary) add it up exactly.
+      // The fast path is taken only when the sizes are well inside the range of a double (no sum,
+      // bound or product near overflow or underflow) and no entry of A in the row is subnormal.
       let xd = null;
       const exactEntry = (i) => {
         if (size[i] === 0) return fp.ZERO;
-        if (size[i] > 1e-280 && Number.isFinite(size[i])) {
+        if (size[i] > 1e-280 && size[i] < 1e290) {
           const slack = (X.length + 4) * 2.5e-16 * size[i];
           const lo = fp.fromValue(yv[i] - slack, io.p), hi = fp.fromValue(yv[i] + slack, io.p);
           if (lo.m === hi.m && lo.e === hi.e) return lo;
         }
+        const row = decimalRow(io.test, i);
+        if (row.some((d) => d === null)) io.fault(`${io.name}: entry ${i} of the product is not finite`);
         xd ??= Array.from(xv, decimalParts);
-        return fp.fromString(exactDotText(decimalRow(io.test, i), xd), io.p);
+        try { return fp.fromString(exactDotText(row, xd), io.p); } catch (e) {
+          if (e instanceof MachineFault && e.kind === 'overflow') io.fault(`${io.name}: entry ${i} of the product is too large for the machine`, 'overflow');
+          throw e;
+        }
       };
       const vals = [];
       for (let i = 0; i < Y.length; i++) {
+        if (size) { vals.push(fp.toNumber(exactEntry(i))); continue; }
         if (!Number.isFinite(yv[i])) io.fault(`${io.name}: entry ${i} of the product is not finite`);
         if (Math.abs(yv[i]) >= 1e301) io.fault(`${io.name}: entry ${i} of the product, ${yv[i]}, is too large for the machine`, 'overflow');
-        vals.push(fp.toNumber(size ? exactEntry(i) : fp.fromValue(yv[i], io.p)));
+        vals.push(fp.toNumber(fp.fromValue(yv[i], io.p)));
       }
       vals.forEach((v, i) => Y.set(i, v, ys[i]));
     },

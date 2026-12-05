@@ -642,15 +642,16 @@ for (const [w, hgt] of [[1366, 768], [960, 600], [900, 420]]) {
     const ctx = v.canvas.getContext('2d');
     const px = (k) => Array.from(ctx.getImageData(Math.round((g.x + (k % m.C) * g.cs) * dpr), Math.round((g.y + Math.floor(k / m.C) * g.cs) * dpr), Math.round(g.cs * dpr), Math.round(g.cs * dpr)).data).join();
     const paper = px(m.cell.indexOf(0));
-    const out = { cs: g.cs, bin: m.bin, held: 0, zero: 0, blankHeld: 0, blankZero: 0, legend: [...v.legendEl.querySelectorAll('.lg')].map((e) => e.textContent) };
+    const zeroNow = JSON.stringify(v.T['rule-strong']), tints = [0, 1, 2, 3, 4, 5].map((k) => JSON.stringify(v.groupColour(k)));
+    const out = { cs: g.cs, bin: m.bin, held: 0, zero: 0, blankHeld: 0, blankZero: 0, clash: tints.includes(zeroNow), tints: new Set(tints).size, legend: [...v.legendEl.querySelectorAll('.lg')].map((e) => e.textContent) };
     m.cell.forEach((st, k) => {
       if (st === 1 || st === 2) { out.held++; if (px(k) === paper) out.blankHeld++; }
       if (st === 3) { out.zero++; if (px(k) === paper) out.blankZero++; }
     });
     return out;
   });
-  ok(spy && spy.cs < 5 && spy.held > 0 && spy.zero > 0 && spy.blankHeld === 0 && spy.blankZero === 0 && spy.legend.includes('zero now'),
-    `spy at ${w}×${hgt}: every dot of the pattern is drawn, held or still zero, and the legend names both (${JSON.stringify(spy)})`);
+  ok(spy && spy.cs < 5 && spy.held > 0 && spy.zero > 0 && spy.blankHeld === 0 && spy.blankZero === 0 && !spy.clash && spy.tints === 6 && spy.legend.includes('zero now'),
+    `spy at ${w}×${hgt}: every dot of the pattern is drawn, held or still zero, no column tint is the colour of a zero entry, and the legend names both (${JSON.stringify(spy)})`);
   await t.shot(`58-spy-small-${w}x${hgt}`);
 }
 await page.setViewportSize({ width: 1366, height: 768 });

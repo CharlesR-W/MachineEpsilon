@@ -1946,7 +1946,9 @@ natives: { apply: operatorNative({ matrix: (test) => test.T, cost: ({ n }) => 5 
   sum otherwise, so the cost is that of the float64 product except on cancelling rows.) With
   `apply`, the author's function is the product: its float64 result is rounded once to p digits,
   so a matrix-free operator whose rows can cancel should add them up carefully. Either way an
-  entry of size 10³⁰¹ or more faults `overflow` and a non-finite one faults `native`; the shadow is
+  entry whose size rounds to 10³⁰¹ or more faults `overflow` (with `matrix` this is decided from
+  the exact product, so terms that overflow a double but cancel do not fault) and a non-finite
+  one (with `matrix`, a row of A holding a non-finite entry) faults `native`; the shadow is
   the float64 product of A and `x`'s shadows, unrounded. All of `y` is computed before any of it
   is written.
 - **Quotas and the store**: an ordinary native: `limits.calls: { apply: q }` counts it (§10.2);

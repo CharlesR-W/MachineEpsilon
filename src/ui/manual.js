@@ -40,10 +40,11 @@ t = 7.        ${c('a real')}</pre>
 <p>Reals are always shown with all p digits, so <code>1.20</code> means the stored number is 1.20. Reals range in size from 1.00 × 10<sup>−300</sup> to 9.99 × 10<sup>300</sup> (with p = 3). A result whose size rounds to 10<sup>301</sup> or more stops the machine with an <i>overflow</i> fault. A nonzero result that rounds to less than 10<sup>−300</sup> is replaced by zero.</p>
 <h3>Integers</h3>
 <p>Integers are exact, and integer arithmetic costs no cycles. Use them for indices, counters and sizes. An integer, and every intermediate result of integer arithmetic, must stay between −10<sup>9</sup> and 10<sup>9</sup>. A value outside that range stops the machine with an <i>integer overflow</i> fault.</p>
-<p>An integer becomes a real when it meets one (section 5), but a real never becomes an integer. The order code has no <code>int</code>, <code>round</code> or <code>floor</code>. A real used where a whole number is required (an index, a slice bound, a <code>range</code> argument, an operand of <code>//</code> or <code>%</code>, an entry of an integer array) is a <i>type</i> fault, even when its value is whole, such as 2.00. To get the whole part of a real t ≥ 0, count up to it with an integer:</p>
+<p>An integer becomes a real when it meets one (section 5), but a real never becomes an integer. The order code has no <code>int</code>, <code>round</code> or <code>floor</code>. A real used where a whole number is required (an index, a slice bound, a <code>range</code> argument, an operand of <code>//</code> or <code>%</code>, an entry of an integer array) is a <i>type</i> fault, even when its value is whole, such as 2.00. To get the whole part of a real t from 0 up to, but not including, 10<sup>p</sup> (1000 with p = 3), count up to it with an integer:</p>
 <pre>k = 0
 while k + 1 &lt;= t:    ${c('comparing an integer with a real costs 1 cycle')}
     k = k + 1        ${c('with t = 2.75: k ends at 2')}</pre>
+<p>From 10<sup>p</sup> up this count goes wrong: <code>k + 1</code> then has more than p digits and is rounded when it is compared with t (section 5), so with p = 3 and t = 1000 the loop stops at 1005.</p>
 <h3>Literals</h3>
 <p>A number written with a decimal point or an exponent is a real: <code>0.5</code>, <code>2.</code>, <code>1e-3</code>. It is rounded to p digits when the program is compiled (to 2p digits in a statement that assigns to <code>acc</code>, section 11). A number written with neither is an integer: <code>3</code>, <code>100</code>.</p>` },
 
@@ -251,11 +252,11 @@ A[0, :], A[1, :] = A[1, :], A[0, :]      ${c('exchanges rows 0 and 1')}</pre>
 <tr><td>real + − ×; a comparison, max or min with at least one real in it</td><td>1</td></tr>
 <tr><td>real ÷</td><td>4</td></tr>
 <tr><td>sqrt</td><td>8</td></tr>
-<tr><td><code>dot</code> of two vectors of n entries (section 10)</td><td>2n − 1</td></tr>
+<tr><td><code>dot</code> of two vectors of n entries (section 10)</td><td>2n − 1 (0 for empty vectors)</td></tr>
 <tr><td>a statement on whole vectors or slices (section 10)</td><td>what the same loop would cost, entry by entry</td></tr>
 <tr><td>integer + − × // %, integer comparisons, max and min of two integers, converting an integer to a real, abs, sign, len, unary −, assignment, swap, indexing, slicing, loops, conditions, calls, return</td><td>0</td></tr>
 <tr><td>a Bureau routine supplied with a job</td><td>as stated on the card</td></tr></table>
-<p>Nothing else costs a cycle. Rounding is part of the operation and is not charged separately.</p>
+<p>Nothing else costs a cycle, except a fetch from the drum on the jobs that have one (the last paragraph of this section). Rounding is part of the operation and is not charged separately.</p>
 <p><b>TIME</b> is the number of cycles summed over every deck, including the cycles of the library routines your program calls.</p>
 <p>Division and square roots are expensive. To divide many numbers by the same d, compute <code>r = 1 / d</code> once and multiply by <code>r</code>: this is faster, but each result is rounded one more time.</p>
 <p>Some jobs limit the cycles per deck; the card states the limit, and a deck that goes over it fails. Separately, every deck has a step limit (5 000 000 steps unless the job sets another). A step is one statement, one loop test, one call, or one entry stored into a slice, exchanged by a slice swap or used by <code>dot</code>; <code>pass</code> and a routine's final <code>return s</code> take none. A deck that goes over the step limit is stopped. The usual cause is an endless loop.</p>

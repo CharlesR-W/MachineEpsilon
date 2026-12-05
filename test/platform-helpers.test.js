@@ -180,6 +180,15 @@ test('operatorNative with a matrix: the exact decimal product rounded once (canc
   assert.deepEqual(yOf([[1, 5e-6], [1, 5.0000001e-6]], [1, 1]), [1, 1.00001]);
   assert.deepEqual(yOf([[1.00001, 5e-6], [1.00001, 5.0000001e-6]], [1, 1]), [1.00002, 1.00002]);
   assert.deepEqual(yOf([[1.00002, 5e-6], [1.00002, 4.9999999e-6]], [1, 1]), [1.00002, 1.00002]);
+  // near the top of the range: the product rounds to 9.99999e300, which the machine holds; one more unit overflows
+  assert.deepEqual(yOf([[9.999994999999998]], [1e300]), [9.99999e300]);
+  assert.deepEqual(yOf([[1e9, -1e9], [0, 0]], [1e300, 1e300]), [0, 0], 'terms that overflow a double but cancel exactly');
+  const over = runJob(opJob([[9.999996]], [1e300], 6), { f: 'op(x, y)\n' }).decks[0].fault;
+  assert.deepEqual([over.kind, over.message], ['overflow', 'op: entry 0 of the product is too large for the machine']);
+  const inf = runJob(opJob([[Infinity]], [1], 6), { f: 'op(x, y)\n' }).decks[0].fault;
+  assert.deepEqual([inf.kind, inf.message], ['native', 'op: entry 0 of the product is not finite']);
+  // a subnormal entry of A is read as its decimal text, 5e-324, like any other
+  assert.deepEqual(yOf([[5e-324]], [1e300]), [5e-24]);
   // agreement with a BigInt reference on random rows, including rows that nearly cancel
   const rng = ref.makeRng('opx');
   for (let trial = 0; trial < 40; trial++) {

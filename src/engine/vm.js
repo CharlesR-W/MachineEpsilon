@@ -278,9 +278,13 @@ export class VM {
   rsqrt(a, P) {
     const x = typeof a === 'number' ? this.conv(a, P) : a;
     if (x.m < 0) {
-      // the shadow says which case this is: the same steps with no rounding (API §5.1)
-      const why = Number.isNaN(x.s) ? '' : x.s < 0 ? '. Worked with no rounding, the same steps give a negative number too, so rounding is not the cause'
-        : '. Worked with no rounding, the same steps give a number that is not negative, so earlier rounding took it below zero';
+      // The shadow (the same steps at about 16 digits) says which case this is. It rounds too, so
+      // a shadow that is negative but much nearer zero settles nothing about the exact number.
+      const mv = fp.toNumber(x);
+      const why = Number.isNaN(x.s) ? ''
+        : x.s >= 0 ? '. The same steps carried to about 16 digits give a number that is not negative, so rounding took this one below zero'
+          : x.s <= mv / 2 ? '. The same steps carried to about 16 digits give nearly the same negative number, so rounding did not make it negative'
+            : '. The same steps carried to about 16 digits give a negative number much nearer zero. Rounding has made this one more negative, and the exact number may be zero or positive';
       fault('sqrt-negative', `square root of a negative number: sqrt(${fp.toText(x)})${why}`);
     }
     const r = fp.sqrt(x, P);

@@ -78,10 +78,17 @@ test('sqrt of a negative number: the message says whether rounding is the cause'
   // 1/3 is 0.333 on the machine, so 3·(1/3) − 1 is −0.001 there and 0 with no rounding
   const rounded = machine('t = 1.0 / 3.0\nu = t * 3.0 - 1.0\ny = sqrt(u)');
   assert.equal(rounded.fault.kind, 'sqrt-negative');
-  assert.equal(rounded.fault.message, 'square root of a negative number: sqrt(-0.00100). Worked with no rounding, the same steps give a number that is not negative, so earlier rounding took it below zero');
+  assert.equal(rounded.fault.message, 'square root of a negative number: sqrt(-0.00100). The same steps carried to about 16 digits give a number that is not negative, so rounding took this one below zero');
   const real = machine('u = 0.5 - 2.0\ny = sqrt(u)');
-  assert.equal(real.fault.message, 'square root of a negative number: sqrt(-1.50). Worked with no rounding, the same steps give a negative number too, so rounding is not the cause');
-  assert.doesNotMatch(real.fault.message, /pushed|may have/);
+  assert.equal(real.fault.message, 'square root of a negative number: sqrt(-1.50). The same steps carried to about 16 digits give nearly the same negative number, so rounding did not make it negative');
+  // 206·(1/206) − 1 is exactly 0, −0.001 on the machine and about −1.1e−16 at 16 digits: no claim about the cause
+  const both = machine('t = 1.0 / 206.0\nu = t * 206.0 - 1.0\ny = sqrt(u)');
+  assert.ok(both.run.vm && both.fault.kind === 'sqrt-negative');
+  assert.equal(both.fault.message, 'square root of a negative number: sqrt(-0.00100). The same steps carried to about 16 digits give a negative number much nearer zero. Rounding has made this one more negative, and the exact number may be zero or positive');
+  // the recipe of the manual's section 1 for the whole part of a real: right below 10^p, and not above it
+  const whole = (t) => machine(`t = ${t}\nk = 0\nwhile k + 1 <= t:\n    k = k + 1\nq[0] = k`, { params: [VEC('q', 'inout', ['n'], 'int')], dims: { n: 1 } }).mem.q[0];
+  assert.deepEqual([whole('2.75'), whole('0.5'), whole('999.0')], [2, 0, 999]);
+  assert.equal(whole('1000.0'), 1005, 'at 10^p and above, k + 1 is rounded to p digits in the comparison');
 });
 
 test('faults report kind, routine and line', () => {

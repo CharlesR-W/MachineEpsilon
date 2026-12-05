@@ -262,7 +262,8 @@ export class ViewPanel {
     g.beginPath(); g.moveTo(-1, 7); g.lineTo(7, -1); g.moveTo(-1, 1); g.lineTo(1, -1); g.moveTo(5, 7); g.lineTo(7, 5); g.stroke();
     return this.ctx.createPattern(c, 'repeat');
   }
-  groupColour(g) { const T = this.T; return [T.ink, T.teal, T.brass, T['ink-3'], T['teal-line'], T['rule-strong']][g % 6]; }
+  // six tints for column groups; none is rule-strong, which marks an entry that is zero now
+  groupColour(g) { const T = this.T; return [T.ink, T.teal, T.brass, T['ink-3'], T['teal-line'], T.d2][g % 6]; }
 
   paintSpy(m, W, H) {
     const ctx = this.ctx, T = this.T, g = this.gridGeom(m, W, H, 2, 22), { x, y, cs } = g;
