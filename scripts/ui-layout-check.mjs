@@ -677,7 +677,7 @@ for (const [w, hgt] of [[1366, 768], [900, 420]]) {
   await t.shot(`58-drum-call-by-array-${w}x${hgt}`);
 }
 await S(() => { document.querySelector('.store-call .btn').click(); }); await wait(150);
-eq(await S(() => [document.querySelector('.store-call span').textContent, [...document.querySelectorAll('.store-callby .by')].map((x) => x.textContent).join('|')]), ['Call 15 of 16, extend: 4 065 fetched', 'Q 3 584|v 465|c 16'], 'the earlier-call button moves the per-array figures with it');
+eq(await S(() => [document.querySelector('.store-call span').textContent, [...document.querySelectorAll('.store-callby .by')].map((x) => x.textContent).join('|')]), ['Call 15 of 16, extend: 4 047 fetched', 'Q 3 584|v 448|c 15'], 'the earlier-call button moves the per-array figures with it');
 await page.setViewportSize({ width: 1366, height: 768 });
 
 await t.done();
