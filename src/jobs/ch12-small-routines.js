@@ -159,7 +159,8 @@ EDSAC to the Cray-1.`,
   }),
   hints: [
     `<p>On the deck <em>a = 1.1</em> the routine returns 0.9, and 1/1.1 = 0.9091. In the picture of
-<em>every a</em> the error is 0 at a = 1 and grows on both sides, faster the further a is from 1.</p>`,
+<em>every a</em> the error is near 0 around a = 1 and grows on both sides, faster the further a is
+from 1; the last digit's rounding scatters the points a little around that curve.</p>`,
     `<p>2 &minus; a is the straight line that touches 1/a at a = 1. It is right there, and its error
 grows like the square of the distance from 1: (2 &minus; a)&middot;a = 1 &minus; (a &minus; 1)&sup2;.
 You need a formula that also follows the curve of 1/a.</p>`,
@@ -243,7 +244,7 @@ EDSAC's library divided this way, and so did the Cray-1; IEEE division on many c
 correction form x + x&middot;(1 &minus; a&middot;x) done with a fused multiply&ndash;add.`,
   }),
   hints: [
-    `<p>On the deck <em>a = 2</em>, NEAR ONE's routine returns 0. With t = 1 &minus; a = &minus;1, the
+    `<p>On the deck <em>a = 2</em>, NEAR ONE's series 1 + t + t&sup2; + t&sup3; returns 0. With t = 1 &minus; a = &minus;1, the
 terms 1, t, t&sup2;, t&sup3; are 1, &minus;1, 1, &minus;1: they do not get smaller, and the sum is
 no answer at all.</p>`,
     `<p>The series works when its argument is near 1. If x is a fair guess of 1/a, then a&middot;x is
@@ -317,6 +318,7 @@ const ROOT_SRC = {
 };
 ROOT_SRC.tangent16 = ROOT_SRC.intended.replace(GUESS, `if abs(b - 16.0) <= 2.3:\n    r = (4.0 + (b - 16.0) * 0.125) * f\n    return r\n` + GUESS);
 ROOT_SRC.tangent1 = `if abs(a - 1.0) <= 0.144:\n    r = 1.0 + 0.5 * (a - 1.0)\n    return r\n` + ROOT_SRC.intended;
+ROOT_SRC.one006 = `if abs(a - 1.0) <= 0.006:\n    return 1.0\n` + ROOT_SRC.intended;
 
 /**
  * The two sweeps ship every 21st value. Kept as well: every value at which a listed near-miss (the
@@ -324,7 +326,7 @@ ROOT_SRC.tangent1 = `if abs(a - 1.0) <= 0.144:\n    r = 1.0 + 0.5 * (a - 1.0)\n 
  * that list and that the intended routine and the Bureau's pass every value.
  */
 export const ROOT_STRIDE = 21;
-export const ROOT_KEEP = [13.71, 13.74, 0.1371, 0.1374, 0.856, 0.8562, 0.8563, 0.8564, 0.8567, 0.8571, 0.8575];
+export const ROOT_KEEP = [13.71, 13.74, 0.1371, 0.1374, 0.856, 0.8562, 0.8563, 0.8564, 0.8567, 0.8571, 0.8575, 0.994];
 
 /** One value per decade above 100 and below 1, with mantissas drawn from the job's generator. */
 function decades(rng) {
@@ -372,8 +374,8 @@ number of steps, and keep what you hand <code>recip</code> between 1 and 10.</p>
   notes: {
     syntax: [
       { id: 'root:min-max', manual: 'builtins',
-        html: `<code>min(p, q)</code> and <code>max(p, q)</code> take two numbers and cost 1 cycle;
-<code>abs(p)</code> is free. Each is used inside an expression.`,
+        html: `<code>min(p, q)</code> and <code>max(p, q)</code> take two numbers and cost 1 cycle (nothing
+when both are whole numbers); <code>abs(p)</code> is free. Each is used inside an expression.`,
         code: `y = min(max(a, 1.0), 10.0)\nw = recip(y)\nreturn w` },
     ],
   },
@@ -394,7 +396,7 @@ number of steps, and keep what you hand <code>recip</code> between 1 and 10.</p>
     ];
   },
   limits: { size: 40, stepsStated: true },
-  par: { cycles: 333541, size: 18, error: 0.2560 },
+  par: { cycles: 333627, size: 18, error: 0.2560 },
   reference: { root: `# Bureau standard routine: takes seven of Heron's steps where four are enough\n${ROOT_SRC.bureau}` },
   solutions: {
     intended: { sources: { root: ROOT_SRC.intended }, expect: 'pass' },
@@ -408,6 +410,7 @@ number of steps, and keep what you hand <code>recip</code> between 1 and 10.</p>
     'seven steps': { sources: { root: ROOT_SRC.bureau }, expect: 'pass' },
     'tangent near b = 16 (control)': { sources: { root: ROOT_SRC.tangent16 }, expect: 'fail' },
     'tangent near a = 1 (control)': { sources: { root: ROOT_SRC.tangent1 }, expect: 'fail' },
+    '1 for |a - 1| <= 0.006 (control)': { sources: { root: ROOT_SRC.one006 }, expect: 'fail' },
   },
 };
 
@@ -447,7 +450,7 @@ length of <code>v</code>). Each entry is 0 or has a size between 10<sup>&minus;2
 0) and <code>x = recip(a)</code> (NO DIVIDER's: within 0.3 % of 1/a for 1 &le; a &le; 10).`,
     from: `County Surveyor's Office`,
     body: `<p>Lengths of offsets. Each surveyor measures in units of his own choosing, so the entries
-may be anywhere in the machine's range, and the answer is always a number the machine can hold.</p>`,
+may be anywhere in the range above, and the answer is always a number the machine can hold.</p>`,
     acceptedNote: `The BLAS routine <code>nrm2</code> and C's <code>hypot</code> scale like this before they
 square (Blue's 1978 version splits the entries into three ranges to avoid the pass for the
 largest).`,
@@ -459,10 +462,11 @@ square, 9 &times; 10<sup>398</sup>, is beyond the machine and stops it with an <
 flushes to 0, and the length comes out 0. The answers, 5 &times; 10<sup>199</sup> and 5 &times;
 10<sup>&minus;199</sup>, are numbers the machine holds.</p>`,
     `<p>The length is at most &radic;n times the largest |v[i]|, so it is never out of range. Only the
-squares are. Multiplying every entry by a power of ten changes no digit, and the length scales by
-the same power.</p>`,
+squares are. Multiplying an entry by a power of ten changes no digit (as long as the result stays in
+the machine's range), and the length scales by the same power.</p>`,
     `<p>Scale first. Find the largest |v[i]|, and the power of ten that brings it between 1 and 10.
-Multiply every entry by it (exact) as you square and add, take <code>root</code> of the sum (at most
+Multiply every entry by it as you square and add (exact, except that an entry
+far smaller than the largest may flush to 0, which moves the length by far less than 0.6 %), take <code>root</code> of the sum (at most
 10 &times; 100), and multiply the result back by the inverse power. Test for the zero vector first,
 since it has no largest entry to scale by.</p>`,
   ],
@@ -476,7 +480,7 @@ since it has no largest entry to scale by.</p>`,
       d('big then small', [9.999, ...Array(9).fill(0.2236)]), d('mixed signs', [1.5, -2, 2.5]),
       d('one and nine small', [1, ...Array(9).fill(0.04999)]), d('one and nine at 0.04', [1, ...Array(9).fill(0.04)]),
       d('one and nine at the edge', [1, ...Array(9).fill(0.03669)]), d('another mantissa', [3.45, ...Array(9).fill(0.1208)]),
-      d('nine small, large', [1e150, ...Array(9).fill(4.999e148)]), d('nine small and one', [...Array(4).fill(-0.04999), 1, ...Array(5).fill(0.04999)]),
+      d('nine small, large', [1e150, ...Array(9).fill(4.999e148)]), d('one and nine at 0.0354', [1.015, ...Array(9).fill(0.03542)]), d('nine small and one', [...Array(4).fill(-0.04999), 1, ...Array(5).fill(0.04999)]),
     ];
     for (let t = 0; t < 6; t++) {
       const n = rng.int(1, 10), band = rng.uniform(-200, 195);
@@ -495,7 +499,7 @@ since it has no largest entry to scale by.</p>`,
     return verdict(Math.abs(mem.s - t) / t, LEN_TOL, label, `The exact length is ${fmtValue(t)}`, { percent: true });
   },
   limits: { size: 40 },
-  par: { cycles: 7948, size: 21, error: 0.3598 },
+  par: { cycles: 8075, size: 21, error: 0.3598 },
   solutions: {
     intended: { sources: { length: LEN_SRC.intended }, expect: 'pass' },
     naive: { sources: { length: LEN_SRC.naive }, expect: 'fail', failsOn: 'huge' },
@@ -504,6 +508,7 @@ since it has no largest entry to scale by.</p>`,
     'drops entries under 0.05 of the largest (control)': { sources: { length: lenCut('0.05') }, expect: 'fail' },
     'drops entries under 0.04 of the largest (control)': { sources: { length: lenCut('0.04') }, expect: 'fail' },
     'drops entries under 0.035 of the largest (control)': { sources: { length: lenCut('0.035') }, expect: 'fail' },
+    'drops entries under 0.0349 of the largest (control)': { sources: { length: lenCut('0.0349') }, expect: 'fail' },
   },
 };
 
@@ -511,7 +516,7 @@ since it has no largest entry to scale by.</p>`,
 
 const GROW_TOL = 0.006, GROW_C = 250, GROW_S = 500;
 /** Kept on the sampled sweep (every 27th value): every x at which the listed control (1 for |x| <= 0.006) fails. */
-export const GROW_KEEP = grid(0.005983, 0.006001).map((x) => -x);
+export const GROW_KEEP = [...grid(0.005983, 0.006001).map((x) => -x), -0.1058];
 const NEGFIX = `if x < 0:\n    m = 0\n    while y >= 10:\n        y = y * 0.1\n        m += 1\n    w = recip(y)\n    for k in range(m):\n        w = w * 0.1\n    y = w\n`;
 const GROW_SRC = {
   intended: `z = abs(x)\ny = c[40]\nfor k in range(39, -1, -1):\n    y = y * z + c[k]\n` + NEGFIX + `return y\n`,
@@ -524,6 +529,7 @@ const GROW_SRC = {
   eighth: `z = x * 0.125\ny = c[14]\nfor k in range(13, -1, -1):\n    y = y * z + c[k]\nfor k in range(3):\n    y = y * y\nreturn y\n`,
 };
 GROW_SRC.one006 = `if abs(x) <= 0.006:\n    return 1.0\n` + GROW_SRC.intended;
+GROW_SRC.line = `if abs(x) <= 0.1058:\n    return 1.0 + x\n` + GROW_SRC.intended;
 
 export const growth = {
   id: 'growth', chapter: 12, order: 5, title: 'GROWTH',
@@ -550,8 +556,8 @@ whose terms are all positive. Library exponentials avoid the alternating series 
 0.006738. Look at the terms: 5&#8308;/4! and 5&#8309;/5! are both 26.04, with opposite signs. The
 picture of <em>x from -10 to 10</em> shows where the trouble starts.</p>`,
     `<p>The terms for x = &minus;5 alternate in sign and are as large as 26, and they cancel down to
-0.0067. Each term is rounded to four digits, so each carries an error of up to 0.005, which is as
-large as the answer. For positive x every term is positive and nothing cancels.</p>`,
+0.0067. A term near 26 held to four digits is off by up to 0.005 (more after the roundings that
+made it), which is as large as the answer. For positive x every term is positive and nothing cancels.</p>`,
     `<p>For negative x, sum the series for &minus;x, where every term is positive, and take the
 reciprocal: e<sup>x</sup> = 1/e<sup>&minus;x</sup>. <code>recip</code> takes numbers from 1 to 10,
 so multiply the sum by 0.1 until it is below 10, call <code>recip</code>, and multiply the result
@@ -577,7 +583,7 @@ stop. <code>range(39, -1, -1)</code> gives 39, 38, &hellip;, 0. A vector given t
       d('x near 0', nearZero(1e-6, 0.1, 200)), d('x from -10 to 10', sample(bothSigns(0.001, 10), 27, GROW_KEEP))];
   },
   limits: { size: 30, stepsStated: true },
-  par: { cycles: 275745, size: 13, error: 0.2925 },
+  par: { cycles: 275841, size: 13, error: 0.2925 },
   solutions: {
     intended: { sources: { grow: GROW_SRC.intended }, expect: 'pass' },
     naive: { sources: { grow: GROW_SRC.naive }, expect: 'fail', failsOn: 'x = -5' },
@@ -588,6 +594,7 @@ stop. <code>range(39, -1, -1)</code> gives 39, 38, &hellip;, 0. A vector given t
     'an eighth, then square three times': { sources: { grow: GROW_SRC.eighth }, expect: 'fail' },
     'a sixteenth, then square four times': { sources: { grow: GROW_SRC.sixteenth }, expect: 'fail' },
     '1 for |x| <= 0.006 (control)': { sources: { grow: GROW_SRC.one006 }, expect: 'fail' },
+    '1 + x for |x| <= 0.1058 (control)': { sources: { grow: GROW_SRC.line }, expect: 'fail' },
   },
 };
 
@@ -595,7 +602,7 @@ stop. <code>range(39, -1, -1)</code> gives 39, 38, &hellip;, 0. A vector given t
 
 const TENK_TOL = 0.003, TENK_C = 300, TENK_S = 1000;
 /** Kept on the sampled sweep (every 33rd value): every x at which a listed control fails. */
-export const TENK_KEEP = [86.27, 90.86, 97.76, ...grid(0.002996, 0.003001).map((x) => -x)];
+export const TENK_KEEP = [86.27, 90.86, 97.76, ...grid(0.002996, 0.003001).map((x) => -x), 0.07347];
 const KER = `y = c[8]\nfor j in range(7, -1, -1):\n    y = y * r + c[j]\n`;
 const SCALEK = `if k > 0:\n    for j in range(k):\n        y = y * 10\nelse:\n    for j in range(-k):\n        y = y * 0.1\nreturn y\n`;
 const KLOOP = (C) => `t = x\nk = 0\nwhile t > 1.151:\n    t = t - ${C}\n    k += 1\nwhile t < -1.151:\n    t = t + ${C}\n    k -= 1\n`;
@@ -610,15 +617,16 @@ const TENK_SRC = {
 };
 TENK_SRC.degree6 = TENK_SRC.intended.replace('c[8]', 'c[6]').replace('range(7, -1, -1)', 'range(5, -1, -1)');
 TENK_SRC.one003 = `if abs(x) <= 0.003:\n    return 1.0\n` + TENK_SRC.intended;
+TENK_SRC.line = `if abs(x) <= 0.07347:\n    return 1.0 + x\n` + TENK_SRC.intended;
 
 export const tenToTheK = {
   id: 'ten-to-the-k', chapter: 12, order: 6, title: 'TEN TO THE K',
   brief: card({
     ret: `Return <code>y</code> = e<sup>x</sup>.`,
     budget: `At most ${TENK_C} cycles and ${TENK_S} steps for each value of <code>x</code>, and SIZE at most 40.`,
-    given: `<code>x</code>, one number with &minus;100 &le; x &le; 100; <code>c</code>, the 41 numbers
-c[k] = 1/k! of GROWTH (rounded to four digits; e<sup>x</sup> = c[0] + c[1]&middot;x + c[2]&middot;x&sup2; + &hellip;
-with exact coefficients). A deck is a list of values of <code>x</code>; your routine is called once
+    given: `<code>x</code>, one number with &minus;100 &le; x &le; 100; <code>c</code>, a vector of 41
+numbers: c[k] is 1/k! rounded to four digits (c[0] = 1, c[1] = 1, c[2] = 0.5, c[3] = 0.1667, &hellip;).
+The series is e<sup>x</sup> = 1 + x + x&sup2;/2! + x&sup3;/3! + &hellip;, so c holds its first 41 coefficients. A deck is a list of values of <code>x</code>; your routine is called once
 for each. No <code>/</code>, no <code>sqrt</code>.`,
     accept: `|y &minus; e<sup>x</sup>| &le; ${TENK_TOL} &times; e<sup>x</sup> for every value of x on the deck.`,
     acceptPlain: `For every value of x, <code>y</code> must be within 0.3 % of e<sup>x</sup>.`,
@@ -633,10 +641,10 @@ enough trailing zeros that k times it is exact. Every library <code>exp</code> d
   hints: [
     `<p>On the deck <em>x = 100</em> GROWTH's routine returns about 2 &times; 10<sup>32</sup>;
 e<sup>100</sup> = 2.688 &times; 10<sup>43</sup>, eleven powers of ten more.</p>`,
-    `<p>The series for e<sup>100</sup> needs about 130 terms before they start to shrink; c has 41.
+    `<p>The terms of the series for e<sup>100</sup> grow until about the hundredth; c has 41.
 Large x has to become small x. Multiplying by 10 changes no digit on this machine, and
 e<sup>x</sup> = 10<sup>k</sup> &middot; e<sup>x &minus; k&middot;ln 10</sup>.</p>`,
-    `<p>Write x = k&middot;ln 10 + r with |r| &le; 1.2. Then e<sup>x</sup> = 10<sup>k</sup>&middot;e<sup>r</sup>,
+    `<p>Write x = k&middot;ln 10 + r with |r| at most about 1.3. Then e<sup>x</sup> = 10<sup>k</sup>&middot;e<sup>r</sup>,
 and only e<sup>r</sup> needs the series (nine terms). ln 10 = 2.302585&hellip; must be known to more
 than four digits, because k multiplies its error: hold it as 2.3 + 0.002585. Subtract 2.3 in the
 loop that counts k (that subtraction is exact), then subtract k &times; 0.002585 once.</p>`,
@@ -652,7 +660,7 @@ loop that counts k (that subtraction is exact), then subtract k &times; 0.002585
       d('x near 0', nearZero(1e-6, 1, 300)), d('x from -100 to 100', sample(bothSigns(0.001, 100), 33, TENK_KEEP))];
   },
   limits: { size: 40, stepsStated: true },
-  par: { cycles: 110643, size: 17, error: 0.2871 },
+  par: { cycles: 110663, size: 17, error: 0.2871 },
   solutions: {
     intended: { sources: { expo: TENK_SRC.intended }, expect: 'pass' },
     naive: { sources: { expo: GROW_SRC.intended }, expect: 'fail', failsOn: 'x = 100' },
@@ -664,6 +672,7 @@ loop that counts k (that subtraction is exact), then subtract k &times; 0.002585
     'powers of 2.718': { sources: { expo: TENK_SRC.powersE }, expect: 'fail', failsOn: 'x = 100' },
     'kernel cut to degree 6 (control)': { sources: { expo: TENK_SRC.degree6 }, expect: 'fail' },
     '1 for |x| <= 0.003 (control)': { sources: { expo: TENK_SRC.one003 }, expect: 'fail' },
+    '1 + x for |x| <= 0.07347 (control)': { sources: { expo: TENK_SRC.line }, expect: 'fail' },
   },
 };
 
@@ -671,7 +680,7 @@ loop that counts k (that subtraction is exact), then subtract k &times; 0.002585
 
 const ANGLE_TOL = 0.003, ANGLE_C = 200, ANGLE_S = 1000;
 /** Kept on the sampled sweep (every 33rd value): every x at which the listed control fails. */
-export const ANGLE_KEEP = [...grid(0.1341, 0.1351), ...grid(0.1341, 0.1351).map((x) => -x)];
+export const ANGLE_KEEP = [...grid(0.1341, 0.1351), ...grid(0.1341, 0.1351).map((x) => -x), 0.7536, -0.7536];
 /** The error measure of ANGLE: relative, but measured against 0.01 where |sin x| < 0.01. */
 export const sineErr = (s, x) => (s - Math.sin(x)) / Math.max(Math.abs(Math.sin(x)), 0.01);
 const SKER = `z = r * r\np = -c[11]\np = p * z + c[9]\np = p * z - c[7]\np = p * z + c[5]\np = p * z - c[3]\ns = r + r * (z * p)\nif k % 2 == 1:\n    s = -s\nif x < 0:\n    s = -s\nreturn s\n`;
@@ -686,6 +695,7 @@ const ANGLE_SRC = {
   four: KPI('3.142', '1.571') + `r = u - k * 3.1\nr = r - k * 0.04\nr = r - k * 0.0015\nr = r - k * 0.00009265\n` + SKER,
 };
 ANGLE_SRC.small = `if abs(x) <= 0.135:\n    return x\n` + ANGLE_SRC.intended;
+ANGLE_SRC.cubic = `if abs(x) <= 0.7536:\n    return x - x * x * x * 0.1667\n` + ANGLE_SRC.intended;
 /** The 4-digit x nearest kπ, and one step of the last digit either side, for k = 1 … 31. */
 export function nearZeros() {
   const out = [];
@@ -701,8 +711,8 @@ export const angle = {
   brief: card({
     ret: `Return <code>s</code> = sin x (x in radians).`,
     budget: `At most ${ANGLE_C} cycles and ${ANGLE_S} steps for each value of <code>x</code>, and SIZE at most 40.`,
-    given: `<code>x</code>, one number with |x| &le; 100; <code>c</code>, the 41 numbers c[k] = 1/k! of
-GROWTH. sin x = x &minus; x&sup3;/3! + x&#8309;/5! &minus; x&#8311;/7! + &hellip;, so its terms are
+    given: `<code>x</code>, one number with |x| &le; 100; <code>c</code>, a vector of 41 numbers: c[k] is 1/k!
+rounded to four digits. sin x = x &minus; x&sup3;/3! + x&#8309;/5! &minus; x&#8311;/7! + &hellip;, so its terms are
 &plusmn;c[k]&middot;x<sup>k</sup> for odd k. Also sin(x + &pi;) = &minus;sin x, sin(&minus;x) = &minus;sin x, and
 &pi; = 3.14159265&hellip;. A deck is a list of values of <code>x</code>; your routine is called once
 for each. No <code>/</code>, no <code>sqrt</code>.`,
@@ -717,13 +727,16 @@ arguments. For huge ones (10<sup>200</sup>) libraries use Payne&ndash;Hanek redu
 2/&pi; to over a thousand bits.`,
   }),
   hints: [
-    `<p>On the deck <em>x = 81.68</em> the routine returns about &minus;0.001, and sin 81.68 =
-&minus;0.001409. In the picture of <em>x from -100 to 100</em> the error is small everywhere except in spikes,
-and the spikes sit where sin x is 0: at multiples of &pi;.</p>`,
-    `<p>81.68 is 26&pi; &minus; 0.0014, so the reduced angle is about 0.0014 and the answer is about the
-reduced angle itself. Every rounding made while computing 26&middot;&pi; lands in that small
-number: 26 &times; 0.04159 = 1.08134 is stored as 1.081, an error of 0.0003, a fifth of the
-answer.</p>`,
+    `<p>On the deck <em>x = 10</em> the series returns 0.4551, and sin 10 = &minus;0.544: its terms
+grow to 2756 (10&#8313;/9!) before they shrink, and they cancel to less than 1. The card's
+sin(x + &pi;) = &minus;sin x lets you bring x near 0 first. Once you do, watch <em>x = 81.68</em>
+and <em>near the zeros</em>, where sin x is close to 0; in the picture of <em>x from -100 to 100</em>
+a reduction that is slightly off shows as spikes at the multiples of &pi;.</p>`,
+    `<p>81.68 is 26&pi; &minus; 0.0014, so the reduced angle is about &minus;0.0014, and sin 81.68 is
+about that angle itself. Every rounding made while taking 26&pi; away lands in that small number.
+With &pi; held as 3.142 (0.0004 too large), subtracted 26 times and rounded each time, the routine
+returns 0.032. With &pi; held as 3.1 + 0.04159, the product 26 &times; 0.04159 = 1.08134 is stored
+as 1.081, an error of 0.0003, a fifth of the answer: the routine returns &minus;0.001.</p>`,
     `<p>Split &pi; so that the only rounded step is tiny. Subtract 3.14 inside the loop that counts k:
 for a 4-digit x that subtraction is exact. Then subtract k &times; 0.001593 once, at the end. That
 product is rounded only in its fourth digit, about 10<sup>&minus;6</sup>.</p>`,
@@ -750,7 +763,7 @@ machine.`,
       d('x near 0', nearZero(1e-6, 1.6, 300)), d('x from -100 to 100', sample(bothSigns(0.001, 100), 33, ANGLE_KEEP))];
   },
   limits: { size: 40, stepsStated: true },
-  par: { cycles: 79372, size: 18, error: 0.4362 },
+  par: { cycles: 79404, size: 18, error: 0.4362 },
   solutions: {
     intended: { sources: { sine: ANGLE_SRC.intended }, expect: 'pass' },
     naive: { sources: { sine: ANGLE_SRC.naive }, expect: 'fail', failsOn: 'x = 10' },
@@ -760,6 +773,7 @@ machine.`,
     'three parts': { sources: { sine: ANGLE_SRC.three }, expect: 'pass' },
     'four parts': { sources: { sine: ANGLE_SRC.four }, expect: 'pass' },
     'x for |x| <= 0.135 (control)': { sources: { sine: ANGLE_SRC.small }, expect: 'fail' },
+    'two terms for |x| <= 0.7536 (control)': { sources: { sine: ANGLE_SRC.cubic }, expect: 'fail' },
   },
 };
 
@@ -792,22 +806,22 @@ x&#8309;/5! &minus; &hellip;.`,
     accept: `|p(x) &minus; sin x| &le; ${EVEN_TOL} &times; sin x for every value of x on the deck.`,
     acceptPlain: `For every value of x, p(x) must be within 0.15 % of sin x.`,
     from: 'Admiralty, tide tables',
-    body: `<p>ANGLE's routine sums five terms. The tide machine's routine has room for three
+    body: `<p>ANGLE's routine sums six terms. The tide machine's routine has room for three
 coefficients, and the 0.15 % must hold over the whole quarter turn, up to x = 1.571.</p>`,
     acceptedNote: `Coefficients chosen so the error peaks evenly are a minimax approximation (Chebyshev;
 Remez, 1934). Hastings's <i>Approximations for Digital Computers</i> (1955) is tables of such
-coefficients, and every library kernel today is one.`,
+coefficients, and the polynomial kernels of library sines and exponentials today are tuned the same way.`,
   }),
   hints: [
     `<p>With the first three coefficients of the series (1, &minus;0.1667, 0.008333), the deck
-<em>x = 1.571</em> gives p = 1.004. In the picture of <em>x from 0.001 to 1.571</em> the error is
-flat at 0 until about x = 1 and then climbs.</p>`,
+<em>x = 1.571</em> gives p = 1.004. In the picture of <em>x from 0.001 to 1.571</em> the error stays
+within the scatter of rounding (about 0.05 %) until about x = 1, and then climbs.</p>`,
     `<p>The series' coefficients are right for x near 0, where every term after the first is tiny.
 The card asks for the worst error over the whole interval, and all of it sits at the far end, where
-the four terms left out still add up to 0.4 %.</p>`,
+the terms left out still add up to about 0.4 %.</p>`,
     `<p>Change the coefficients so that the error is spread out. Lower k[2] a little: the error at the
-end drops, and a dip appears in the middle. The best set makes all the peaks of the error the same
-size, alternating in sign. Edit, run, and watch the picture move.</p>`,
+end drops, and a dip appears in the middle. The best set makes the peaks of the error about the same
+size, alternating in sign (rounding blurs them a little). Edit, run, and watch the picture move.</p>`,
   ],
   precision: P, features: [], disabled: NO_UNITS, library: [], dims: [], exports: [],
   routines: [{ name: 'coeffs', params: [vector('k', 'out', [3])], starter: '' }],
@@ -894,15 +908,14 @@ export const takings = {
     budget: `At most 1.6n + 4 cycles on a deck of <code>n</code> numbers (rounded down), and SIZE at most 30.`,
     given: `<code>v</code>, a vector of <code>n</code> numbers, 1 &le; n &le; 1024 (<code>n</code> is the
 length of <code>v</code>), each with 0 &lt; v[i] &le; 1000; <code>w</code>, a scratch vector of n
-entries. No <code>/</code>, no <code>sqrt</code>.`,
+entries that arrives holding old numbers. No <code>/</code>, no <code>sqrt</code>.`,
     accept: `|s &minus; exact sum| &le; ${TAKE_TOL} &times; exact sum.`,
     acceptPlain: `<code>s</code> must be within 0.8 % of the exact sum.`,
     from: 'Gas Board, accounts',
     body: `<p>Quarterly takings: up to 1024 meter readings for a district, from a few pence to a large
 works. Machine time is charged to us at 1.6 cycles a reading, and the total must be right to 0.8 %.</p>`,
-    acceptedNote: `Adding in pairs is pairwise summation. NumPy's <code>sum</code> does it, with blocks of 128
-added in order at the leaves; at four digits, leaves that long would fail
-<em>large, halves, dust (32)</em>.`,
+    acceptedNote: `Adding in pairs is pairwise summation. NumPy's <code>sum</code> does it above blocks of 128
+numbers, each added with eight running totals.`,
   }),
   hints: [
     `<p>On the deck <em>one large, then pence</em> (999.9, then 1000 readings of 0.04999; the exact sum
@@ -922,7 +935,7 @@ divides i.</p>`,
   precision: P, features: [], disabled: NO_UNITS, library: [], dims: ['n'], exports: [],
   routines: [{ name: 'takings', params: [vector('v', 'in'), vector('w', 'scratch'), scalar('s', 'out')], starter: '' }],
   tests(rng) {
-    const d = (name, v) => ({ name, dims: { n: v.length }, inputs: { v }, cycleCap: Math.floor(1.6 * v.length) + 4, stepCap: 2e6 });
+    const d = (name, v) => ({ name, dims: { n: v.length }, inputs: { v, w: v.map((x, i) => (i % 2 ? 9 : -9)) }, cycleCap: Math.floor(1.6 * v.length) + 4, stepCap: 2e6 });
     const above = (B) => [B, ...Array(12).fill(2)];
     const decks = [
       d('four numbers', [1.5, 2.25, 0.125, 4]),
@@ -957,6 +970,7 @@ divides i.</p>`,
     naive: { sources: { takings: TAKE_SRC.naive }, expect: 'fail', failsOn: 'odd length' },
     "LEDGER's correction": { sources: { takings: TAKE_SRC.ledger }, expect: 'fail', failsOn: 'steady takings' },
     'copy, then halve the list': { sources: { takings: TAKE_SRC.halve }, expect: 'pass' },
+    'adds into w as it arrives': { sources: { takings: TAKE_SRC.halve.replace('for i in range(n):\n    w[i] = v[i]', 'w[0] += v[0]\nfor i in range(1, n):\n    w[i] = v[i]') }, expect: 'fail', failsOn: 'one reading' },
     'tree of fan-out 3': { sources: { takings: fanout(3) }, expect: 'pass' },
     'tree of fan-out 4': { sources: { takings: fanout(4) }, expect: 'pass' },
     'tree of fan-out 5': { sources: { takings: fanout(5) }, expect: 'fail' },
@@ -1017,8 +1031,9 @@ every digit, as in SMALL DIFFERENCE. The product of the roots is c/a, so the roo
 had from the other. On <em>nearly equal roots</em> (b&sup2; and 4ac agree in three digits) D itself
 has no correct digit, and both roots move.</p>`,
     `<p>Compute q = &minus;(b + sign(b)&middot;&radic;D)/2, which adds two numbers of the same sign, and
-take the roots q/a and c/q. Form D = b&sup2; &minus; 4ac in <code>acc</code>, where the products are
-exact and only the final result is rounded, so the small difference keeps its digits (Kahan's repair).</p>`,
+take the roots q/a and c/q (if q is 0, both roots are 0). Form D = b&sup2; &minus; 4ac in
+<code>acc</code>, which keeps eight digits, so the products lose far less and the small difference
+keeps its digits (Kahan's repair).</p>`,
   ],
   notes: {
     syntax: [

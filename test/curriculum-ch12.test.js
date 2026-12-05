@@ -105,10 +105,10 @@ const few = (xs) => `${xs.length} values: ${xs.slice(0, 8).join(', ')}${xs.lengt
 const EVERY = process.env.CH12_EVERY === '1';
 const SWEEPS = [
   { id: 'root', deck: 'a from 1 to 100', values: () => grid(1, 100), keep: ROOT_KEEP, controls: ['tangent near b = 16 (control)'] },
-  { id: 'root', deck: 'a from 0.01 to 1', values: () => grid(0.01, 1), keep: ROOT_KEEP, controls: ['tangent near b = 16 (control)', 'tangent near a = 1 (control)'] },
-  { id: 'growth', deck: 'x from -10 to 10', values: () => bothSigns(0.001, 10), keep: GROW_KEEP, controls: ['1 for |x| <= 0.006 (control)'] },
-  { id: 'ten-to-the-k', deck: 'x from -100 to 100', values: () => bothSigns(0.001, 100), keep: TENK_KEEP, controls: ['kernel cut to degree 6 (control)', '1 for |x| <= 0.003 (control)'] },
-  { id: 'angle', deck: 'x from -100 to 100', values: () => bothSigns(0.001, 100), keep: ANGLE_KEEP, controls: ['x for |x| <= 0.135 (control)'] },
+  { id: 'root', deck: 'a from 0.01 to 1', values: () => grid(0.01, 1), keep: ROOT_KEEP, controls: ['tangent near b = 16 (control)', 'tangent near a = 1 (control)', '1 for |a - 1| <= 0.006 (control)'] },
+  { id: 'growth', deck: 'x from -10 to 10', values: () => bothSigns(0.001, 10), keep: GROW_KEEP, controls: ['1 for |x| <= 0.006 (control)', '1 + x for |x| <= 0.1058 (control)'] },
+  { id: 'ten-to-the-k', deck: 'x from -100 to 100', values: () => bothSigns(0.001, 100), keep: TENK_KEEP, controls: ['kernel cut to degree 6 (control)', '1 for |x| <= 0.003 (control)', '1 + x for |x| <= 0.07347 (control)'] },
+  { id: 'angle', deck: 'x from -100 to 100', values: () => bothSigns(0.001, 100), keep: ANGLE_KEEP, controls: ['x for |x| <= 0.135 (control)', 'two terms for |x| <= 0.7536 (control)'] },
 ];
 
 for (const s of SWEEPS) {
