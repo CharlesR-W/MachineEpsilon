@@ -149,8 +149,8 @@ storage uses every number of a line while the line is in the store.`,
 It counts 1,024 fetches of A's 128 lines: every line came from the drum 8 times. On <em>short
 ledger</em> (8 rows of 24) A fitted in the store, and each of its lines came once.</p>`,
     `<p>A line arrives whole, 8 numbers, but a walk down a column uses one of them and goes on to the
-next row. By the time the walk for the next column comes back to that row, 127 other lines have
-been fetched, and the store holds only 32.</p>`,
+next row. By the time the walk for the next column comes back to that row, it has fetched a line
+from each of the other 63 rows, and the store holds only 32 lines.</p>`,
     `<p>Add the ledger into the totals a whole row at a time: set c to zero, then for each row i add
 A[i, :] into c. Each line of A is then used for all 8 of its numbers while it is in the store, and
 A comes from the drum once.</p>`,
@@ -312,9 +312,9 @@ Taken along the rows of B instead, it is the other way round.</p>`,
 out of the store before its next number comes. Going along B does the same to A. Whichever matrix
 you take along its rows, the other is taken down its columns.</p>`,
     `<p>Work on a band of 8 rows of A at a time (the last band may be shorter). For each column j,
-copy those 8 numbers of column j into the one line of B that holds them,
-B[j, i0:i0 + 8] = A[i0:i0 + 8, j]. Only the band's current line in each of its 8 rows and that one
-line of B need to stay in the store, so every line is fetched once. A band of 32 rows is too many:
+copy the band's 8 numbers of column j into row j of B, where they sit side by side in one line.
+Only the band's current line in each of its 8 rows and that one line of B need to stay in the store,
+so every line is fetched once. A band of 32 rows is too many:
 its lines and the lines of B no longer fit together.</p>`,
   ],
   precision: P, features: ['vector'], library: [], dims: ['m', 'n'], exports: [],
@@ -753,9 +753,8 @@ picture of the drum. It counts 1,728 fetches of B's 72 lines: 24 each, one for e
 that is 78, and the store holds 32, so B comes through the store again for every row of A. In EIGHT
 FORECASTS, X had at most 8 columns: 24 lines, which stayed.</p>`,
     `<p>Take B eight columns at a time, and give each strip of eight, with the matching strip of C,
-to <code>eight</code>: <code>eight(A, B[:, j0:j1], C[:, j0:j1], w)</code> with j0 = 0, 8, 16 and
-j1 = min(j0 + 8, n). Each strip of B is 24 lines and stays in the store; A is read three times, and
-B and C once.</p>`,
+to <code>eight</code> (the last strip may have fewer than eight columns). Each strip of B is at
+most 24 lines and stays in the store; A is read once for each strip, and B and C once in all.</p>`,
   ],
   notes: {
     syntax: [
