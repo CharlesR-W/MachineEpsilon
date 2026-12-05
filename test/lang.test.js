@@ -94,6 +94,8 @@ test('tabs and uniform indentation are accepted; the body may be indented as und
   assert.equal(mixed[1].branches[0].body[0].branches[0].body.length, 2);
   // a mixture whose meaning depends on the tab width is refused, as Python's TabError
   assert.match(parseErr('if 1 == 1:\n        x = 1\n\ty = 2\n').message, /mixes tabs and spaces.*indent with spaces only/);
+  // closed blocks do not constrain later ones (Python compares with the open levels only)
+  assert.equal(parse('if 1 == 1:\n\tx = 1\nif 1 == 1:\n    y = 2\n').length, 2);
 });
 
 test('names that are JavaScript object properties are ordinary names', () => {

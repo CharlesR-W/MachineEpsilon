@@ -604,7 +604,8 @@ export class DeckRun {
     this.ran = 0;
     for (;;) {
       if (vm.active) {
-        const st = vm.run(left, deadline, breakpoints);
+        // a later driver call's first statement is not where this run resumed: its breakpoint stops
+        const st = vm.run(left, deadline, breakpoints, this.ran > 0);
         left -= vm.ran;
         this.ran += vm.ran;
         if (st === 'fault') { this.finishFault(vm.fault); return; }

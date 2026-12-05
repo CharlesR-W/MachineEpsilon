@@ -518,7 +518,8 @@ export class VM {
    * call stack empties ('done'), on a fault ('fault'), when deadline (ms, from
    * performance.now()) passes, or at a breakpoint. Returns 'paused' | 'done' | 'fault'.
    */
-  run(maxSteps = Infinity, deadline = Infinity, breakpoints = null) {
+  /** stopAtFirst: a breakpoint on the first statement stops too (the run is not resuming from it). */
+  run(maxSteps = Infinity, deadline = Infinity, breakpoints = null, stopAtFirst = false) {
     const stack = this.stack;
     let n = 0;
     this.ran = 0;
@@ -531,7 +532,7 @@ export class VM {
       const op = f.code[f.pc];
       if (op.stop) {
         if (n >= maxSteps) return 'paused';
-        if (n > 0 && breakpoints !== null && breakpoints.has(f.routine.name + ':' + op.line)) return 'paused';
+        if ((n > 0 || stopAtFirst) && breakpoints !== null && breakpoints.has(f.routine.name + ':' + op.line)) return 'paused';
         if (this.steps + this.cycles >= nextCheck) {
           if (now() > deadline) return 'paused';
           nextCheck = this.steps + this.cycles + WORK_PER_CHECK;

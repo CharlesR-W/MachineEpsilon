@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { machine, OUT, IN, VEC, MAT } from './helpers.js';
-import { fp } from '../src/engine/index.js';
+import { fp, JobSession } from '../src/engine/index.js';
 
 const text = (r, name) => {
   const f = r.run.memory().scalars.find((s) => s.name === name);
@@ -352,6 +352,21 @@ test('breakpoints and time-sliced running', () => {
   assert.equal(r.run.state().position.line, 3);
   r.run.run();
   assert.equal(r.run.status, 'done');
+  // a breakpoint on the first line of a later driver call stops a long run, and one on a final return stops too
+  const job = {
+    id: 'bp', precision: 3, features: [], memory: [{ name: 'c', kind: 'scalar' }],
+    routines: [{ name: 'f', params: [{ name: 'c', kind: 'scalar', mode: 'out' }] }, { name: 'g', params: [] }],
+    tests: () => [{}],
+    *driver(ctx) { yield* ctx.call('f', {}); yield* ctx.call('g', {}); },
+    check: () => ({ ok: true }),
+  };
+  const two = new JobSession(job, { f: 'c = 1\nreturn c', g: 'return' }).startDeck(0);
+  assert.equal(two.run({ breakpoints: new Set(['g:1']) }), 'paused');
+  assert.deepEqual(two.state().position, { routine: 'g', line: 1, depth: 0 });
+  const fin = new JobSession(job, { f: 'c = 1\nreturn c', g: 'return' }).startDeck(0);
+  assert.equal(fin.run({ breakpoints: new Set(['f:2']) }), 'paused');
+  assert.equal(fin.state().position.line, 2);
+  assert.equal(fin.state().steps, 2);   // the driver call and c = 1; the final return takes none
 });
 
 test('fast and traced runs are observably identical', () => {

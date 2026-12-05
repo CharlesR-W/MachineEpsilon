@@ -59,9 +59,10 @@ export function tokenize(src) {
   const out = [];
   const lines = String(src).replace(/\r\n?/g, '\n').split('\n');
   // Indentation as Python measures it: a tab goes to the next multiple of 8 columns. As in Python,
-  // a mixture of tabs and spaces whose meaning depends on the tab width is an error: every pair of
-  // indentations must compare the same way with tabs of width 8 and of width 1.
-  const levels = [];
+  // a mixture of tabs and spaces whose meaning depends on the tab width is an error: each line must
+  // compare with the open indentation levels the same way with tabs of width 8 and of width 1.
+  const levels = [[0, 0]];
+  const mixed = (line) => new LangError('this line mixes tabs and spaces in its indentation, so how far it is indented is unclear: indent with spaces only', line, 1);
   for (let li = 0; li < lines.length; li++) {
     const text = lines[li];
     const line = li + 1;
@@ -72,10 +73,10 @@ export function tokenize(src) {
       pos++;
     }
     if (pos >= text.length || text[pos] === '#') continue;
-    for (const [w, n] of levels) {
-      if (Math.sign(col - w) !== Math.sign(narrow - n)) throw new LangError('this line mixes tabs and spaces in its indentation, so how far it is indented is unclear: indent with spaces only', line, 1);
-    }
-    if (!levels.some(([w, n]) => w === col && n === narrow)) levels.push([col, narrow]);
+    while (levels.length > 1 && col < levels[levels.length - 1][0]) levels.pop();
+    const [w, n] = levels[levels.length - 1];
+    if (col === w) { if (narrow !== n) throw mixed(line); }
+    else if (col > w) { if (narrow <= n) throw mixed(line); levels.push([col, narrow]); }
     const indent = col;
     const tokens = [];
     const brackets = [];
