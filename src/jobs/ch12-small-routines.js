@@ -10,7 +10,7 @@ export const chapter = {
   id: 'ch12', number: 12, title: 'Small routines', machine: 'Mark II', precision: P, track: 'small-routines', after: [0],
   intro: `<p>The Mark II has no divider and no square-root unit. Division, square roots and everything
 built on them are routines in the Tables Division's library, and every client calls them with
-numbers of every size. In this track you write those routines with <code>+</code>, <code>&minus;</code>
+numbers of any size. In this track you write those routines with <code>+</code>, <code>&minus;</code>
 and <code>&times;</code>, and find out why the ones in real libraries look the way they do.</p>`,
 };
 
@@ -152,7 +152,7 @@ export const nearOne = {
 0.9 &le; a &le; 1.1.`,
     from: 'Tables Division, subroutine library',
     body: `<p>Every division a client's program needs goes through a library routine. This first one
-serves numbers that are already close to 1, such as the ratio of two readings of one gauge.</p>`,
+is for numbers that are already close to 1, such as the ratio of two readings of one gauge.</p>`,
     acceptedNote: `Filed in the library as <code>x = near(a)</code>. 1/(1 &minus; t) = 1 + t + t&sup2; + &hellip;
 is the geometric series; in NO DIVIDER it becomes the step that machines without a divider used, from
 EDSAC to the Cray-1.`,
@@ -160,8 +160,8 @@ EDSAC to the Cray-1.`,
   hints: [
     `<p>On the deck <em>a = 1.1</em> the routine returns 0.9, and 1/1.1 = 0.9091. In the picture of
 <em>every a</em> the error is near 0 around a = 1 and grows on both sides, faster the further a is
-from 1; the last digit's rounding scatters the points a little around that curve.</p>`,
-    `<p>2 &minus; a is the straight line that touches 1/a at a = 1. It is right there, and its error
+from 1; rounding in the last digit scatters the points a little around that curve.</p>`,
+    `<p>2 &minus; a is the straight line that touches 1/a at a = 1. It is exact there, and its error
 grows like the square of the distance from 1: (2 &minus; a)&middot;a = 1 &minus; (a &minus; 1)&sup2;.
 You need a formula that also follows the curve of 1/a.</p>`,
     `<p>Put t = 1 &minus; a. Then 1/a = 1/(1 &minus; t) = 1 + t + t&sup2; + t&sup3; + &hellip;, and
@@ -238,7 +238,7 @@ export const noDivider = {
 for 1 &le; a &le; 10.`,
     from: 'Tables Division, subroutine library',
     body: `<p>The general reciprocal. Clients scale their numbers into 1 to 10 before they call it, so
-the routine must serve that whole range.</p>`,
+the routine must cover that whole range.</p>`,
     acceptedNote: `Filed in the library as <code>x = recip(a)</code>. This is Newton's method for 1/x &minus; a = 0.
 EDSAC's library divided this way, and so did the Cray-1; IEEE division on many chips today is the
 correction form x + x&middot;(1 &minus; a&middot;x) done with a fused multiply&ndash;add.`,
@@ -247,7 +247,7 @@ correction form x + x&middot;(1 &minus; a&middot;x) done with a fused multiply&n
     `<p>On the deck <em>a = 2</em>, NEAR ONE's series 1 + t + t&sup2; + t&sup3; returns 0. With t = 1 &minus; a = &minus;1, the
 terms 1, t, t&sup2;, t&sup3; are 1, &minus;1, 1, &minus;1: they do not get smaller, and the sum is
 no answer at all.</p>`,
-    `<p>The series works when its argument is near 1. If x is a fair guess of 1/a, then a&middot;x is
+    `<p>The series works when its argument is near 1. If x is a fair guess at 1/a, then a&middot;x is
 near 1, and 1/a = x &middot; 1/(a&middot;x). So the same series can improve a guess, wherever a
 is.</p>`,
     `<p>Take two terms of the series for 1/(a&middot;x): the better guess is x&middot;(1 + (1 &minus;
@@ -261,7 +261,7 @@ at four digits the last digit can alternate for ever (step through <em>a = 2.699
     syntax: [
       { id: 'no-divider:if-while', manual: 'control',
         html: `<code>if</code>, <code>elif</code>, <code>else</code> and <code>while</code> lines end with a
-colon and own the indented lines under them. A condition is a comparison: <code>&lt;</code>,
+colon and control the indented lines under them. A condition is a comparison: <code>&lt;</code>,
 <code>&lt;=</code>, <code>==</code>, <code>!=</code>, joined if you like by <code>and</code>,
 <code>or</code>, <code>not</code>.`,
         code: `h = a\nwhile h > 2:\n    h = h - 1.5\nreturn h` },
@@ -342,16 +342,16 @@ export const root = {
     ret: `Return <code>r</code> = &radic;a.`,
     budget: `At most ${ROOT_C} cycles and ${ROOT_S} steps for each value of <code>a</code>, and SIZE at most 40.`,
     given: `<code>a</code>, one number: a = 0, or 10<sup>&minus;300</sup> &le; a &le; 9.999 &times;
-10<sup>300</sup> (every number the machine holds that is not negative). A deck is a list of values of
+10<sup>300</sup> (every non-negative number the machine holds). A deck is a list of values of
 <code>a</code>, and your routine is called once for each. No <code>/</code>, no <code>sqrt</code>.`,
     accept: `|r &minus; &radic;a| &le; ${ROOT_TOL} &times; &radic;a for every value of a on the deck (so for
 a = 0, r must be 0).`,
     acceptPlain: `For every value of a, <code>r</code> must be within 0.3 % of &radic;a.`,
     note: `You may call <code>w = recip(y)</code>, the routine from NO DIVIDER (within 0.3 % of 1/y
-for 1 &le; y &le; 10; outside that range it promises nothing). Once accepted, this routine is filed in
+for 1 &le; y &le; 10; outside that range the result is not guaranteed). Once accepted, this routine is filed in
 the library as <code>r = root(a)</code>, for any a &ge; 0.`,
     from: 'Tables Division, subroutine library',
-    body: `<p>The square root for every client, so it must take any number the machine can hold: a
+    body: `<p>The square root for every client. It must take any number the machine can hold: a
 surveyor's area in square links, a laboratory's count of 10<sup>&minus;200</sup> of something.</p>`,
     acceptedNote: `Filed in the library as <code>r = root(a)</code>. Heron's step, after scaling by an even
 power of the radix: C's <code>frexp</code> and <code>ldexp</code> do the scaling, and software square
@@ -366,10 +366,9 @@ the number of cycles, leave the band?</p>`,
 10&middot;&radic;b, and multiplying by 100 or 10 (or 0.01 or 0.1) changes no digit on this machine,
 so it costs no accuracy.</p>`,
     `<p>Multiply a by 0.01 (or by 100) until it lies in [1, 100), and count a factor of 10 (or of 0.1)
-for each multiplication. Take the root of the scaled number there, then multiply the factors back. A
-zero cannot be scaled: test for it first. For the root itself, if x is too large then b/x is too
+for each multiplication. Take the root of the scaled number, then multiply the factors back. Test for zero first, since it cannot be scaled. For the root itself, if x is too large then b/x is too
 small by the same factor, so ½(x + b/x) is better (Heron's step): start above &radic;b, take a fixed
-number of steps, and keep what you hand <code>recip</code> between 1 and 10.</p>`,
+number of steps, and keep what you pass to <code>recip</code> between 1 and 10.</p>`,
   ],
   notes: {
     syntax: [
@@ -452,12 +451,11 @@ length of <code>v</code>). Each entry is 0 or has a size between 10<sup>&minus;2
     body: `<p>Lengths of offsets. Each surveyor measures in units of his own choosing, so the entries
 may be anywhere in the range above, and the answer is always a number the machine can hold.</p>`,
     acceptedNote: `The BLAS routine <code>nrm2</code> and C's <code>hypot</code> scale like this before they
-square (Blue's 1978 version splits the entries into three ranges to avoid the pass for the
-largest).`,
+square (Blue's 1978 version splits the entries into three ranges to avoid a pass to find the largest).`,
   }),
   hints: [
     `<p>On the deck <em>huge</em> (v = [3 &times; 10<sup>199</sup>, 4 &times; 10<sup>199</sup>]) the first
-square, 9 &times; 10<sup>398</sup>, is beyond the machine and stops it with an <em>overflow</em>. On
+square, 9 &times; 10<sup>398</sup>, is beyond the machine's range and stops it with an <em>overflow</em>. On
 <em>tiny</em> (v = [3 &times; 10<sup>&minus;199</sup>, &minus;4 &times; 10<sup>&minus;199</sup>]) every square
 flushes to 0, and the length comes out 0. The answers, 5 &times; 10<sup>199</sup> and 5 &times;
 10<sup>&minus;199</sup>, are numbers the machine holds.</p>`,
@@ -465,8 +463,8 @@ flushes to 0, and the length comes out 0. The answers, 5 &times; 10<sup>199</sup
 squares are. Multiplying an entry by a power of ten changes no digit (as long as the result stays in
 the machine's range), and the length scales by the same power.</p>`,
     `<p>Scale first. Find the largest |v[i]|, and the power of ten that brings it between 1 and 10.
-Multiply every entry by it as you square and add (exact, except that an entry
-far smaller than the largest may flush to 0, which moves the length by far less than 0.6 %), take <code>root</code> of the sum (at most
+Multiply every entry by that power as you square and add. That scaling is exact, except that an entry
+far smaller than the largest may flush to 0, which moves the length by far less than 0.6 %. Then take <code>root</code> of the sum (at most
 10 &times; 100), and multiply the result back by the inverse power. Test for the zero vector first,
 since it has no largest entry to scale by.</p>`,
   ],
@@ -636,13 +634,13 @@ for each. No <code>/</code>, no <code>sqrt</code>.`,
     body: `<p>The general exponential, for clients whose results run from 10<sup>&minus;44</sup> to
 10<sup>43</sup>.</p>`,
     acceptedNote: `Cody and Waite (1980) reduce the argument by ln 2 stored in two parts, the first with
-enough trailing zeros that k times it is exact. Every library <code>exp</code> does this.`,
+enough trailing zeros that multiplying it by k is exact. Every library <code>exp</code> does this.`,
   }),
   hints: [
     `<p>On the deck <em>x = 100</em> GROWTH's routine returns about 2 &times; 10<sup>32</sup>;
 e<sup>100</sup> = 2.688 &times; 10<sup>43</sup>, eleven powers of ten more.</p>`,
-    `<p>The terms of the series for e<sup>100</sup> grow until about the hundredth; c has 41.
-Large x has to become small x. Multiplying by 10 changes no digit on this machine, and
+    `<p>The terms of the series for e<sup>100</sup> grow until about the hundredth term; c has 41.
+You need to reduce large x to small x. Multiplying by 10 changes no digit on this machine, and
 e<sup>x</sup> = 10<sup>k</sup> &middot; e<sup>x &minus; k&middot;ln 10</sup>.</p>`,
     `<p>Write x = k&middot;ln 10 + r with |r| at most about 1.3. Then e<sup>x</sup> = 10<sup>k</sup>&middot;e<sup>r</sup>,
 and only e<sup>r</sup> needs the series (nine terms). ln 10 = 2.302585&hellip; must be known to more
@@ -728,12 +726,11 @@ arguments. For huge ones (10<sup>200</sup>) libraries use Payne&ndash;Hanek redu
   }),
   hints: [
     `<p>On the deck <em>x = 10</em> the series returns 0.4551, and sin 10 = &minus;0.544: its terms
-grow to 2756 (10&#8313;/9!) before they shrink, and they cancel to less than 1. The card's
-sin(x + &pi;) = &minus;sin x lets you bring x near 0 first. Once you do, watch <em>x = 81.68</em>
+grow to 2756 (10&#8313;/9!) before they shrink, and they cancel to less than 1. The identity sin(x + &pi;) = &minus;sin x on the card lets you bring x near 0 first. Once you do, watch <em>x = 81.68</em>
 and <em>near the zeros</em>, where sin x is close to 0; in the picture of <em>x from -100 to 100</em>
 a reduction that is slightly off shows as spikes at the multiples of &pi;.</p>`,
     `<p>81.68 is 26&pi; &minus; 0.0014, so the reduced angle is about &minus;0.0014, and sin 81.68 is
-about that angle itself. Every rounding made while taking 26&pi; away lands in that small number.
+about that angle itself. Every rounding error made while subtracting 26&pi; lands in that small number.
 With &pi; held as 3.142 (0.0004 too large), subtracted 26 times and rounded each time, the routine
 returns 0.032. With &pi; held as 3.1 + 0.04159, the product 26 &times; 0.04159 = 1.08134 is stored
 as 1.081, an error of 0.0003, a fifth of the answer: the routine returns &minus;0.001.</p>`,
@@ -800,7 +797,7 @@ export const evenError = {
     ret: `Set <code>k[0]</code>, <code>k[1]</code> and <code>k[2]</code> so that p(x) =
 x&middot;(k[0] + x&sup2;&middot;(k[1] + x&sup2;&middot;k[2])) is within 0.15 % of sin x for 0.001 &le; x &le; 1.571.`,
     given: `<code>k</code>, a vector of 3 numbers that arrives holding old numbers: write all three.
-After your routine, the Bureau evaluates p(x) on the machine (four digits, each operation rounded,
+After your routine finishes, the Bureau evaluates p(x) on the machine (four digits, each operation rounded,
 in the order of the formula) for every value of x on the deck. sin x = x &minus; x&sup3;/3! +
 x&#8309;/5! &minus; &hellip;.`,
     accept: `|p(x) &minus; sin x| &le; ${EVEN_TOL} &times; sin x for every value of x on the deck.`,
@@ -809,7 +806,7 @@ x&#8309;/5! &minus; &hellip;.`,
     body: `<p>A routine for ANGLE can sum as many terms of the series as it needs. The tide machine's
 routine has room for three coefficients, and the 0.15 % must hold over the whole quarter turn, up to x = 1.571.</p>`,
     acceptedNote: `Coefficients chosen so the error peaks evenly are a minimax approximation (Chebyshev;
-Remez, 1934). Hastings's <i>Approximations for Digital Computers</i> (1955) is tables of such
+Remez, 1934). Hastings's <i>Approximations for Digital Computers</i> (1955) gives tables of such
 coefficients, and the polynomial kernels of library sines and exponentials today are tuned the same way.`,
   }),
   hints: [
@@ -817,7 +814,7 @@ coefficients, and the polynomial kernels of library sines and exponentials today
 <em>x = 1.571</em> gives p = 1.004. In the picture of <em>x from 0.001 to 1.571</em> the error stays
 within the scatter of rounding (about 0.05 %) until about x = 1, and then climbs.</p>`,
     `<p>The series' coefficients are right for x near 0, where every term after the first is tiny.
-The card asks for the worst error over the whole interval, and all of it sits at the far end, where
+The card limits the worst error over the whole interval, and that error sits at the far end, where
 the terms left out still add up to about 0.4 %.</p>`,
     `<p>Change the coefficients so that the error is spread out. Lower k[2] a little: the error at the
 end drops, and a dip appears in the middle. The best set makes the peaks of the error about the same
