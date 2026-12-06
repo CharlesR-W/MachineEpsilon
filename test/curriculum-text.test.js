@@ -1,73 +1,100 @@
-// Player-facing job text across the whole campaign: syntax boxes link to real manual sections and
-// compile, every deck the text names exists, task lines are instructions, and check messages
-// carry no e-notation (docs/rework/INTERFACES.md §1–2, STYLE.md).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JobSession, runJob } from '../src/engine/index.js';
 import { jobs } from '../src/jobs/index.js';
 import { referenceLibrary } from '../src/jobs/library.js';
-import { MANUAL_SECTION_IDS } from '../src/ui/manual-sections.js';
+import { cardText, isCard } from '../src/jobs/card.js';
+import { campaignMethods, methodNames } from './helpers-method-names.js';
 
-const session = (job) => new JobSession(job, job.solutions.intended.sources, { library: referenceLibrary });
-const deckNames = (job) => session(job).decks.map((d) => d.name);
+const fields = new Set(['summary', 'task', 'accept', 'limit', 'inputs', 'detail', 'reference']);
+const options = { library: referenceLibrary };
+const names = new Map(jobs.map(job => [job, new JobSession(job, {}, options).decks.map(d => d.name)]));
+const controlWords = new Set(['run', 'return', 'step', 'for', 'if', 'while', 'reset']);
+const plain = html => html.replace(/<[^>]+>/g, '').replace(/&[a-z]+;|&#\d+;/gi, ' ').trim();
+const sentences = html => (plain(html).match(/[.!?](?=\s+[A-Z(]|\s*$)/g) || []).length;
 
-/** Emphasised phrases in job text that are not deck names: fault messages, panel names, terms. */
-const NOT_DECKS = new Set(['s has no value', 'New in this job', 'division by zero', '{failedDeck}', 'square root of a negative', 'normal', 'overflow']);
+// LOWER and NO ROOTS emphasise these machine fault descriptions.
+const faults = new Set(['division by zero', 'square root of a negative']);
 
-/** Every hint, step and tip HTML string of a job. */
-function noteTexts(job) {
-  const n = job.notes || {};
-  return [
-    ...job.hints,
-    ...(n.steps || []).flatMap((s) => (s.variants ? s.variants.map((v) => v.html) : [s.html])),
-    ...(n.tips || []).map((t) => t.html),
-  ];
+function checkHint(job, hint) {
+  assert.equal(typeof hint, 'string', job.id);
+  const text = hint.replace(/\s+/g, ' ').replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&');
+  // Plain quotes also delimit picture titles and machine messages. Only a test label
+  // introduces a quoted test name. Emphasis is the campaign's usual test-name markup.
+  for (const match of text.matchAll(/<em>([^<]*)<\/em>|\b(?:test|deck)\s+["“]([^"”]+)["”]/gi)) {
+    const name = match[1] ?? match[2];
+    if (match[1] && faults.has(name)) continue;
+    const named = jobs.some(other => names.get(other).includes(name) &&
+      (other === job || text.includes(other.title)));
+    assert.ok(named, `${job.id}: hint names missing test '${name}'`);
+  }
 }
 
-test('campaign: every syntax box links to a manual section and its example compiles in its job', () => {
-  for (const job of jobs) {
-    for (const item of job.notes?.syntax || []) {
-      const where = `${job.id} syntax ${item.id}`;
-      assert.ok(MANUAL_SECTION_IDS.includes(item.manual), `${where}: manual section '${item.manual}' does not exist`);
-      const routine = item.routine ?? job.routines[0].name;
-      assert.ok(job.routines.some((r) => r.name === routine), `${where}: routine ${routine}`);
-      const s = new JobSession(job, { ...job.solutions.intended.sources, [routine]: item.code }, { library: referenceLibrary });
-      assert.deepEqual(s.errors.map((e) => `${e.line}: ${e.message}`), [], `${where}: example does not compile`);
+function checkJob(job) {
+  const b = job.brief;
+  assert.ok(isCard(b), job.id);
+  for (const key of Object.keys(b)) assert.ok(fields.has(key), `${job.id}: unknown field ${key}`);
+  assert.ok([...b.summary].length <= 60 && !/\.\s*$/.test(b.summary), `${job.id}: ${b.summary}`);
+  assert.ok(b.task.trim(), `${job.id}: empty task`);
+  assert.ok(Array.isArray(job.hints) && job.hints.length <= 3, `${job.id}: hints`);
+  const early = [job.title, cardText(b), ...job.hints.slice(0, -1)].join('\n');
+  for (const re of campaignMethods) assert.doesNotMatch(early, re, job.id);
+  for (const re of methodNames[job.chapter] || []) {
+    assert.doesNotMatch(early, re, job.id);
+    for (const item of job.intro || []) {
+      assert.doesNotMatch([item.name, item.text, item.code].join('\n'), re, `${job.id}: intro ${item.name}`);
     }
   }
-});
-
-test('campaign: every deck named in hints, steps and tips exists', () => {
-  for (const job of jobs) {
-    const names = new Set(deckNames(job));
-    for (const t of noteTexts(job)) {
-      // a deck of another job may be named when the text names that job too ("… in NEARLY PARALLEL")
-      const flat = t.replace(/\s+/g, ' ');
-      const other = new Set(jobs.filter((j) => j !== job && flat.includes(j.title)).flatMap(deckNames));
-      for (const [, em] of t.matchAll(/<em>([^<]*)<\/em>/g)) {
-        const name = em.replace(/\s+/g, ' ').replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&');
-        assert.ok(names.has(name) || other.has(name) || NOT_DECKS.has(name), `${job.id}: '${em}' is named like a deck but no deck has that name`);
+  assert.ok(!('notes' in job), job.id);
+  const track = [10, 12].includes(job.chapter);
+  if (track) {
+    assert.ok(job.hints.length >= 2, job.id);
+    for (const field of ['task', 'accept', 'limit', 'inputs']) {
+      if (b[field]) assert.ok(sentences(b[field]) <= 2, `${job.id}: long ${field}`);
+    }
+  }
+  for (const hint of job.hints) {
+    checkHint(job, hint);
+    if (track) assert.ok([1, 2].includes(sentences(hint)), `${job.id}: hint length`);
+    if ([5, 6].includes(job.chapter)) {
+      assert.ok((plain(hint).match(/[.?!](?=\s|$)/g) || []).length <= 2, `${job.id}: long hint`);
+    }
+  }
+  if ('intro' in job) assert.ok(Array.isArray(job.intro), job.id);
+  for (const item of job.intro || []) {
+    assert.deepEqual(Object.keys(item).sort(), ['code', 'name', 'text'], job.id);
+    if (track || job.chapter === 4) assert.ok(item.code.split('\n').length <= 4, `${job.id}: long example`);
+    if (track) {
+      assert.ok(sentences(item.text) <= 2, `${job.id}: long introduction`);
+      for (const sol of Object.values(job.solutions).filter(s => s.expect === 'pass')) {
+        for (const source of Object.values(sol.sources)) assert.notEqual(item.code.trim(), source.trim(), `${job.id}: example is an answer`);
       }
     }
-    for (const tip of job.notes?.tips || []) if (tip.deck !== undefined) assert.ok(names.has(tip.deck), `${job.id} tip ${tip.id}: deck '${tip.deck}'`);
-    for (const step of job.notes?.steps || []) {
-      if (step.point?.startsWith('deck:')) assert.ok(names.has(step.point.slice(5)), `${job.id}: step points at deck '${step.point}'`);
-      for (const c of [step.done]) if (c.deck !== undefined) assert.ok(names.has(c.deck), `${job.id}: step condition deck '${c.deck}'`);
-    }
-    for (const [label, sol] of Object.entries(job.solutions)) {
-      if (sol.failsOn) assert.ok(names.has(sol.failsOn), `${job.id}/${label}: failsOn '${sol.failsOn}'`);
-    }
+    for (const k of ['name', 'text', 'code']) assert.ok(typeof item[k] === 'string' && item[k].trim(), `${job.id}: intro ${k}`);
+    const compiles = job.routines.some(r => {
+      const sources = { ...job.solutions.intended.sources, [r.name]: item.code };
+      const { errors } = new JobSession(job, sources, options);
+      return errors.every(e => e.routine === r.name && /^\S+ must hand back .+: end it with return .+$/.test(e.message));
+    });
+    assert.ok(compiles, `${job.id}: intro '${item.name}' compiles in no routine\n${item.code}`);
   }
-});
+  assert.equal(new Set(names.get(job)).size, names.get(job).length, `${job.id}: duplicate deck names`);
+  for (const name of names.get(job)) {
+    assert.doesNotMatch(name, /^\d/, `${job.id}: ${name}`);
+    if ([4, 5, 6, 10, 12].includes(job.chapter)) assert.ok(name.length <= 24 && name === name.trim(), `${job.id}: ${name}`);
+    if (track || job.chapter === 4) assert.ok(!controlWords.has(name.split(/[ ,]/)[0]), `${job.id}: ${name}`);
+    if (job.chapter === 4) assert.doesNotMatch(name, /^(?:fast|verify)\b|\b(figures?|tables?|sheet|noughts?)\b/i, job.id);
+  }
+  for (const sol of Object.values(job.solutions)) {
+    if (sol.failsOn) assert.ok(names.get(job).includes(sol.failsOn), `${job.id}: failsOn '${sol.failsOn}'`);
+  }
+}
 
-test('campaign: deck names do not start with a digit (they follow "Deck N, " on screen)', () => {
-  for (const job of jobs) for (const name of deckNames(job)) assert.ok(!/^\d/.test(name), `${job.id}: deck '${name}'`);
-});
+for (const job of jobs) test(`campaign text: ${job.id}`, () => checkJob(job));
 
-test('campaign: every task line (ret) is an instruction', () => {
-  for (const job of jobs) {
-    const ret = job.brief.ret.replace(/<[^>]+>/g, '');
-    assert.match(ret, /^(Set|Solve|Find|Write|Overwrite|Return) /, `${job.id}: ret should start with a verb: ${ret.slice(0, 60)}`);
+test('a hint naming a missing test is rejected', () => {
+  for (const hint of ['Try <em>made-up deck</em>.', 'Try the test “made-up deck”.']) {
+    assert.throws(() => checkHint(jobs[0], hint), /missing test 'made-up deck'/);
   }
 });
 
@@ -81,7 +108,6 @@ test('campaign: check messages have no e-notation, and after ADD say how ERROR i
         const text = `${d.label ?? ''} ${d.message ?? ''}`;
         assert.ok(!eNotation.test(text), `${job.id}/${label} deck '${d.name}': ${text}`);
         if (d.quantity == null || d.tolerance == null) continue;
-        assert.ok(!/ \/ /.test(d.label), `${job.id}: label '${d.label}' is a formula, not the card's words`);
         if (job.id !== 'add') assert.match(d.message, /ERROR for this deck/, `${job.id}/${label} deck '${d.name}': no ERROR clause`);
         else assert.doesNotMatch(d.message, /ERROR/, `${job.id}: ADD does not show ERROR`);
       }

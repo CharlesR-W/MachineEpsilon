@@ -6,15 +6,13 @@ import { JobSession, runJob, ref } from '../src/engine/index.js';
 import { jobs as ALL } from '../src/jobs/index.js';
 import { referenceLibrary } from '../src/jobs/library.js';
 import { calls } from './helpers-ch04.js';
-import { checkTrackText, textBeforeLastHint } from './helpers-track-text.js';
+import { methodNames } from './helpers-method-names.js';
 import {
   jobs as CH10, chapter, growth, bureauEliminationError, bureauSweepError, backwardError,
 } from '../src/jobs/ch10-drum.js';
 
 const byId = Object.fromEntries(CH10.map((j) => [j.id, j]));
-const METHOD_NAMES = [/\bgram\b/i, /schmidt/i, /\bCGS/i, /\bMGS/i, /orthogonali[sz]/i, /\bblock(ed|ing)?\b/i, /\btil(e|es|ing)\b/i,
-  /\bpanel/i, /\bstrips?\b/i, /cache/i, /\bBLAS/i, /LAPACK/i, /getrf/i, /crout/i, /(left|right)-looking/i, /loop (order|interchange)/i,
-  /intensity/i, /\bLU\b/, /transpos/i];
+const METHOD_NAMES = methodNames[10];
 
 const session = (job, sources = job.solutions.intended.sources) => new JobSession(job, sources, { library: referenceLibrary });
 /** Runs one deck of a job with a listed solution and returns the finished run. */
@@ -33,12 +31,9 @@ function fetchesOf(run, name) {
   return { lines: L.lines, total: f.reduce((a, b) => a + b, 0), max: Math.max(...f), min: Math.min(...f), f };
 }
 
-test('Track 10: no method named in a title, card, intro or early hint, nor in the chapter introduction', () => {
-  for (const job of CH10) for (const re of METHOD_NAMES) assert.ok(!re.test(textBeforeLastHint(job)), `${job.id}: names ${re}`);
+test('Track 10: no method named in the chapter introduction', () => {
   for (const re of METHOD_NAMES) assert.ok(!re.test(chapter.intro), `chapter introduction names ${re}`);
 });
-
-test('Track 10: player text (v2 cards, intro examples compile, hints, test names)', () => checkTrackText(CH10, METHOD_NAMES));
 
 test('Track 10: the first job introduces the drum, the store and the name limit; PRODUCT OF TABLES introduces eight', () => {
   const intro = byId['rows-or-columns'].intro.map((it) => `${it.name} ${it.text}`).join('\n');

@@ -6,11 +6,6 @@ import { runJob, JobSession } from '../src/engine/index.js';
 import { jobById } from '../src/jobs/index.js';
 import { referenceLibrary } from '../src/jobs/library.js';
 import { jobs as CH6, plate, SRC } from '../src/jobs/ch06-fields.js';
-import { cardText } from '../src/jobs/card.js';
-import { checkV2Text } from './helpers-text-ch05-ch06.js';
-
-const NAMES = [/jacobi/i, /seidel/i, /gauss/i, /successive over/i, /\bSOR\b/, /richardson/i, /steepest/i,
-  /conjugate gradient/i, /hestenes/i, /stiefel/i, /krylov/i, /preconditioner/i];
 
 const decksOf = (job) => new JobSession(job, {}, { library: referenceLibrary }).decks;
 
@@ -40,15 +35,6 @@ function positiveDefinite(A) {
   }
   return true;
 }
-
-test('Chapter 6: no method named in a title, card or early hint', () => {
-  for (const job of CH6) {
-    for (const re of NAMES) {
-      assert.ok(!re.test(job.title) && !re.test(cardText(job.brief)), `${job.id}: brief names ${re}`);
-      job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${job.id}: hint ${i + 1} names ${re}`));
-    }
-  }
-});
 
 test('Chapter 6: every plate is symmetric, positive definite and inside its card', () => {
   const inRange = (x) => x === 0 || (Math.abs(x) >= 1e-3 && Math.abs(x) <= 10);
@@ -140,5 +126,3 @@ test('Chapter 6: every plate is of the make-up its card states', () => {
     }
   }
 });
-
-test('Chapter 6: v2 cards, intro items that compile, hints and deck names', () => checkV2Text(CH6, NAMES));

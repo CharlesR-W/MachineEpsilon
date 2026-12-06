@@ -1,11 +1,7 @@
-// Helpers for the chapter 4, 5 and 7 tests: watch what a job's intended solution hands to a library
-// routine, by stopping at the routine's first line and reading its frame; and check a chapter's
-// player-facing data (deck names, card fields, notes) against docs/rework/INTERFACES.md.
 import assert from 'node:assert/strict';
 import { JobSession, Real, fp } from '../src/engine/index.js';
 import { jobById } from '../src/jobs/index.js';
 import { referenceLibrary } from '../src/jobs/library.js';
-import { isCard } from '../src/jobs/card.js';
 
 function cell(buf, k) {
   if (buf.type === 'int') return buf.iv[k];
@@ -67,67 +63,3 @@ export function calls(id, name, sources = null) {
 
 /** Zero, or in size between lo and hi. */
 export const inRange = (lo, hi) => (x) => x === 0 || (Math.abs(x) >= lo && Math.abs(x) <= hi);
-
-/** Method names that may appear only in a job's last memo (chapters 4 and 7). */
-export const METHOD_NAMES = [/gram/i, /schmidt/i, /householder/i, /givens/i, /normal equation/i, /\bQR\b/, /hessenberg/i,
-  /l[aä]uchli/i, /bj[oö]rck/i, /power (method|iteration)/i, /deflation/i, /singular value/i, /\bSVD\b/, /rayleigh/i,
-  /least.squares/i, /orthonormal/i, /orthogonali[sz]/i, /reflector/i, /rotation/i];
-
-/** Words a hint may set in <em> that are not deck names. */
-const EMPHASIS = new Set(['normal', 'overflow']);
-const DECK_WORDS = new Set(['run', 'return', 'step', 'for', 'if', 'while', 'fast', 'reset', 'verify']);
-/** Words the style guide replaces (STYLE.md §2.3), as whole words. */
-const RETIRED_WORDS = /\b(figures?|table|tables|sheet|nought|noughts)\b/i;
-
-/**
- * The player-facing data of the given jobs follow ONBOARDING §6.5 and INTERFACES.md §1–2:
- * deck names (short, unique, never a control word); a v1 card has acceptPlain and notes with only
- * the documented keys, syntax examples that compile and tips that name real decks and fault kinds;
- * a v2 job has intro items whose examples compile and at most three hints; and no intro or note
- * names a method in `methodNames`.
- */
-export function checkPlayerText(jobs, methodNames) {
-  const deckNames = (job) => new JobSession(job, {}, { library: referenceLibrary }).decks.map((d) => d.name);
-  const chapterDecks = new Set(jobs.flatMap(deckNames));   // a hint may name a deck of another job in the chapter
-  for (const job of jobs) {
-    const decks = new JobSession(job, {}, { library: referenceLibrary }).decks;
-    const names = decks.map((d) => d.name);
-    assert.equal(new Set(names).size, names.length, `${job.id}: two decks share a name`);
-    for (const n of names) {
-      assert.ok(n.length <= 24, `${job.id}: deck name '${n}' is longer than 24 characters`);
-      assert.ok(!DECK_WORDS.has(n.split(/[ ,]/)[0]), `${job.id}: deck name '${n}' starts with a control word`);
-      assert.ok(!RETIRED_WORDS.test(n), `${job.id}: deck name '${n}' uses a retired word`);
-    }
-    for (const sol of Object.values(job.solutions)) if (sol.failsOn) assert.ok(names.includes(sol.failsOn), `${job.id}: failsOn '${sol.failsOn}'`);
-    assert.ok(isCard(job.brief), `${job.id}: not a card`);
-    checkV2Text(job, methodNames);
-    // every <em>…</em> in a hint is a deck name, or one of the few words emphasised for another reason
-    for (const h of job.hints) {
-      for (const [, em] of h.matchAll(/<em>([^<]*)<\/em>/g)) {
-        const plain = em.replace(/\s+/g, ' ').replace(/&gt;/g, '>').replace(/&lt;/g, '<');
-        assert.ok(chapterDecks.has(plain) || EMPHASIS.has(plain), `${job.id}: a hint names deck '${plain}', which does not exist`);
-      }
-    }
-  }
-}
-
-/**
- * A v2 job (docs/redesign/INTERFACES.md §3): no notes; at most three hints; each intro item has
- * name, text and code, its code compiles in the job (in the first routine it compiles in) and is
- * at most 4 lines; no intro item names a method.
- */
-function checkV2Text(job, methodNames) {
-  assert.equal(job.notes, undefined, `${job.id}: a v2 job has intro, not notes`);
-  assert.ok(Array.isArray(job.hints) && job.hints.length <= 3, `${job.id}: at most three hints`);
-  for (const item of job.intro || []) {
-    assert.deepEqual(Object.keys(item).sort(), ['code', 'name', 'text'], `${job.id}: intro keys`);
-    for (const k of ['code', 'name', 'text']) assert.ok(typeof item[k] === 'string' && item[k].length > 0, `${job.id}: intro '${item.name}' ${k}`);
-    assert.ok(item.code.split('\n').length <= 4, `${job.id}: intro example '${item.name}' is longer than 4 lines`);
-    const compiles = job.routines.some((r) => {
-      const session = new JobSession(job, { [r.name]: item.code }, { library: referenceLibrary });
-      return !session.errors.some((e) => e.routine === r.name);
-    });
-    assert.ok(compiles, `${job.id}: intro example '${item.name}' does not compile in any routine of the job`);
-    for (const re of methodNames) assert.ok(!re.test(item.name) && !re.test(item.text) && !re.test(item.code), `${job.id}: intro '${item.name}' names ${re}`);
-  }
-}

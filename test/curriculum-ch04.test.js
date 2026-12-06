@@ -1,13 +1,13 @@
 // Chapter 4 · Right angles: stated families hold on every deck, the library routines are only
 // ever handed what their own cards promise to handle, and no method is named too early.
+import { methodNames } from './helpers-method-names.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JobSession, runJob, ref } from '../src/engine/index.js';
 import { jobById } from '../src/jobs/index.js';
 import { referenceLibrary, libraryWith } from '../src/jobs/library.js';
 import { apartness, parallelism, leastSquares } from '../src/jobs/ch04-right-angles.js';
-import { calls, inRange, METHOD_NAMES, checkPlayerText } from './helpers-ch04.js';
-import { cardText, isCard } from '../src/jobs/card.js';
+import { calls, inRange } from './helpers-ch04.js';
 import { chapter } from '../src/jobs/ch04-right-angles.js';
 
 const CH4 = ['survey', 'square-up', 'nearly-parallel', 'curve', 'mirror', 'mirrors', 'turn', 'staircase'];
@@ -15,18 +15,6 @@ const decksOf = (id) => {
   const job = jobById[id];
   return new JobSession(job, job.solutions.intended.sources, { library: referenceLibrary }).decks;
 };
-
-test('chapter 4: no method named in a title, card, intro or early hint', () => {
-  for (const re of METHOD_NAMES) assert.ok(!re.test(chapter.intro), `chapter intro names ${re}`);
-  for (const id of CH4) {
-    const job = jobById[id];
-    const intro = (job.intro || []).map((i) => `${i.name}\n${i.text}\n${i.code}`).join('\n');
-    for (const re of METHOD_NAMES) {
-      assert.ok(!re.test(job.title) && !re.test(cardText(job.brief)) && !re.test(intro), `${id}: title, card or intro names ${re}`);
-      job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${id}: hint ${i + 1} names ${re}`));
-    }
-  }
-});
 
 test('chapter 4: every deck lies in the family its card states', () => {
   for (const d of decksOf('survey')) {
@@ -111,12 +99,8 @@ test('chapter 4: a mirror whose v[0] is zero or vanishingly small is refused, be
   }
 });
 
-test('chapter 4: every job has a v2 card, and the chapter intro is at most two sentences', () => {
-  for (const id of CH4) assert.ok(isCard(jobById[id].brief), `${id}: card is not v2`);
+test('chapter 4: the chapter intro is at most two sentences', () => {
+  for (const re of methodNames[4]) assert.doesNotMatch(chapter.intro, re);
   const sentences = chapter.intro.replace(/<[^>]+>/g, '').split(/[.!?](?:\s|$)/).filter((x) => x.trim());
   assert.ok(sentences.length <= 2, `chapter intro has ${sentences.length} sentences`);
-});
-
-test('chapter 4: deck names, cards, intro items and hint deck references follow the redesign interfaces', () => {
-  checkPlayerText(CH4.map((id) => jobById[id]), METHOD_NAMES);
 });

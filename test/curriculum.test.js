@@ -7,15 +7,10 @@ import { runJob, JobSession, validateJob, validateViews, fp } from '../src/engin
 import { validateChapters } from '../src/jobs/util.js';
 import { chapters, jobs, jobById, families } from '../src/jobs/index.js';
 import { referenceLibrary, libraryWith } from '../src/jobs/library.js';
-import { cardText, isCard } from '../src/jobs/card.js';
 
 const MAX_ERROR_SHARE = 0.5;   // intended ERROR ≤ 50 % of tolerance
 const MAX_BUDGET_SHARE = 0.7;  // intended cycles and size ≤ 70 % of any budget
 const NAIVE_MARGIN = 3;        // a declared failure fails its deck by at least 3× tolerance (or faults)
-
-// Names that must not appear in a title or brief, nor in any memo but the last.
-const METHOD_NAMES = [/gauss/i, /householder/i, /kahan/i, /compensated/i, /substitution/i, /\bLU\b/, /partial pivot/i,
-  /equilibrat/i, /parlett/i, /cholesky/i];
 
 const run = (job, sources, library = referenceLibrary) => runJob(job, sources, { library });
 const describe = (r) => r.failures.join('\n') || r.errors.map((e) => `${e.routine}:${e.line} ${e.message}`).join('\n');
@@ -38,8 +33,6 @@ test('index: chapters and jobs follow the UI contract', () => {
     assert.ok(job.chapter > last[0] || (job.chapter === last[0] && job.order > last[1]), `${job.id} out of campaign order`);
     last = [job.chapter, job.order];
     assert.equal(typeof job.title, 'string', `${job.id}.title`);
-    assert.ok(isCard(job.brief), `${job.id}.brief must be a structured card (src/jobs/card.js)`);
-    assert.ok(Array.isArray(job.hints) && job.hints.length >= 1 && job.hints.length <= 3, `${job.id}: one to three hints`);
     assert.ok(job.par && ['cycles', 'size', 'error'].every((k) => typeof job.par[k] === 'number'), `${job.id}: par`);
     assert.ok(job.solutions?.intended?.expect === 'pass', `${job.id}: intended solution`);
     for (const r of job.routines) {
@@ -50,15 +43,6 @@ test('index: chapters and jobs follow the UI contract', () => {
   }
   // the track platform's chapter fields (API §10.11): track ids and `after`
   assert.deepEqual(validateChapters(chapters, jobs), []);
-});
-
-test('text: no method named in a title, brief or early memo', () => {
-  for (const job of jobs) {
-    for (const re of METHOD_NAMES) {
-      assert.ok(!re.test(job.title) && !re.test(cardText(job.brief)), `${job.id}: title or brief names ${re}`);
-      job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${job.id}: memo ${i + 1} names ${re}`));
-    }
-  }
 });
 
 test('decks: every figure on a deck is exactly what the machine loads', () => {

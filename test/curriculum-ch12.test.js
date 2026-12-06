@@ -14,13 +14,10 @@ import {
   jobs as CH12, chapter, grid, bothSigns, ROOT_KEEP, GROW_KEEP, TENK_KEEP, ANGLE_KEEP, evenPoly,
 } from '../src/jobs/ch12-small-routines.js';
 import { calls } from './helpers-ch04.js';
-import { checkTrackText, textBeforeLastHint } from './helpers-track-text.js';
+import { methodNames } from './helpers-method-names.js';
 
 /** Method names a player may meet only in a job's last memo or on its Accepted panel. */
-const METHOD_NAMES = [/newton/i, /raphson/i, /heron/i, /babylon/i, /taylor/i, /maclaurin/i, /geometric series/i,
-  /horner/i, /cody/i, /waite/i, /minimax/i, /chebyshev/i, /remez/i, /hastings/i, /pairwise/i, /cascade/i,
-  /kahan/i, /compensated/i, /\bfma\b/i, /fused/i, /frexp/i, /ldexp/i, /nrm2/i, /hypot/i, /range reduction/i,
-  /argument reduction/i, /bisection/i];
+const METHOD_NAMES = methodNames[12];
 
 const describe = (r) => r.failures.join('\n') || r.errors.map((e) => `${e.routine}:${e.line} ${e.message}`).join('\n');
 const run = (job, sources, library = referenceLibrary) => runJob(job, sources, { library });
@@ -38,17 +35,14 @@ test('chapter 12: the track, its order, and TWO ROOTS after the third job', () =
   for (const job of CH12.filter((j) => j.id !== 'two-roots')) assert.deepEqual([...job.disabled].sort(), ['/', 'sqrt'], job.id);
 });
 
-test('chapter 12: no method named in a title, card, intro, early hint or routine name', () => {
+test('chapter 12: no method named in a routine name or chapter introduction', () => {
   for (const job of CH12) {
     for (const re of METHOD_NAMES) {
-      assert.ok(!re.test(textBeforeLastHint(job)), `${job.id}: names ${re}`);
       for (const r of job.routines) assert.ok(!re.test(r.name), `${job.id}: routine ${r.name} names ${re}`);
     }
   }
   for (const re of METHOD_NAMES) assert.ok(!re.test(chapter.intro), `chapter introduction names ${re}`);
 });
-
-test('chapter 12: player text (v2 cards, intro examples compile, hints, test names)', () => checkTrackText(CH12, METHOD_NAMES));
 
 test('chapter 12: each library routine is introduced where it first becomes callable, and the last job introduces acc', () => {
   const seen = new Set();

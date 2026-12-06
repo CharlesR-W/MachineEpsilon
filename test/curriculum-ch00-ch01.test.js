@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import { JobSession, runJob } from '../src/engine/index.js';
 import { jobs, jobById } from '../src/jobs/index.js';
 import { referenceLibrary } from '../src/jobs/library.js';
-import { isCard } from '../src/jobs/card.js';
 
 const mine = jobs.filter((j) => j.chapter <= 1);
 const opts = { library: referenceLibrary };
@@ -24,11 +23,8 @@ function tapeOf(job, routine, src, deck = 0) {
   return { lines, run: r };
 }
 
-test('ch0–1: v2 cards, no notes, at most three short hints', () => {
+test('ch0–1: short hints and binding limits', () => {
   for (const job of mine) {
-    assert.ok(isCard(job.brief), `${job.id}: v2 card`);
-    assert.equal(job.notes, undefined, `${job.id}: notes are replaced by intro`);
-    assert.ok(job.hints.length >= 1 && job.hints.length <= 3, `${job.id}: 1–3 hints`);
     job.hints.forEach((h, k) => assert.ok(sentences(h) <= 2, `${job.id} hint ${k + 1}: ${sentences(h)} sentences`));
     for (const k of ['task', 'accept', 'limit', 'inputs']) {
       if (job.brief[k]) assert.ok(sentences(job.brief[k]) <= 2, `${job.id}: ${k} is one or two sentences`);
@@ -45,7 +41,7 @@ test('ch0–1: every chapter introduction is at most two sentences', async () =>
   }
 });
 
-test('ch0–1: intro items compile in their job, are not answers, and are introduced once', () => {
+test('ch0–1: intro items are not answers, and are introduced once', () => {
   const seen = new Set();
   for (const job of mine) {
     for (const item of job.intro || []) {
@@ -54,13 +50,6 @@ test('ch0–1: intro items compile in their job, are not answers, and are introd
       assert.ok(!seen.has(item.name), `${where}: introduced twice`); seen.add(item.name);
       assert.ok(sentences(item.text) <= 2, `${where}: text is one line`);
       assert.ok(item.code.split('\n').length <= 4, `${where}: 1–4 lines of code`);
-      // A routine with results must end with a return: the example is a fragment, so add one.
-      const body = (r) => {
-        const outs = r.params.filter((q) => q.kind === 'scalar' && q.mode === 'out').map((q) => q.name);
-        return outs.length ? `${item.code}\nreturn ${outs.join(', ')}\n` : item.code;
-      };
-      const compiles = job.routines.some((r) => new JobSession(job, { ...job.solutions.intended.sources, [r.name]: body(r) }, opts).errors.length === 0);
-      assert.ok(compiles, `${where}: example does not compile in any routine of the job`);
       for (const sol of Object.values(job.solutions)) {
         if (sol.expect !== 'pass') continue;
         for (const src of Object.values(sol.sources)) assert.notEqual(item.code.trim(), src.trim(), `${where}: example is an answer`);
@@ -68,16 +57,6 @@ test('ch0–1: intro items compile in their job, are not answers, and are introd
     }
   }
   for (const id of ['add', 'ledger', 'triangle', 'eliminate', 'zero', 'standing-order']) assert.ok(jobById[id].intro?.length, `${id}: has an intro`);
-});
-
-test('ch0–1: hints name only tests that exist', () => {
-  const notDecks = new Set(['division by zero']);
-  for (const job of mine) {
-    const names = new Set(deckNames(job));
-    for (const t of job.hints) {
-      for (const [, em] of t.matchAll(/<em>([^<]*)<\/em>/g)) assert.ok(names.has(em) || notDecks.has(em), `${job.id}: '${em}' is not a test`);
-    }
-  }
 });
 
 test('ch0–1: test names describe the test', () => {

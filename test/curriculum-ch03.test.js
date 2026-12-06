@@ -6,22 +6,7 @@ import { jobById } from '../src/jobs/index.js';
 import { referenceLibrary, libraryWith } from '../src/jobs/library.js';
 import { rowError } from '../src/jobs/util.js';
 import { machine, MAT, VEC } from './helpers.js';
-import { cardText } from '../src/jobs/card.js';
-import { checkV2Text } from './helpers-text-ch02-03-07.js';
 
-const CH3 = ['residue', 'refine', 'suspect'].map((id) => jobById[id]);
-const NAMES = [/hager/i, /iterative refinement/i, /condition estimat/i, /residual correction/i, /wilkinson/i];
-
-test('Chapter 3: no method named in a title, brief or early memo', () => {
-  for (const job of CH3) {
-    for (const re of NAMES) {
-      assert.ok(!re.test(job.title) && !re.test(cardText(job.brief)), `${job.id}: brief names ${re}`);
-      job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${job.id}: memo ${i + 1} names ${re}`));
-    }
-  }
-});
-
-test('Chapter 3: v2 cards, hints that name real decks, intro examples that compile', () => checkV2Text(CH3));
 
 for (const [label, lib] of [
   ['reference', referenceLibrary],

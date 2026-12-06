@@ -6,24 +6,10 @@ import { runJob, JobSession, ref, Real, fp } from '../src/engine/index.js';
 import { jobById } from '../src/jobs/index.js';
 import { referenceLibrary, libraryWith } from '../src/jobs/library.js';
 import { jobs as CH5, helpers } from '../src/jobs/ch05-resonance.js';
-import { cardText } from '../src/jobs/card.js';
-import { checkV2Text } from './helpers-text-ch05-ch06.js';
-
-const NAMES = [/power (method|iteration)/i, /rayleigh/i, /inverse iteration/i, /jacobi/i, /householder/i, /\bQR\b/,
-  /wilkinson/i, /sturm/i, /bisection/i, /givens/i, /lanczos/i, /hessenberg/i, /tridiagonal/i];
 
 const decksOf = (id) => new JobSession(jobById[id], {}, { library: referenceLibrary }).decks;
 const isSym = (A) => A.every((row, i) => row.every((v, j) => v === A[j][i]));
 const values = (A) => ref.symEig(A).values.slice().sort((a, b) => a - b);
-
-test('Chapter 5: no method named in a title, card or early hint', () => {
-  for (const job of CH5) {
-    for (const re of NAMES) {
-      assert.ok(!re.test(job.title) && !re.test(cardText(job.brief)), `${job.id}: brief names ${re}`);
-      job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${job.id}: hint ${i + 1} names ${re}`));
-    }
-  }
-});
 
 test('Chapter 5: every deck is symmetric and inside its card', () => {
   for (const job of CH5.filter((j) => j.id !== 'no-shear')) {
@@ -155,8 +141,4 @@ test('Chapter 5: a MIRROR that only just meets its card still serves THREE DIAGO
     const r = runJob(jobById[id], jobById[id].solutions.intended.sources, { library: libraryWith({ mirror: rough }) });
     assert.equal(r.passed, true, `${id} with the rough MIRROR: error ${r.error}`);
   }
-});
-
-test('Chapter 5: v2 cards, intro items that compile, hints and deck names', () => {
-  checkV2Text(CH5, NAMES);
 });

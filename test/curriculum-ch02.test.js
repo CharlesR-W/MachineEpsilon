@@ -7,22 +7,7 @@ import { jobById } from '../src/jobs/index.js';
 import { referenceLibrary, libraryWith } from '../src/jobs/library.js';
 import { DOM, halfError, rowDominant, rowScaledError, scaledCond } from '../src/jobs/ch02-structure.js';
 import { machine, MAT, VEC } from './helpers.js';
-import { cardText } from '../src/jobs/card.js';
-import { checkV2Text } from './helpers-text-ch02-03-07.js';
 
-const CH2 = ['band', 'arrow', 'half', 'no-roots', 'inverse'].map((id) => jobById[id]);
-const NAMES = [/thomas/i, /\bLDL/i, /cholesky/i, /tridiagonal algorithm/i, /fill-in/i, /influence line/i];
-
-test('Chapter 2: no method named in a title, brief or early memo', () => {
-  for (const job of CH2) {
-    for (const re of NAMES) {
-      assert.ok(!re.test(job.title) && !re.test(cardText(job.brief)), `${job.id}: brief names ${re}`);
-      job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${job.id}: memo ${i + 1} names ${re}`));
-    }
-  }
-});
-
-test('Chapter 2: v2 cards, hints that name real decks, intro examples that compile', () => checkV2Text(CH2));
 
 /** Normal equations AᵀA·x = Aᵀb of a random tall A, as a Chapter 4 caller would form them. */
 function normalEquations(rng, m, n, p) {

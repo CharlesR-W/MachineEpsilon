@@ -7,10 +7,7 @@ import { jobById } from '../src/jobs/index.js';
 import { referenceLibrary } from '../src/jobs/library.js';
 import { singularValues } from '../src/jobs/ch04-right-angles.js';
 import { leadingShare, layerShares } from '../src/jobs/ch07-compression.js';
-import { calls, inRange, METHOD_NAMES } from './helpers-ch04.js';
-import { cardText } from '../src/jobs/card.js';
-import { checkV2Text } from './helpers-text-ch02-03-07.js';
-import { jobs as CH7 } from '../src/jobs/ch07-compression.js';
+import { calls, inRange } from './helpers-ch04.js';
 
 const decksOf = (id) => {
   const job = jobById[id];
@@ -27,16 +24,6 @@ function rankOneFamily(A, what) {
   assert.ok(s[1] <= 0.95 * s[0], `${what}: no leading pattern (${s[1] / s[0]})`);
   assert.ok(leadingShare(A) >= 1e-3, `${what}: the leading pattern does not run through the plate (${leadingShare(A)})`);
 }
-
-test('chapter 7: no method named in a title, brief or early memo', () => {
-  for (const id of ['rank-one', 'rank-k']) {
-    const job = jobById[id];
-    for (const re of METHOD_NAMES) {
-      assert.ok(!re.test(job.title) && !re.test(cardText(job.brief)), `${id}: title or brief names ${re}`);
-      job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${id}: memo ${i + 1} names ${re}`));
-    }
-  }
-});
 
 test('chapter 7: every deck lies in the family its card states', () => {
   for (const d of decksOf('rank-one')) rankOneFamily(d.inputs.A, `rank-one '${d.name}'`);
@@ -79,5 +66,3 @@ test('chapter 7: RANK K genuinely calls RANK ONE', () => {
   const job = jobById['rank-k'];
   assert.deepEqual(new JobSession(job, job.solutions.intended.sources, { library: referenceLibrary }).libraryUsed, ['rankone']);
 });
-
-test('chapter 7: v2 cards, hints that name real decks, intro examples that compile', () => checkV2Text(CH7));
