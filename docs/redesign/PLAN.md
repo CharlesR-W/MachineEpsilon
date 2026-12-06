@@ -57,7 +57,8 @@ Changed:
    - tuple unpacking where needed for the above.
 4. **Jobs 0.1 TOTAL, 0.2 PRODUCT, 0.3 TABLE are removed.** Their library routines `inner`
    and `matvec` go: callers use `dot(x, y)` / `x @ y` and `y[:] = A @ x`. Chapter 0 becomes
-   "Rounding": ADD (the rounding rule, shown on the tape), SMALL DIFFERENCE, LEDGER.
+   "Rounding": ADD (the rounding rule, shown on the tape), SMALL DIFFERENCE, LEDGER, in that
+   order and all three required (LEDGER is no longer optional; like any job it can be skipped).
 5. Every job solution in `src/jobs` and every test program is converted (dimension lines
    added, `inner`/`matvec` replaced). SIZE counts the added lines; `par` and the frozen
    baselines are regenerated. TIME and ERROR of converted solutions must not change, except
@@ -92,9 +93,10 @@ or library routine the player first needs in that job, each with a one-line desc
 a short example. A job that introduces nothing has no `intro`.
 
 **Global rules** are stated once (manual, "Rules") and never on a card:
-inputs are as described; "A", "b" in an acceptance rule mean the inputs as sent; results are
-checked in exact arithmetic; any method that passes is accepted; arrays shown as read-only
-fault when written; no program creates arrays; the error figure is measure ÷ tolerance and
+inputs are as described; "A", "b" in an acceptance rule mean the inputs as sent; any method that passes is accepted; arrays shown as read-only
+fault when written; no program creates arrays; results are checked in ordinary double
+precision against the inputs as loaded (a job that checks differently says so on its card);
+the error figure is measure ÷ tolerance and
 passes at ≤ 1; TIME is cycles summed over all tests, SIZE is statements.
 
 ### 2.3 Job screen
@@ -173,3 +175,81 @@ the existing sentences. Maths and code in place of prose wherever they say it sh
 
 B and C run in parallel in separate worktrees; D and E follow B (D and E in parallel with
 the rest of C). Each agent commits after every stage with `npm test` green for its area.
+
+## 4. Amendments after the Codex review (these override anything above that conflicts)
+
+**4.1 Semantics of the new forms.** Each is defined by what it does to the machine, so that
+it can be tested. Step A writes these into `API.md` §6 with tests of values, cycles, steps,
+drum touches and aliasing.
+- `x @ y` is `dot(x, y)` exactly (first product seeds the sum; ints become reals; 2n−1
+  cycles). `A @ x` is the vector whose entry i is `dot(A[i, :], x)`, rows in order. Like every
+  vector expression it is fully evaluated before anything is stored: `x[:] = A @ x` uses the
+  old `x` in every row. `A @ B` is not provided.
+- `A.T` is a view of the same storage: read-only flag kept, no copy, free. On an array with
+  a triangular mask it is a fault with a plain message.
+- `sum`, `max`, `min` over a vector, generator or comprehension: seeded with the first
+  element, then left to right (n−1 operations at the usual cost; int operands stay exact and
+  free). Empty: `sum` gives int 0, `max`/`min` fault. Two-argument `max(a, b)` is unchanged.
+- In a statement that assigns to `acc`, `sum`, `dot` and `@` are evaluated at double length,
+  as `dot` is today.
+- `for x in v`, `enumerate`, `zip`: each iteration costs one step, as a `range` loop does,
+  and reads its elements at the start of the iteration. `zip` of unequal lengths faults.
+- Generators and comprehensions: one step per candidate (filtered-out ones included; an
+  `if` filter is allowed); the step cap and the stop button are honoured inside the
+  traversal, in Run and in Try. A comprehension value is a temporary: it can be the right
+  side of a slice assignment or an argument of `dot`/`sum`/`max`/`min`/`@`; it cannot be
+  bound to a name or passed to a routine. Its length is capped at the size of the largest
+  array in the job's memory.
+- Existing rule, restated: a vector statement reads all its operands, then writes. On drum
+  jobs that is a different access order from the element loop and costs accordingly.
+- Out-of-range indices (either sign) and masked cells still fault.
+
+**4.2 Dimensions, routine by routine.** A size that a routine's arguments determine is
+taken with `len`/`.shape`. A size they do not determine (the grid side `m` in Chapter 6)
+becomes an explicit int argument. Shape checks between arguments stay inside the engine.
+The implicit bindings in the immediate line go too.
+
+**4.3 Saves.** One known player, who has said nothing is precious. v3 → v4: dimension lines
+are prepended to saved programs (best effort; a program that then fails to compile simply
+shows its error), every library pin is cleared (callers fall back to the Bureau routine
+until the job is run again), results are marked stale, removed jobs are dropped. Old v1/v2
+archives are discarded. The migration is one pure function with tests:
+`migrateV3toV4(save, info)` in `src/ui/save-migrate-v4.js`, written by step B, wired in by C.
+
+**4.4 Run, as an engine contract** (step A, `docs/redesign/INTERFACES.md`). One call runs
+the tests in order, traced and pausable, with breakpoints, and ends in exactly one of:
+`breakpoint` (paused; Continue passes it once), `fault` (paused on the faulting line),
+`rejected` (a test finished and its check failed: its end state is shown with the check's
+message), `over-limit` (every test passed but an aggregate limit failed: shown beside the
+figures), `accepted`. A statement typed into Try while paused changes memory; the job is
+graded only by a fresh Run.
+**Access preview**: a side-effect-free query for the statement about to run: scalar reads,
+scalar writes, cell reads, cell writes (a cell both read and written is marked as both),
+and which scalars occur only inside subscripts. It must not touch memory, tape, drum
+recency or native call counts. For `a and b` it covers `a` only when `a` decides. On a call
+line it reports the caller's argument arrays (whole views) and scalars.
+
+**4.5 Library tab.** For each routine callable in the job: signature, one line, cost if a
+native, and whose it is. The player's own source can be viewed. Bureau source stays sealed
+while the job it comes from is unsolved.
+
+**4.6 Things the mock-up left out.** A job with several routines has a tab per routine above
+the editor. A job with a picture (drum fetches, signed-error plot, field) shows it as a tab
+beside Tape/Library/Try and switches to it when it first has data. "Use in library" (pin)
+stays reachable from the result line.
+
+**4.7 Ownership.**
+- A: `src/engine/*`, `src/jobs/card.js`, engine tests, `API.md`, and
+  `docs/redesign/INTERFACES.md` (Run outcomes, access preview, card v2 and `intro`, the
+  callable listing `libraryListing(job, …)`, the signature of `migrateV3toV4`). A writes
+  INTERFACES.md first and commits it before implementing.
+- B: `src/jobs/*` code (not text), `test/curriculum*`, baselines, `save-migrate-v4.js`.
+  Before converting, B records TIME and ERROR per test for every listed solution and asserts
+  afterwards that they are unchanged, listing every exception with its reason.
+- C: everything else under `src/ui`, `styles`, `index.html`, `scripts/ui-*.mjs`, and the
+  tests `ui-logic`, `unlocks`, `save-format`, `interfaces`, `store` (UI). C removes
+  `unlocks.js`, the tutorial and the notes machinery, keeps "hints opened" and the
+  fresh-save test working without them, and gives the dev fixture v2 cards.
+- D: text fields of `src/jobs/chNN-*.js` and `test/curriculum-text.test.js`.
+- F regenerates the wording-sensitive platform fingerprints after reviewing numerical
+  differences separately.
