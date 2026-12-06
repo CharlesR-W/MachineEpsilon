@@ -7,7 +7,7 @@ import { jobById } from '../src/jobs/index.js';
 import { referenceLibrary, libraryWith } from '../src/jobs/library.js';
 import { jobs as CH5, helpers } from '../src/jobs/ch05-resonance.js';
 import { cardText } from '../src/jobs/card.js';
-import { checkPlayerText } from './helpers-ch04.js';
+import { checkV2Text } from './helpers-text-ch05-ch06.js';
 
 const NAMES = [/power (method|iteration)/i, /rayleigh/i, /inverse iteration/i, /jacobi/i, /householder/i, /\bQR\b/,
   /wilkinson/i, /sturm/i, /bisection/i, /givens/i, /lanczos/i, /hessenberg/i, /tridiagonal/i];
@@ -16,11 +16,11 @@ const decksOf = (id) => new JobSession(jobById[id], {}, { library: referenceLibr
 const isSym = (A) => A.every((row, i) => row.every((v, j) => v === A[j][i]));
 const values = (A) => ref.symEig(A).values.slice().sort((a, b) => a - b);
 
-test('Chapter 5: no method named in a title, brief or early memo', () => {
+test('Chapter 5: no method named in a title, card or early hint', () => {
   for (const job of CH5) {
     for (const re of NAMES) {
       assert.ok(!re.test(job.title) && !re.test(cardText(job.brief)), `${job.id}: brief names ${re}`);
-      job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${job.id}: memo ${i + 1} names ${re}`));
+      job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${job.id}: hint ${i + 1} names ${re}`));
     }
   }
 });
@@ -157,6 +157,6 @@ test('Chapter 5: a MIRROR that only just meets its card still serves THREE DIAGO
   }
 });
 
-test('Chapter 5: deck names, card fields, notes and hint deck references follow the rework interfaces', () => {
-  checkPlayerText(CH5, NAMES);
+test('Chapter 5: v2 cards, intro items that compile, hints and deck names', () => {
+  checkV2Text(CH5, NAMES);
 });
