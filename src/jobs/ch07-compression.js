@@ -187,14 +187,14 @@ export const rankOne = {
   brief: card({
     summary: 'Find the single layer σ·u·vᵀ closest to a matrix',
     task: `Set <code>u</code> and <code>v</code> to vectors of length 1 and return <code>sigma</code> so that the layer &sigma;&middot;u&middot;v&#7488; (entries &sigma;&middot;u[i]&middot;v[j]) is as close to A as any layer can be.`,
-    accept: `|u| and |v| within ${ONE_TOL} of 1, and the layer within ${ONE_TOL} &times; |A| of the best, where |M| is &radic;(&Sigma; M[i, j]&sup2;).`,
+    accept: `|u| and |v| within ${ONE_TOL} of 1, and |A &minus; &sigma;&middot;u&middot;v&#7488;|&sup2; at most best&sup2; + (${ONE_TOL} &times; |A|)&sup2;, where best is the least distance from A to a layer.`,
     inputs: `A's strongest layer has a &sigma; at least 1/${ONE_GAP} times that of the next, and it has a part in every long row and column of A.`,
-    detail: `<p>Layer test: &radic;(|A &minus; &sigma;&middot;u&middot;v&#7488;|&sup2; &minus; best&sup2;) &le; ${ONE_TOL} &times; |A|, where best is the distance from A to the closest layer, worked out in double precision.</p>
+    detail: `<p>|M| is &radic;(&Sigma; M[i, j]&sup2;). best is worked out in double precision for A as sent.</p>
 <p>Next layer: the closest layer whose u and v are at right angles to the strongest one's. Long: at least ${LONG} &times; |A|; in each such row or column, the strongest layer's part is at least ${SHARE} times its length.</p>`,
   }),
   hints: [
     `<p>On <em>exactly one layer</em> (rows 1, 2 and 3 times the row 2, 1, 0, &minus;1), v is that row scaled to length 1, u is (1, 2, 3) scaled to length 1, and &sigma; = |A|. In general, given v the best &sigma;&middot;u is A&middot;v, and given u the best &sigma;&middot;v is A&#7488;&middot;u.</p>`,
-    `<p>So alternate: v from u, then u from v, each time taking &sigma; as the new vector's length and scaling it to 1. Stop when A&#7488;&middot;u comes back as &sigma; times the v you have; &sigma; alone settles too early (on <em>two nearly equal layers</em>, &sigma; = 600 and 565, it settles long before u and v).</p>`,
+    `<p>So alternate: v from u, then u from v, each time taking &sigma; as the new vector's length and scaling it to 1. Stop when |A&#7488;&middot;u &minus; &sigma;&middot;v| &le; 10<sup>&minus;5</sup>&middot;&sigma; for the v you have; &sigma; alone settles too early (on <em>two nearly equal layers</em>, &sigma; = 600 and 565, it settles long before u and v).</p>`,
     `<p>A start with no part of the strongest layer never gains one: on <em>checkerboard</em>, a u with equal entries settles on the weaker layer. Start from the longest column of A scaled to length 1, which always has a part of it, and rescale every round (this is the power method on A&#7488;A and AA&#7488;).</p>`,
   ],
   precision: P, features: ['vector', 'acc'], library: [], dims: ['m', 'n'],
@@ -312,10 +312,10 @@ export const rankK = {
   id: 'rank-k', chapter: 7, order: 2, title: 'RANK K',
   brief: card({
     summary: 'Find the k layers that together come closest to a matrix',
-    task: `Set <code>U</code>, <code>S</code> and <code>V</code> so that, for every j &le; k = len(S), the first j layers S[0]&middot;U[:, 0]&middot;V[:, 0]&#7488; + &hellip; + S[j&minus;1]&middot;U[:, j&minus;1]&middot;V[:, j&minus;1]&#7488; are as close to A as any j layers can be. The columns of U must have length 1 and be at right angles, and so must those of V.`,
-    accept: `|U&#7488;U &minus; I| and |V&#7488;V &minus; I| at most ${K_ORTH}, and after each layer j, within ${K_TOL} &times; |A| of the best j layers.`,
-    detail: `<p>|M| is &radic;(&Sigma; M[i, j]&sup2;). Layer test, for every j &le; k: &radic;(|A &minus; first j layers|&sup2; &minus; best<sub>j</sub>&sup2;) &le; ${K_TOL} &times; |A|, where best<sub>j</sub> is the distance from A to the closest sum of j layers.</p>
-<p>Each of the k strongest layers has a &sigma; at most ${K_GAP} times the one before, the k-th at least ${K_RANGE} times the first. Once the best j &minus; 1 layers are subtracted, layer j has a part at least ${K_SHARE} times as long as each row and column of the remainder that is at least ${K_LONG} times as long as the remainder.</p>`,
+    task: `Put layer j's &sigma; in S[j] and its u and v in column j of U and V, strongest first, so that for every j &le; k = len(S) the sum of the first j layers is as close to A as any j layers can be. The columns of U must have length 1 and be at right angles, and so must those of V.`,
+    accept: `|U&#7488;U &minus; I| and |V&#7488;V &minus; I| at most ${K_ORTH}, and for every j, |A &minus; first j layers|&sup2; at most best<sub>j</sub>&sup2; + (${K_TOL} &times; |A|)&sup2;, where best<sub>j</sub> is the least distance from A to a sum of j layers.`,
+    detail: `<p>|M| is &radic;(&Sigma; M[i, j]&sup2;).</p>
+<p>For j &le; k, layer j + 1 has a &sigma; at most ${K_GAP} times that of layer j, and layer k at least ${K_RANGE} times that of layer 1. Once the best j &minus; 1 layers are subtracted, layer j has a part at least ${K_SHARE} times as long as each row and column of the remainder that is at least ${K_LONG} times as long as the remainder.</p>`,
   }),
   intro: [
     { name: 'sigma = rankone(A, u, v)',

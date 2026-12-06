@@ -55,8 +55,8 @@ const coupling = (rng, hi, zeroChance) => (rng.next() < zeroChance ? 0 : sgn(rng
 
 /** Each diagonal is nonzero and at least DOM times the sum of the sizes of the rest of its row. */
 export const DOM = 1.1;
-const DOMINANT_CORE = `each |A[i, i]| is at least ${DOM} times the sum of the other |A[i, j]| in row i`;
-const DOMINANT = `Each |A[i, i]| is at least ${DOM} times the sum of the other |A[i, j]| in row i.`;
+const DOMINANT_CORE = `each A[i, i] is nonzero and at least ${DOM} times the sum of the other |A[i, j]| in row i, in size`;
+const DOMINANT = `Each A[i, i] is nonzero, and |A[i, i]| is at least ${DOM} times the sum of the other |A[i, j]| in row i.`;
 export function rowDominant(A, f = DOM) {
   return A.every((row, i) => row[i] !== 0 && Math.abs(row[i]) >= f * row.reduce((s, v, j) => (j === i ? s : s + Math.abs(v)), 0));
 }
@@ -246,7 +246,7 @@ export const band = {
   }),
   intro: [
     { name: 'Slices',
-      text: `Slices and vector arithmetic work as in NumPy. They cost the same cycles per entry as the loop they replace, zeros included.`,
+      text: `A slice such as <code>A[i, a:b]</code> can be read, written and combined with another of the same length in one statement. Each entry costs the same cycles as in a loop, zeros included.`,
       code: `A[1, :] -= 0.5 * A[0, :]   # 2 cycles per entry of row 1\nx[:] = 0                   # free` },
   ],
   hints: [
@@ -321,8 +321,8 @@ export const arrow = {
   }),
   hints: [
     `<p>On <em>random, n = 40</em> a call to <code>gsolve</code> goes over the 1,000-cycle limit. Step through it on <em>four lines</em>: clearing column 0 with row 0 fills rows 1 to 3 with nonzeros.</p>`,
-    `<p>Row j &ge; 1 has two nonzeros, A[j, 0] and A[j, j]. Using it to remove x[j] from row 0 changes only A[0, 0] and b[0].</p>`,
-    `<p>For j = 1 to n&minus;1, subtract (A[0, j] / A[j, j]) times row j from row 0; then x[0] = b[0] / A[0, 0]. For each i &ge; 1, x[i] = (b[i] &minus; A[i, 0]&middot;x[0]) / A[i, i].</p>`,
+    `<p>Row j &ge; 1 is zero except for A[j, 0] and A[j, j]. Using it to remove x[j] from row 0 changes only A[0, 0] and b[0].</p>`,
+    `<p>For j = 1 to n&minus;1: m = A[0, j] / A[j, j], A[0, 0] &minus;= m&middot;A[j, 0], b[0] &minus;= m&middot;b[j]. Then x[0] = b[0] / A[0, 0], and x[i] = (b[i] &minus; A[i, 0]&middot;x[0]) / A[i, i] for each i &ge; 1.</p>`,
   ],
   precision: P, features: ['vector'], library: ['gsolve', 'backsolve', 'bandsolve'], dims: ['n'],
   routines: [{ name: 'arrowsolve', params: systemParams(), starter: '' }],
@@ -441,7 +441,7 @@ export const half = {
   id: 'half', chapter: 2, order: 3, title: 'HALF',
   brief: card({
     summary: 'Solve A·x = b for one symmetric A and three vectors b',
-    task: `<code>symfactor(A)</code> runs once, then <code>symsolve(A, b, x)</code> runs for each of ${HALF_RHS} vectors b and sets x to the solution of A&middot;x = b.`,
+    task: `<code>symfactor(A)</code> runs once and may leave anything in A. Then <code>symsolve(A, b, x)</code> gets that A with each of ${HALF_RHS} vectors b in turn and sets x to the solution of A&middot;x = b, for A as sent.`,
     accept: `Each equation balances to within ${TOL * 100}% of its size, after rescaling A to have 1s on its diagonal.`,
     inputs: `A is symmetric and positive definite (v&middot;A&middot;v &gt; 0 for every v &ne; 0). Only its lower half exists: reading A[i, j] with j &gt; i faults.`,
     detail: `<p>Rescaling: row i and column i of A, and b[i], are divided by &radic;A[i, i], and x[i] is multiplied by it. Then, for every b and row i: ${BALANCE}.</p>
@@ -449,7 +449,7 @@ export const half = {
   }),
   intro: [
     { name: 'dot(u, v)',
-      text: `u[0]&middot;v[0] + u[1]&middot;v[1] + &hellip;, added left to right and rounded at each step: 2n &minus; 1 cycles. The dot of two empty slices is 0.`,
+      text: `u[0]&middot;v[0] + u[1]&middot;v[1] + &hellip;, added left to right and rounded at each step: 2n &minus; 1 cycles. Two empty slices give 0, free.`,
       code: `k = len(A) - 1\ns = dot(A[k, :k], A[k, :k])   # A[k, 0]*A[k, 0] + ... + A[k, k-1]*A[k, k-1]` },
   ],
   hints: [
@@ -528,7 +528,7 @@ export const noRoots = {
   id: 'no-roots', chapter: 2, order: 4, title: 'NO ROOTS', optional: true,
   brief: card({
     summary: 'Solve with a symmetric A whose diagonal can be negative',
-    task: `<code>signfactor(A)</code> runs once, then <code>signsolve(A, b, x)</code> runs for each of ${HALF_RHS} vectors b and sets x to the solution of A&middot;x = b.`,
+    task: `<code>signfactor(A)</code> runs once and may leave anything in A. Then <code>signsolve(A, b, x)</code> gets that A with each of ${HALF_RHS} vectors b in turn and sets x to the solution of A&middot;x = b, for A as sent.`,
     accept: BALANCE_LINE,
     inputs: `A is symmetric, with only its lower half stored, as in HALF. A diagonal entry may be negative, and ${DOMINANT_CORE}.`,
     detail: `<p>For every b: ${BALANCE}.</p>`,
@@ -536,7 +536,7 @@ export const noRoots = {
   hints: [
     `<p>With HALF's square roots, <em>first diagonal negative</em> (A = [[&minus;4, 1], [1, 3]]) stops with <em>square root of a negative</em> on &radic;&minus;4.</p>`,
     `<p>Elimination divides by each pivot A[k, k] and never needs its square root. Keep each pivot whole on the diagonal and store the multipliers A[j, k] / A[k, k] below it.</p>`,
-    `<p>For each k and each j &gt; k: m = A[j, k] / A[k, k], A[j:n, j] &minus;= m&middot;A[j:n, k], and only then A[j, k] = m. To solve, go down through the multipliers (x[i] = b[i] &minus; A[i, :i]&middot;x[:i]), then up: x[i] = x[i] / A[i, i] &minus; A[i+1:n, i]&middot;x[i+1:n].</p>`,
+    `<p>For each k and each j &gt; k: m = A[j, k] / A[k, k], A[j:n, j] &minus;= m&middot;A[j:n, k], and only then A[j, k] = m. To solve, go down, <code>x[i] = b[i] - dot(A[i, :i], x[:i])</code>, then up, <code>x[i] = x[i] / A[i, i] - dot(A[i+1:n, i], x[i+1:n])</code>.</p>`,
   ],
   precision: P, features: ['vector'], library: ['symfactor', 'symsolve', 'lowersolve', 'backsolve'], dims: ['n'],
   routines: symParams('signfactor', 'signsolve'),
@@ -603,7 +603,7 @@ export const inverse = {
     detail: `<p>For every column j, with x = X[:, j] and b = e<sub>j</sub>: ${BALANCE}.</p>`,
   }),
   hints: [
-    `<p>On <em>two supports</em> (A = [[2, 1], [1, 2]]), if column 0 of X is right and column 1 wrong, look at A after column 0: the first solve wrote over it.</p>`,
+    `<p>On <em>two supports</em> (A = [[2, 1], [1, 2]]), a first call of <code>bandsolve</code> changes A[1, 1] from 2 to 1.5, so a second call solves different equations. Each column needs the A that was sent.</p>`,
     `<p>Eliminate once, keeping each multiplier in A[i, i&minus;1], then repeat only the right-hand side's part for each column, as <code>factor</code> and <code>solve</code> do. Those two treat A as full and go over the limit on <em>random, n = 40</em>.</p>`,
     `<p>For i = 1 to n&minus;1: A[i, i&minus;1] = A[i, i&minus;1] / A[i&minus;1, i&minus;1], A[i, i] &minus;= A[i, i&minus;1]&middot;A[i&minus;1, i]. For each column j: e = e<sub>j</sub>, e[i] = &minus;A[i, i&minus;1]&middot;e[i&minus;1] for i = j+1 to n&minus;1, X[n&minus;1, j] = e[n&minus;1] / A[n&minus;1, n&minus;1], and X[i, j] = (e[i] &minus; A[i, i+1]&middot;X[i+1, j]) / A[i, i] for i = n&minus;2 down to 0.</p>`,
   ],

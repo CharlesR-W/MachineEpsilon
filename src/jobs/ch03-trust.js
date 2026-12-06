@@ -151,7 +151,7 @@ export const residue = {
   intro: [
     { name: 'acc',
       text: `A register with 8 significant digits. A statement that assigns to <code>acc</code> is worked in 8 digits, so a product of two 4-digit numbers is exact there; reading <code>acc</code> in any other statement rounds it to 4.`,
-      code: `acc = b[0] - A[0, 0] * x[0]   # exact\nacc -= dot(A[0, 1:], x[1:])   # dot is worked in 8 digits too\nr[0] = acc                    # rounded to 4 digits here` },
+      code: `acc = b[0] - A[0, 0] * x[0]   # product exact, sum kept to 8 digits\nacc -= dot(A[0, 1:], x[1:])   # dot is worked in 8 digits too\nr[0] = acc                    # rounded to 4 digits here` },
   ],
   hints: [
     `<p>On <em>nearly balanced</em>, row 0's exact residual is &minus;0.000278, and <code>b[0] - dot(A[0, :], x)</code> gives &minus;0.004. The products 1.234 &times; (&minus;5.493) = &minus;6.778362 and 2.345 &times; 5.312 = 12.45664 are stored as &minus;6.778 and 12.46, and those two roundings add up to 0.0037.</p>`,
@@ -268,9 +268,9 @@ const REF_KMAX = 300;
 export const refine = {
   id: 'refine', chapter: 3, order: 2, title: 'REFINE',
   brief: card({
-    summary: 'Solve A·x = b as accurately as 4 digits allow',
+    summary: 'Solve A·x = b with x right to 0.1% of its largest entry',
     task: `Solve A&middot;x = b for <code>x</code>.`,
-    accept: `Every |x[i] &minus; exact x[i]| &le; ${REF_TOL} &times; the largest |exact x[j]|. A small residual is not enough.`,
+    accept: `Every |x[i] &minus; exact x[i]| &le; ${REF_TOL} &times; the largest |exact x[j]|.`,
     detail: `<p>&Vert;A&Vert;&middot;&Vert;A<sup>&minus;1</sup>&Vert; &le; ${REF_KMAX}, where &Vert;M&Vert; is the largest column sum of |M[i, j]|. No entry of the exact solution is larger than 10<sup>6</sup>.</p>`,
   }),
   intro: [
@@ -281,7 +281,7 @@ export const refine = {
   hints: [
     `<p>On <em>sensitive, 2 by 2</em>, <code>factor</code> and <code>solve</code> give an x that is wrong in its 2nd or 3rd digit. Its residual r, from <code>residual</code>, is small but not zero.</p>`,
     `<p>If the exact solution is x + d, then A&middot;d = r. With the factors of A already in F and p, d costs one more <code>solve</code>, and adding it to x removes most of the error.</p>`,
-    `<p>Copy A into F, <code>factor(F, p)</code>, solve for x; then 2 or 3 times: <code>residual(A, x, b, r)</code>, <code>solve(F, p, r, d, w)</code>, and add d to x. <code>solve</code> expects numbers of ordinary size, so first divide r by s = max |r[i]| (stop if s = 0), set entries below 10<sup>&minus;6</sup> to 0, and add s&middot;d to x.</p>`,
+    `<p>Copy A into F, <code>factor(F, p)</code> and solve for x. Then 2 or 3 times: <code>residual(A, x, b, r)</code>; s = max |r[i]| (stop if s = 0); divide r by s, so that <code>solve</code> gets numbers of ordinary size, and set to 0 each r[i] with |r[i]| &lt; 10<sup>&minus;6</sup>; <code>solve(F, p, r, d, w)</code>; add s&middot;d to x.</p>`,
   ],
   precision: P, features: ['vector', 'acc'], library: ['factor', 'solve', 'gsolve', 'residual'], dims: ['n'],
   routines: [{
@@ -397,7 +397,7 @@ export const suspect = {
     accept: `Between &kappa;/${SUS_FACTOR} and ${SUS_FACTOR}&kappa;.`,
     limit: `${SUS_PER}&middot;n&sup2; + ${SUS_BASE} cycles per test: 48,100 for n = 40.`,
     inputs: `F and p hold the factors of A in the layout <code>factor</code> leaves, each entry rounded to 4 digits.`,
-    detail: `<p>Row i of L&middot;U is row p[i] of A. F holds U on and above the diagonal and L below it; L's diagonal is 1 and not stored. &kappa; &le; 2000. No estimate this cheap is right for every matrix; it is judged on these tests.</p>`,
+    detail: `<p>Row i of L&middot;U is row p[i] of A, up to that rounding. F holds U on and above the diagonal and L below it; L's diagonal is 1 and not stored. &kappa; &le; 2000.</p>`,
   }),
   intro: [
     { name: 'sign(x)',
@@ -406,8 +406,8 @@ export const suspect = {
   ],
   hints: [
     `<p>One solve A&middot;y = c gives &Vert;y&Vert;/&Vert;c&Vert; &le; &Vert;A<sup>&minus;1</sup>&Vert;, but c matters: on <em>nearly equal rows</em> (A = [[&minus;0.99, 1], [&minus;1, 1]]), c = (1, 1) gives y = (0, 1), a ratio of 0.5, while &Vert;A<sup>&minus;1</sup>&Vert; = 200. Solving for every column of A<sup>&minus;1</sup> goes over the limit on <em>random, n = 40</em>.</p>`,
-    `<p>The best c is e<sub>j</sub> for the column j of A<sup>&minus;1</sup> with the largest sum; with s = sign(y), the solution z of A&#7488;&middot;z = s has in z[j] the rate at which &Vert;y&Vert; grows as c moves toward e<sub>j</sub>. Start from c[i] = 1/n, move to c = e<sub>j</sub> for the largest |z[j]|, and stop when |z[j]| &le; z&middot;c, when &Vert;y&Vert; does not grow, or after 5 rounds.</p>`,
-    `<p>With the factors, A&middot;y = c is w[i] = c[p[i]], then L from the top down, then U from the bottom up; A&#7488;&middot;z = s is U&#7488; from the top down, L&#7488; from the bottom up, then z[p[i]] = w[i]. The search can stop at the wrong column (<em>symmetric, 1 and 0.98</em>), so finish with one solve for c[i] = &plusmn;(1 + i/(n&minus;1)), signs alternating (c = (1) when n = 1), keep 2&Vert;y&Vert;/(3n) if it is larger, and return &Vert;A&Vert; times the largest value.</p>`,
+    `<p>The best c is e<sub>j</sub> for the column j of A<sup>&minus;1</sup> with the largest sum of |entries|. The solution z of A&#7488;&middot;z = sign(y) is the gradient of &Vert;y&Vert; with respect to c: start from c[i] = 1/n, move to c = e<sub>j</sub> for the largest |z[j]|, and stop when |z[j]| &le; z&middot;c, when &Vert;y&Vert; does not grow, or after 5 rounds.</p>`,
+    `<p>With the factors, A&middot;y = c is w[i] = c[p[i]], then L from the top down, then U from the bottom up; A&#7488;&middot;z = sign(y) is U&#7488; from the top down, L&#7488; from the bottom up, then z[p[i]] = w[i]. On <em>symmetric, 1 and 0.98</em> (&kappa; = 99) the search stops at its starting c with an estimate of 1, so finish with one solve for c[i] = &plusmn;(1 + i/(n&minus;1)), signs alternating (c = (1) when n = 1), keep 2&Vert;y&Vert;/(3n) if it is larger, and return &Vert;A&Vert; times the largest value.</p>`,
   ],
   precision: P, features: ['vector', 'acc'], library: [], dims: ['n'],
   routines: [{
