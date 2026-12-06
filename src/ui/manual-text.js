@@ -14,12 +14,12 @@ const c = (t) => `<span class="c">${t}</span>`;
 
 export const MANUAL = [
   { id: 'machine', title: 'The machine', html: `
-<p>A real number has p significant digits: 3 at first, more in later chapters (the board and the Memory header give p). Each operation on reals is worked out exactly, then rounded to p digits. A tie goes to the even digit.</p>
+<p>A real number has p significant digits: 3 at first, more in later chapters (the board and the Memory header give p). Inputs and literals are rounded to p digits, and so is the result of each operation on reals, worked out exactly first. A tie goes to the even digit.</p>
 <pre>1.23 * 4.56     ${c('# 5.6088 → 5.61')}
 7.50 + 100      ${c('# 107.5  → 108')}
 1.00 + 0.025    ${c('# 1.025  → 1.02')}</pre>
 <p>Integers are exact, within ±10<sup>9</sup>. An integer used with a real becomes a real; a real never becomes an integer.</p>
-<p>Every run is repeated in double precision, along the same path. A number's <b>drift</b> is how far it is from its double-precision twin, as a fraction of its size: about 10<sup>−p</sup> after one rounding, near 1 when no digit is right. The Drift view colours memory by it.</p>
+<p>Every run is repeated in double precision, along the same path. A number's <b>drift</b> is how far it is from its double-precision twin, as a fraction of its size (an array's tiny entries are measured against its largest): about 10<sup>−p</sup> after one rounding, near 1 when no digit is right. The Drift view colours memory by it.</p>
 <h3>Cycles</h3>
 <table>
 <tr><td>real <code>+ - *</code>, a comparison involving a real, <code>max(a, b)</code> or <code>min(a, b)</code> of reals</td><td>1</td></tr>
@@ -33,27 +33,27 @@ export const MANUAL = [
 <tr><td>integer arithmetic, <code>abs</code>, <code>sign</code>, <code>len</code>, indexing, assignment, swaps, loops, <code>if</code>, calls</td><td>0</td></tr></table>` },
 
   { id: 'python', title: 'Python on this machine', html: `
-<p>You write the body of each routine; the <code>def</code> line is fixed. What there is:</p>
+<p>You write the body of each routine; the <code>def</code> line is fixed. A number result is returned with <code>return s</code>; an array result is written into the array given for it.</p>
 <table>
 <tr><td>numbers</td><td><code>k = 3</code> is an integer; <code>t = 3.0</code>, <code>1e-3</code> are reals</td></tr>
 <tr><td>built in</td><td><code>abs</code>, <code>sign</code>, <code>sqrt</code>, <code>max(a, b)</code>, <code>min(a, b)</code>, <code>dot(u, v)</code>; <code>//</code> and <code>%</code> on integers</td></tr>
-<tr><td>indexing</td><td><code>A[i, j]</code>, <code>v[-1]</code>, <code>v[a:b]</code>, <code>A[i, :]</code>, <code>A[:, j]</code>, <code>A.T</code></td></tr>
-<tr><td>sizes</td><td><code>len(v)</code>, <code>len(A)</code> (rows), <code>m, n = A.shape</code></td></tr>
+<tr><td>indexing</td><td><code>A[i, j]</code>, <code>v[-1]</code>, <code>v[a:b]</code> (no step), <code>A[i, :]</code>, <code>A[:, j]</code>, <code>A.T</code></td></tr>
+<tr><td>sizes</td><td>none predefined: <code>n = len(v)</code>, <code>len(A)</code> (rows), <code>m, n = A.shape</code></td></tr>
 <tr><td>vectors</td><td><code>y[:] = A @ x</code>, <code>x[:] = 0</code>, <code>x += t * y</code>, <code>u @ v</code></td></tr>
-<tr><td>reductions</td><td><code>sum(v)</code>, <code>max(v)</code>, <code>min(v)</code>, <code>sum(a * b for a, b in zip(u, v))</code></td></tr>
+<tr><td>reductions</td><td>left to right: <code>sum(v)</code>, <code>max(v)</code>, <code>min(v)</code>, <code>sum(a * b for a, b in zip(u, v))</code></td></tr>
 <tr><td>comprehensions</td><td><code>x[:] = [b[i] / d[i] for i in range(n)]</code></td></tr>
-<tr><td>loops</td><td><code>range</code>, <code>for x in v</code>, <code>enumerate</code>, <code>zip</code>, <code>while</code>, <code>break</code>, <code>continue</code></td></tr>
+<tr><td>loops</td><td><code>range</code>, <code>for x in v</code>, <code>enumerate</code>, <code>zip</code> (equal lengths), <code>while</code>, <code>break</code>, <code>continue</code></td></tr>
 <tr><td>swaps</td><td><code>a, b = b, a</code>; <code>A[k, :], A[q, :] = A[q, :], A[k, :]</code> exchanges rows</td></tr>
-<tr><td>calls</td><td><code>backsolve(U, b, x)</code>, <code>t = norm(v)</code>: see the Library tab</td></tr>
-<tr><td><code>acc</code></td><td>where a job has it: a register of 2p digits. <code>acc += a * b</code> keeps the product and the sum to 2p digits; <code>acc</code> read anywhere else is rounded to p.</td></tr></table>
+<tr><td>calls</td><td><code>backsolve(U, b, x)</code>, <code>c, s = turn(x, y, k)</code>: see the Library tab</td></tr>
+<tr><td><code>acc</code></td><td>where a job has it: a register of 2p digits, starting at 0. A statement that assigns to <code>acc</code>, like <code>acc += a * b</code>, is worked out to 2p digits; <code>acc</code> read anywhere else is rounded to p.</td></tr></table>
 <h3>Differences from Python</h3>
 <ul>
-<li>No new arrays: use the ones on the <code>def</code> line. A variable holds one number, so <code>x = y</code> with arrays is <code>x[:] = y</code>, and a comprehension goes into a slice or a reduction.</li>
-<li>A call to a library routine is a statement of its own: <code>t = norm(v)</code>, then use <code>t</code>.</li>
+<li>No new arrays: use the ones on the <code>def</code> line. A variable holds one number: copy an array with <code>x[:] = y</code>, and store a comprehension into a slice or reduce it.</li>
+<li>A call to a library routine is a statement of its own: <code>c, s = turn(x, y, k)</code>, then use <code>c</code> and <code>s</code>.</li>
 <li><code>/</code> always gives a real. There is no <code>int()</code> or <code>round()</code>, so indices are worked out with integers.</li>
 <li>An index or slice bound past the end is a fault, not clamped.</li>
-<li>A condition is a comparison: <code>if x != 0:</code>, not <code>if x:</code>.</li>
-<li>No <code>u * v</code> of vectors (use <code>dot</code>), no vector + number, no matrix <code>@</code> matrix, no <code>**</code> (<code>x * x</code>). <code>sign(0)</code> is 1.</li>
+<li>A condition is a comparison, <code>if x != 0:</code>, not <code>if x:</code>. Join comparisons with <code>and</code>: <code>0 <= i and i < n</code>.</li>
+<li>No <code>u * v</code> of vectors: <code>dot(u, v)</code> sums the products, a comprehension keeps them. No <code>v + 1</code> in an expression: <code>v += 1</code> works. No matrix <code>@</code> matrix, no <code>**</code> (<code>x * x</code>). <code>sign(0)</code> is 1.</li>
 <li>One statement per line. No strings, <code>print</code>, <code>def</code>, <code>import</code>, <code>try</code> or <code>True</code>.</li>
 </ul>` },
 
@@ -67,9 +67,9 @@ export const MANUAL = [
 </ul>
 <table>
 <tr><td>TIME</td><td>cycles over all tests, including those spent in routines you call</td></tr>
-<tr><td>SIZE</td><td>statements, not counting comments, <code>else:</code>, <code>pass</code> or a final <code>return</code></td></tr>
+<tr><td>SIZE</td><td>statements, not counting comments, <code>else:</code>, <code>pass</code> or a last-line <code>return</code> of variables</td></tr>
 <tr><td>ERROR</td><td>the worst test's error ÷ the error allowed; 1 or less is within tolerance</td></tr></table>
-<p>A job is accepted when every test passes and TIME and SIZE are within any limits on the card. A test fails on a fault, an error over 1, or a limit of its own the card states.</p>
-<p>The first accepted version goes into your library; later jobs that call it spend its cycles and inherit its errors. Until you solve a job, the Bureau's routine stands in.</p>
-<p>Click a line number to set a breakpoint. While paused, Try runs one statement in the paused test; only a fresh Run grades the job.</p>` },
+<p>A job is accepted when every test passes and TIME and SIZE are within any limits on the card. A test fails on a fault, an error over 1, or a limit of its own the card states. Run stops at the first test that fails.</p>
+<p>The first accepted version of a routine goes into your library; later jobs that call it spend its cycles and inherit its errors. To put a later version there, press Use in library. Until you solve a job, the Bureau's routine stands in.</p>
+<p>Click a line number to set a breakpoint. While paused, Try evaluates what you type, like <code>v[0]</code>, in the test on screen; memory changed there does not count, as Run grades from fresh inputs.</p>` },
 ];
