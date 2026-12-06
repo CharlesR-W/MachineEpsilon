@@ -586,10 +586,10 @@ const { startRun, listing, accessesOf } = await import('../src/ui/engine-adapter
 test('Run: stops before a breakpoint line each time it is reached, continues, and ends accepted', () => {
   const job = campaignJobs.jobs.find((j) => j.id === 'triangle');
   const session = new JobSession(job, job.solutions.intended.sources);
-  const bps = new Set(['backsolve:4']);
+  const bps = new Set(['backsolve:5']);
   const ctl = startRun(session, bps);
   assert.equal(ctl.advance(Infinity), 'breakpoint');
-  assert.equal(ctl.current.vm.position().line, 4);
+  assert.equal(ctl.current.vm.position().line, 5);
   assert.equal(ctl.current.index, 0);
   const j0 = ctl.current.frame(ctl.current.vm.callStack().length - 1).scalars.find((v) => v.name === 'j').value;
   ctl.continue();
@@ -615,7 +615,7 @@ test('Run: the first failing test stops the run and stays current; a fault is to
   const faulty = startRun(new JobSession(job, { backsolve: 'x[0] = 1 / 0\n' }), new Set());
   assert.equal(faulty.advance(Infinity), 'fault');
   assert.ok(faulty.current.fault);
-  const stopped = startRun(new JobSession(job, job.solutions.intended.sources), new Set(['backsolve:1']));
+  const stopped = startRun(new JobSession(job, job.solutions.intended.sources), new Set(['backsolve:2']));
   stopped.advance(Infinity);
   stopped.stop();
   assert.equal(stopped.status, 'stopped');
@@ -644,6 +644,7 @@ test('Run: a breakpoint on the first line of a test stops before it runs', () =>
   assert.equal(ctl.current.vm.position().line, 1);
   assert.equal(ctl.current.statements, 0);
   ctl.continue();
-  assert.equal(ctl.advance(Infinity), 'breakpoint', 'line 1 is the loop: it is reached again');
-  assert.ok(ctl.current.statements > 0 || ctl.current.index > 0, 'Continue does not stop where it stood');
+  assert.equal(ctl.advance(Infinity), 'breakpoint');
+  assert.equal(ctl.current.index, 1, 'the next test, at its first line');
+  assert.equal(ctl.current.statements, 0);
 });

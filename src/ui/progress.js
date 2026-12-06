@@ -1,7 +1,7 @@
 // progress.js — the campaign: ordering, tracks, library resolution, staleness, moving on.
 import * as store from './store.js';
 import { jobExports, jobReference } from '../engine/index.js';
-import * as migration from './save-migrate-v4.js';
+import { prefixes as migrationPrefixes, removed as migrationRemoved } from '../jobs/save-migration-info.js';
 
 export const campaign = { chapters: [], jobs: [], order: [], byId: new Map(), exporter: new Map(), fixture: false };
 
@@ -16,11 +16,12 @@ export function initCampaign(chapters, jobs, fixture = false) {
 }
 
 /**
- * What the version-3 migration needs (INTERFACES §5): { prefixes, removed }. Step B supplies the
- * table through `migrationInfo(campaign)` in save-migrate-v4.js; without it nothing is prefixed.
+ * What the version-3 migration needs (INTERFACES §5): { prefixes, removed }, the fixed table in
+ * src/jobs/save-migration-info.js. The test jobs and the demonstration tracks keep saves of their own,
+ * whose ids the table does not name.
  */
 export function saveInfo() {
-  return typeof migration.migrationInfo === 'function' ? migration.migrationInfo(campaign) : { prefixes: {}, removed: [] };
+  return { prefixes: migrationPrefixes, removed: migrationRemoved };
 }
 
 export const exportsOf = (job) => jobExports(job);

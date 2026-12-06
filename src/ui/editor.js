@@ -210,12 +210,27 @@ export class CodeEditor {
     this.nameMarks = [];
   }
   /** Tint the names on a line: `reads` as read, `writes` as written (both when in both). */
+  /**
+   * Tint the names on a line that the next statement reads (tok-rd) and writes (tok-wr). Where the
+   * line assigns, a name left of the `=` (outside subscripts) counts as written and one right of it as
+   * read; a subscript is always read; `+=` and the like read their target too. A call's arguments
+   * are tinted as the engine reports them.
+   */
   markNames(routine, line, reads, writes) {
     const doc = this.docs.get(routine);
     if (!doc || !line || line > doc.lineCount()) return;
     const code = stripComment(doc.getLine(line - 1)), rd = new Set(reads), wr = new Set(writes);
+    const split = assignSplit(code);
+    let depth = 0, last = 0;
     for (const m of code.matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)) {
-      const name = m[0], r = rd.has(name), w = wr.has(name);
+      for (const ch of code.slice(last, m.index)) depth += ch === '[' ? 1 : ch === ']' ? -1 : 0;
+      last = m.index;
+      const name = m[0];
+      if (!rd.has(name) && !wr.has(name)) continue;
+      let r = rd.has(name), w = wr.has(name);
+      if (depth > 0) w = false;                              // a subscript is read
+      else if (split && m.index < split.at) r = r && split.aug;
+      else if (split) w = false;
       if (!r && !w) continue;
       const cls = [r ? 'tok-rd' : '', w ? 'tok-wr' : ''].filter(Boolean).join(' ');
       this.nameMarks.push(doc.markText({ line: line - 1, ch: m.index }, { line: line - 1, ch: m.index + name.length }, { className: cls }));
@@ -259,4 +274,18 @@ export class CodeEditor {
       this.marks.push({ clear: () => doc.removeLineClass(h, 'background', 'line-error') });
     }
   }
+}
+
+/** Where a line's assignment splits it: { at: index of the operator, aug: augmented } or null. `for … in` splits at `in`. */
+function assignSplit(code) {
+  const f = /^\s*for\s+(.*?)\s+in\s/.exec(code);
+  if (f) return { at: code.indexOf(' in ', f.index) + 1, aug: false };
+  let depth = 0;
+  for (let k = 0; k < code.length; k++) {
+    const c = code[k];
+    if (c === '[' || c === '(') depth++;
+    else if (c === ']' || c === ')') depth--;
+    else if (depth === 0 && c === '=' && code[k + 1] !== '=' && !'=!<>'.includes(code[k - 1] || ' ')) return { at: k, aug: /[-+*/%@]/.test(code[k - 1] || '') };
+  }
+  return null;
 }

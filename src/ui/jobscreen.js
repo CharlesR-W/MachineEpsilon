@@ -402,6 +402,7 @@ export class JobScreen {
     this.frameDepth = null;
     if (st === 'stopped') { this.render(); return; }
     if (st === 'breakpoint') {
+      this.showTape(cur);
       this.setOutcome('paused', this.pausedText());
       this.afterPause();
       return;
@@ -858,7 +859,6 @@ export class JobScreen {
     } else {
       const mem = run.memory();
       list = mem.scalars.map((s) => ({ ...s, role: (decls.find((d) => d.name === s.name) || {}).mode || 'memory' }));
-      for (const [name, v] of Object.entries(mem.dims || {})) list.push({ name, role: 'dim', type: 'int', value: v, text: String(v), shadow: v });
       const ef = run.finished && !this.display && this.session && this.session.size > 0 ? run.endFrame() : null;        // the routine's own variables, greyed
       if (ef) list.push(...ef.scalars.filter((s) => s.role === 'local' && s.type !== null && !list.some((x) => x.name === s.name)).map((s) => ({ ...s, gone: true })));
     }
@@ -906,8 +906,12 @@ export class JobScreen {
         }
         const top = st[st.length - 1];
         if (top && this.acc) {
-          const reads = [...this.acc.scalarReads, ...(this.indices ? this.acc.indexOnly : [])];
-          ed.markNames(top.routine, top.line, reads, this.acc.scalarWrites);
+          // arrays by the names this routine knows them by (the engine reports memory names)
+          const fr = run.frame(st.length - 1), local = new Map();
+          for (const x of (fr && fr.arrays) || []) local.set(x.array, [...(local.get(x.array) || []), x.name]);
+          const names = (cells) => [...new Set(cells.flatMap((c) => local.get(c.array) || [c.array]))];
+          const reads = [...this.acc.scalarReads, ...(this.indices ? this.acc.indexOnly : []), ...names(this.acc.cellReads)];
+          ed.markNames(top.routine, top.line, reads, [...this.acc.scalarWrites, ...names(this.acc.cellWrites)]);
         }
         const shown = st[depth];
         if (shown && !ed.has(shown.routine)) {

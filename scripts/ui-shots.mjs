@@ -3,7 +3,7 @@
 import { start } from './ui-lib.mjs';
 
 const outDir = process.argv[2] || 'docs/redesign/shots';
-const JOB = 'eliminate', BP_LINE = 5;      // line 5 of the intended solution: A[i, j] = A[i, j] - m * A[k, j]
+const JOB = 'eliminate', BP_LINE = 6;      // line 6 of the intended solution: A[i, j] = A[i, j] - m * A[k, j]
 const t = await start({ outDir, theme: 'light', width: +(process.env.W || 1366), height: +(process.env.H || 768) });
 const run = async () => { await t.page.click('[data-act=run]'); await t.wait(100); await t.idle(); await t.wait(200); };
 

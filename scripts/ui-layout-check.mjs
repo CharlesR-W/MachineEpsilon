@@ -55,7 +55,7 @@ for (const theme of ['light', 'dark']) {
     await t.job(JOB);
     await t.solve();
     await page.click('[data-act=run]'); await wait(60); await t.idle(); await wait(150);
-    await S(() => window.__app.screen.editor.toggleBp(5));
+    await S(() => window.__app.screen.editor.toggleBp(6));
     await page.click('[data-act=run]'); await wait(60); await t.idle(); await wait(150);
     const problems = await measure(page);
     check(problems.length === 0, `job: nothing scrolls sideways${problems.length ? ` (${problems.join('; ')})` : ''}`);

@@ -50,8 +50,8 @@ const TOTAL = {
     task: 'Return <code>s</code>, the sum of <code>x</code>.',
     accept: 'Within 5% of the exact sum, measured against the sum of |x[i]|.',
   }),
-  hints: ['<p>Set <code>s</code> to 0, then add the numbers to it one at a time with a <code>for</code> loop.</p>', '<p><code>for i in range(n):</code>, then an indented line <code>s = s + x[i]</code>. After the loop, write <code>return s</code>.</p>'],
-  routines: [{ name: 'total', params: [V('x', 'in'), S('s', 'out')], starter: '# s = x[0] + x[1] + ... + x[n - 1]\n' }],
+  hints: ['<p>Set <code>s</code> to 0, then add the numbers to it one at a time with a <code>for</code> loop.</p>', '<p><code>for i in range(len(x)):</code>, then an indented line <code>s = s + x[i]</code>. After the loop, write <code>return s</code>.</p>'],
+  routines: [{ name: 'total', params: [V('x', 'in'), S('s', 'out')], starter: '# s = x[0] + x[1] + ... + x[-1]\n' }],
   tests(rng) {
     const d = [{ name: 'by hand', dims: { n: 4 }, inputs: { x: [1, 2, 3, 4] } }];
     for (let k = 0; k < 3; k++) { const n = rng.int(3, 8); d.push({ name: `random ${k + 1}`, dims: { n }, inputs: { x: rng.vector(n, -9, 9) } }); }
@@ -64,7 +64,7 @@ const TOTAL = {
   },
   limits: { cyclesPerTest: 1e4 },
   par: { cycles: 19, size: 3, error: 0.02 },
-  solutions: { intended: { sources: { total: 's = 0\nfor i in range(n):\n  s += x[i]\nreturn s\n' }, expect: 'pass' } },
+  solutions: { intended: { sources: { total: 's = 0\nfor i in range(len(x)):\n  s += x[i]\nreturn s\n' }, expect: 'pass' } },
 };
 
 // the worked example of INTERFACES.md §6
@@ -95,7 +95,7 @@ const PRODUCT = {
   },
   limits: { cyclesPerTest: 1e4 },
   par: { cycles: 40, size: 3, error: 0.1 },
-  solutions: { intended: { sources: { inner: 's = 0\nfor i in range(n):\n  s += x[i] * y[i]\nreturn s\n' }, expect: 'pass' } },
+  solutions: { intended: { sources: { inner: 's = 0\nfor i in range(len(x)):\n  s += x[i] * y[i]\nreturn s\n' }, expect: 'pass' } },
 };
 
 const TABLE = {
@@ -115,7 +115,7 @@ const TABLE = {
   },
   limits: { cyclesPerTest: 1e4 },
   par: { cycles: 30, size: 2, error: 0.4 },
-  solutions: { intended: { sources: { table: 'for i in range(n):\n  y[i] = 1.1 * x[i]\n' }, expect: 'pass' } },
+  solutions: { intended: { sources: { table: 'for i in range(len(x)):\n  y[i] = 1.1 * x[i]\n' }, expect: 'pass' } },
 };
 
 const SMALLDIFF = {
@@ -172,7 +172,7 @@ const TRIANGLE = {
   check(t, mem, info) { return { quantity: ref.scaledResidual(info.loaded.U, mem.x, info.loaded.b), tolerance: 1e-2, label: 'scaled residual' }; },
   limits: { cyclesPerTest: 1e5 },
   par: { cycles: 4200, size: 5, error: 0.12 },
-  solutions: { intended: { sources: { backsolve: 'for i in range(n - 1, -1, -1):\n  s = b[i]\n  for j in range(i + 1, n):\n    s = s - U[i,j] * x[j]\n  x[i] = s / U[i,i]\n' }, expect: 'pass' } },
+  solutions: { intended: { sources: { backsolve: 'n = len(b)\nfor i in range(n - 1, -1, -1):\n  s = b[i]\n  for j in range(i + 1, n):\n    s = s - U[i,j] * x[j]\n  x[i] = s / U[i,i]\n' }, expect: 'pass' } },
 };
 
 const ELIMINATE = {
@@ -200,7 +200,7 @@ const ELIMINATE = {
   check(t, mem, info) { return { quantity: ref.scaledResidual(info.loaded.A, mem.x, info.loaded.b), tolerance: 2e-2, label: 'scaled residual' }; },
   limits: { cyclesPerTest: 1e5 },
   par: { cycles: 900, size: 9, error: 0.3 },
-  solutions: { intended: { sources: { gauss: 'for k in range(n - 1):\n  p = k\n  for i in range(k + 1, n):\n    if abs(A[i,k]) > abs(A[p,k]):\n      p = i\n  for j in range(n):\n    A[k,j], A[p,j] = A[p,j], A[k,j]\n  b[k], b[p] = b[p], b[k]\n  for i in range(k + 1, n):\n    m = A[i,k] / A[k,k]\n    for j in range(k, n):\n      A[i,j] -= m * A[k,j]\n    b[i] -= m * b[k]\nbacksolve(A, b, x)\n' }, expect: 'pass' } },
+  solutions: { intended: { sources: { gauss: 'n = len(b)\nfor k in range(n - 1):\n  p = k\n  for i in range(k + 1, n):\n    if abs(A[i,k]) > abs(A[p,k]):\n      p = i\n  for j in range(n):\n    A[k,j], A[p,j] = A[p,j], A[k,j]\n  b[k], b[p] = b[p], b[k]\n  for i in range(k + 1, n):\n    m = A[i,k] / A[k,k]\n    for j in range(k, n):\n      A[i,j] -= m * A[k,j]\n    b[i] -= m * b[k]\nbacksolve(A, b, x)\n' }, expect: 'pass' } },
 };
 
 // a field job with a native operator, to exercise the field view and heat map
@@ -222,7 +222,7 @@ const RELAX = {
   natives: {
     apply: {
       params: [V('x', 'in'), V('y', 'out')],
-      cost: (io) => 5 * io.dims.n,
+      cost: (io) => 5 * io.args.x.length,
       run(io) {
         const { x, y } = io.args;
         const at = (g, i, j) => (i < 0 || j < 0 || i >= N || j >= N ? 0 : x[g](i * N + j));
@@ -261,7 +261,7 @@ const BIG = {
   check() { return { ok: true }; },
   limits: { cyclesPerTest: 1e7 },
   par: { cycles: 131072, size: 3, error: 0 },
-  solutions: { intended: { sources: { big: 'for i in range(n):\n  for j in range(n):\n    A[i,j] = A[i,j] * 1.01 - 0.5\n' }, expect: 'pass' } },
+  solutions: { intended: { sources: { big: 'n = len(A)\nfor i in range(n):\n  for j in range(n):\n    A[i,j] = A[i,j] * 1.01 - 0.5\n' }, expect: 'pass' } },
 };
 
 export const jobs = [ADD, TOTAL, PRODUCT, TABLE, SMALLDIFF, TRIANGLE, ELIMINATE, RELAX, BIG];

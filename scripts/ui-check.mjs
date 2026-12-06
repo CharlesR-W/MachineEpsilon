@@ -62,17 +62,17 @@ ok(await S(() => !!window.__app.screen.run && window.__app.screen.run.finished),
 
 // ---- breakpoints: gutter click, Run stops, Continue, Step, Reset
 await t.program(sol.backsolve);
-await page.click('.CodeMirror-linenumber:text-is("4")'); await wait(100);
+await page.click('.CodeMirror-linenumber:text-is("5")'); await wait(100);
 ok(await count('.bp-marker') === 1, 'a click on a line number sets a breakpoint');
 await run();
-eq(await execLine(), 4, 'Run stops before the breakpoint line');
+eq(await execLine(), 5, 'Run stops before the breakpoint line');
 eq(await text('[data-act=run]'), 'Continue', 'Run reads Continue while paused');
 eq((await outcome()).kind, 'paused', 'the outcome says where it paused');
 ok(await count('.line-exec') === 1, 'the line is highlighted');
 await page.click('[data-act=step]'); await wait(150);
-ok(await execLine() !== 4 || await S(() => window.__app.screen.run.vm.steps) > 0, 'Step goes one statement on');
+ok(await execLine() !== 5 || await S(() => window.__app.screen.run.vm.steps) > 0, 'Step goes one statement on');
 ok(await count('.tape tbody tr') > 0, 'Step writes the tape');
-await page.click('.CodeMirror-linenumber:text-is("4")'); await wait(100);
+await page.click('.CodeMirror-linenumber:text-is("5")'); await wait(100);
 ok(await count('.bp-marker') === 0, 'a second click clears it');
 await run();
 eq((await outcome()).kind, 'ok', 'Continue runs on to acceptance');

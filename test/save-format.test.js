@@ -168,12 +168,28 @@ test('a check replaces the slot figures; only a passing one accepts, pins first 
   assert.equal(store.jobRec('caller').slots[2].result.complete, false);
 });
 
-test('a result the migration marked as from older code is stale', () => {
+test('a result carried over from version 3 is stale until the job is run again', () => {
   store.importJSON(JSON.stringify(v3Save()));
   const rec = store.jobRec('caller');
-  rec.accepted.oldCode = true;
+  assert.equal(rec.accepted.stale, true);
+  assert.equal(rec.slots[0].result.stale, true);
   assert.equal(P.isStale(caller), true);
-  delete rec.accepted.oldCode;
-  rec.accepted.libVersions = {};
+  assert.equal(P.isDone(caller), true, 'it stays solved');
+  P.recordCheck(caller, 0, { run: 's = 0\nreturn s\n' }, { passed: true, time: 5, size: 2, error: 0.1, libraryUsed: [] });
   assert.equal(P.isStale(caller), false);
+});
+
+test('the real table: removed jobs are dropped and old programs get their size lines', async () => {
+  const info2 = P.saveInfo();
+  assert.deepEqual([...info2.removed].sort(), ['product', 'table', 'total']);
+  const s = v3Save();
+  s.jobs.total = structuredClone(s.jobs.inner);
+  s.jobs.triangle = structuredClone(s.jobs.inner);
+  s.jobs.triangle.slots[0].sources = { backsolve: 'x[0] = b[0]\n' };
+  s.last = 'total';
+  const v = normalize(s, info2);
+  assert.ok(!('total' in v.jobs));
+  assert.equal(v.last, null);
+  assert.equal(v.jobs.triangle.slots[0].sources.backsolve, 'n = len(b)\nx[0] = b[0]\n');
+  assert.deepEqual(v.library, {}, 'pins are cleared');
 });

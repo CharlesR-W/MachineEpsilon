@@ -49,7 +49,7 @@ function checkShape(s) {
  * Check a parsed save (version 3 or 4) and return a normalised version-4 copy. Throws when the
  * object is not a usable save. The input is not modified.
  * @param {*} s     the parsed JSON
- * @param {*} info  the campaign, as migrateV3toV4 needs it (progress.js saveInfo())
+ * @param {*} info  { prefixes, removed } for migrateV3toV4 (progress.js saveInfo())
  */
 export function normalize(s, info = null) {
   checkShape(s);

@@ -62,7 +62,7 @@ for (let k = 0; k < 4; k++) { await page.click('[data-act=step]'); await wait(80
 const hasPreview = await S(() => typeof window.__app.screen.run.accesses === 'function');
 if (hasPreview) {
   const line = await S(() => window.__app.screen.run.vm.position().line);
-  if (line === 3) {          // s += x[i]: reads s and x[i], writes s
+  if (line === 3) {          // s += x[i]: reads s and x[i], writes s; i only as an index
     ok(await count('.vars .var.rd[data-var="s"]') === 1 && await count('.vars .var.wr[data-var="s"]') === 1, 's is outlined as read and written');
     ok(await count('.CodeMirror .tok-rd') >= 1, 'the names are tinted in the line');
     ok(await count('.acc-legend') === 1, 'the legend shows');
@@ -73,7 +73,8 @@ if (hasPreview) {
   } else ok(true, `paused on line ${line}: access colours not checked`);
 } else console.log('note: this engine has no access preview yet (DeckRun.accesses); access colours not checked');
 const types = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.vars .var')].map((v) => [v.dataset.var, v.querySelector('small').textContent])));
-eq([types.i, types.n], ['int', 'int'], 'i and n are int');
+eq([types.i, types.s], ['int', 'real'], 'i is int, s is real');
+ok(!('n' in types), 'the test\'s sizes are not shown as variables');
 
 // ---- views and colours
 await page.click('.mem-panel .seg button:text-is("Drift")'); await wait(100);
