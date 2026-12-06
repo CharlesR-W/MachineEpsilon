@@ -9,7 +9,7 @@ const probe = {
   id: 'probe-demo', precision: 4, features: ['vector'], dims: ['n'],
   routines: [{ name: 'estimate', params: [vector('v', 'scratch'), vector('y', 'scratch'), scalar('s', 'out')] }],
   natives: {
-    apply: operatorNative({ matrix: (t) => t.A, cost: ({ n }) => 2 * n * n, x: 'v', y: 'y' }),
+    apply: operatorNative({ matrix: (t) => t.A, cost: ({ rows, cols }) => 2 * rows * cols, x: 'v', y: 'y' }),
     signs: drawNative({ kind: 'sign', shape: 'vector' }),
   },
   limits: { calls: { apply: 8 } },
@@ -75,9 +75,9 @@ test('JOB-AUTHORING §4.1 table: tableDriver, rows, and the reject', () => {
 
 test('JOB-AUTHORING §4.1 drum: store, allowance and registers', () => {
   assert.deepEqual(validateJob(drum), []);
-  const d = runJob(drum, { total: 's = 0\nfor i in range(n):\n    s = s + x[i]\nreturn s\n' }).decks[0];
+  const d = runJob(drum, { total: 'n = len(x)\ns = 0\nfor i in range(n):\n    s = s + x[i]\nreturn s\n' }).decks[0];
   assert.deepEqual([d.ok, d.cycles, d.allowance, d.overAllowance], [true, 116, 132, false]);
   assert.deepEqual([d.store.touches, d.store.hits, d.store.misses], [16, 14, 2]);
-  const errs = new JobSession(drum, { total: 's = 0\nt = 0\nfor i in range(n):\n    s = s + x[i]\nreturn s\n' }).errors.map((e) => e.message);
+  const errs = new JobSession(drum, { total: 'n = len(x)\ns = 0\nt = 0\nfor i in range(n):\n    s = s + x[i]\nreturn s\n' }).errors.map((e) => e.message);
   assert.deepEqual(errs, ['too many names: the machine has 3 registers, and this routine uses 4 names (n, s, t, i); reuse a name, or keep values in an array']);
 });

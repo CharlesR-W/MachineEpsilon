@@ -185,9 +185,9 @@ function randomPlate(rng, ks = [1, 2, 4]) {
 const oldSheet = (rng) => grid(() => round(rng.choice([-1, 1]) * rng.uniform(1, 10), 3));
 const FAINT_CORNERS = () => LOADS.corners().map((x) => round(x / 1500, 3));
 
-const DIM_TEXT = { m: 'cells along a side of the plate' };
+const gridSide = scalar('m', 'in', 'int');
 const field = (name, mode) => ({ name, kind: 'vector', type: 'real', shape: ['n'], mode, display: { field: [SIDE, SIDE] } });
-const deck = (name, f, extra = {}) => ({ name, dims: { n: CELLS, m: SIDE }, ...extra, inputs: { f, ...(extra.inputs || {}) } });
+const deck = (name, f, extra = {}) => ({ name, dims: { n: CELLS }, ...extra, inputs: { f, m: SIDE, ...(extra.inputs || {}) } });
 
 const n0 = (x) => x.toLocaleString('en-GB');
 const PCT = { 1e-2: '1 %', 1e-3: '0.1 %', 1e-4: '0.01 %' };
@@ -249,7 +249,7 @@ plate's equations: 4 on the diagonal, and &minus;1 for each of a cell's neighbou
 stored; you reach it only through <code>apply</code>.`,
     accept: RESIDUAL_ACCEPT(RELAX_TOL),
     acceptPlain: RESIDUAL_PLAIN(RELAX_TOL),
-    note: `${APPLY_NOTE} Filed in the library as <code>relax(f, u, r)</code>.`,
+    note: `${APPLY_NOTE} Filed in the library as <code>relax(f, u, r, m)</code>.`,
     from: 'Electrical Research Association, heating section',
     body: `<p>A square plate is held at temperature zero round its edge and heated at some of its
 cells. We want the temperature of every cell once the plate has settled. For each cell, the
@@ -300,10 +300,10 @@ remainder of two integers. They turn a cell number into a row and a column.`,
 budget allows about 250 rounds.`),
     ],
   },
-  precision: P, features: ['vector', 'acc'], library: [], dims: ['n', 'm'], dimText: DIM_TEXT,
-  memory: [field('f', 'in'), field('u', 'inout'), field('r', 'scratch')],
+  precision: P, features: ['vector', 'acc'], library: [], dims: ['n'],
+  memory: [field('f', 'in'), field('u', 'inout'), field('r', 'scratch'), gridSide],
   natives: { apply: applyNative },
-  routines: [{ name: 'relax', params: [vector('f', 'in'), vector('u', 'inout'), vector('r', 'scratch')], starter: '' }],
+  routines: [{ name: 'relax', params: [vector('f', 'in'), vector('u', 'inout'), vector('r', 'scratch'), gridSide], starter: '' }],
   tests(rng) {
     const decks = [
       deck('one hot cell', LOADS.rivet()),
@@ -346,7 +346,8 @@ for it in range(2000):
 const INPLACE_TOL = 1e-2;
 const INPLACE_CAP = 800000;
 
-SRC.inplace = `u[:] = 0
+SRC.inplace = `n = len(f)
+u[:] = 0
 ff = dot(f, f)
 for sweep in range(1000):
     e = 0
@@ -396,7 +397,7 @@ ${STENCIL_COST} of them.`,
     given: INPLACE_GIVEN,
     accept: RESIDUAL_ACCEPT(INPLACE_TOL),
     acceptPlain: RESIDUAL_PLAIN(INPLACE_TOL),
-    note: `You may call ${STENCIL_TEXT} Filed in the library as <code>inplace(f, u, a, j)</code>.`,
+    note: `You may call ${STENCIL_TEXT} Filed in the library as <code>inplace(f, u, a, j, m)</code>.`,
     from: 'Electrical Research Association, heating section (second card)',
     body: `<p>These plates are not uniform: some have a copper insert, a ring of a poorer metal, or two
 halves of different metals. Each cell's equation still involves only its four neighbours, but the
@@ -436,17 +437,18 @@ means) and costs ${STENCIL_COST} cycles. An integer entry such as j[1] can be us
 allows about 260 sweeps.`),
     ],
   },
-  precision: P, features: ['vector', 'acc'], library: [], dims: ['n', 'm'], dimText: DIM_TEXT,
-  memory: [field('f', 'in'), field('u', 'inout'), vector('a', 'scratch', [5]), vector('j', 'scratch', [5], 'int')],
+  precision: P, features: ['vector', 'acc'], library: [], dims: ['n'],
+  memory: [field('f', 'in'), field('u', 'inout'), vector('a', 'scratch', [5]), vector('j', 'scratch', [5], 'int'), gridSide],
   natives: { stencil: stencilNative },
-  routines: [{ name: 'inplace', params: [vector('f', 'in'), vector('u', 'inout'), vector('a', 'scratch', [5]), vector('j', 'scratch', [5], 'int')], starter: '' }],
+  routines: [{ name: 'inplace', params: [vector('f', 'in'), vector('u', 'inout'), vector('a', 'scratch', [5]), vector('j', 'scratch', [5], 'int'), gridSide], starter: '' }],
   tests(rng) { return plateDecks(rng, PLATE_SET()); },
   check: fieldCheck(INPLACE_TOL),
   limits: { cyclesPerTest: INPLACE_CAP },
-  par: { cycles: 1524087, size: 12, error: 0.316 },
+  par: { cycles: 1524087, size: 13, error: 0.316 },
   // the Bureau's sealed stand-in, filed in the library when the job is skipped
   reference: {
     inplace: `# Bureau standard routine: Gauss-Seidel, working each cell's full residual and dividing it by the diagonal afresh
+n = len(f)
 u[:] = 0
 ff = dot(f, f)
 for sweep in range(1000):
@@ -492,7 +494,7 @@ export const overshoot = {
     accept: RESIDUAL_ACCEPT(OVER_TOL),
     acceptPlain: RESIDUAL_PLAIN(OVER_TOL),
     note: `You may call ${STENCIL_TEXT} Library: <code>inplace</code>. Filed as
-<code>overshoot(f, u, a, j)</code>.`,
+<code>overshoot(f, u, a, j, m)</code>.`,
     from: 'Electrical Research Association, heating section (third card)',
     body: `<p>The same plates and the same short memory as IN PLACE. The Association now wants the
 temperatures 10 times more accurately (a residual of 0.1 % of f instead of 1 %), and pays for only
@@ -521,17 +523,18 @@ the budget. Try a few values and watch the sum of t&sup2;.</p>`,
 about 60 sweeps.`),
     ],
   },
-  precision: P, features: ['vector', 'acc'], library: ['inplace'], dims: ['n', 'm'], dimText: DIM_TEXT,
-  memory: [field('f', 'in'), field('u', 'inout'), vector('a', 'scratch', [5]), vector('j', 'scratch', [5], 'int')],
+  precision: P, features: ['vector', 'acc'], library: ['inplace'], dims: ['n'],
+  memory: [field('f', 'in'), field('u', 'inout'), vector('a', 'scratch', [5]), vector('j', 'scratch', [5], 'int'), gridSide],
   natives: { stencil: stencilNative },
-  routines: [{ name: 'overshoot', params: [vector('f', 'in'), vector('u', 'inout'), vector('a', 'scratch', [5]), vector('j', 'scratch', [5], 'int')], starter: '' }],
+  routines: [{ name: 'overshoot', params: [vector('f', 'in'), vector('u', 'inout'), vector('a', 'scratch', [5]), vector('j', 'scratch', [5], 'int'), gridSide], starter: '' }],
   tests(rng) { return plateDecks(rng, PLATE_SET()); },
   check: fieldCheck(OVER_TOL),
   limits: { cyclesPerTest: OVER_CAP },
-  par: { cycles: 661495, size: 12, error: 0.321 },
+  par: { cycles: 661495, size: 13, error: 0.321 },
   // the Bureau's sealed stand-in, filed in the library when the job is skipped
   reference: {
     overshoot: `# Bureau standard routine: over-relaxed sweeps at a bold omega of 1.8, chosen for the hardest plates
+n = len(f)
 u[:] = 0
 ff = dot(f, f)
 for sweep in range(1000):
@@ -549,7 +552,7 @@ for sweep in range(1000):
   solutions: {
     intended: { sources: { overshoot: SRC.overshoot }, expect: 'pass' },
     naive: { sources: { overshoot: SRC.inplace.replace('4e-5 * ff', '3e-7 * ff') }, expect: 'fail', failsOn: 'hot top row, two halves' },
-    'library, then stop': { sources: { overshoot: 'inplace(f, u, a, j)\n' }, expect: 'fail', failsOn: 'hot cell, copper centre' },
+    'library, then stop': { sources: { overshoot: 'inplace(f, u, a, j, m)\n' }, expect: 'fail', failsOn: 'hot cell, copper centre' },
     'omega 1.6': { sources: { overshoot: SRC.overshoot.replace('1.7 * t', '1.6 * t') }, expect: 'pass' },
     'omega 1.8': { sources: { overshoot: SRC.overshoot.replace('1.7 * t', '1.8 * t') }, expect: 'pass' },
     'omega 1.3': { sources: { overshoot: SRC.overshoot.replace('1.7 * t', '1.3 * t') }, expect: 'fail', failsOn: 'hot cell, copper centre' },
@@ -616,7 +619,7 @@ export const downhill = {
     given: spdGiven(2, `<code>r</code> and <code>w</code> are spare fields.`),
     accept: RESIDUAL_ACCEPT(DOWN_TOL),
     acceptPlain: RESIDUAL_PLAIN(DOWN_TOL),
-    note: `${APPLY_NOTE} Library: <code>relax</code>. Filed as <code>downhill(f, u, r, w)</code>.`,
+    note: `${APPLY_NOTE} Library: <code>relax</code>. Filed as <code>downhill(f, u, r, w, m)</code>.`,
     from: 'Ministry of Supply, cooling fins',
     body: `<p>Plates again, heated as before, but the Ministry will not tell us what they are made of,
 or in what units it measures them. We can only apply each plate's matrix to a field: there is no
@@ -648,10 +651,10 @@ A&middot;u once, at the start.</p>`,
 budget allows about 380 steps.`),
     ],
   },
-  precision: P, features: ['vector', 'acc'], library: ['relax'], dims: ['n', 'm'], dimText: DIM_TEXT,
-  memory: [field('f', 'in'), field('u', 'inout'), field('r', 'scratch'), field('w', 'scratch')],
+  precision: P, features: ['vector', 'acc'], library: ['relax'], dims: ['n'],
+  memory: [field('f', 'in'), field('u', 'inout'), field('r', 'scratch'), field('w', 'scratch'), gridSide],
   natives: { apply: applyNative },
-  routines: [{ name: 'downhill', params: [vector('f', 'in'), vector('u', 'inout'), vector('r', 'scratch'), vector('w', 'scratch')], starter: '' }],
+  routines: [{ name: 'downhill', params: [vector('f', 'in'), vector('u', 'inout'), vector('r', 'scratch'), vector('w', 'scratch'), gridSide], starter: '' }],
   tests(rng) { return gentleDecks(rng); },
   check: fieldCheck(DOWN_TOL),
   limits: { cyclesPerTest: DOWN_CAP },
@@ -679,7 +682,7 @@ for it in range(1, 2001):
   },
   solutions: {
     intended: { sources: { downhill: SRC.downhill }, expect: 'pass' },
-    naive: { sources: { downhill: 'relax(f, u, r)\n' }, expect: 'fail', failsOn: 'hot cell, scale 50' },
+    naive: { sources: { downhill: 'relax(f, u, r, m)\n' }, expect: 'fail', failsOn: 'hot cell, scale 50' },
     'smallest residual each step': {
       // the step that minimises |r − t·A·r| instead: also sound
       sources: { downhill: SRC.downhill.replace('    alpha = rr / dot(r, w)\n', '    alpha = dot(r, w) / dot(w, w)\n') },
@@ -730,7 +733,7 @@ fields.`),
     accept: RESIDUAL_ACCEPT(TWO_TOL),
     acceptPlain: RESIDUAL_PLAIN(TWO_TOL),
     note: `${APPLY_NOTE} Library: <code>downhill</code>. Filed as
-<code>twodirections(f, u, r, p, w, q)</code>.`,
+<code>twodirections(f, u, r, p, w, q, m)</code>.`,
     from: 'Ministry of Supply, cooling fins (second card)',
     body: `<p>Plates of the same unnamed kind, now wanted 100 times more accurately (a residual of
 0.01 % of f instead of 1 %). The Ministry's allowance of machine time has not grown to match:
@@ -763,10 +766,10 @@ equations may not determine a and b reliably at 7 digits.</p>`,
 budget allows about 65 steps.`),
     ],
   },
-  precision: P, features: ['vector', 'acc'], library: ['downhill'], dims: ['n', 'm'], dimText: DIM_TEXT,
-  memory: [field('f', 'in'), field('u', 'inout'), field('r', 'scratch'), field('p', 'scratch'), field('w', 'scratch'), field('q', 'scratch')],
+  precision: P, features: ['vector', 'acc'], library: ['downhill'], dims: ['n'],
+  memory: [field('f', 'in'), field('u', 'inout'), field('r', 'scratch'), field('p', 'scratch'), field('w', 'scratch'), field('q', 'scratch'), gridSide],
   natives: { apply: applyNative },
-  routines: [{ name: 'twodirections', params: [vector('f', 'in'), vector('u', 'inout'), vector('r', 'scratch'), vector('p', 'scratch'), vector('w', 'scratch'), vector('q', 'scratch')], starter: '' }],
+  routines: [{ name: 'twodirections', params: [vector('f', 'in'), vector('u', 'inout'), vector('r', 'scratch'), vector('p', 'scratch'), vector('w', 'scratch'), vector('q', 'scratch'), gridSide], starter: '' }],
   tests(rng) { return scaledDecks(rng); },
   check: fieldCheck(TWO_TOL),
   limits: { cyclesPerTest: TWO_CAP },
@@ -838,7 +841,7 @@ is no fourth.`),
     accept: RESIDUAL_ACCEPT(CG_TOL),
     acceptPlain: RESIDUAL_PLAIN(CG_TOL),
     note: `${APPLY_NOTE} Library: <code>downhill</code>, <code>twodirections</code>. Filed as
-<code>conjugate(f, u, r, p, w)</code>.`,
+<code>conjugate(f, u, r, p, w, m)</code>.`,
     from: 'Ministry of Supply, cooling fins (third card)',
     body: `<p>The same plates and accuracy as TWO DIRECTIONS, but memory is shared with the payroll
 this month: you have three spare fields, not four, and the Ministry pays for ${n0(CG_CAP)} cycles on
@@ -870,10 +873,10 @@ can lean towards an old one. The method still converges, a little more slowly.</
 budget allows about 70 steps.`),
     ],
   },
-  precision: P, features: ['vector', 'acc'], library: ['downhill', 'twodirections'], dims: ['n', 'm'], dimText: DIM_TEXT,
-  memory: [field('f', 'in'), field('u', 'inout'), field('r', 'scratch'), field('p', 'scratch'), field('w', 'scratch')],
+  precision: P, features: ['vector', 'acc'], library: ['downhill', 'twodirections'], dims: ['n'],
+  memory: [field('f', 'in'), field('u', 'inout'), field('r', 'scratch'), field('p', 'scratch'), field('w', 'scratch'), gridSide],
   natives: { apply: applyNative },
-  routines: [{ name: 'conjugate', params: [vector('f', 'in'), vector('u', 'inout'), vector('r', 'scratch'), vector('p', 'scratch'), vector('w', 'scratch')], starter: '' }],
+  routines: [{ name: 'conjugate', params: [vector('f', 'in'), vector('u', 'inout'), vector('r', 'scratch'), vector('p', 'scratch'), vector('w', 'scratch'), gridSide], starter: '' }],
   tests(rng) { return scaledDecks(rng); },
   check: fieldCheck(CG_TOL),
   limits: { cyclesPerTest: CG_CAP },
@@ -913,7 +916,8 @@ for it in range(1, 2001):
 const PRE_TOL = 1e-4;
 const PRE_CAP = 170000;
 
-SRC.precondition = `u[:] = 0
+SRC.precondition = `n = len(f)
+u[:] = 0
 for k in range(n):
     z[k] = f[k] / d[k]
 ff = dot(f, z)
@@ -972,7 +976,7 @@ entries of x.`,
 units. The residual measured this way must be no longer than ${PCT[PRE_TOL]} of f measured the same
 way.`,
     note: `${APPLY_NOTE} Library: <code>conjugate</code>. Filed as
-<code>precondition(f, d, u, r, p, w, z)</code>.`,
+<code>precondition(f, d, u, r, p, w, z, m)</code>.`,
     from: 'Ministry of Supply, cooling fins (fourth card)',
     body: `<p>The Ministry's outstations recorded these plates in their own units, cell by cell: one
 cell's equation and unknown in calories and inches, its neighbour's in joules and centimetres. The
@@ -1010,19 +1014,20 @@ f&middot;f uses the deck's own units for both, where cell (5, 5) dominates. Both
 early on this deck. Compare r&middot;z with f&middot;(f/d), the card's own measure.` },
     ],
   },
-  precision: P, features: ['vector', 'acc'], library: ['conjugate'], dims: ['n', 'm'], dimText: DIM_TEXT,
-  memory: [field('f', 'in'), field('d', 'in'), field('u', 'inout'), field('r', 'scratch'), field('p', 'scratch'), field('w', 'scratch'), field('z', 'scratch')],
+  precision: P, features: ['vector', 'acc'], library: ['conjugate'], dims: ['n'],
+  memory: [field('f', 'in'), field('d', 'in'), field('u', 'inout'), field('r', 'scratch'), field('p', 'scratch'), field('w', 'scratch'), field('z', 'scratch'), gridSide],
   natives: { apply: applyNative },
-  routines: [{ name: 'precondition', params: [vector('f', 'in'), vector('d', 'in'), vector('u', 'inout'), vector('r', 'scratch'), vector('p', 'scratch'), vector('w', 'scratch'), vector('z', 'scratch')], starter: '' }],
+  routines: [{ name: 'precondition', params: [vector('f', 'in'), vector('d', 'in'), vector('u', 'inout'), vector('r', 'scratch'), vector('p', 'scratch'), vector('w', 'scratch'), vector('z', 'scratch'), gridSide], starter: '' }],
   tests(rng) { return unitDecks(rng); },
   check(test, mem, info) {
     return verdict(unitResidual(test, info.loaded.f, info.loaded.d, mem.u), PRE_TOL, 'the length of the residual in common units, in % of the length of f in the same units,', '', { percent: true });
   },
   limits: { cyclesPerTest: PRE_CAP },
-  par: { cycles: 769024, size: 22, error: 0.299 },
+  par: { cycles: 769024, size: 23, error: 0.299 },
   // the Bureau's sealed stand-in, filed in the library when the job is skipped
   reference: {
     precondition: `# Bureau standard routine: diagonally scaled conjugate directions; residual recomputed from scratch on three steps in every four
+n = len(f)
 u[:] = 0
 for k in range(n):
     z[k] = f[k] / d[k]
@@ -1053,7 +1058,7 @@ for it in range(1, 2001):
   },
   solutions: {
     intended: { sources: { precondition: SRC.precondition }, expect: 'pass' },
-    naive: { sources: { precondition: 'conjugate(f, u, r, p, w)\n' }, expect: 'fail', failsOn: 'units grow by column' },
+    naive: { sources: { precondition: 'conjugate(f, u, r, p, w, m)\n' }, expect: 'fail', failsOn: 'units grow by column' },
     'measured against |f|': {
       // the weighted residual compared with the plain size of the load
       sources: { precondition: SRC.precondition.replace('ff = dot(f, z)', 'ff = dot(f, f)') },
