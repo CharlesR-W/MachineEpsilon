@@ -74,23 +74,26 @@ test('cycle cap', () => {
   assert.equal(r.fault.line, 3);
 });
 
-test('sqrt of a negative number: the message says what 16 digits give and where to look, and claims no cause', () => {
+test('sqrt of a negative number: the message says what 16 digits give and claims no cause', () => {
   // 1/3 is 0.333 on the machine, so 3·(1/3) − 1 is −0.001 there and 0 with no rounding
   const rounded = machine('t = 1.0 / 3.0\nu = t * 3.0 - 1.0\ny = sqrt(u)');
   assert.equal(rounded.fault.kind, 'sqrt-negative');
   assert.equal(rounded.fault.message, 'square root of a negative number: sqrt(-0.00100). Carried to about 16 digits instead of 3, the same steps give a number that is not negative: look at the rounding in the steps before this one');
   const real = machine('u = 0.5 - 2.0\ny = sqrt(u)');
-  assert.equal(real.fault.message, 'square root of a negative number: sqrt(-1.50). Carried to about 16 digits instead of 3, the same steps give nearly the same negative number: look at the formula and the numbers that went into it');
+  assert.equal(real.fault.message, 'square root of a negative number: sqrt(-1.50). Carried to about 16 digits instead of 3, the same steps give a negative number too');
   // 206·(1/206) − 1 is exactly 0, −0.001 on the machine and about −1.1e−16 at 16 digits: no claim about the cause
   const both = machine('t = 1.0 / 206.0\nu = t * 206.0 - 1.0\ny = sqrt(u)');
   assert.ok(both.run.vm && both.fault.kind === 'sqrt-negative');
-  assert.equal(both.fault.message, 'square root of a negative number: sqrt(-0.00100). Carried to about 16 digits instead of 3, the same steps give a negative number much nearer zero: look at the rounding in the steps before this one');
+  assert.equal(both.fault.message, 'square root of a negative number: sqrt(-0.00100). Carried to about 16 digits instead of 3, the same steps give a negative number too');
   // two cases where both runs mislead about the exact number (0, then −1e−25): the message states what was computed only
   const lost = machine('t = 1e20\nu = ((t + 1.0) - t) - 1.0\ny = sqrt(u)');
-  assert.match(lost.fault.message, /sqrt\(-1\.00\)\. Carried to about 16 digits instead of 3, the same steps give nearly the same negative number: look at the formula/);
+  assert.match(lost.fault.message, /sqrt\(-1\.00\)\. Carried to about 16 digits instead of 3, the same steps give a negative number too$/);
   const under = machine('t = 1.0 / 3.0\nu = t * 3.0 - 1e-25 - 1.0\ny = sqrt(u)');
   assert.match(under.fault.message, /sqrt\(-0\.00100\)\. Carried to about 16 digits instead of 3, the same steps give a number that is not negative: look at the rounding/);
-  for (const f of [rounded, real, both, lost, under]) assert.doesNotMatch(f.fault.message, /pushed|may have|cause|so rounding|took/);
+  // the machine has −1.00 and 16 digits have −101: nothing is said about how near the two are
+  const far = machine('t = 1e6\nu = (t + 100.0) - t\nu = -u - 1.0\ny = sqrt(u)');
+  assert.equal(far.fault.message, 'square root of a negative number: sqrt(-1.00). Carried to about 16 digits instead of 3, the same steps give a negative number too');
+  for (const f of [rounded, real, both, lost, under, far]) assert.doesNotMatch(f.fault.message, /pushed|may have|cause|so rounding|took|nearly|nearer/);
   // the recipe of the manual's section 1 for the whole part of a real: right below 10^p, and not above it
   const whole = (t) => machine(`t = ${t}\nk = 0\nwhile k + 1 <= t:\n    k = k + 1\nq[0] = k`, { params: [VEC('q', 'inout', ['n'], 'int')], dims: { n: 1 } }).mem.q[0];
   assert.deepEqual([whole('2.75'), whole('0.5'), whole('999.0')], [2, 0, 999]);
