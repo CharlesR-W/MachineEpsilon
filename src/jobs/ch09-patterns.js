@@ -2882,7 +2882,7 @@ for lo[i] against T[i, i &minus; 1] (i &ge; 1) and up[i] against T[i, i + 1] (i 
     acceptPlain: `Every entry you return must agree with the entry of T it stands for to within one
 millionth of that entry's size.`,
     note: `You may call <code>apply(v, y)</code>, a Bureau routine that you cannot read: it sets
-y = T&middot;v, working each entry out to about 16 digits and then rounding it to 6, and costs
+y = T&middot;v, working each entry out exactly and then rounding it once to 6 digits, and costs
 5&middot;n cycles. v and y must be different
 vectors.`,
     from: 'Telephone Board, repeater chains',
@@ -3146,7 +3146,7 @@ listed entry k, where i is its row`,
     acceptPlain: `Every entry you return must agree with the entry of A it stands for to within one
 millionth of that entry's size.`,
     note: `You may call <code>apply(v, y)</code>, a Bureau routine that you cannot read: it sets
-y = A&middot;v, working each entry out to about 16 digits and then rounding it to 6, and costs
+y = A&middot;v, working each entry out exactly and then rounding it once to 6 digits, and costs
 5&middot;n cycles. v and y must be different
 vectors.`,
     from: 'Telephone Board, exchange networks',
@@ -3242,7 +3242,7 @@ shared row by going through every row's list takes about 14 million steps on <em
   },
   views: [{
     kind: 'spy', title: 'Your probes',
-    about: 'One dot for each listed entry that val holds, coloured by the group of its column; a ring for one val does not hold yet.',
+    about: 'One dot for each listed entry that val holds, coloured by the group of its column; a ring (a grey square when the picture is small) for one val does not hold yet.',
     data(test, mem, info) {
       const { rowstart, col } = info.loaded, n = rowstart.length - 1;
       const cells = zeros(n), base = zeros(n).map((r) => r.map(() => false));

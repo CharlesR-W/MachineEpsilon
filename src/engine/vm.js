@@ -277,7 +277,13 @@ export class VM {
   }
   rsqrt(a, P) {
     const x = typeof a === 'number' ? this.conv(a, P) : a;
-    if (x.m < 0) fault('sqrt-negative', `square root of a negative number: sqrt(${fp.toText(x)}). If it should be positive, rounding may have pushed it below zero`);
+    if (x.m < 0) {
+      // What the shadow (the same steps at about 16 digits) gives. Two runs that both round cannot
+      // settle the sign of the exact number, so the message states the two results and no cause.
+      const at16 = `. Carried to about 16 digits instead of ${P}, the same steps give `;
+      const why = Number.isNaN(x.s) ? '' : x.s >= 0 ? `${at16}a number that is not negative: look at the rounding in the steps before this one` : `${at16}a negative number too`;
+      fault('sqrt-negative', `square root of a negative number: sqrt(${fp.toText(x)})${why}`);
+    }
     const r = fp.sqrt(x, P);
     this.cycles += COST.sqrt;
     if (this.tracing) this.tapeOp('sqrt', x, null, r, P);

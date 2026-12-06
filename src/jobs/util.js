@@ -1,5 +1,5 @@
 // Shared helpers for job definitions: deck construction, acceptance measures, job cards.
-import { ref, fp, MachineFault, frozenCopy, thinRows, validateViews, checkViewData } from '../engine/index.js';
+import { ref, fp, MachineFault, settleError, frozenCopy, thinRows, validateViews, checkViewData } from '../engine/index.js';
 
 export { thinRows, validateViews, checkViewData };
 
@@ -95,7 +95,7 @@ export function verdict(quantity, tolerance, label, message = '', { percent = fa
   const k = percent ? 100 : 1;
   const out = { quantity: quantity * k, tolerance: tolerance * k, label, message };
   if (tolerance > 0) {
-    out.error = quantity / tolerance;
+    out.error = settleError(quantity / tolerance);
     if (explain) out.message = [message, errorClause(out.error)].filter(Boolean).join('. ');
   }
   return out;
@@ -178,10 +178,31 @@ export function drawNative(opts = {}) {
   };
 }
 
+const MIN_NORMAL = 2.2250738585072014e-308;
+/** A finite double as [m, e] with value m·10^e (m a BigInt): its shortest round-trip decimal, as a deck's numbers are read. */
+function decimalParts(x) {
+  if (!Number.isFinite(x)) return null;
+  if (x === 0) return [0n, 0];
+  const d = fp.parseDecimal(String(x));
+  return [BigInt(d.neg ? `-${d.digits}` : d.digits), d.exp];
+}
+/** Σ a[j]·x[j] for decimals given as [m, e] pairs, exact, as decimal text. */
+function exactDotText(a, x) {
+  let E = 0;
+  for (let j = 0; j < a.length; j++) if (a[j][0] !== 0n && x[j][0] !== 0n) E = Math.min(E, a[j][1] + x[j][1]);
+  let sum = 0n;
+  for (let j = 0; j < a.length; j++) {
+    if (a[j][0] === 0n || x[j][0] === 0n) continue;
+    sum += a[j][0] * x[j][0] * 10n ** BigInt(a[j][1] + x[j][1] - E);
+  }
+  return `${sum}e${E}`;
+}
+
 /**
- * A sealed linear operator y = A·x (or Aᵀ·x), the only way the player reaches A. The machine
- * result is the float64 product with x's machine values, each entry rounded once; the shadow is
- * the product with x's shadows, unrounded.
+ * A sealed linear operator y = A·x (or Aᵀ·x), the only way the player reaches A. With `matrix`,
+ * the machine result is the exact product of A's entries and x's machine values, both read as
+ * decimals, each entry rounded once to p digits; with `apply` it is the author's float64 product
+ * rounded once. The shadow is the float64 product with x's shadows, unrounded.
  */
 export function operatorNative(opts = {}) {
   const { matrix: matrixOf, apply, transpose = false, cost, shape = ['n', 'n'], x = 'x', y = 'y' } = opts;
@@ -192,10 +213,18 @@ export function operatorNative(opts = {}) {
   if (typeof x !== 'string' || typeof y !== 'string' || x === y) throw new Error('operatorNative: x and y must be two different parameter names');
   const [R, C] = shape;
   const params = [vector(x, 'in', [transpose ? R : C]), vector(y, 'out', [transpose ? C : R])];
-  const cache = new WeakMap();
+  const cache = new WeakMap(), decimals = new WeakMap();
   const A = (test) => {
     if (!cache.has(test)) cache.set(test, matrixOf(test));
     return cache.get(test);
+  };
+  /** Row i of A (column i under transpose) as decimal parts, worked out the first time it is needed. */
+  const decimalRow = (test, i) => {
+    const M = A(test);
+    if (!decimals.has(test)) decimals.set(test, new Map());
+    const rows = decimals.get(test);
+    if (!rows.has(i)) rows.set(i, transpose ? M.map((row) => decimalParts(row[i])) : Array.from(M[i], decimalParts));
+    return rows.get(i);
   };
   return {
     params,
@@ -213,19 +242,26 @@ export function operatorNative(opts = {}) {
       const X = io.args[x], Y = io.args[y];
       const xv = new Float64Array(X.length), xs = new Float64Array(X.length);
       for (let i = 0; i < X.length; i++) { xv[i] = X.get(i); xs[i] = X.shadow(i); }
-      let yv, ys;
+      let yv, ys, size = null;
       if (matrixOf) {
         const M = A(io.test);
-        const prod = (v) => {
+        const prod = (v, sizes) => {
           const out = new Float64Array(Y.length);
           for (let i = 0; i < Y.length; i++) {
-            let s = 0;
-            for (let j = 0; j < v.length; j++) s += (transpose ? M[j][i] : M[i][j]) * v[j];
+            let s = 0, a = 0, exact = false;
+            for (let j = 0; j < v.length; j++) {
+              const m = transpose ? M[j][i] : M[i][j], t = m * v[j];
+              s += t; a += Math.abs(t);
+              // a subnormal entry of A is not within half a unit in the last place of its decimal
+              if (sizes && m !== 0 && Math.abs(m) < MIN_NORMAL) exact = true;
+            }
             out[i] = s;
+            if (sizes) sizes[i] = exact ? NaN : a;
           }
           return out;
         };
-        yv = prod(xv); ys = prod(xs);
+        size = new Float64Array(Y.length);
+        yv = prod(xv, size); ys = prod(xs);
       } else {
         // copy each product at once: apply may reuse its output buffer
         const product = (v) => {
@@ -238,8 +274,31 @@ export function operatorNative(opts = {}) {
         };
         yv = product(xv); ys = product(xs);
       }
+      // The float64 sum is within `slack` of the exact decimal sum (X.length products and sums, and
+      // each double within half a unit in the last place of the decimal it stands for). When
+      // every number that near rounds to the same p digits, that is the exact product rounded
+      // once; otherwise (cancellation, or a sum beside a rounding boundary) add it up exactly.
+      // The fast path is taken only when the sizes are well inside the range of a double (no sum,
+      // bound or product near overflow or underflow) and no entry of A in the row is subnormal.
+      let xd = null;
+      const exactEntry = (i) => {
+        if (size[i] === 0) return fp.ZERO;
+        if (size[i] > 1e-280 && size[i] < 1e290) {
+          const slack = (X.length + 4) * 2.5e-16 * size[i];
+          const lo = fp.fromValue(yv[i] - slack, io.p), hi = fp.fromValue(yv[i] + slack, io.p);
+          if (lo.m === hi.m && lo.e === hi.e) return lo;
+        }
+        const row = decimalRow(io.test, i);
+        if (row.some((d) => d === null)) io.fault(`${io.name}: entry ${i} of the product is not finite`);
+        xd ??= Array.from(xv, decimalParts);
+        try { return fp.fromString(exactDotText(row, xd), io.p); } catch (e) {
+          if (e instanceof MachineFault && e.kind === 'overflow') io.fault(`${io.name}: entry ${i} of the product is too large for the machine`, 'overflow');
+          throw e;
+        }
+      };
       const vals = [];
       for (let i = 0; i < Y.length; i++) {
+        if (size) { vals.push(fp.toNumber(exactEntry(i))); continue; }
         if (!Number.isFinite(yv[i])) io.fault(`${io.name}: entry ${i} of the product is not finite`);
         if (Math.abs(yv[i]) >= 1e301) io.fault(`${io.name}: entry ${i} of the product, ${yv[i]}, is too large for the machine`, 'overflow');
         vals.push(fp.toNumber(fp.fromValue(yv[i], io.p)));

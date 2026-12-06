@@ -70,7 +70,7 @@ blocks, `#` comments, 0-based indexing. The player writes a routine's body; the
 screen shows its generated signature line above it.
 
 ```python
-def eliminate(A, b, x):      # n = len(b); changes A, b; writes x   (shown, not typed)
+def eliminate(A, b, x):      # given: n = len(b); changes A, b; writes x   (shown, not typed)
     # elimination without pivoting
     for k in range(n - 1):
         for i in range(k + 1, n):
@@ -170,7 +170,7 @@ technical-drawing rules. Original look; no borrowed assets.
   experiments by hand.
 - **Signature line**: above each routine's editor, a read-only line generated
   from the job, such as `def eliminate(A, b, x):` with the note
-  `n = len(b); changes A, b; writes x` (§7.14).
+  `given: n = len(b); changes A, b; writes x` (§7.14).
 - **Job select**: a wall chart of chapters; solved jobs show their three figures;
   lines show which library routines feed which jobs.
 - **Manual**: an in-fiction reference for the order code (the only place syntax
@@ -468,7 +468,7 @@ to it.
 The main decisions:
 - The player writes only the body. A generated, read-only line above the editor
   shows the signature with its dimensions (`def eliminate(A, b, x):`,
-  `n = len(b); changes A, b; writes x`); it is not saved, counted or numbered.
+  `given: n = len(b); changes A, b; writes x`); it is not saved, counted or numbered.
 - Scalar results are returned (`return s`) and received as `s = inner(x, y)`;
   a call is still a statement of its own. The final `return s` of a body is free
   (no step, no SIZE), so a converted routine costs what it did.

@@ -192,6 +192,7 @@ Normalisation:
 - `error` if given; else `quantity / tolerance` if both are given (with `tolerance` 0: error 0 when `quantity` is 0, else Infinity); else 0, or Infinity when `ok === false`.
 - `error`, `quantity` and `tolerance` must be finite and ≥ 0 when present. A negative, NaN, infinite or non-numeric value makes the verdict **invalid**: the deck fails with `checkError: 'invalid check verdict: …'`. (So compute residuals with the scaled helpers in `ref.js`, which do not overflow.)
 - A deck is accepted when it did not fault, `ok !== false`, and `error ≤ 1`.
+- **At the pass mark.** `quantity / tolerance` is a float64 quotient of float64 results, so a quantity that equals its tolerance on paper can come out a few units in the last place above 1 (|0.997 − 1| / 0.003 is 1.0000000000000009). An `error` in (1, 1 + 8·2⁻⁵²] is read as exactly 1 and accepted (`settleError(error)`, exported by `runner.js`; `verdict()` in `src/jobs/util.js` applies it too, so its message says 1). The band is about 1.8·10⁻¹⁵ wide; nothing else is loosened.
 - If `check` throws, the deck fails with `checkError` set (an authoring bug, reported in the deck message).
 
 ### 2.5 Drivers
@@ -581,7 +582,7 @@ The job declares each routine's signature (`routines[].params`, §2.1); the play
 body. The UI shows the signature as a read-only line above the editor (§6.10):
 
 ```python
-def backsolve(U, b, x):      # n = len(b); writes x
+def backsolve(U, b, x):      # given: n = len(b); writes x
     for i in range(n - 1, -1, -1):
         s = b[i]
         for j in range(i + 1, n):
@@ -922,20 +923,23 @@ counted or numbered. `signature(job, routineName)` (exported by `runner.js`) ret
 shows above the editor, also for read-only library tabs (where `job` is the owning job):
 
 ```js
-{ def: 'def eliminate(A, b, x):', note: 'n = len(b); changes A, b; writes x',
+{ def: 'def eliminate(A, b, x):', note: 'given: n = len(b); changes A, b; writes x',
   params: [{ name, kind, type, mode }], results: [{ name, type }],
   dims: [{ name, text: 'n = len(b)' }] }
 ```
 
 - `def` lists the parameters (§6.1); an `int` parameter is written `p: int`.
 - `note` joins these parts with `; `:
-  1. **Dimensions**, each described from the first `(parameter, axis, offset)` that binds it,
+  1. **Dimensions**, as one part `given: m = len(w), n = len(B)` (the texts joined with `, `). The
+     word `given:` makes the line read as a statement of what the routine already has: without it
+     a playtester typed `m = len(w)` as the first line of the body. Each is described from the first `(parameter, axis, offset)` that binds it,
      taking vectors before matrices and offset 0 before others: a vector axis gives
      `n = len(x)`; a matrix row axis gives `m = len(A)`; a matrix column axis gives
      `n = columns of A`; a shape entry `n-k` or `n+k` adds `+ k` or `- k` (`n = len(e) + 1`). A
      job dimension that no shape mentions is described by `job.dimText[name]` (for example
-     `m = cells along a side of the plate`), else `m given`. The values on the current deck are
-     shown by the console's variables, not in this line.
+     `m = cells along a side of the plate`), else `m given` (in `note` just its name:
+     `given: n = len(b), m`). The values on the current deck are shown by the console's variables,
+     not in this line. Assigning to a dimension is a compile error that says it is already given.
   2. `changes A, b` for `inout` arrays; `writes x` for `out` arrays; `scratch w` for `scratch`
      arrays (`in` arrays are not listed: the routine only reads them).
   3. `returns s` / `returns c, s` for results.
@@ -1644,7 +1648,7 @@ line under the picture, e.g. `'envelope 412 of 500 allowed'`). `?` marks an opti
 
 | kind | `data` returns | drawn as |
 |---|---|---|
-| `spy` | `{ cells: number[][], base?: boolean[][], threshold?: number, groups?: number[] }` | One dot per entry with \|a\| > `threshold` × the largest \|a\| (`threshold` default 0; 0 ≤ `threshold` < 1), so an all-zero matrix shows no dots. With `base` (same shape; `true` = in the pattern as sent): dots outside `base` in the warning colour (**new** entries), and cells of `base` that are zero now as hollow rings. `groups` (whole numbers ≥ 0, one per column) tints each column's dots by its group. Under the picture: `144 not zero · 110 new`. |
+| `spy` | `{ cells: number[][], base?: boolean[][], threshold?: number, groups?: number[] }` | One dot per entry with \|a\| > `threshold` × the largest \|a\| (`threshold` default 0; 0 ≤ `threshold` < 1), so an all-zero matrix shows no dots. With `base` (same shape; `true` = in the pattern as sent): dots outside `base` in the warning colour (**new** entries), and cells of `base` that are zero now as hollow rings (grey squares when a cell is under 5 pixels, where a ring cannot be drawn: an entry of the pattern is never left out). `groups` (whole numbers ≥ 0, one per column) tints each column's dots by its group. Under the picture: `144 not zero · 110 new`. |
 | `heat` | `{ cells: number[][], log?: boolean, floor?: number, max?: number }` | Magnitude map, paper to green. Without `log`: linear in \|a\| / `max`. With `log: true`: by log₁₀\|a\| from `floor` to `max`, and zero and anything under `floor` stay plain paper. Defaults: `max` the largest magnitude present, `floor` `max` × 10^−(p+2). Both must be > 0. |
 | `field` | `{ cells: number[][], scale?: number }` | Signed map on a scale symmetric about 0: positive green, negative ink, depth by \|a\| / `scale` (default the largest magnitude; > 0). |
 | `trace` | `{ series: [ { label, from: 'samples', channel?, faint? } or { label, y: number[], x?: number[], faint? } ], x?: 'cycles' \| 'steps' \| 'k' \| { calls: name }, …chart options }` | Lines. A `from: 'samples'` series is the job's sample points (§10.4): y from `channel` (a channel **name**; default the first), x from each point by `x` (default `'cycles'`; `'k'` the checkpoint ordinal; `{ calls: 'apply' }` the point's completed calls of `apply`). A series with its own `y` uses its `x` if given, else 0, 1, 2, …. |
@@ -1931,10 +1935,22 @@ natives: { apply: operatorNative({ matrix: (test) => test.T, cost: ({ n }) => 5 
   12, but x has 10 entries`.
 - **Aliasing**: if `x` and `y` share any cell (`io.overlaps`), the call faults `native` before
   anything is written or charged: `apply: x and y must be different vectors`.
-- **Machine and shadow**: the machine result is the float64 product of A and `x`'s machine values,
-  each entry rounded once to p digits (an entry of size 10³⁰¹ or more faults `overflow`, a
-  non-finite one faults `native`); the shadow is the float64 product of A and `x`'s shadows,
-  unrounded. All of `y` is computed before any of it is written.
+- **Machine and shadow**: with `matrix`, the machine result is the **exact product rounded once**:
+  each entry of A and each machine value of `x` is read as a decimal (a double through its shortest
+  round-trip text, as a deck's numbers are read, §2.3), entry i is the exact sum of the products
+  and is rounded once to p digits, ties to even. So with rows written in decimals,
+  2.1 − 2·2.2 + 2.3 is 0, where the float64 sum gave −4.44·10⁻¹⁶. (Why not machine arithmetic:
+  the result would depend on the order of the sum and would round A itself to p digits, and the
+  rig is meant to be a black box that is right to the last digit it reports. The float64 sum is
+  used when every number within its error bound rounds to the same p digits, and an exact integer
+  sum otherwise, so the cost is that of the float64 product except on cancelling rows.) With
+  `apply`, the author's function is the product: its float64 result is rounded once to p digits,
+  so a matrix-free operator whose rows can cancel should add them up carefully. Either way an
+  entry whose size rounds to 10³⁰¹ or more faults `overflow` (with `matrix` this is decided from
+  the exact product, so terms that overflow a double but cancel do not fault) and a non-finite
+  one (with `matrix`, a row of A holding a non-finite entry) faults `native`; the shadow is
+  the float64 product of A and `x`'s shadows, unrounded. All of `y` is computed before any of it
+  is written.
 - **Quotas and the store**: an ordinary native: `limits.calls: { apply: q }` counts it (§10.2);
   under `store` it touches nothing and costs only `cost` (§10.7).
 

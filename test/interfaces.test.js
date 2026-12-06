@@ -14,7 +14,7 @@ test('signature lists arguments, dimensions, array effects and ordered scalar re
   ] });
   assert.deepEqual(signature(job, 'main'), {
     def: 'def main(A, b, x, k: int):',
-    note: 'n = len(b); changes A; writes x; returns c, s',
+    note: 'given: n = len(b); changes A; writes x; returns c, s',
     params: [
       { name: 'A', kind: 'matrix', type: 'real', mode: 'inout' },
       { name: 'b', kind: 'vector', type: 'real', mode: 'in' },

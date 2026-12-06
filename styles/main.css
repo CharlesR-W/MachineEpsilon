@@ -399,6 +399,10 @@ a, .textlink { color: var(--teal); text-decoration: underline; text-underline-of
 .store-arrays td.prev { color: var(--ink-3); }
 .store-call { display: flex; align-items: center; gap: 6px; margin-top: 6px; color: var(--ink-2); }
 .store-call .btn { height: 24px; padding: 0 7px; }
+.store-callby { display: flex; flex-wrap: wrap; gap: 0 12px; margin-top: 2px; padding-left: 2px; color: var(--ink-2); font: 500 13.5px var(--mono); }
+.store-callby .by { white-space: nowrap; }
+.store-callby i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; }
+.store-callby code { background: none; padding: 0; }
 .store-last { margin-top: 6px; padding: 3px 8px; border-left: 3px solid var(--teal-line); background: var(--paper-2); color: var(--ink-2); }
 .store-last.miss { border-left-color: var(--fail); }
 /* tall windows: the picture takes half the memory column, all of it (Larger), or only its tabs (Fold) */

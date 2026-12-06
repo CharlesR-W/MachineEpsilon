@@ -87,9 +87,11 @@ export const jobs = [span /* , … */];
   API.md §6: the routine's body only, under the generated `def` line; results come back by
   `return s`. §6.14 lists where it differs from Python on purpose.
 - Dimensions are shown to the player in the signature line (`def solve(A, b, x):` with
-  `n = len(b); …`, from `signature(job, routine)`). A dimension fixed by an array length is
-  described from it. A job dimension that no array shape mentions (listed only in `dims`) shows
-  as `m given` unless the job sets `dimText`, as ch06 does:
+  `given: n = len(b); …`, from `signature(job, routine)`; the word `given:` marks the line as a
+  statement of what the routine already has, because a playtester typed `n = len(b)` as code). A
+  dimension fixed by an array length is described from it. A job dimension that no array shape
+  mentions (listed only in `dims`) shows as its bare name, `given: n = len(b), m`, unless the job
+  sets `dimText`, as ch06 does:
   `dimText: { m: 'cells along a side of the plate' }` shows `m = cells along a side of the
   plate`. Either way the card's `given` names every dimension and says what it is.
 

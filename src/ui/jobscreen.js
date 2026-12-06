@@ -1571,7 +1571,7 @@ function isRounded(e) {
 
 /**
  * The read-only def line above a routine's editor, as code: `def eliminate(A, b, x):` and the
- * note as a comment, `# n = len(b); changes A, b; writes x` (API §6.10). `job` declares the routine.
+ * note as a comment, `# given: n = len(b); changes A, b; writes x` (API §6.10). `job` declares the routine.
  */
 export function sigHTML(job, name) {
   let s = null;
