@@ -6,6 +6,7 @@ import { JobSession, Real, fp } from '../src/engine/index.js';
 import { jobById } from '../src/jobs/index.js';
 import { referenceLibrary } from '../src/jobs/library.js';
 import { MANUAL_SECTION_IDS } from '../src/ui/manual-sections.js';
+import { isCardV2 } from '../src/jobs/card.js';
 
 function cell(buf, k) {
   if (buf.type === 'int') return buf.iv[k];
@@ -83,9 +84,10 @@ const RETIRED_WORDS = /\b(figures?|table|tables|sheet|nought|noughts)\b/i;
 
 /**
  * The player-facing data of the given jobs follow ONBOARDING §6.5 and INTERFACES.md §1–2:
- * deck names (short, unique, never a control word), every card has acceptPlain, notes have only
- * the documented keys, syntax examples compile in the job, tips name real decks and fault kinds,
- * and nothing a player reads before the last memo names a method in `methodNames`.
+ * deck names (short, unique, never a control word); a v1 card has acceptPlain and notes with only
+ * the documented keys, syntax examples that compile and tips that name real decks and fault kinds;
+ * a v2 job has intro items whose examples compile and at most three hints; and no intro or note
+ * names a method in `methodNames`.
  */
 export function checkPlayerText(jobs, methodNames) {
   const deckNames = (job) => new JobSession(job, {}, { library: referenceLibrary }).decks.map((d) => d.name);
@@ -100,27 +102,11 @@ export function checkPlayerText(jobs, methodNames) {
       assert.ok(!RETIRED_WORDS.test(n), `${job.id}: deck name '${n}' uses a retired word`);
     }
     for (const sol of Object.values(job.solutions)) if (sol.failsOn) assert.ok(names.includes(sol.failsOn), `${job.id}: failsOn '${sol.failsOn}'`);
-    assert.ok(typeof job.brief.acceptPlain === 'string' && job.brief.acceptPlain.length > 0, `${job.id}: no acceptPlain`);
-    const notes = job.notes || {};
-    assert.deepEqual(Object.keys(notes).filter((k) => !['syntax', 'steps', 'tips'].includes(k)), [], `${job.id}: unknown notes keys`);
-    assert.ok(!notes.steps, `${job.id}: steps are only for the guided jobs`);
-    for (const item of notes.syntax || []) {
-      assert.deepEqual(Object.keys(item).filter((k) => !['id', 'html', 'code', 'manual', 'routine'].includes(k)), [], `${job.id}: syntax keys`);
-      assert.ok(MANUAL_SECTION_IDS.includes(item.manual), `${job.id}: manual section '${item.manual}'`);
-      assert.ok(item.code.split('\n').length <= 4, `${job.id}: syntax example '${item.id}' is longer than 4 lines`);
-      const routine = item.routine || job.routines[0].name;
-      const session = new JobSession(job, { [routine]: item.code }, { library: referenceLibrary });
-      const errs = session.errors.filter((e) => e.routine === routine);
-      assert.deepEqual(errs.map((e) => e.message), [], `${job.id}: syntax example '${item.id}' does not compile`);
-      for (const re of methodNames) assert.ok(!re.test(item.html) && !re.test(item.code), `${job.id}: syntax '${item.id}' names ${re}`);
-    }
-    const tipIds = new Set();
-    for (const tip of notes.tips || []) {
-      assert.ok(!tipIds.has(tip.id), `${job.id}: tip id '${tip.id}' repeated`);
-      tipIds.add(tip.id);
-      if (tip.deck !== undefined) assert.ok(names.includes(tip.deck), `${job.id}: tip '${tip.id}' names deck '${tip.deck}'`);
-      if (tip.on === 'fault') assert.ok(FAULT_KINDS.has(tip.kind), `${job.id}: tip '${tip.id}' fault kind '${tip.kind}'`);
-      for (const re of methodNames) assert.ok(!re.test(tip.html), `${job.id}: tip '${tip.id}' names ${re}`);
+    if (isCardV2(job.brief)) {
+      checkV2Text(job, methodNames);
+    } else {
+      assert.ok(typeof job.brief.acceptPlain === 'string' && job.brief.acceptPlain.length > 0, `${job.id}: no acceptPlain`);
+      checkV1Notes(job, names, methodNames);
     }
     // every <em>…</em> in a hint is a deck name, or one of the few words emphasised for another reason
     for (const h of job.hints) {
@@ -129,5 +115,51 @@ export function checkPlayerText(jobs, methodNames) {
         assert.ok(chapterDecks.has(plain) || EMPHASIS.has(plain), `${job.id}: a hint names deck '${plain}', which does not exist`);
       }
     }
+  }
+}
+
+/**
+ * A v2 job (docs/redesign/INTERFACES.md §3): no notes; at most three hints; each intro item has
+ * name, text and code, its code compiles in the job (in the first routine it compiles in) and is
+ * at most 4 lines; no intro item names a method.
+ */
+function checkV2Text(job, methodNames) {
+  assert.equal(job.notes, undefined, `${job.id}: a v2 job has intro, not notes`);
+  assert.ok(Array.isArray(job.hints) && job.hints.length <= 3, `${job.id}: at most three hints`);
+  for (const item of job.intro || []) {
+    assert.deepEqual(Object.keys(item).sort(), ['code', 'name', 'text'], `${job.id}: intro keys`);
+    for (const k of ['code', 'name', 'text']) assert.ok(typeof item[k] === 'string' && item[k].length > 0, `${job.id}: intro '${item.name}' ${k}`);
+    assert.ok(item.code.split('\n').length <= 4, `${job.id}: intro example '${item.name}' is longer than 4 lines`);
+    const compiles = job.routines.some((r) => {
+      const session = new JobSession(job, { [r.name]: item.code }, { library: referenceLibrary });
+      return !session.errors.some((e) => e.routine === r.name);
+    });
+    assert.ok(compiles, `${job.id}: intro example '${item.name}' does not compile in any routine of the job`);
+    for (const re of methodNames) assert.ok(!re.test(item.name) && !re.test(item.text) && !re.test(item.code), `${job.id}: intro '${item.name}' names ${re}`);
+  }
+}
+
+/** The v1 notes (syntax boxes and tips) of a job not yet converted. */
+function checkV1Notes(job, names, methodNames) {
+  const notes = job.notes || {};
+  assert.deepEqual(Object.keys(notes).filter((k) => !['syntax', 'steps', 'tips'].includes(k)), [], `${job.id}: unknown notes keys`);
+  assert.ok(!notes.steps, `${job.id}: steps are only for the guided jobs`);
+  for (const item of notes.syntax || []) {
+    assert.deepEqual(Object.keys(item).filter((k) => !['id', 'html', 'code', 'manual', 'routine'].includes(k)), [], `${job.id}: syntax keys`);
+    assert.ok(MANUAL_SECTION_IDS.includes(item.manual), `${job.id}: manual section '${item.manual}'`);
+    assert.ok(item.code.split('\n').length <= 4, `${job.id}: syntax example '${item.id}' is longer than 4 lines`);
+    const routine = item.routine || job.routines[0].name;
+    const session = new JobSession(job, { [routine]: item.code }, { library: referenceLibrary });
+    const errs = session.errors.filter((e) => e.routine === routine);
+    assert.deepEqual(errs.map((e) => e.message), [], `${job.id}: syntax example '${item.id}' does not compile`);
+    for (const re of methodNames) assert.ok(!re.test(item.html) && !re.test(item.code), `${job.id}: syntax '${item.id}' names ${re}`);
+  }
+  const tipIds = new Set();
+  for (const tip of notes.tips || []) {
+    assert.ok(!tipIds.has(tip.id), `${job.id}: tip id '${tip.id}' repeated`);
+    tipIds.add(tip.id);
+    if (tip.deck !== undefined) assert.ok(names.includes(tip.deck), `${job.id}: tip '${tip.id}' names deck '${tip.deck}'`);
+    if (tip.on === 'fault') assert.ok(FAULT_KINDS.has(tip.kind), `${job.id}: tip '${tip.id}' fault kind '${tip.kind}'`);
+    for (const re of methodNames) assert.ok(!re.test(tip.html), `${job.id}: tip '${tip.id}' names ${re}`);
   }
 }
