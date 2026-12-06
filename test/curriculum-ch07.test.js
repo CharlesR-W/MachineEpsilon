@@ -9,7 +9,7 @@ import { singularValues } from '../src/jobs/ch04-right-angles.js';
 import { leadingShare, layerShares } from '../src/jobs/ch07-compression.js';
 import { calls, inRange, METHOD_NAMES } from './helpers-ch04.js';
 import { cardText } from '../src/jobs/card.js';
-import { checkChapterText } from './helpers-text-ch06-07.js';
+import { checkV2Text } from './helpers-text-ch02-03-07.js';
 import { jobs as CH7 } from '../src/jobs/ch07-compression.js';
 
 const decksOf = (id) => {
@@ -80,4 +80,4 @@ test('chapter 7: RANK K genuinely calls RANK ONE', () => {
   assert.deepEqual(new JobSession(job, job.solutions.intended.sources, { library: referenceLibrary }).libraryUsed, ['rankone']);
 });
 
-test('chapter 7: deck names, deck references, plain acceptance and syntax examples', () => checkChapterText(CH7));
+test('chapter 7: v2 cards, hints that name real decks, intro examples that compile', () => checkV2Text(CH7));

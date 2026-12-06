@@ -8,14 +8,7 @@ const r7 = (x) => round(x, P);
 
 export const chapter = {
   id: 'ch7', number: 7, title: 'Compression', machine: 'Mark IV', precision: P,
-  intro: `<p>This chapter's client sends photographs by wire as matrices of shades, one number
-for each spot, and pays for every number sent. An m &times; n picture costs m&middot;n numbers.</p>
-<p>A <b>layer</b> is a matrix of the form &sigma;&middot;u&middot;v<sup>T</sup>, whose entries are
-A[i, j] = &sigma;&middot;u[i]&middot;v[j] for a number &sigma;, a vector u of m entries and a vector v
-of n entries. It costs only m + n + 1 numbers to send. A nonzero matrix that is a single layer has
-<b>rank</b> one; a sum of k layers has rank at most k. The jobs in this chapter find the layer
-closest to a picture, and then the closest sum of k layers.</p>
-<p>The machine is still the Mark IV: 7 significant digits, the vector unit and the accumulator.</p>`,
+  intro: `<p>A layer &sigma;&middot;u&middot;v&#7488; of an m &times; n matrix is described by m + n + 1 numbers instead of m&middot;n; this chapter finds the layers that come closest to a matrix. The machine is unchanged: 7 significant digits.</p>`,
 };
 
 // ----------------------------------------------------------------------------- helpers
@@ -177,12 +170,12 @@ const ONE_GAP = 0.95;
 
 function rankOneCheck(test, mem, info) {
   const A = info.loaded.A, { u, v, sigma } = mem;
-  if (sigma === undefined) return { ok: false, message: 'rankone did not return sigma: end it with return sigma' };
+  if (sigma === undefined) return { ok: false, message: 'sigma was not returned: end with return sigma' };
   const [ex] = layerExcess(A, [{ s: sigma, u, v }]);
   return worstOf([
-    [Math.abs(ref.norm2(u) - 1), ONE_TOL, 'the miss of the length of u from 1'],
-    [Math.abs(ref.norm2(v) - 1), ONE_TOL, 'the miss of the length of v from 1'],
-    [ex, ONE_TOL, '√(your layer\'s squared distance from A − the best layer\'s), as a fraction of |A|,'],
+    [Math.abs(ref.norm2(u) - 1), ONE_TOL, '||u| − 1|'],
+    [Math.abs(ref.norm2(v) - 1), ONE_TOL, '||v| − 1|'],
+    [ex, ONE_TOL, "the layer's distance from A beyond the best, as a fraction of |A|,"],
   ]);
 }
 
@@ -192,60 +185,18 @@ const FIXED_ROUNDS = (n) => SRC.rankone.replace('for it in range(1000):', `for i
 export const rankOne = {
   id: 'rank-one', chapter: 7, order: 1, title: 'RANK ONE',
   brief: card({
-    ret: `Find <code>u</code> (m entries) and <code>v</code> (n entries), and return <code>sigma</code>,
-such that the layer &sigma;&middot;u&middot;v<sup>T</sup> is as close to A as any layer can be, with u
-and v of length 1.`,
-    given: `<code>A</code>, an m &times; n matrix (m rows, n columns, 2 &le; m, n &le; 16), with no entry larger than
-10<sup>5</sup> in size, and the largest at least 10<sup>&minus;20</sup>. A has one clearly
-strongest layer: the best layer whose u and v are at right angles to those of the strongest layer has a
-&sigma; at most ${ONE_GAP} times as large. The strongest layer runs through the whole matrix: in
-every row and every column that is at least ${LONG} &times; |A| long, the strongest layer's part is at least
-${SHARE} times as long as that row or column. <code>u</code> and <code>v</code> may hold old numbers
-when your routine starts.`,
-    accept: `| |u| &minus; 1 | &le; ${ONE_TOL} and | |v| &minus; 1 | &le; ${ONE_TOL}, and
-&radic;(|A &minus; &sigma;&middot;u&middot;v<sup>T</sup>|<sup>2</sup> &minus; best<sup>2</sup>) &le;
-${ONE_TOL} &times; |A|, where best is the smallest |A &minus; layer| over all layers, worked out by
-the Bureau to 16 digits for the A loaded, and |M| is the square root of the sum of the squares of the entries of M.`,
-    acceptPlain: `<code>u</code> and <code>v</code> must have length 1 to within ${ONE_TOL}, and the square of your layer's
-distance from A, |A &minus; &sigma;&middot;u&middot;v<sup>T</sup>|<sup>2</sup>, may exceed the square of
-the best layer's distance by at most (${ONE_TOL} &times; |A|)<sup>2</sup>.`,
-    note: `Filed in the library as <code>rankone(A, u, v)</code>, called as <code>sigma = rankone(A, u, v)</code>.`,
-    from: 'Press Telegraph Company, wirephoto room',
-    body: `<p>We send pictures by wire as matrices of shades. An m &times; n picture costs m&middot;n
-numbers of line time, but a picture of the special form</p>
-<p class="formula">A[i, j] &asymp; &sigma;&middot;u[i]&middot;v[j]</p>
-<p>costs only m + n + 1. For each picture we want the layer that comes closest to it. u and v have
-length 1, so that &sigma; carries the strength.</p>`,
+    summary: 'Find the single layer σ·u·vᵀ closest to a matrix',
+    task: `Set <code>u</code> and <code>v</code> to vectors of length 1 and return <code>sigma</code> so that the layer &sigma;&middot;u&middot;v&#7488; (entries &sigma;&middot;u[i]&middot;v[j]) is as close to A as any layer can be.`,
+    accept: `|u| and |v| within ${ONE_TOL} of 1, and |A &minus; &sigma;&middot;u&middot;v&#7488;|&sup2; at most best&sup2; + (${ONE_TOL} &times; |A|)&sup2;, where best is the least distance from A to a layer.`,
+    inputs: `A's strongest layer has a &sigma; at least 1/${ONE_GAP} times that of the next, and it has a part in every long row and column of A.`,
+    detail: `<p>|M| is &radic;(&Sigma; M[i, j]&sup2;). best is worked out in double precision for A as sent.</p>
+<p>Next layer: the closest layer whose u and v are at right angles to the strongest one's. Long: at least ${LONG} &times; |A|; in each such row or column, the strongest layer's part is at least ${SHARE} times its length.</p>`,
   }),
   hints: [
-    `<p>On the deck <em>exactly one layer</em> (a 3 &times; 4 matrix whose rows are 1, 2 and 3 times
-the row 2, 1, 0, &minus;1) you can read the answer off: v is that row scaled to length 1, u is (1, 2,
-3) scaled to length 1, and &sigma; = |A|. For a general A, suppose you already had a good v. Each row
-i of A is to be matched by &sigma;&middot;u[i] times v, and the best multiple of v is (A[i, :]&middot;v)
-times v. So &sigma;&middot;u = A&middot;v. In the same way, given u, the best v points along
-A<sup>T</sup>&middot;u.</p>`,
-    `<p>So improve them in turn: v from u, then u from v, and again, each time setting &sigma; to the new
-vector's length before scaling it to length 1. Stop when another round would change nothing
-worth sending: A<sup>T</sup>&middot;u comes back as &sigma; times the v you already have. Do not stop
-when &sigma; stops changing. On <em>two nearly equal layers</em> (an 8 &times; 8 matrix whose two
-strongest layers have &sigma; = 600 and 565) &sigma; settles long before u and v do.</p>`,
-    `<p>Each round multiplies the strongest layer's share of u and v by a larger factor than any other layer's,
-but a start with none of it never gains any. On <em>checkerboard</em> an even start (every entry of
-u equal) contains none of the strongest layer, and the rounds settle on the weaker one. Start instead with u set to the longest column of A, scaled to length 1. The card
-guarantees that the strongest
-layer runs through every long row and column, so that column always contains some of it. Each
-round: v &larr; A<sup>T</sup>&middot;u scaled to length 1; then u &larr; A&middot;v, &sigma; = |u|,
-and u scaled to length 1. (This is the power method, run on A<sup>T</sup>A and AA<sup>T</sup>
-together without forming either.)</p>`,
+    `<p>On <em>exactly one layer</em> (rows 1, 2 and 3 times the row 2, 1, 0, &minus;1), v is that row scaled to length 1, u is (1, 2, 3) scaled to length 1, and &sigma; = |A|. In general, given v the best &sigma;&middot;u is A&middot;v, and given u the best &sigma;&middot;v is A&#7488;&middot;u.</p>`,
+    `<p>So alternate: v from u, then u from v, each time taking &sigma; as the new vector's length and scaling it to 1. Stop when |A&#7488;&middot;u &minus; &sigma;&middot;v| &le; 10<sup>&minus;5</sup>&middot;&sigma; for the v you have; &sigma; alone settles too early (on <em>two nearly equal layers</em>, &sigma; = 600 and 565, it settles long before u and v).</p>`,
+    `<p>A start with no part of the strongest layer never gains one: on <em>checkerboard</em>, a u with equal entries settles on the weaker layer. Start from the longest column of A scaled to length 1, which always has a part of it, and rescale every round (this is the power method on A&#7488;A and AA&#7488;).</p>`,
   ],
-  notes: {
-    tips: [
-      { id: 'rescale', on: 'fault', kind: 'overflow',
-        html: `A number grew larger than the machine can hold. Each multiplication by A or
-A<sup>T</sup> makes u and v about &sigma; times longer, so scale them back to length 1 every
-round.` },
-    ],
-  },
   precision: P, features: ['vector', 'acc'], library: [], dims: ['m', 'n'],
   routines: [{ name: 'rankone', params: [matrix('A', 'in', ['m', 'n']), vector('u', 'out', ['m']), vector('v', 'out', ['n']), scalar('sigma', 'out')], starter: '' }],
   tests(rng) {
@@ -351,69 +302,30 @@ function rankKCheck(test, mem, info) {
   const layers = Array.from({ length: k }, (_, j) => ({ s: S[j], u: U.map((r) => r[j]), v: V.map((r) => r[j]) }));
   const ex = layerExcess(A, layers);
   return worstOf([
-    [ref.orthogonalityError(U), K_ORTH, 'the combined error of the columns of U (from length 1 and right angles)'],
-    [ref.orthogonalityError(V), K_ORTH, 'the combined error of the columns of V (from length 1 and right angles)'],
-    [Math.max(...ex), K_TOL, 'the largest √(squared distance of the first j layers from A − the best j layers\'), as a fraction of |A|,'],
+    [ref.orthogonalityError(U), K_ORTH, '|UᵀU − I|'],
+    [ref.orthogonalityError(V), K_ORTH, '|VᵀV − I|'],
+    [Math.max(...ex), K_TOL, "the first j layers' worst distance from A beyond the best, as a fraction of |A|,"],
   ]);
 }
 
 export const rankK = {
   id: 'rank-k', chapter: 7, order: 2, title: 'RANK K',
   brief: card({
-    ret: `Find <code>U</code> (m &times; k), <code>S</code> (k entries) and <code>V</code> (n &times; k)
-such that, for every j &le; k, the first j layers S[0]&middot;U[:, 0]&middot;V[:, 0]<sup>T</sup> +
-&hellip; + S[j &minus; 1]&middot;U[:, j &minus; 1]&middot;V[:, j &minus; 1]<sup>T</sup> are as close to
-A as any j layers can be.`,
-    given: `<code>A</code>, an m &times; n matrix (m rows, n columns, 2 &le; m, n &le; 16), with entries
-zero or between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size, not all zero; you may overwrite it.
-<code>k</code> is the number of layers wanted: k &le; 5, k &lt; m and k &lt; n. The layers are well separated: for j &le; k, the best (j + 1)-th
-layer has a &sigma; at most ${K_GAP} times that of the j-th, and the k-th has a &sigma; at least
-${K_RANGE} times that of the first. Each layer runs through what is left of the matrix: for j &le; k, once the best j &minus; 1
-layers are subtracted, in every row and column of the remainder that is at least ${K_LONG} times as long
-as the whole remainder, the j-th layer's part is at least ${K_SHARE} times as long as that row or
-column. <code>U</code>, <code>S</code> and <code>V</code> may hold old numbers when your routine
-starts.`,
-    accept: `|U<sup>T</sup>U &minus; I| &le; ${K_ORTH} and |V<sup>T</sup>V &minus; I| &le; ${K_ORTH};
-and for every j &le; k, &radic;(|A &minus; first j layers|<sup>2</sup> &minus;
-best<sub>j</sub><sup>2</sup>) &le; ${K_TOL} &times; |A|, where best<sub>j</sub> is the smallest
-|A &minus; L| over all sums L of j layers, for the A loaded, and |M| is the square root of the sum of the squares of the entries of M.`,
-    acceptPlain: `The columns of U must have length 1 and be at right angles to each other.
-This is measured as one combined error: take every squared column length minus 1 and every dot
-product of two different columns, and the square root of the sum of their squares must be at most
-${K_ORTH}. The same holds for V. After every layer j, the square of the distance from A to the first
-j layers may exceed the square of the best j-layer distance by at most (${K_TOL} &times;
-|A|)<sup>2</sup>.`,
-    note: `Library: <code>rankone</code>, called as <code>sigma = rankone(A, u, v)</code>. Filed as <code>rankk(A, U, S, V)</code>.`,
-    from: 'Press Telegraph Company, wirephoto room',
-    body: `<p>One layer is too coarse for most pictures. We now send a picture as k layers, one after
-another down the line:</p>
-<p class="formula">A &asymp; S[0]&middot;U[:, 0]V[:, 0]<sup>T</sup> + &hellip; + S[k &minus; 1]&middot;U[:, k &minus; 1]V[:, k &minus; 1]<sup>T</sup>.</p>
-<p>The receiving office may stop the machine after any layer, and must then hold the best picture
-possible with that many layers. Its equipment needs the columns of U to have length 1 and be at right
-angles to one another, and the same for V.</p>`,
+    summary: 'Find the k layers that together come closest to a matrix',
+    task: `Put layer j's &sigma; in S[j] and its u and v in column j of U and V, strongest first, so that for every j &le; k = len(S) the sum of the first j layers is as close to A as any j layers can be. The columns of U must have length 1 and be at right angles, and so must those of V.`,
+    accept: `|U&#7488;U &minus; I| and |V&#7488;V &minus; I| at most ${K_ORTH}, and for every j, |A &minus; first j layers|&sup2; at most best<sub>j</sub>&sup2; + (${K_TOL} &times; |A|)&sup2;, where best<sub>j</sub> is the least distance from A to a sum of j layers.`,
+    detail: `<p>|M| is &radic;(&Sigma; M[i, j]&sup2;).</p>
+<p>For j &le; k, layer j + 1 has a &sigma; at most ${K_GAP} times that of layer j, and layer k at least ${K_RANGE} times that of layer 1. Once the best j &minus; 1 layers are subtracted, layer j has a part at least ${K_SHARE} times as long as each row and column of the remainder that is at least ${K_LONG} times as long as the remainder.</p>`,
   }),
+  intro: [
+    { name: 'sigma = rankone(A, u, v)',
+      text: `The RANK ONE routine: sets u and v to A's strongest layer and returns its &sigma;. Columns of U and V can be passed as u and v.`,
+      code: `s = rankone(A, U[:, 0], V[:, 0])` },
+  ],
   hints: [
-    `<p>Calling <code>rankone</code> k times on the same A gives the strongest layer k times. On
-<em>exactly two layers</em> (a 3 &times; 4 matrix with rows 3, 1, 3, 1 and 1, 3, 1, 3 and 2, 2, 2, 2)
-the two columns of U come out equal, and |U<sup>T</sup>U &minus; I| is about 1.4. Once the strongest
-layer is sent, what is left to send is A minus that layer, and the strongest layer of the remainder
-is the second-best layer of A. You may overwrite A.</p>`,
-    `<p>If you subtract each layer and call <code>rankone</code> again, the right-angle test still
-fails on several decks, most clearly on <em>strong and faint layers</em> (a 12 &times; 10 matrix
-whose first layer is about 80 times stronger than its fourth). Type <code>dot(U[:, 0], U[:, 3])</code>
-on the immediate line. With a routine like this its size is near 0.00001 (the exact value
-depends on your routine), several times larger than for any other pair, and above the card's limit
-of ${K_ORTH} for the whole of |U<sup>T</sup>U &minus; I|. Subtracting a layer in 7 digits leaves
-rounding errors of up to about a ten-millionth of that layer's strength, and some of them lie along
-the layers already removed. A faint later layer picks these errors up in its u and v, so they are no longer at right angles
-to the earlier ones.</p>`,
-    `<p>After <code>rankone</code> has written a new u and v (column j of U and V), remove from each
-its part along every earlier column, one at a time: U[:, j] &larr; U[:, j] &minus;
-(U[:, i]&middot;U[:, j])&middot;U[:, i] for i = 0 to j &minus; 1, each dot product taken with the
-column as already corrected, as in NEARLY PARALLEL. Do the same for V[:, j], then scale both to length
-1 again. The layer's strength hardly changes, and the right angles hold to 7 digits. Then subtract
-S[j]&middot;U[:, j]&middot;V[:, j]<sup>T</sup> from A before finding the next layer. (Removing layers
-one at a time like this is called deflation.)</p>`,
+    `<p>Calling <code>rankone</code> k times on the same A gives the strongest layer k times: on <em>exactly two layers</em> the columns of U come out equal, and |U&#7488;U &minus; I| is about 1.4. The best second layer is the strongest layer of A minus the first, and A may be overwritten.</p>`,
+    `<p>Subtracting each layer and calling <code>rankone</code> again still fails on <em>strong and faint layers</em> (first layer about 80 times the fourth): <code>dot(U[:, 0], U[:, 3])</code> is about 10<sup>&minus;5</sup>, more than the ${K_ORTH} allowed for the whole of U. Subtracting a layer in 7 digits leaves errors of about 10<sup>&minus;7</sup> of its strength, and a faint later layer picks them up.</p>`,
+    `<p>After <code>rankone</code> writes column j, for each i &lt; j in turn subtract dot(U[:, i], U[:, j])&middot;U[:, i] from U[:, j], as in NEARLY PARALLEL; do the same for V, and scale both to length 1. Then set S[j] and subtract S[j]&middot;U[:, j]&middot;V[:, j]&#7488; from A before the next layer.</p>`,
   ],
   precision: P, features: ['vector', 'acc'], library: ['rankone'], dims: ['m', 'n', 'k'],
   routines: [{ name: 'rankk', params: [matrix('A', 'inout', ['m', 'n']), matrix('U', 'out', ['m', 'k']), vector('S', 'out', ['k']), matrix('V', 'out', ['n', 'k'])], starter: '' }],

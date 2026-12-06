@@ -8,6 +8,7 @@ import { referenceLibrary, libraryWith } from '../src/jobs/library.js';
 import { DOM, halfError, rowDominant, rowScaledError, scaledCond } from '../src/jobs/ch02-structure.js';
 import { machine, MAT, VEC } from './helpers.js';
 import { cardText } from '../src/jobs/card.js';
+import { checkV2Text } from './helpers-text-ch02-03-07.js';
 
 const CH2 = ['band', 'arrow', 'half', 'no-roots', 'inverse'].map((id) => jobById[id]);
 const NAMES = [/thomas/i, /\bLDL/i, /cholesky/i, /tridiagonal algorithm/i, /fill-in/i, /influence line/i];
@@ -20,6 +21,8 @@ test('Chapter 2: no method named in a title, brief or early memo', () => {
     }
   }
 });
+
+test('Chapter 2: v2 cards, hints that name real decks, intro examples that compile', () => checkV2Text(CH2));
 
 /** Normal equations AᵀA·x = Aᵀb of a random tall A, as a Chapter 4 caller would form them. */
 function normalEquations(rng, m, n, p) {
@@ -82,7 +85,7 @@ test('BAND, ARROW: the obvious one-line call passes the first decks and runs out
   }
 });
 
-test('INVERSE: the memo is right that the table of a band is full', () => {
+test('INVERSE: the inverse of a band matrix is full', () => {
   const job = jobById.inverse;
   const s = new JobSession(job, job.solutions.intended.sources, { library: referenceLibrary });
   const i = s.decks.findIndex((d) => d.name === 'random, n = 40');

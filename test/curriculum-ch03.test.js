@@ -7,6 +7,7 @@ import { referenceLibrary, libraryWith } from '../src/jobs/library.js';
 import { rowError } from '../src/jobs/util.js';
 import { machine, MAT, VEC } from './helpers.js';
 import { cardText } from '../src/jobs/card.js';
+import { checkV2Text } from './helpers-text-ch02-03-07.js';
 
 const CH3 = ['residue', 'refine', 'suspect'].map((id) => jobById[id]);
 const NAMES = [/hager/i, /iterative refinement/i, /condition estimat/i, /residual correction/i, /wilkinson/i];
@@ -19,6 +20,8 @@ test('Chapter 3: no method named in a title, brief or early memo', () => {
     }
   }
 });
+
+test('Chapter 3: v2 cards, hints that name real decks, intro examples that compile', () => checkV2Text(CH3));
 
 for (const [label, lib] of [
   ['reference', referenceLibrary],
@@ -46,7 +49,7 @@ for (const [label, lib] of [
   });
 }
 
-test('REFINE: the plain answer to sensitive, 2 by 2 balances well enough for SMALL PIVOT, as memo 1 says', () => {
+test('REFINE: the plain answer to sensitive, 2 by 2 balances well enough for SMALL PIVOT', () => {
   const job = jobById.refine;
   const s = new JobSession(job, job.solutions.naive.sources, { library: referenceLibrary });
   for (const name of ['sensitive, 2 by 2', 'sensitive, 3 by 3']) {
