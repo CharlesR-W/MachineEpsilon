@@ -1,12 +1,12 @@
 // Chapter 0 · Rounding (Mark I, 3 digits).
-import { card, round, scalar, vector, verdict, sizedError } from './util.js';
+import { card, round, scalar, vector, verdict, sizedError, fmtMeasure } from './util.js';
 
 const P = 3;
 
 export const chapter = {
   id: 'ch0', number: 0, title: 'Rounding', machine: 'Mark I', precision: P,
-  // ONBOARDING §3.6: no Chapter 0 introduction; job 0.1 ADD does its work.
-  intro: '',
+  intro: `<p>Every real number on this machine has 3 significant digits, and every result is
+rounded. These three jobs show what that does to sums and differences.</p>`,
 };
 
 /**
@@ -22,59 +22,29 @@ function randomName(decks, what) {
 
 const unsetMessage = (name) => `the routine did not return ${name}`;
 
-// ---------------------------------------------------------------- 0.1 ADD (guided)
+// ---------------------------------------------------------------- 0.1 ADD
 
 const ADD_TOL = 0.02;
 
 export const add = {
   id: 'add', chapter: 0, order: 1, title: 'ADD',
   brief: card({
-    ret: `Return <code>s</code>, the sum v[0] + v[1] + v[2] + v[3].`,
-    given: `<code>v</code>, a vector of 4 numbers (so <code>n</code>, the length of <code>v</code>, is 4).`,
-    accept: `|s &minus; exact sum| &le; ${ADD_TOL} &times; (|v[0]| + |v[1]| + |v[2]| + |v[3]|).`,
-    acceptPlain: `<code>s</code> must be within 2 % of the exact sum.`,
-    from: 'Stores Department, petty cash',
-    body: `<p>Four amounts from this week's petty cash book. We need the total.</p>`,
+    summary: 'Add four numbers and see how the sum is rounded',
+    task: `Return <code>v[0] + v[1] + v[2] + v[3]</code>.`,
+    accept: `Within 2% of the exact sum.`,
     reference: { 'four numbers': { s: '107.5' } },
   }),
-  hints: [
-    `<p>Line 1 of the program adds v[0], v[1] and v[2]. It leaves out v[3], which is 100 on this
-deck, so <code>s</code> comes out about 100 too small.</p>`,
-    `<p>Change line 1 to <code>s = v[0] + v[1] + v[2] + v[3]</code> and press RUN.</p>`,
+  intro: [
+    { name: '3 significant digits',
+      text: `Every real result is rounded to 3 significant digits before anything else uses it. A tie (exactly halfway) goes to the even digit.`,
+      code: `s = 7.50 + 100      # 107.5   → 108\ns = 104 + 2.50      # 106.5   → 106\ns = 1000 + 4.56     # 1004.56 → 1000\ns = 0.01 + 0.00456  # 0.01456 → 0.0146` },
+    { name: 'Tape',
+      text: `Lists each real operation as exact result → stored result. Press Step to run one line at a time.`,
+      code: `s = v[3] + v[2]     # Tape: 100 + 3.75 = 103.75 → 104` },
   ],
-  notes: {
-    syntax: [
-      { id: 'statements', manual: 'names',
-        html: `A program is one statement per line. <code>s = &hellip;</code> stores a number in the
-variable <code>s</code>, and <code>return s</code> ends the routine and hands <code>s</code> back as
-its result. <code>v[0]</code> is the first number in <code>v</code>: arrays count from 0, so the
-fourth number is <code>v[3]</code>.`,
-        code: `s = v[0] + v[1]      # adds the first two numbers of v\nreturn s` },
-    ],
-    steps: [
-      { html: `Press RUN. The machine runs your program on the numbers in memory, then checks
-the result against the card.`,
-        point: 'run',
-        done: { on: 'checked' } },
-      { html: `Not accepted: your routine returned <code>s</code> = {s}, but the four numbers add up
-to 107.5. The starter's line 1 adds only v[0], v[1] and v[2]. Make line 1 read <code>s = v[0] +
-v[1] + v[2] + v[3]</code> and press RUN again.`,
-        point: 'editor',
-        done: { on: 'checked', accepted: true } },
-      { variants: [
-        { when: { out: { s: 108 } },
-          html: `Accepted. Your routine returned 108, and the exact sum is 107.5. EPSILON keeps 3
-significant digits and rounds every result to the nearest number it can hold, so 107.5 was stored
-as 108. In every later job, part of the work is to keep this rounding from spoiling the answer.` },
-        { html: `Accepted. Your routine returned {s}, and the exact sum is 107.5. EPSILON keeps 3
-significant digits and rounds the result of every addition, so the answer depends on the order of
-the additions: v[3] + v[2] + v[1] + v[0] gives 107. In every later job, part of the work is to keep
-this rounding from spoiling the answer.` },
-      ],
-        done: { on: 'next' },
-        button: { label: 'Next job ▸', goto: 'next-job' } },
-    ],
-  },
+  hints: [
+    `<p>Line 1 leaves out <code>v[3]</code>, which is 100.</p>`,
+  ],
   precision: P, features: [], library: [], dims: ['n'],
   // Practice only: nothing is filed in the library.
   exports: [],
@@ -91,7 +61,8 @@ this rounding from spoiling the answer.` },
     if (mem.s === undefined) return { ok: false, message: unsetMessage('s') };
     const exact = v.reduce((a, b) => a + b, 0);
     const scale = v.reduce((a, b) => a + Math.abs(b), 0);
-    return sizedError(mem.s - exact, scale, ADD_TOL, 'the error in s, in % of the exact sum,', { percent: true, explain: false });
+    const out = sizedError(mem.s - exact, scale, ADD_TOL, 'the error in s, in % of the exact sum,', { percent: true, explain: false });
+    return { ...out, message: `s = ${fmtMeasure(mem.s, 4)}; the exact sum is ${fmtMeasure(exact, 4)}` };
   },
   limits: { cyclesPerTest: 1e3 },
   par: { cycles: 3, size: 1, error: 0.233 },
@@ -110,60 +81,21 @@ const excessExact = (x) => 1 / (Math.sqrt(x * x + 1) + x); // stable in float64 
 export const smallDifference = {
   id: 'small-difference', chapter: 0, order: 2, title: 'SMALL DIFFERENCE',
   brief: card({
-    ret: `Return <code>e</code> = &radic;(x&sup2; + 1) &minus; x.`,
-    given: `<code>x</code>, one number, 0 &le; x &le; 5000.`,
-    accept: `|e &minus; exact value| &le; ${EXCESS_TOL} &times; exact value.`,
-    acceptPlain: `<code>e</code> must be within 3 % of its exact value.`,
-    from: 'County Surveyor\'s Office',
-    body: `<p>Our chainmen measure a level distance <code>x</code> to a stake that stands 1 unit
-off the line. The slanting distance to the stake is &radic;(x&sup2; + 1). We need
-to know how much longer it is than x. Distances of up to 5000 units occur.</p>`,
+    summary: 'Compute √(x² + 1) − x for x up to 5000',
+    task: `Return <code>e</code> = &radic;(x&sup2; + 1) &minus; x.`,
+    accept: `Within 3% of the exact value: for x = 40, e &asymp; 0.0125, so within 0.0004.`,
+    inputs: `0 &le; x &le; 5000.`,
   }),
-  hints: [
-    `<p>On the deck <em>x = 40</em>, the tape shows <code>x * x + 1</code> = 1601 stored as 1600.
-The square root of 1600 is exactly 40, so <code>e</code> = 40 &minus; 40 = 0, and DRIFT shows
-<code>e</code> in red. The exact answer is about 0.0125.</p>`,
-    `<p>The 1 is lost when 1601 is rounded to 1600. After that, &radic;(x&sup2; + 1) and x agree in
-all 3 digits, and their difference has no correct digit. Writing the formula in more steps does not
-help, because each step is rounded in the same way. You need a formula for <code>e</code> that does
-not subtract two nearly equal numbers.</p>`,
-    `<p>Multiply and divide by &radic;(x&sup2; + 1) + x. Since (&radic;(x&sup2; + 1) &minus; x)
-&middot; (&radic;(x&sup2; + 1) + x) = (x&sup2; + 1) &minus; x&sup2; = 1, the excess is
-e = 1 / (&radic;(x&sup2; + 1) + x). This formula only adds positive numbers, so nothing
-cancels.</p>`,
+  intro: [
+    { name: 'sqrt(x)',
+      text: `Square root, built in. There is no <code>**</code>: write <code>x * x</code>.`,
+      code: `e = sqrt(x * x + 2.5)` },
   ],
-  notes: {
-    syntax: [
-      { id: 'sqrt-divide', manual: 'builtins',
-        html: `<code>sqrt(x)</code> is the square root. There is no power operator: write
-<code>x * x</code>. <code>/</code> always gives a real. <code>1</code> is an integer and
-<code>1.0</code> a real, and you can mix them freely.`,
-        code: `h = sqrt(x + 2)\nt = 1.5 / h\nreturn t` },
-    ],
-    steps: [
-      { html: `Compute <code>e</code> exactly as the card gives it, end with <code>return e</code>,
-and press RUN.`,
-        point: 'run',
-        done: { on: 'checked' } },
-      { html: `It failed on the deck <em>{failedDeck}</em>, which is shown as it ended. Switch memory
-to DRIFT. DRIFT compares each number with its value when the same program runs without rounding:
-pale cells are close, and red cells have no correct digit.`,
-        point: 'drift',
-        needs: 'failed-run',
-        done: { state: 'view', is: 'drift' } },
-      { html: `Click the deck <em>x = 40</em> to load its inputs afresh (a deck that failed during the
-check was run without the tape). Then press STEP, one statement at a time, and watch the tape. Look
-at the number stored for <code>x * x + 1</code> and at the value of <code>e</code>. The hints explain what goes
-wrong and how to avoid it.`,
-        point: 'deck:x = 40',
-        done: { on: 'checked', accepted: true } },
-    ],
-    tips: [
-      { id: 'why-direct-fails', on: 'after-accept',
-        html: `Accepted. To see why the card's formula fails, load the deck <em>x = 40</em>, switch
-memory to DRIFT, and STEP through <code>e = sqrt(x * x + 1) - x</code>.` },
-    ],
-  },
+  hints: [
+    `<p>On <em>x = 40</em> the Tape shows 1600 + 1.00 = 1601 &rarr; 1600, then &radic;1600 = 40 and 40.0 &minus; 40.0 = 0. The 1 is rounded away before the subtraction, so e = 0 instead of 0.0125.</p>`,
+    `<p>Splitting the formula into more lines rounds in the same places. You need a form of e that does not subtract two nearly equal numbers.</p>`,
+    `<p>(&radic;(x&sup2; + 1) &minus; x)&middot;(&radic;(x&sup2; + 1) + x) = (x&sup2; + 1) &minus; x&sup2; = 1, so e = 1 / (&radic;(x&sup2; + 1) + x). That form only adds positive numbers.</p>`,
+  ],
   precision: P, features: [], library: [], dims: [],
   routines: [{
     name: 'excess',
@@ -187,7 +119,7 @@ memory to DRIFT, and STEP through <code>e = sqrt(x * x + 1) - x</code>.` },
   check(test, mem, info) {
     if (mem.e === undefined) return { ok: false, message: unsetMessage('e') };
     const t = excessExact(info.loaded.x);
-    return verdict(Math.abs(mem.e - t) / t, EXCESS_TOL, 'the error in e, in % of its exact value,', '', { percent: true });
+    return verdict(Math.abs(mem.e - t) / t, EXCESS_TOL, 'the error in e, in % of its exact value,', `e = ${fmtMeasure(mem.e, 3)}; the exact value is ${fmtMeasure(t, 3)}`, { percent: true });
   },
   limits: { cyclesPerTest: 1e3 },
   par: { cycles: 165, size: 1, error: 0.101 },
@@ -224,46 +156,25 @@ const unit3 = (x) => 10 ** (Math.floor(Math.log10(x)) - (P - 1));
 export const ledger = {
   id: 'ledger', chapter: 0, order: 3, title: 'LEDGER',
   brief: card({
-    ret: `Return <code>s</code>, the sum v[0] + v[1] + &hellip; + v[n &minus; 1].`,
-    budget: `At most 6 cycles per number in <code>v</code>: a deck of <code>n</code> numbers is
-stopped after 6n cycles.`,
-    given: `<code>v</code>, a vector of <code>n</code> numbers (n &le; 200; <code>n</code> is the
-length of <code>v</code>), none larger than 1000 in size. <code>v</code> may be read but not
-changed, and there are no other arrays.`,
-    accept: `|s &minus; exact sum| &le; ${LEDGER_TOL} units in the 3rd significant digit of T, where T
-is the larger of |exact sum| and (|v[0]| + &hellip; + |v[n &minus; 1]|) / 10. If every entry is 0,
-s must be 0. The deck must take at most 6n cycles.`,
-    acceptPlain: `<code>s</code> must be within 2 units of the exact sum in its 3rd significant
-digit: for a sum of 12.7&hellip;, within 0.2. When the entries nearly cancel, the unit is taken from
-a tenth of the sum of their sizes instead.`,
-    from: 'Accounts, year-end ledger',
-    body: `<p>The ledger is a long column of entries of every size, from large receipts down to odd
-pence. The auditors want the total right to 3 significant digits, and adding the entries in order can miss that mark.</p>
-<p>Machine time is charged to Accounts at no more than 6 cycles an entry.</p>`,
+    summary: 'Sum a long list without losing the small entries',
+    task: `Return the sum of <code>v</code>, correct to its 3rd significant digit.`,
+    accept: `Within 2 units in the 3rd digit: for a sum of 1.48, within 0.02.`,
+    limit: `6 cycles per entry of <code>v</code>.`,
+    detail: `<p>The unit is the 3rd digit of T = max(|exact sum|, &Sigma;|v[i]| / 10), so when the entries cancel the result is measured against a tenth of their total size.</p>`,
   }),
-  hints: [
-    `<p>Load <em>pence after pounds</em> (1, then 120 entries of 0.004; the exact sum is 1.48) and
-STEP through a few additions with the tape in view. Each addition is 1.00 + 0.004 = 1.004, stored
-as 1.00, so the whole 0.004 is lost every time. A plain loop ends with <code>s</code> = 1.00.
-Adding in reverse order does not help: <em>pence either side</em> has small entries before and
-after one large one (12.5).</p>`,
-    `<p>You can measure what each addition lost. If t = s + y is the rounded new total, then
-t &minus; s is what was actually added, and (t &minus; s) &minus; y measures the rounding error of that
-addition (usually exactly, as here). On <em>pence after pounds</em>, t &minus; s is 0 and y is 0.004,
-so the error is &minus;0.004.</p>`,
-    `<p>Keep a correction <code>c</code>, starting at 0, beside the total <code>s</code>. For each
-entry: set y = v[i] &minus; c; set t = s + y; set c = (t &minus; s) &minus; y; set s = t. The
-correction holds most of what the last addition dropped, and the next addition puts it back. This costs 4
-cycles per entry.</p>`,
+  intro: [
+    { name: 'Cycles',
+      text: `Real <code>+ - *</code> and comparisons cost 1 cycle, <code>/</code> costs 4, <code>sqrt</code> 8. Ints, indexing, assignment and loops are free.`,
+      code: `s = v[0] + v[1]   # 1 cycle\nq = v[0] / 2      # 4 cycles\nk = len(v) - 1    # free` },
+    { name: 'int and real',
+      text: `An int is exact and never rounded; a real has 3 digits. A variable takes the type of the last value stored in it.`,
+      code: `s = 0           # int\ns = s + v[0]    # now real` },
   ],
-  notes: {
-    tips: [
-      { id: 'cycle-limit', on: 'fault', kind: 'cycle-cap',
-        html: `This deck stopped at its cycle limit, 6 cycles for each number in <code>v</code>.
-Each real addition, subtraction or multiplication costs 1 cycle and a division costs 4, so the
-loop can do at most 6 cycles of arithmetic per entry.` },
-    ],
-  },
+  hints: [
+    `<p>On <em>pence after pounds</em> (1, then 120 entries of 0.004; exact sum 1.48) each addition is 1.00 + 0.004 = 1.004 &rarr; 1.00, so a plain loop returns 1.00. Adding in another order fails on <em>pence either side</em>.</p>`,
+    `<p>After <code>t = s + y</code>, the quantity <code>(t - s) - y</code> is the rounding error of that addition: here (1.00 &minus; 1.00) &minus; 0.004 = &minus;0.004.</p>`,
+    `<p>Keep a correction <code>c = 0</code> beside <code>s</code>. For each entry <code>a</code>: <code>y = a - c</code>, <code>t = s + y</code>, <code>c = (t - s) - y</code>, <code>s = t</code>; that is 4 cycles per entry.</p>`,
+  ],
   precision: P, features: [], library: [], dims: ['n'],
   routines: [{
     name: 'ledger',
