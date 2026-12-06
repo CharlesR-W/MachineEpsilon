@@ -1,197 +1,175 @@
-// Chapters 0 and 1: card fields, deck names, the job `notes` (docs/rework/INTERFACES.md §1–2),
-// and the guided job 0.1 ADD (ONBOARDING §7.1–7.2).
+// Chapters 0 and 1: v2 cards, intro items, hints (docs/redesign/INTERFACES.md §3, TEXT-BRIEF.md),
+// and the numbers the text quotes, checked against the machine.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JobSession, runJob } from '../src/engine/index.js';
 import { jobs, jobById } from '../src/jobs/index.js';
 import { referenceLibrary } from '../src/jobs/library.js';
-import { cardText } from '../src/jobs/card.js';
-import { isPointTarget } from '../src/ui/unlocks.js';
-import { MANUAL_SECTION_IDS } from '../src/ui/manual-sections.js';
+import { isCardV2 } from '../src/jobs/card.js';
 
 const mine = jobs.filter((j) => j.chapter <= 1);
-const deckNames = (job) => new JobSession(job, job.solutions.intended.sources, { library: referenceLibrary }).decks.map((d) => d.name);
+const opts = { library: referenceLibrary };
+const deckNames = (job) => new JobSession(job, job.solutions.intended.sources, opts).decks.map((d) => d.name);
+const plain = (html) => html.replace(/<[^>]*>/g, '').replace(/&[a-z]+;/g, ' ').replace(/\s+/g, ' ').trim();
+const sentences = (html) => plain(html).split(/(?<=[.!?])\s+(?=[A-Z(<]|$)/).filter(Boolean).length;
 
-// INTERFACES §2.2: each event and the fields a condition may name (source is allowed on all).
-const EVENTS = {
-  edit: ['source'], step: ['line', 'count', 'rounded', 'source'], run: ['deck', 'passed', 'fault'],
-  checked: ['accepted', 'failedDeck', 'source'], fault: ['kind', 'line'], 'compile-error': ['message'],
-  deck: ['deck', 'index'], restart: ['deck'], view: ['view'], pause: ['line', 'reason'],
-  immediate: ['text', 'ok'], hint: ['k'], next: [], 'after-accept': [],
-};
-const FAULT_KINDS = ['unassigned', 'divide-by-zero', 'sqrt-negative', 'overflow', 'integer-overflow', 'index', 'shape',
-  'type', 'read-only', 'call-depth', 'native', 'cycle-cap', 'step-cap'];
-// INTERFACES §2.6, for the jobs of chapters 0 and 1.
-const CANONICAL = {
-  add: [['statements', 'names']],
-  'small-difference': [['sqrt-divide', 'builtins']], triangle: [['downto', 'control']],
-  eliminate: [['calls', 'calls']], zero: [['if-while-swap', 'control']], 'small-pivot': [['abs-max-min', 'builtins']],
-  'standing-order': [['int-scratch', 'arrays']],
-};
-const GUIDED = ['add', 'small-difference'];
-const CONTROL_WORDS = ['run', 'return', 'step', 'for', 'if', 'while', 'fast', 'reset', 'verify'];
-
-function checkCondition(where, c, { tip = false } = {}) {
-  if (c.state !== undefined) {
-    assert.deepEqual(Object.keys(c).sort(), ['is', 'state'], `${where}: state condition keys`);
-    assert.equal(c.state, 'view', where);
-    assert.ok(['value', 'drift', 'log'].includes(c.is), where);
-    return;
-  }
-  assert.ok(Object.hasOwn(EVENTS, c.on), `${where}: unknown event ${c.on}`);
-  if (c.on === 'after-accept') assert.ok(tip, `${where}: after-accept is for tips only`);
-  for (const k of Object.keys(c)) {
-    if (k === 'on' || (tip && (k === 'id' || k === 'html'))) continue;
-    assert.ok(k === 'source' || EVENTS[c.on].includes(k), `${where}: ${c.on} has no field ${k}`);
-  }
-  if (c.source !== undefined) new RegExp(c.source); // eslint-disable-line no-new
-  if (c.on === 'fault' && c.kind !== undefined) assert.ok(FAULT_KINDS.includes(c.kind), `${where}: fault kind ${c.kind}`);
-  if (c.on === 'run' && c.fault != null) assert.ok(FAULT_KINDS.includes(c.fault), `${where}: fault kind ${c.fault}`);
+/** Every tape line of one deck run of `src` in routine `routine` (other routines: the intended ones). */
+function tapeOf(job, routine, src, deck = 0) {
+  const s = new JobSession(job, { ...job.solutions.intended.sources, [routine]: src }, opts);
+  assert.deepEqual(s.errors, [], `${job.id}: does not compile`);
+  const i = typeof deck === 'number' ? deck : s.decks.findIndex((d) => d.name === deck);
+  const r = s.startDeck(i, {});
+  const lines = [];
+  for (const st of r.stepper()) for (const t of st.tape || []) lines.push(t.text);
+  return { lines, run: r };
 }
 
-/** Placeholders in step/tip HTML must be {failedDeck} or a scalar output of the job's routines. */
-function checkPlaceholders(where, html, job) {
-  const scalars = new Set(job.routines.flatMap((r) => r.params.filter((p) => p.kind === 'scalar' && p.mode !== 'in').map((p) => p.name)));
-  for (const [, name] of html.matchAll(/\{(\w+)\}/g)) {
-    assert.ok(name === 'failedDeck' || scalars.has(name), `${where}: unknown placeholder {${name}}`);
-  }
-}
-
-test('ch0–1: every card has acceptPlain; budget only where a real budget exists; ret is self-contained', () => {
+test('ch0–1: v2 cards, no notes, at most three short hints', () => {
   for (const job of mine) {
-    assert.equal(typeof job.brief.acceptPlain, 'string', `${job.id}: acceptPlain`);
-    const budgeted = job.id === 'ledger' || job.id === 'standing-order';
-    assert.equal(typeof job.brief.budget === 'string', budgeted, `${job.id}: budget`);
-    assert.ok(!/as above|as before|see above/i.test(job.brief.ret), `${job.id}: ret refers back`);
-    assert.ok(!/\bfigures?\b|\btable\b|\bnought|answer sheet/i.test(cardText(job.brief).replace(/TABLE/g, '')), `${job.id}: card uses a non-glossary word`);
+    assert.ok(isCardV2(job.brief), `${job.id}: v2 card`);
+    assert.equal(job.notes, undefined, `${job.id}: notes are replaced by intro`);
+    assert.ok(job.hints.length >= 1 && job.hints.length <= 3, `${job.id}: 1–3 hints`);
+    job.hints.forEach((h, k) => assert.ok(sentences(h) <= 2, `${job.id} hint ${k + 1}: ${sentences(h)} sentences`));
+    for (const k of ['task', 'accept', 'limit', 'inputs']) {
+      if (job.brief[k]) assert.ok(sentences(job.brief[k]) <= 2, `${job.id}: ${k} is one or two sentences`);
+    }
+  }
+  const limited = mine.filter((j) => j.brief.limit).map((j) => j.id);
+  assert.deepEqual(limited, ['ledger', 'standing-order'], 'a limit only where one binds');
+});
+
+test('ch0–1: every chapter introduction is at most two sentences', async () => {
+  for (const file of ['ch00-orientation', 'ch01-triangles']) {
+    const { chapter } = await import(`../src/jobs/${file}.js`);
+    assert.ok(chapter.intro && sentences(chapter.intro) <= 2, `${chapter.id}: ${sentences(chapter.intro)} sentences`);
   }
 });
 
-test('ch0–1: deck names describe the deck (ONBOARDING §6.5)', () => {
+test('ch0–1: intro items compile in their job, are not answers, and are introduced once', () => {
+  const seen = new Set();
+  for (const job of mine) {
+    for (const item of job.intro || []) {
+      const where = `${job.id} intro '${item.name}'`;
+      assert.deepEqual(Object.keys(item).sort(), ['code', 'name', 'text'], where);
+      assert.ok(!seen.has(item.name), `${where}: introduced twice`); seen.add(item.name);
+      assert.ok(sentences(item.text) <= 2, `${where}: text is one line`);
+      assert.ok(item.code.split('\n').length <= 4, `${where}: 1–4 lines of code`);
+      // A routine with results must end with a return: the example is a fragment, so add one.
+      const body = (r) => {
+        const outs = r.params.filter((q) => q.kind === 'scalar' && q.mode === 'out').map((q) => q.name);
+        return outs.length ? `${item.code}\nreturn ${outs.join(', ')}\n` : item.code;
+      };
+      const compiles = job.routines.some((r) => new JobSession(job, { ...job.solutions.intended.sources, [r.name]: body(r) }, opts).errors.length === 0);
+      assert.ok(compiles, `${where}: example does not compile in any routine of the job`);
+      for (const sol of Object.values(job.solutions)) {
+        if (sol.expect !== 'pass') continue;
+        for (const src of Object.values(sol.sources)) assert.notEqual(item.code.trim(), src.trim(), `${where}: example is an answer`);
+      }
+    }
+  }
+  for (const id of ['add', 'ledger', 'triangle', 'eliminate', 'zero', 'standing-order']) assert.ok(jobById[id].intro?.length, `${id}: has an intro`);
+});
+
+test('ch0–1: hints name only tests that exist', () => {
+  const notDecks = new Set(['division by zero']);
+  for (const job of mine) {
+    const names = new Set(deckNames(job));
+    for (const t of job.hints) {
+      for (const [, em] of t.matchAll(/<em>([^<]*)<\/em>/g)) assert.ok(names.has(em) || notDecks.has(em), `${job.id}: '${em}' is not a test`);
+    }
+  }
+});
+
+test('ch0–1: test names describe the test', () => {
   for (const job of mine) {
     const names = deckNames(job);
-    assert.equal(new Set(names).size, names.length, `${job.id}: duplicate deck names`);
+    assert.equal(new Set(names).size, names.length, `${job.id}: duplicate test names`);
     for (const name of names) {
       assert.ok(name.length <= 24, `${job.id}: '${name}' is longer than 24 characters`);
       assert.equal(name, name.toLowerCase(), `${job.id}: '${name}' is not lowercase`);
-      const words = name.split(/[^a-z]+/);
-      for (const w of CONTROL_WORDS) assert.ok(!words.includes(w), `${job.id}: '${name}' contains '${w}'`);
     }
   }
 });
 
-test('ch0–1: hints and notes name only decks that exist', () => {
-  // A deck is named in <em>…</em>; other emphasised phrases are fault messages or panel names.
-  const notDecks = new Set(['s has no value', 'New in this job', 'division by zero', '{failedDeck}']);
-  for (const job of mine) {
-    const names = new Set(deckNames(job));
-    const texts = [...job.hints, ...(job.notes?.steps || []).flatMap((s) => s.variants ? s.variants.map((v) => v.html) : [s.html]),
-      ...(job.notes?.tips || []).map((t) => t.html)];
-    for (const t of texts) {
-      for (const [, em] of t.matchAll(/<em>([^<]*)<\/em>/g)) {
-        assert.ok(names.has(em) || notDecks.has(em), `${job.id}: '${em}' is not a deck`);
-      }
-    }
-  }
-});
-
-test('ch0–1: notes follow INTERFACES §2 (syntax compiles, conditions, points, steps)', () => {
-  const ids = new Set();
-  for (const job of mine) {
-    const notes = job.notes;
-    if (CANONICAL[job.id]) assert.ok(notes?.syntax, `${job.id}: needs a syntax box`);
-    if (GUIDED.includes(job.id)) assert.ok(notes?.steps, `${job.id}: guided job needs steps`);
-    if (!notes) continue;
-    for (const k of Object.keys(notes)) assert.ok(['syntax', 'steps', 'tips'].includes(k), `${job.id}: notes.${k}`);
-    const names = deckNames(job);
-    for (const [i, item] of (notes.syntax || []).entries()) {
-      const where = `${job.id} syntax ${i}`;
-      for (const k of Object.keys(item)) assert.ok(['id', 'html', 'code', 'manual', 'routine'].includes(k), `${where}: key ${k}`);
-      assert.ok(!ids.has(item.id), `${where}: duplicate id ${item.id}`); ids.add(item.id);
-      const canon = CANONICAL[job.id]?.find(([id]) => id === item.id);
-      if (canon) assert.equal(item.manual, canon[1], `${where}: manual section`);
-      else assert.ok(item.id.startsWith(`${job.id}:`), `${where}: non-canonical id ${item.id}`);
-      assert.ok(MANUAL_SECTION_IDS.includes(item.manual), `${where}: manual ${item.manual}`);
-      const lines = item.code.split('\n');
-      assert.ok(lines.length >= 1 && lines.length <= 4, `${where}: 1–4 lines`);
-      const routine = item.routine ?? job.routines[0].name;
-      assert.ok(job.routines.some((r) => r.name === routine), `${where}: routine ${routine}`);
-      // Compiled exactly as written, with the job's real parameters, features and library.
-      const s = new JobSession(job, { ...job.solutions.intended.sources, [routine]: item.code }, { library: referenceLibrary });
-      assert.deepEqual(s.errors, [], `${where}: example does not compile`);
-      for (const sol of Object.values(job.solutions)) {
-        if (sol.expect === 'pass') assert.notEqual(item.code.trim(), (sol.sources[routine] || '').trim(), `${where}: example is an answer`);
-      }
-    }
-    if (notes.steps) {
-      assert.ok(GUIDED.includes(job.id), `${job.id}: steps only on the guided jobs`);
-      assert.ok(notes.steps.length >= 2 && notes.steps.length <= 4, `${job.id}: 2–4 steps`);
-      assert.ok(notes.steps.filter((s) => s.done.on === 'next').length <= 1, `${job.id}: at most one next step`);
-      notes.steps.forEach((step, i) => {
-        const where = `${job.id} step ${i + 1}`;
-        for (const k of Object.keys(step)) assert.ok(['html', 'variants', 'point', 'done', 'needs', 'button'].includes(k), `${where}: key ${k}`);
-        assert.ok((step.html === undefined) !== (step.variants === undefined), `${where}: exactly one of html / variants`);
-        if (step.point) assert.ok(isPointTarget(step.point, names), `${where}: point ${step.point}`);
-        checkCondition(where, step.done);
-        if (step.needs) assert.ok(['run', 'failed-run'].includes(step.needs), where);
-        if (step.button) assert.equal(step.done.on, 'next', `${where}: button only on a next step`);
-        const texts = step.variants ? step.variants.map((v) => v.html) : [step.html];
-        texts.forEach((t) => checkPlaceholders(where, t, job));
-        if (step.variants) {
-          step.variants.forEach((v, k) => {
-            const last = k === step.variants.length - 1;
-            assert.equal(v.when === undefined, last, `${where}: only the last variant has no when`);
-            if (v.when) checkPlaceholders(where, Object.keys(v.when.out).map((n) => `{${n}}`).join(''), job);
-          });
-        }
-      });
-    }
-    const tipIds = new Set();
-    for (const tip of notes.tips || []) {
-      assert.ok(!tipIds.has(tip.id), `${job.id}: duplicate tip ${tip.id}`); tipIds.add(tip.id);
-      checkCondition(`${job.id} tip ${tip.id}`, tip, { tip: true });
-      checkPlaceholders(`${job.id} tip ${tip.id}`, tip.html, job);
-      if (tip.on === 'run' && tip.deck) assert.ok(names.includes(tip.deck), `${job.id} tip ${tip.id}: deck ${tip.deck}`);
-    }
-  }
-});
-
-test('0.1 ADD: first in Chapter 0, gates 0.2, and plays as ONBOARDING §7.2 describes', () => {
+test('Chapter 0 is ADD, SMALL DIFFERENCE, LEDGER, all required', () => {
   const ch0 = jobs.filter((j) => j.chapter === 0);
   assert.deepEqual(ch0.map((j) => j.id), ['add', 'small-difference', 'ledger']);
   assert.deepEqual(ch0.map((j) => j.order), [1, 2, 3]);
-  assert.ok(ch0.every((j) => !j.optional), 'each Rounding job is required');
+  assert.ok(ch0.every((j) => !j.optional));
+  assert.deepEqual(jobById.add.exports, [], 'ADD files nothing in the library');
+});
+
+test('0.1 ADD: the rounding examples, the tape example and the check message are what the machine does', () => {
   const job = jobById.add;
-  assert.deepEqual(job.exports, [], 'ADD files nothing in the library');
   assert.deepEqual(deckNames(job), ['four numbers']);
   assert.equal(job.brief.reference['four numbers'].s, '107.5');
-  const outS = (src) => {
-    const s = new JobSession(job, { add: src }, { library: referenceLibrary });
-    const r = s.startDeck(0, {}); r.run();
-    return r.snapshot().s;
-  };
-  // The starter is the program the player first runs: not accepted.
-  assert.equal(runJob(job, { add: job.routines[0].starter }, { library: referenceLibrary }).passed, false);
-  // The one-term edit is accepted, and 107.5 is stored as 108 (step 3's first variant).
-  assert.equal(outS(job.solutions.intended.sources.add), 108);
-  assert.equal(job.notes.steps[2].variants[0].when.out.s, 108);
-  // The other variant quotes the reversed order's result.
-  assert.equal(outS('s = v[3] + v[2] + v[1] + v[0]\nreturn s\n'), 107);
-  assert.match(job.notes.steps[2].variants[1].html, /gives 107\./);
+  // Each example line "s = a + b  # exact → stored" rounds as its comment says.
+  const [digits, tape] = job.intro;
+  const { lines } = tapeOf(job, 'add', `${digits.code}\n${tape.code}\nreturn s\n`);
+  assert.deepEqual(lines, ['7.50 + 100 = 107.5 → 108', '104 + 2.50 = 106.5 → 106', '1000 + 4.56 = 1004.56 → 1000',
+    '0.0100 + 0.00456 = 0.01456 → 0.0146', '100 + 3.75 = 103.75 → 104']);
+  for (const line of digits.code.split('\n')) {
+    const [, exact, stored] = line.match(/# (\S+)\s+→ (\S+)/);
+    assert.ok(lines.some((t) => t.endsWith(`= ${exact} → ${stored}`)), line);
+  }
+  assert.match(tape.code, /100 \+ 3\.75 = 103\.75 → 104/);
+  // The starter fails, and the hint names what it leaves out.
+  const starter = runJob(job, { add: job.routines[0].starter }, opts);
+  assert.equal(starter.passed, false);
+  assert.equal(starter.decks[0].message, 's = 7.5; the exact sum is 107.5');
+  assert.match(job.hints[0], /v\[3\]<\/code>, which is 100/);
+  // The fix is accepted with 107.5 stored as 108; the reversed order gives 107.
+  const ok = runJob(job, job.solutions.intended.sources, opts);
+  assert.equal(ok.passed, true);
+  assert.equal(ok.decks[0].message, 's = 108; the exact sum is 107.5');
+  assert.equal(runJob(job, job.solutions['other order'].sources, opts).decks[0].message, 's = 107; the exact sum is 107.5');
 });
 
-test('0.2 SMALL DIFFERENCE: the card\'s formula fails first on x = 40, which the steps describe', () => {
+test('0.2 SMALL DIFFERENCE: the formula fails first on x = 40, as the card and hint 1 say', () => {
   const job = jobById['small-difference'];
-  const r = runJob(job, job.solutions.naive.sources, { library: referenceLibrary });
-  assert.equal(r.decks.find((d) => !d.ok).name, 'x = 40');
-  assert.equal(job.notes.steps[1].needs, 'failed-run');
+  const r = runJob(job, job.solutions.naive.sources, opts);
+  const failed = r.decks.find((d) => !d.ok);
+  assert.equal(failed.name, 'x = 40');
+  assert.match(failed.message, /^e = 0; the exact value is 0\.0125\./);
+  const { lines } = tapeOf(job, 'excess', job.solutions.naive.sources.excess, 'x = 40');
+  assert.deepEqual(lines, ['40.0 × 40.0 = 1600 → 1600', '1600 + 1.00 = 1601 → 1600', '√1600 = 40 → 40.0', '40.0 − 40.0 = 0 → 0']);
+  // The card's band for x = 40: 3% of the exact value, rounded to 0.0004.
+  const exact = 1 / (Math.sqrt(1601) + 40);
+  assert.equal(Number((0.03 * exact).toPrecision(1)), 0.0004);
+  assert.match(job.brief.accept, /0\.0125, so within 0\.0004/);
 });
 
-test('1.5 SMALL PIVOT: rows are on similar scales, as the card says (largest entries within 10×)', () => {
+test('0.3 LEDGER: a plain loop returns 1.00 on pence after pounds; the corrected loop costs 4 cycles an entry', () => {
+  const job = jobById.ledger;
+  const naive = runJob(job, job.solutions.naive.sources, opts);
+  assert.equal(naive.decks[0].name, 'pence after pounds');
+  const { run } = tapeOf(job, 'ledger', job.solutions.naive.sources.ledger, 'pence after pounds');
+  assert.equal(run.result.ok, false);
+  const s = new JobSession(job, job.solutions.naive.sources, opts); const d = s.startDeck(0, {}); d.run();
+  assert.equal(d.snapshot().s, 1);
+  const ok = runJob(job, job.solutions.intended.sources, opts);
+  for (const deck of ok.decks) {
+    const n = new JobSession(job, job.solutions.intended.sources, opts).decks[deck.index].inputs.v.length;
+    assert.equal(deck.cycles, 4 * n, `${deck.name}: 4 cycles per entry`);
+  }
+});
+
+test('1.1 TRIANGLE: the sizes example runs on the stored triangle', () => {
+  const job = jobById.triangle;
+  const item = job.intro.find((i) => i.name === 'len, .shape');
+  const { run } = tapeOf(job, 'backsolve', `${item.code}\nx[0] = m + n\n`);
+  assert.equal(run.fault, null);
+  assert.deepEqual(run.snapshot().x.slice(0, 1), [4]);
+});
+
+test('1.5 SMALL PIVOT: hint 1\'s numbers (tiny corner gives x = [0, 1] without exchanges); rows within 10×', () => {
   const job = jobById['small-pivot'];
-  const s = new JobSession(job, job.solutions.intended.sources, { library: referenceLibrary });
-  for (const d of s.decks) {
-    const big = d.inputs.A.map((row) => Math.max(...row.map(Math.abs)));
-    assert.ok(Math.max(...big) <= 10 * Math.min(...big), `'${d.name}': row sizes ${big}`);
+  const s = new JobSession(job, job.solutions.naive.sources, opts);
+  const d = s.startDeck(s.decks.findIndex((k) => k.name === 'tiny corner'), {}); d.run();
+  assert.deepEqual(d.snapshot().x, [0, 1]);
+  assert.deepEqual(d.snapshot().b, [1, -10000]);
+  for (const deck of s.decks) {
+    const big = deck.inputs.A.map((row) => Math.max(...row.map(Math.abs)));
+    assert.ok(Math.max(...big) <= 10 * Math.min(...big), `'${deck.name}': row sizes ${big}`);
   }
 });
