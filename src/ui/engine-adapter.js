@@ -9,8 +9,12 @@
 //   job.limits.calls, deck.calls      quotas; a deck overrides the job name by name          (§10.2)
 //   job.limits.stepsStated / .cyclesStated, deck.stepCap / .cycleCap                         (§10.9)
 //   fault kinds 'step-cap', 'cycle-cap', 'call-quota'
-import { deckAllowance } from '../engine/index.js';
+//
+// It also gives the job screen the redesign's engine contracts (docs/redesign/INTERFACES.md §1, §2, §4).
+import * as engine from '../engine/index.js';
 import { fmtInt, fmtErr, esc } from './format.js';
+
+const { deckAllowance } = engine;
 
 // ---------------------------------------------------------------- telemetry
 /** Calls made so far in the deck run, by name. */
@@ -85,3 +89,19 @@ export function limitReason(job, deck, r, inner) {
 
 /** A hash of what a run was made of besides its sources: used to tell one program from another. */
 export const identity = (sourcesHash, libVersions) => `${sourcesHash}:${JSON.stringify(libVersions || {})}`;
+
+// ---------------------------------------------------------------- Run (INTERFACES §1)
+/** The Run controller of INTERFACES §1. */
+export const startRun = (session, breakpoints) => session.startRun({ breakpoints });
+
+// ---------------------------------------------------------------- access preview (INTERFACES §2)
+const NO_ACCESS = Object.freeze({ scalarReads: [], scalarWrites: [], indexOnly: [], cellReads: [], cellWrites: [] });
+/** What the next statement of `run` reads and writes, or the empty lists when nothing is next. */
+export function accessesOf(run) {
+  if (!run || run.finished || !run.vm.active) return NO_ACCESS;
+  try { return run.accesses() || NO_ACCESS; } catch (e) { console.warn('accesses()', e); return NO_ACCESS; }
+}
+
+// ---------------------------------------------------------------- library listing (INTERFACES §4)
+/** Everything callable in a job: { builtins, natives, routines }. `lib` is progress.libraryFor(job). */
+export const listing = (job, lib, solved) => engine.libraryListing(job, { library: lib.map, info: lib.info, solved });

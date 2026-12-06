@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import { signature } from '../src/engine/index.js';
 import { card, cardToHtml, cardText, isCard } from '../src/jobs/card.js';
 import { jobs } from '../src/jobs/index.js';
-import { MANUAL_SECTION_IDS } from '../src/ui/manual-sections.js';
+import { MANUAL_SECTION_IDS, MANUAL_PARTS, LEGACY_PART, partOf } from '../src/ui/manual-sections.js';
+import { MANUAL } from '../src/ui/manual-text.js';
 import { IN, OUT, VEC, MAT, makeJob } from './helpers.js';
 
 test('signature lists arguments, array modes and ordered scalar results', () => {
@@ -56,11 +57,18 @@ test('card: every campaign brief renders exactly as before', () => {
   }
 });
 
-test('manual: exported section ids match the manual', () => {
+test('manual: three parts in manual-text.js; every id showManual accepts leads to one of them', () => {
+  assert.deepEqual(MANUAL.map((p) => p.id), [...MANUAL_PARTS]);
+  for (const p of MANUAL) {
+    assert.equal(typeof p.title, 'string', p.id);
+    assert.equal(typeof p.html, 'string', p.id);
+    assert.ok(p.html.trim().length > 0, p.id);
+  }
+  assert.deepEqual([...MANUAL_SECTION_IDS], [...MANUAL_PARTS, ...Object.keys(LEGACY_PART)]);
+  for (const id of MANUAL_SECTION_IDS) assert.ok(MANUAL_PARTS.includes(partOf(id)), id);
+  assert.equal(partOf('no-such-section'), null);
   const src = readFileSync(new URL('../src/ui/manual.js', import.meta.url), 'utf8');
-  const ids = [...src.matchAll(/\{ id: '([a-z-]+)', title:/g)].map((m) => m[1]);
-  assert.ok(src.includes("id: 'm-bulletins'"));
-  assert.deepEqual([...ids, 'bulletins'], [...MANUAL_SECTION_IDS]);
+  assert.match(src, /from '\.\/manual-text\.js'/);
 });
 
 // =================================================================== expansion (INTERFACES §9)
@@ -69,7 +77,6 @@ const campaign = await import('../src/jobs/index.js');
 const { VIEW_KINDS } = await import('../src/ui/view-model.js');
 const { validateViews } = await import('../src/engine/index.js');
 const { runJob, validateJob } = await import('../src/engine/index.js');
-const { UNLOCK_BY_ID, UI_IDS, UNLOCK_TRIGGERS, LEGACY_EVENT_UNLOCKS } = await import('../src/ui/unlocks.js');
 
 /** The chapter fields of INTERFACES §9.1, checked for a set of chapters and their jobs: a list of problems. */
 function chapterProblems(chapters, jobList) {
@@ -149,18 +156,7 @@ test('demonstration chapter: its jobs are valid, their solutions behave as decla
   assert.match(readFileSync(new URL('../src/ui/main.js', import.meta.url), 'utf8'), /has\('demo'\)[^\n]*\n?[^\n]*ch99-demo|ch99-demo/);
 });
 
-test('unlock ids of the expansion: views and memory-hierarchy are live, by trigger; old saves migrate as before', async () => {
-  for (const id of ['views', 'memory-hierarchy']) {
-    assert.ok(UI_IDS.includes(id), id);
-    assert.ok(!UNLOCK_BY_ID[id].reserved, id);
-    assert.ok(Object.hasOwn(UNLOCK_TRIGGERS, UNLOCK_BY_ID[id].on), id);
-    assert.equal(typeof UNLOCK_BY_ID[id].note, 'string');
-  }
-  assert.equal(UNLOCK_BY_ID.views.on, 'views-job');
-  assert.equal(UNLOCK_BY_ID['memory-hierarchy'].on, 'store-job');
-  assert.equal(UNLOCK_BY_ID['memory-hierarchy'].anchor, 'views');
-  // a version-1 save was written before these ids existed: migration gives it the three event unlocks it always did
-  assert.deepEqual([...LEGACY_EVENT_UNLOCKS], ['zoom', 'pin', 'natives']);
+test('views of the expansion: the interface document and API §10.6 describe every kind and key', async () => {
   // §9 is in the interface document, with each view kind and the new chapter fields
   const doc = readFileSync(new URL('../docs/rework/INTERFACES.md', import.meta.url), 'utf8');
   assert.match(doc, /^## 9\. /m);

@@ -1,12 +1,22 @@
-// manual-sections.js — the manual's section ids, as link targets (docs/rework/INTERFACES.md §4).
-// Kept apart from manual.js so node tests can import it (manual.js needs the browser save).
-// These ids are frozen: manual text may change, ids may not. test/interfaces.test.js checks
-// that this list matches the SECTIONS in manual.js.
+// manual-sections.js — link targets in the manual. Kept apart from manual.js so node tests can
+// import it (manual.js needs the browser).
+// The manual has three parts (manual-text.js): 'machine', 'python', 'rules'. The older section
+// ids are still accepted by showManual(app, id), and by the `manual` field of the version-1
+// curriculum's syntax items, and lead to the part that now covers them. Step F removes them.
 
-/** Ids accepted by showManual(app, id) and by a syntax item's `manual` field. */
-export const MANUAL_SECTION_IDS = Object.freeze([
-  'bureau', 'intro', 'numbers', 'shadow',
-  'sheet', 'names', 'arith', 'arrays', 'control', 'builtins', 'calls', 'vector', 'acc', 'timing', 'faults',
-  'console', 'scoring',
-  'bulletins',
-]);
+/** The parts of the manual, in order. */
+export const MANUAL_PARTS = Object.freeze(['machine', 'python', 'rules']);
+
+/** Older section id → the part that covers it. */
+export const LEGACY_PART = Object.freeze({
+  bureau: 'machine', intro: 'machine', numbers: 'machine', shadow: 'machine', timing: 'machine', acc: 'machine',
+  sheet: 'python', names: 'python', arith: 'python', arrays: 'python', control: 'python', builtins: 'python',
+  calls: 'python', vector: 'python', faults: 'python',
+  console: 'rules', scoring: 'rules', bulletins: 'rules',
+});
+
+/** Every id showManual accepts: the parts, then the older ids. */
+export const MANUAL_SECTION_IDS = Object.freeze([...MANUAL_PARTS, ...Object.keys(LEGACY_PART)]);
+
+/** The part an id leads to, or null. */
+export const partOf = (id) => (MANUAL_PARTS.includes(id) ? id : LEGACY_PART[id] || null);

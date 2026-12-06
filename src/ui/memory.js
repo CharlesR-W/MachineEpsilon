@@ -16,7 +16,7 @@ export function readTheme() {
   const cs = getComputedStyle(document.documentElement);
   const v = (name) => cs.getPropertyValue(name).trim();
   const T = { mono: v('--mono') || 'monospace', ui: v('--ui') || 'sans-serif' };
-  for (const k of ['paper-1', 'paper-2', 'paper-3', 'rule', 'rule-strong', 'ink', 'ink-2', 'ink-3', 'teal', 'teal-deep', 'teal-line', 'teal-tint', 'fail', 'brass', 'd1', 'd2', 'd3', 'd4', 'd5', 'd3-ink', 'd5-ink']) T[k] = hex(v(`--${k}`));
+  for (const k of ['paper-1', 'paper-2', 'paper-3', 'rule', 'rule-strong', 'ink', 'ink-2', 'ink-3', 'teal', 'teal-deep', 'teal-line', 'teal-tint', 'fail', 'brass', 'rd', 'wr', 'd1', 'd2', 'd3', 'd4', 'd5', 'd3-ink', 'd5-ink']) T[k] = hex(v(`--${k}`));
   T.drift = [[0, T.d1], [0.25, T.d2], [0.5, T.d3], [0.75, T.d4], [1, T.d5]];
   T.log = [[0, T['paper-2']], [1, T.teal]];
   return T;
@@ -288,8 +288,9 @@ export class MemoryPanel {
       const B = this.blocks.find((b) => b.A.name === key.slice(0, i));
       if (!B || B.mode === 'num') continue;
       const r = this.cellRect(B, +key.slice(i + 1));
-      ctx.strokeStyle = css(kind === 'r' ? T['teal-line'] : kind === 'w' ? T.ink : T.fail); ctx.lineWidth = 2;
-      ctx.strokeRect(r.x - 1, r.y - 1, Math.max(4, r.w + 2), Math.max(4, r.h + 2));
+      ctx.strokeStyle = css(kind === 'r' ? T.rd : kind === 'w' ? T.wr : T.fail); ctx.lineWidth = 2;
+      const g = kind === 'w' ? 2.5 : 1;            // a written cell's ring sits outside a read one's
+      ctx.strokeRect(r.x - g, r.y - g, Math.max(4, r.w + 2 * g), Math.max(4, r.h + 2 * g));
     }
     if (this.storeTele) this.drawStore();
     if (this.hover && this.blocks.includes(this.hover.B)) {
@@ -395,10 +396,11 @@ export class MemoryPanel {
           ctx.fillStyle = css(ink); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + n, y); ctx.lineTo(x, y + n); ctx.closePath(); ctx.fill();
         }
       }
-      if (this.writes.has(key)) {                        // written: ink outline with a paper gap
-        ctx.strokeStyle = css(T.ink); ctx.lineWidth = 2.5; ctx.beginPath(); ctx.roundRect(x - 1.5, y - 1.5, w + 3, h + 3, 4); ctx.stroke();
-      } else if (this.reads.has(key)) {                  // read: teal outline
-        ctx.strokeStyle = css(T['teal-line']); ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(x + 1, y + 1, w - 2, h - 2, 3); ctx.stroke();
+      if (this.writes.has(key)) {                        // written: an outer ring with a paper gap
+        ctx.strokeStyle = css(T.wr); ctx.lineWidth = 2.5; ctx.beginPath(); ctx.roundRect(x - 1.5, y - 1.5, w + 3, h + 3, 4); ctx.stroke();
+      }
+      if (this.reads.has(key)) {                         // read: an inner ring (a cell can be both)
+        ctx.strokeStyle = css(T.rd); ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(x + 1, y + 1, w - 2, h - 2, 3); ctx.stroke();
       }
       const i = A.kind === 'matrix' ? r : k, j = A.kind === 'matrix' ? c : 0;     // 0-based; a vector lying flat runs along c
       ctx.fillStyle = css(ink);

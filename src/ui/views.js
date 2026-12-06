@@ -62,7 +62,7 @@ export class ViewPanel {
     this.legendEl = h('div', { class: 'view-legend' });
     this.sumEl = h('div', { class: 'view-sum' });
     this.footEl = h('div', { class: 'view-foot' }, this.legendEl, this.sumEl);
-    this.el = h('section', { class: 'panel view-panel', 'data-ui': 'views', 'data-ui-custom': '' },
+    this.el = h('section', { class: 'panel view-panel' },
       h('header', {}, this.tabsEl, h('span', { class: 'sp' }), this.sizeBtn, this.foldBtn), this.aboutEl, this.bodyEl, this.footEl);
     // shown again after changes it did not draw (it was folded, or behind memory): catch up; else repaint what there is
     this.ro = new ResizeObserver(() => { if (this.pending && this.shown()) this.refresh(true); else this.paint(); });
@@ -178,15 +178,15 @@ export class ViewPanel {
   refresh(force = false) {
     if (!this.count) return;
     const s = this.s, run = s.run, view = this.view;
-    if (run && run.finished && s.mode !== 'check') this.record(run);
-    const busy = s.mode === 'fast' || s.mode === 'check' || s.mode === 'seek';
+    if (run && run.finished && s.mode === 'idle') this.record(run);
+    const busy = s.mode === 'running';
     this.el.classList.toggle('busy', busy);
     if (!this.shown() && !force) { this.pending = true; return; }
     const key = run ? `${s.stateKey()}:${this.tab}:${s.programId()}` : `none:${this.tab}`;
     if (key === this.key && !force) return;
     if (busy) return;
     const now = performance.now();
-    if (s.mode === 'run' && !force && (this.slow || now - this.lastT < RUN_REDRAW_MS)) return;
+    if (s.mode === 'continuing' && !force && (this.slow || now - this.lastT < RUN_REDRAW_MS)) return;
     this.key = key; this.lastT = now; this.pending = false;
     this.raw = this.compute(view);
     this.slow = this.raw.ms > SLOW_MS;

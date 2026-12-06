@@ -1,15 +1,14 @@
 // main.js — boots the game: loads the campaign and the save, then routes between the title
-// screen, the job board and a job. Owns the top bar, Menu, Settings, dialogs and the keys.
+// screen, the job board and a job. Owns the top bar, the menu, Settings, dialogs and the keys.
 import * as store from './store.js';
 import * as P from './progress.js';
 import { h, fmtErr, fmtInt, toast } from './format.js';
 import { TitleScreen } from './title.js';
-import { Board, chapterName } from './board.js';
+import { Board } from './board.js';
 import { JobScreen } from './jobscreen.js';
 import { showManual } from './manual.js';
 import { sound } from './audio.js';
-import { matchKey, keyRows, keyHint, SWALLOW } from './keys.js';
-import { UNLOCK_BY_ID } from './unlocks.js';
+import { matchKey, SWALLOW } from './keys.js';
 
 class App {
   constructor() {
@@ -56,21 +55,8 @@ class App {
     this.screen = null;
     document.getElementById('tooltip').hidden = true;
   }
-
-  showTitle() {
-    this.leave();
-    this.titleShown = true;
-    this.screen = new TitleScreen(this);
-    this.renderTop();
-  }
-
-  showBoard() {
-    this.titleShown = true;
-    this.leave();
-    this.screen = new Board(this);
-    this.renderTop();
-  }
-
+  showTitle() { this.leave(); this.titleShown = true; this.screen = new TitleScreen(this); this.renderTop(); }
+  showBoard() { this.titleShown = true; this.leave(); this.screen = new Board(this); this.renderTop(); }
   showJob(id) {
     const job = P.campaign.byId.get(id);
     this.titleShown = true;
@@ -78,8 +64,6 @@ class App {
     store.setLast(id);
     this.screen = new JobScreen(this, job);
     this.renderTop();
-    this.screen.applyGates();
-    this.screen.afterTutorial();
   }
 
   // --------------------------------------------------------------- top bar
@@ -88,37 +72,32 @@ class App {
     t.hidden = sc instanceof TitleScreen;
     t.innerHTML = '';
     if (t.hidden) return;
-    const jobs = P.visible('jobs');
-    t.append(h('button', { class: 'brand', title: jobs ? 'Job board' : '', onclick: () => { if (jobs) this.openBoard(); } }, h('i', {}, 'ε'), h('span', { class: 'bn' }, 'MACHINE EPSILON')));
     if (sc instanceof JobScreen) {
-      const job = sc.job, ch = sc.chapter;
-      t.append(h('button', { class: 'btn sm quiet line', 'data-ui': 'jobs', title: UNLOCK_BY_ID.jobs.note.replace('◂ ', ''), onclick: () => this.openBoard() }, '◂ Jobs'),
-        h('div', { class: 'crumb' }, h('span', { class: 'no' }, `${P.jobNo(job)}${job.optional ? ' ★' : ''}`), h('span', { class: 'job' }, job.title),
-          ch ? h('span', { class: 'ch' }, chapterName(ch)) : null),
+      const job = sc.job;
+      t.append(h('button', { class: 'btn sm quiet line', 'data-nav': 'jobs', title: 'The job board', onclick: () => this.openBoard() }, '‹ Jobs'),
+        h('div', { class: 'crumb' }, h('span', { class: 'no' }, `${P.jobNo(job)}`), h('span', { class: 'job' }, job.title)),
         h('span', { class: 'sp' }), sc.figsEl, this.slotsEl(sc));
     } else {
-      t.append(h('div', { class: 'crumb' }, h('span', { class: 'job' }, 'Job board')), h('span', { class: 'sp' }));
+      t.append(h('span', { class: 'brand' }, h('i', {}, 'ε'), h('span', { class: 'bn' }, 'MACHINE EPSILON')), h('span', { class: 'sp' }));
     }
-    t.append(h('button', { class: 'btn sm', 'data-ui': 'menu', onclick: (e) => this.menu(e.currentTarget) }, 'Menu'));
-    for (const el of t.querySelectorAll('[data-ui], [data-ui-gate]')) el.hidden = !P.visible(el.dataset.ui || el.dataset.uiGate);
+    t.append(h('button', { class: 'btn sm quiet line', 'data-nav': 'menu', 'aria-label': 'Menu', title: 'Menu', onclick: (e) => this.menu(e.currentTarget) }, '☰'));
   }
 
   slotsEl(sc) {
     const job = sc.job, rec = store.jobRec(job.id), lib = store.libEntry(job.id), N = store.SLOT_NAMES;
-    const seg = h('div', { class: 'seg' });
+    const seg = h('div', { class: 'seg slots', title: 'Three slots, each with its own version of the program' });
     for (let k = 0; k < store.SLOTS; k++) {
       const r = rec.slots[k].result;
       const fresh = r && !r.stale && !r.oldCode && r.hash === store.hashSources(store.slotSources(job, k)) && P.versionsCurrent(r.libVersions);
       const pinned = lib && lib.from === 'player' && lib.slot === k;
-      const state = !r ? 'not checked yet' : !fresh ? 'changed since its last check' : r.passed ? `accepted: TIME ${fmtInt(r.time)}, SIZE ${r.size}, ERROR ${fmtErr(r.error)}` : 'not accepted at its last check';
-      seg.append(h('button', { class: k === sc.slot ? 'on' : '', title: `Slot ${N[k]}, ${state}.${pinned ? ' This is the version in your library.' : ''}`, onclick: () => sc.setSlot(k) },
-        N[k], r && fresh && r.passed ? h('i', { class: 'dot' }) : null, pinned ? h('small', {}, 'lib') : null));
+      const state = !r ? 'not run yet' : !fresh ? 'changed since its last Run' : r.passed ? `accepted: TIME ${fmtInt(r.time)}, SIZE ${r.size}, ERROR ${fmtErr(r.error)}` : 'not accepted at its last Run';
+      seg.append(h('button', { class: k === sc.slot ? 'on' : '', 'data-slot': N[k], title: `Slot ${N[k]}: ${state}.${pinned ? ' The version in your library.' : ''}`, onclick: () => sc.setSlot(k) },
+        N[k], r && fresh && r.passed ? h('i', { class: 'dot' }) : null));
     }
-    return h('div', { class: 'slots', 'data-ui': 'slots', title: UNLOCK_BY_ID.slots.note }, h('span', { class: 'lbl' }, 'Slot'), seg,
-      h('button', { class: 'btn sm quiet', title: 'Copy or clear a slot', 'aria-label': 'Copy or clear a slot', onclick: (e) => this.slotMenu(e.currentTarget, sc) }, '⋯'));
+    return seg;
   }
 
-  /** A small menu under `anchor`. items: [label, fn, {kbd, ui}] or null for a rule. */
+  /** A small menu under `anchor`. items: [label, fn, {kbd}] or null for a rule. */
   popup(anchor, items) {
     const menu = h('div', { class: 'menu-pop', role: 'menu' });
     const close = () => { menu.remove(); document.removeEventListener('mousedown', away, true); document.removeEventListener('keydown', esc, true); };
@@ -127,7 +106,7 @@ class App {
     for (const it of items) {
       if (!it) { menu.append(h('hr')); continue; }
       const [label, fn, o = {}] = it;
-      menu.append(h('button', { role: 'menuitem', ...(o.ui ? { 'data-ui': o.ui } : {}), onclick: () => { close(); fn(); } }, label, o.kbd ? h('kbd', {}, o.kbd) : null));
+      menu.append(h('button', { role: 'menuitem', onclick: () => { close(); fn(); } }, label, o.kbd ? h('kbd', {}, o.kbd) : null));
     }
     document.body.append(menu);
     const r = anchor.getBoundingClientRect();
@@ -139,21 +118,14 @@ class App {
 
   menu(anchor) {
     const sc = this.screen instanceof JobScreen ? this.screen : null;
-    this.popup(anchor, [
-      P.visible('manual') ? ['Manual', () => showManual(this), { kbd: keyHint('manual'), ui: 'manual' }] : false,
-      ['Keyboard', () => this.showKeys()],
-      ['Settings', () => this.showSettings()],
-      null,
-      ['Save to file…', () => this.exportSave()],
-      ['Load from file…', () => this.importSave()],
-    ].filter((x) => x !== false));
-  }
-
-  slotMenu(anchor, sc) {
-    const job = sc.job, cur = sc.slot, N = store.SLOT_NAMES;
-    const items = [];
-    for (let k = 0; k < store.SLOTS; k++) if (k !== cur) items.push([`Copy slot ${N[cur]} to slot ${N[k]}`, () => { store.copySlot(job.id, cur, k); toast(`Slot ${N[cur]} copied to slot ${N[k]}.`); this.renderTop(); }]);
-    items.push(null, ['Restart this deck', () => sc.restartDeck()], [`Clear slot ${N[cur]}…`, () => this.confirm(`Clear slot ${N[cur]}?`, '<p>The program in this slot goes back to the text the job started with.</p>', 'Clear the slot', () => { store.clearSlot(job.id, cur); sc.slot = -1; sc.setSlot(cur); })]);
+    const items = [['Manual', () => showManual(this), { kbd: 'F1' }], ['Settings', () => this.showSettings()]];
+    if (sc) {
+      const job = sc.job, cur = sc.slot, N = store.SLOT_NAMES;
+      items.push(null);
+      for (let k = 0; k < store.SLOTS; k++) if (k !== cur) items.push([`Copy slot ${N[cur]} to slot ${N[k]}`, () => { store.copySlot(job.id, cur, k); toast(`Slot ${N[cur]} copied to slot ${N[k]}.`); this.renderTop(); }]);
+      items.push([`Clear slot ${N[cur]}…`, () => this.confirm(`Clear slot ${N[cur]}?`, '<p>The program in this slot goes back to the text the job started with.</p>', 'Clear the slot', () => { store.clearSlot(job.id, cur); sc.slot = -1; sc.setSlot(cur); })]);
+    }
+    items.push(null, ['Save to file…', () => this.exportSave()], ['Load from file…', () => this.importSave()]);
     this.popup(anchor, items);
   }
 
@@ -190,44 +162,29 @@ class App {
         h('button', { class: 'btn primary', 'data-confirm': '', onclick: () => { this.closeOverlay(); fn(); } }, okLabel))));
   }
 
-  showKeys() {
-    const t = h('table', { class: 'keys' });
-    for (const [label, keys] of keyRows(P.visible)) t.append(h('tr', {}, h('td', {}, label), h('td', {}, h('kbd', {}, keys))));
-    this.overlay(h('div', { class: 'sheet dialog', role: 'dialog', 'aria-label': 'Keyboard' },
-      h('div', { class: 'sheet-head' }, h('h2', {}, 'Keyboard'), h('span', { class: 'sp' }), this.closeBtn()),
-      h('div', { class: 'sheet-body' }, t, h('p', { style: { marginTop: '10px', color: 'var(--ink-2)' } }, 'Every shortcut works while you are typing in the editor.'))));
-  }
-
   showSettings() {
     const s = store.settings();
-    const check = (key, title, text, after) => {
-      const inp = h('input', { type: 'checkbox', 'data-setting': key });
-      inp.checked = key === 'guidedSteps' ? s[key] !== false : !!s[key];
-      inp.addEventListener('change', () => { store.setSetting(key, inp.checked); if (after) after(inp.checked); });
-      return h('label', {}, inp, h('b', {}, title), h('span', {}, text));
-    };
-    const rebuild = () => { this.dirtySettings = true; };
+    const sound1 = h('input', { type: 'checkbox', 'data-setting': 'sound' });
+    sound1.checked = !!s.sound;
+    sound1.addEventListener('change', () => { store.setSetting('sound', sound1.checked); if (sound1.checked) sound('accept'); });
     const themeSeg = h('div', { class: 'seg' });
     const drawTheme = () => {
       themeSeg.innerHTML = '';
-      for (const [v, label] of [['auto', 'Same as the system'], ['light', 'Light'], ['dark', 'Dark']]) {
+      for (const [v, label] of [['auto', 'As the system'], ['light', 'Light'], ['dark', 'Dark']]) {
         themeSeg.append(h('button', { class: (s.theme || 'auto') === v ? 'on' : '', 'data-theme-choice': v, onclick: () => { store.setSetting('theme', v); this.applyTheme(); drawTheme(); } }, label));
       }
     };
     drawTheme();
-    const sheet = h('div', { class: 'sheet dialog settings', role: 'dialog', 'aria-label': 'Settings' },
+    this.overlay(h('div', { class: 'sheet dialog settings', role: 'dialog', 'aria-label': 'Settings' },
       h('div', { class: 'sheet-head' }, h('h2', {}, 'Settings'), h('span', { class: 'sp' }), this.closeBtn()),
       h('div', { class: 'sheet-body' },
-        check('showAllControls', 'Show all controls', 'Every button and panel is on screen from the first job. Off: each appears at the job that first needs it.', rebuild),
-        check('guidedSteps', 'Guided steps and tips', 'The numbered steps and the notes that react to what you do. Syntax boxes and hints stay either way.', rebuild),
-        check('sound', 'Sound', 'Relay clicks while the machine runs.', (on) => { if (on) sound('accept'); }),
+        h('label', { class: 'row' }, h('b', {}, 'Sound'), sound1),
         h('div', { class: 'row' }, h('b', {}, 'Colours'), themeSeg),
         h('div', { class: 'row' }, h('b', {}, 'Save file'),
           h('button', { class: 'btn sm', onclick: () => this.exportSave() }, 'Save to file…'),
           h('button', { class: 'btn sm', onclick: () => this.importSave() }, 'Load from file…')),
         h('div', { class: 'row' }, h('b', {}, 'Progress'),
-          h('button', { class: 'btn sm', 'data-reset': '', onclick: () => this.confirm('Reset progress?', '<p>Every program, result and library routine in this browser is erased, and the game starts again from the first job.</p><p>Save to a file first if you may want them back.</p>', 'Erase everything', () => { store.resetAll(); this.titleShown = false; history.replaceState(null, '', location.pathname + location.search); this.route(); }) }, 'Reset progress…'))));
-    this.overlay(sheet, () => { if (this.dirtySettings) { this.dirtySettings = false; this.route(); } });
+          h('button', { class: 'btn sm', 'data-reset': '', onclick: () => this.confirm('Erase all progress?', '<p>Every program, result and library routine in this browser is erased.</p><p>Save to a file first if you may want them back.</p>', 'Erase everything', () => { store.resetAll(); this.titleShown = false; history.replaceState(null, '', location.pathname + location.search); this.route(); }) }, 'Erase…')))));
   }
 
   applyTheme() {
@@ -275,21 +232,18 @@ class App {
     const id = matchKey(e);
     if (sc && SWALLOW.includes(e.key)) e.preventDefault();       // F5 must never reload the page from the console
     if (!id) return;
-    if (id === 'manual') { e.preventDefault(); if (P.visible('manual')) showManual(this); return; }
+    if (id === 'manual') { e.preventDefault(); showManual(this); return; }
     if (this.ov || !sc) return;
     // every shortcut is an F-key or a Ctrl/Alt chord: none of them may reach the editor
     e.preventDefault(); e.stopPropagation();
     switch (id) {
       case 'run': sc.runKey(); break;
-      case 'step': sc.step(); break;
-      case 'fast': sc.start('fast'); break;
-      case 'deck-prev': sc.selectDeck(sc.deck - 1); break;
-      case 'deck-next': sc.selectDeck(sc.deck + 1); break;
+      case 'step': sc.stepKey(); break;
+      case 'reset': sc.reset(); break;
+      case 'test-prev': sc.selectTest(sc.sel - 1); break;
+      case 'test-next': sc.selectTest(sc.sel + 1); break;
       case 'view-value': sc.setView('value'); break;
       case 'view-drift': sc.setView('drift'); break;
-      case 'view-log': sc.setView('log'); break;
-      case 'pane-view': sc.showPicture(); break;
-      case 'pane-mem': sc.setPane('mem'); break;
       default:
     }
   }

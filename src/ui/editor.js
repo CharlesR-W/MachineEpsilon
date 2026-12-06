@@ -1,12 +1,12 @@
-// editor.js — CodeMirror 5 glue: the order-code mode, one document per routine,
-// breakpoints, the executing line, and compile errors drawn inline. The editor holds only the
+// editor.js — CodeMirror 5 glue: the Python mode, one document per routine,
+// breakpoints, the executing line and the names it reads and writes, and compile errors drawn inline. The editor holds only the
 // routine's body: the job screen draws its def line above it (API §6.10), so line 1 is the
 // body's first line.
 /* global CodeMirror */
 
 // the order code's keywords (API §6.8) and built-in functions (§6.7; range only in a for header)
 const KW = ['if', 'elif', 'else', 'while', 'for', 'in', 'break', 'continue', 'pass', 'return', 'and', 'or', 'not'];
-const BI = ['sqrt', 'abs', 'sign', 'min', 'max', 'len', 'dot', 'range'];
+const BI = ['sqrt', 'abs', 'sign', 'min', 'max', 'len', 'dot', 'range', 'sum', 'enumerate', 'zip'];
 export const INDENT = 4;          // one level of indentation, in spaces
 
 let modeDefined = false;
@@ -87,9 +87,7 @@ function backspace(cm) {
 
 /**
  * One editor with a document per routine.
- * opts: { onChange(routine, text), onBreakpoints(), onLeaveLine(), canBreak() }
- * onLeaveLine: the cursor moved to another line (compile errors may then be shown at once).
- * canBreak: are breakpoints unlocked? (default: yes)
+ * opts: { onChange(routine, text), onBreakpoints() }
  */
 export class CodeEditor {
   constructor(host, opts) {
@@ -114,14 +112,9 @@ export class CodeEditor {
     this.lineClasses = [];         // [doc, handle, class]
     this.current = null;
     this.cm.on('gutterClick', (cm, line, gutter) => {
-      if (this.opts.canBreak && !this.opts.canBreak()) return;
       if (gutter === 'gutter-bp' || gutter === 'CodeMirror-linenumbers') this.toggleBp(line + 1);
     });
-    let lastLine = 0;
-    this.cm.on('cursorActivity', (cm) => {
-      const l = cm.getCursor().line;
-      if (l !== lastLine) { lastLine = l; if (this.opts.onLeaveLine) this.opts.onLeaveLine(); }
-    });
+    this.nameMarks = [];
     this.suppress = false;
   }
 
@@ -198,7 +191,7 @@ export class CodeEditor {
   refreshBpGutter() {
     this.cm.clearGutter('gutter-bp');
     for (const l of this.bpLines(this.current)) {
-      const m = document.createElement('span'); m.className = 'bp-marker'; m.textContent = '●'; m.title = 'Breakpoint. Click to remove it.';
+      const m = document.createElement('span'); m.className = 'bp-marker'; m.textContent = '●'; m.title = 'Breakpoint: Run pauses before this line';
       this.cm.setGutterMarker(l - 1, 'gutter-bp', m);
     }
   }
@@ -213,6 +206,35 @@ export class CodeEditor {
   clearLines() {
     for (const [doc, line, cls] of this.lineClasses) doc.removeLineClass(line, 'background', cls);
     this.lineClasses = [];
+    for (const m of this.nameMarks) m.clear();
+    this.nameMarks = [];
+  }
+  /** Tint the names on a line: `reads` as read, `writes` as written (both when in both). */
+  /**
+   * Tint the names on a line that the next statement reads (tok-rd) and writes (tok-wr). Where the
+   * line assigns, a name left of the `=` (outside subscripts) counts as written and one right of it as
+   * read; a subscript is always read; `+=` and the like read their target too. A call's arguments
+   * are tinted as the engine reports them.
+   */
+  markNames(routine, line, reads, writes) {
+    const doc = this.docs.get(routine);
+    if (!doc || !line || line > doc.lineCount()) return;
+    const code = stripComment(doc.getLine(line - 1)), rd = new Set(reads), wr = new Set(writes);
+    const split = assignSplit(code);
+    let depth = 0, last = 0;
+    for (const m of code.matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)) {
+      for (const ch of code.slice(last, m.index)) depth += ch === '[' ? 1 : ch === ']' ? -1 : 0;
+      last = m.index;
+      const name = m[0];
+      if (!rd.has(name) && !wr.has(name)) continue;
+      let r = rd.has(name), w = wr.has(name);
+      if (depth > 0) w = false;                              // a subscript is read
+      else if (split && m.index < split.at) r = r && split.aug;
+      else if (split) w = false;
+      if (!r && !w) continue;
+      const cls = [r ? 'tok-rd' : '', w ? 'tok-wr' : ''].filter(Boolean).join(' ');
+      this.nameMarks.push(doc.markText({ line: line - 1, ch: m.index }, { line: line - 1, ch: m.index + name.length }, { className: cls }));
+    }
   }
   markLine(routine, line, cls, reveal = false) {
     const doc = this.docs.get(routine);
@@ -252,4 +274,18 @@ export class CodeEditor {
       this.marks.push({ clear: () => doc.removeLineClass(h, 'background', 'line-error') });
     }
   }
+}
+
+/** Where a line's assignment splits it: { at: index of the operator, aug: augmented } or null. `for … in` splits at `in`. */
+function assignSplit(code) {
+  const f = /^\s*for\s+(.*?)\s+in\s/.exec(code);
+  if (f) return { at: code.indexOf(' in ', f.index) + 1, aug: false };
+  let depth = 0;
+  for (let k = 0; k < code.length; k++) {
+    const c = code[k];
+    if (c === '[' || c === '(') depth++;
+    else if (c === ']' || c === ')') depth--;
+    else if (depth === 0 && c === '=' && code[k + 1] !== '=' && !'=!<>'.includes(code[k - 1] || ' ')) return { at: k, aug: /[-+*/%@]/.test(code[k - 1] || '') };
+  }
+  return null;
 }
