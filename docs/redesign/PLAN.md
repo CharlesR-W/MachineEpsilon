@@ -1,0 +1,175 @@
+# Redesign plan (December 2026)
+
+Branch `redesign`. This file is the shared brief for every agent on the redesign.
+
+## 1. What the owner asked for
+
+The owner played the game and reported (paraphrased, all of it is in scope):
+
+- Too much text, and it reads like LLM output. The manual is far too long. Rewriting blocks
+  "but shorter" does not work: this is a *redesign for legibility*. Nothing in the existing
+  text or layout is precious; significant rewrites are authorised.
+- Drop the rule that `n` is silently the length of some input. A size is either an argument
+  or the player calls `len()`.
+- More Python/NumPy comforts (`.T`, comprehensions, `zip`, indexing), unless one would defeat
+  a teaching point. Less mental overhead, quicker to the interesting part.
+- Job board: cards of different sizes and a view that jumps to the top when something is
+  expanded. Wanted: pick a chapter, then see its jobs. Each entry should say what the job is.
+- Job sidebar: no acceptance text that holds for every job (global rules are assumed). A
+  job that introduces a function or syntax shows it there, so the manual need not be searched.
+- Console: add breakpoints; test decks collapsed by default; remove FAST and the speed bar;
+  more room for code; remove status sentences such as "Ready. Press RUN"; buttons say what they
+  do and are disabled when they do not apply.
+- Opening jobs: drop all but the one or two about rounding. LEDGER is good, but it needs the
+  rounding rule explained first.
+- Show the type (int / real) in the variable boxes.
+- Colour the memory boxes a line touches: for `tmp += A[i]`, the `tmp` box and the `A[i]`
+  cell, with a toggle for index variables.
+- A box or tab, always at hand, listing the built-in functions and the saved library routines
+  callable in this job.
+- Overall: fewer things to read, look at or adapt to that are not the central loop
+  (read the task → write code → run → see why it failed).
+
+## 2. Decisions
+
+### 2.1 Language (the "order code" is now simply called Python in player text)
+
+Kept: decimal p-digit reals with shadows, exact ints, the cost table, faults, the
+accumulator `acc` (still a per-job feature), declared workspaces (a program cannot create a
+named array; jobs that teach storage limits depend on this).
+
+Changed:
+
+1. **No implicit dimension names.** `n`, `m` … are no longer predefined. Added: `len(v)`,
+   `len(A)` (rows), `A.shape` (`m, n = A.shape`, `A.shape[0]`). The signature line above the
+   editor is exactly `def name(args):` with no comment after it.
+2. **Vector operations are always available** (no `vector` feature gate): slices, vector
+   arithmetic, `dot(u, v)`.
+3. **Added**, all at the same per-element cost as the equivalent loop, free where the loop
+   would be free:
+   - negative indices and slice bounds, counted from the end (out of range still faults);
+   - `A.T` (a view, free), `A @ x`, `x @ y` (= `dot`), `A.T @ x`;
+   - `for x in v:`, `for i, x in enumerate(v):`, `for a, b in zip(u, v):`;
+   - `sum(...)`, `max(...)`, `min(...)` over a vector or a generator expression,
+     accumulated left to right in p digits (`sum(a * b for a, b in zip(x, y))`);
+   - list comprehension as a vector value: `x[:] = [b[i] / d[i] for i in range(n)]`,
+     usable wherever a vector expression is (assignment to a slice, argument of `dot`/`sum`);
+   - tuple unpacking where needed for the above.
+4. **Jobs 0.1 TOTAL, 0.2 PRODUCT, 0.3 TABLE are removed.** Their library routines `inner`
+   and `matvec` go: callers use `dot(x, y)` / `x @ y` and `y[:] = A @ x`. Chapter 0 becomes
+   "Rounding": ADD (the rounding rule, shown on the tape), SMALL DIFFERENCE, LEDGER.
+5. Every job solution in `src/jobs` and every test program is converted (dimension lines
+   added, `inner`/`matvec` replaced). SIZE counts the added lines; `par` and the frozen
+   baselines are regenerated. TIME and ERROR of converted solutions must not change, except
+   where `dot`/`@` replaces a player routine and the figures are re-derived and checked.
+6. Saves: version bump. Saved programs get the dimension lines prepended; results are marked
+   stale; data for removed jobs and pins of `inner`/`matvec` are dropped.
+
+### 2.2 Job card (schema v2, `src/jobs/card.js`)
+
+```js
+brief: card({
+  summary: 'Solve A·x = b when a pivot can be zero',  // board line, ≤ 60 chars, no trailing period
+  task:    'Solve A·x = b for <code>x</code>.',        // 1–2 sentences: what to produce
+  accept:  'Each row of A·x is within 3% of b.',       // optional, one line, only what is specific
+  limit:   'At most 6 cycles per entry of v.',         // optional, one line
+  inputs:  'A can have zeros on its diagonal.',        // optional, one line: facts the signature
+                                                       // and the memory panel do not show
+  detail:  '<p>…</p>',                                 // optional fine print behind a "details"
+                                                       // disclosure: exact formula, input family
+  reference: {...},                                    // unchanged
+}),
+intro: [                                               // replaces notes.syntax / unlock notes
+  { name: 'a, b = b, a', text: 'Swap two entries. Free.', code: 'b[k], b[q] = b[q], b[k]' },
+],
+hints: ['…'],                                          // ≤ 3, each ≤ 2 sentences, plain HTML
+```
+
+`from`, `body`, `given`, `ret`, `acceptPlain`, `note`, `acceptedNote`, `budget` are removed.
+The client story is dropped from cards (a chapter may keep one sentence of setting in its
+intro). `intro` lists every built-in, syntax form, machine feature (`acc`), native (`apply`)
+or library routine the player first needs in that job, each with a one-line description and
+a short example. A job that introduces nothing has no `intro`.
+
+**Global rules** are stated once (manual, "Rules") and never on a card:
+inputs are as described; "A", "b" in an acceptance rule mean the inputs as sent; results are
+checked in exact arithmetic; any method that passes is accepted; arrays shown as read-only
+fault when written; no program creates arrays; the error figure is measure ÷ tolerance and
+passes at ≤ 1; TIME is cycles summed over all tests, SIZE is statements.
+
+### 2.3 Job screen
+
+```
+[‹ Jobs]  1.4 ZERO                           time 1 048   size 14   error 0.12      [A B C] [☰]
++-- Brief (≈270px) ------+-- Code ---------------------------+-- Machine ----------------+
+| Solve A·x = b for x.   | def zsolve(A, b, x):              | A 2×2      b       x       |
+| Accept  …              |  1 ● for k in range(n - 1):       | [cells]                    |
+| NEW  a, b = b, a  …    |  2     …                          | k int 0   m real 1.00      |
+| Hints ▸                |                                   +----------------------------+
+| Tests ●●●○○○○○ ▸       | [▶ Run] [Step] [Reset]            | [Tape] [Library] [Try]     |
++------------------------+-----------------------------------+----------------------------+
+```
+
+- The editor has the full height of the centre column. The tape, the library list and the
+  immediate line ("Try") are tabs under the memory panel.
+- **Run** runs every test at full speed, stops at a breakpoint or at the first failing test,
+  paused where it failed with memory shown. **Step** executes one statement of the selected
+  test. While paused, Run reads **Continue**. **Reset** clears the run. FAST and the speed
+  slider are removed. Buttons that do not apply are disabled. There is no status sentence:
+  a failure is one line next to the failing test ("test 2 · division by zero · line 10");
+  success shows the three figures and a "Next job" button.
+- **Breakpoints**: click the gutter. Always available.
+- **Tests** are a row of dots, collapsed; expanding lists names, limits and results;
+  clicking one selects it for Step.
+- **Access colours**: while paused, the memory cells and variable boxes that the *next*
+  statement reads (one colour) and writes (another) are outlined, and the same names in the
+  highlighted source line are tinted to match. A toggle "indices" (default off) includes
+  variables used only inside subscripts.
+- **Types**: each variable box shows `int` or `real`.
+- **Library tab**: built-ins available in this job (signature, one line, cost), natives of
+  this job with cost, and library routines callable here (signature, one line, whose source:
+  yours or the Bureau's; click shows the source read-only).
+- **No gradual unlocking, no guided tutorial steps, no coach marks.** `unlocks.js`,
+  `tutorial.js` and the notes machinery are removed; everything above is visible from the
+  first job. The first job's `intro` box carries what a newcomer needs.
+- Slots A/B/C, VALUE/DRIFT and hints stay but are small. Anything else on the screen has to
+  justify itself against "is it part of the loop".
+
+### 2.4 Job board
+
+Two panes. Left: the list of chapters (number, name, done/total), core chapters first, then
+tracks. Right: the selected chapter: one or two sentences of introduction, then its jobs as
+rows of equal height: number, title, `summary`, state (new / done with the three figures /
+stale), and "adds `zsolve`" when the job files a library routine. Clicking a row opens the
+job. No hover drawer, no expanding rows, no scroll jumps; the selected chapter is remembered.
+
+### 2.5 Manual
+
+One sheet, three short parts, about one screen each at most:
+1. **The machine**: digits and the rounding rule with one worked line; drift; the cost table.
+2. **Python on this machine**: a cheat-sheet table of what exists, and the list of
+   differences from Python (short).
+3. **Rules and scoring**: the global rules of 2.2; keys.
+The 1958 story is cut to at most two sentences on the title screen. Chapter introductions
+live on the board.
+
+### 2.6 Text
+
+All player-facing text is rewritten to `docs/rework/STYLE.md` and
+https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing. The method is to decide what
+the player needs at that moment, in what order, and delete the rest; it is not to compress
+the existing sentences. Maths and code in place of prose wherever they say it shorter.
+
+## 3. Work order
+
+| Step | What | Files | Depends on |
+|---|---|---|---|
+| A | Language additions (2.1 items 2–3), `accesses` of the next statement for the UI, card schema v2 accepted alongside v1 | `src/engine/*`, `src/jobs/card.js`, engine tests, `API.md` §6 | — |
+| B | Remove implicit dimensions; convert every solution and test; remove TOTAL/PRODUCT/TABLE and `inner`/`matvec`; regenerate `par` and baselines; save migration | `src/engine/*`, `src/jobs/*` (code only, not text), `src/ui/save-format.js`, `src/ui/store.js`, tests | A |
+| C | UI: job screen, board, manual shell, library tab (2.3–2.5) | `index.html`, `styles/*`, `src/ui/*` (not save-format/store), `scripts/ui-*.mjs` | A |
+| D | Text: cards, intro boxes, hints, chapter intros, test names, check messages, by chapter group | `src/jobs/chNN-*.js` text fields, matching tests | B |
+| E | Manual text, built-in descriptions for the Library tab, fault and compile messages | `src/ui/manual-text.js` (new), `src/engine` message strings | A |
+| F | Integration: merge, delete v1 card support and dead code, full tests, `npm run ui-check`, screenshots reviewed, deploy | all | all |
+
+B and C run in parallel in separate worktrees; D and E follow B (D and E in parallel with
+the rest of C). Each agent commits after every stage with `npm test` green for its area.
