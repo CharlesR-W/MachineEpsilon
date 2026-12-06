@@ -5,8 +5,7 @@ import assert from 'node:assert/strict';
 import { JobSession, runJob } from '../src/engine/index.js';
 import { jobs as allJobs } from '../src/jobs/index.js';
 import { referenceLibrary, bureauLibrary } from '../src/jobs/library.js';
-import { cardText } from '../src/jobs/card.js';
-import { checkPlayerText } from './helpers-ch04.js';
+import { cardText, isCardV2 } from '../src/jobs/card.js';
 import * as ch9 from '../src/jobs/ch09-patterns.js';
 
 const CH9 = ch9.jobs;
@@ -17,52 +16,56 @@ const METHOD_NAMES = [/compressed/i, /\bCSR\b/, /scatter/i, /skyline/i, /profile
   /incomplete/i, /\bIC\(0\)/i, /precondition/i, /conjugate gradient/i, /threshold pivot/i,
   /manteuffel/i, /curtis/i, /powell/i, /\breid\b/i, /colou?ring/i, /pagerank/i, /google/i];
 
-/** The card's text a player reads before acceptance (everything but the accepted-panel note). */
-const cardBefore = (brief) => cardText({ ...brief, acceptedNote: undefined });
 const session = (job, sources = job.solutions.intended.sources) => new JobSession(job, sources, { library: referenceLibrary });
 const decksOf = (job) => session(job).decks;
 
-test('track 9: no method named in a title, card or early memo', () => {
+/** Every string a player reads before the last hint: title, card, intro items. */
+const earlyText = (job) => [job.title, cardText(job.brief), ...(job.intro || []).flatMap((i) => [i.name, i.text, i.code]), ...job.hints.slice(0, -1)];
+
+test('track 9: no method named in a title, card, intro or early hint', () => {
   for (const job of CH9) for (const re of METHOD_NAMES) {
-    assert.ok(!re.test(job.title) && !re.test(cardBefore(job.brief)), `${job.id}: title or card names ${re}`);
-    job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${job.id}: memo ${i + 1} names ${re}`));
+    earlyText(job).forEach((t) => assert.ok(!re.test(t), `${job.id}: names ${re} in ${t.slice(0, 60)}`));
   }
 });
 
-test('track 9: player text (deck names, acceptPlain, notes, syntax compiles, tips)', () => checkPlayerText(CH9, METHOD_NAMES));
+/** Sentences in a hint: a stop followed by a space and a capital, a quote, a tag or the end. */
+const sentences = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&[a-z]+;/g, ' ').split(/[.?!](?=\s+[A-Z"(]|\s*$)/).filter((x) => x.trim()).length;
+const DECK_WORDS = new Set(['run', 'return', 'step', 'for', 'if', 'while', 'fast', 'reset', 'verify']);
 
-// INTERFACES §2.2: the events a tip may name and their fields (call-quota is the track platform's fault kind).
-const EVENTS = {
-  edit: ['source'], step: ['line', 'count', 'rounded', 'source'], run: ['deck', 'passed', 'fault'],
-  checked: ['accepted', 'failedDeck', 'source'], fault: ['kind', 'line'], 'compile-error': ['message'],
-  deck: ['deck', 'index'], restart: ['deck'], view: ['view'], pause: ['line', 'reason'],
-  immediate: ['text', 'ok'], hint: ['k'], next: [], 'after-accept': [],
-};
-const FAULT_KINDS = ['unassigned', 'divide-by-zero', 'sqrt-negative', 'overflow', 'integer-overflow', 'index', 'shape',
-  'type', 'read-only', 'call-depth', 'native', 'cycle-cap', 'step-cap', 'call-quota'];
-
-test('track 9: tips use real events, fields, decks and fault kinds; syntax ids are unique in the campaign', () => {
-  const others = new Set(allJobs.filter((j) => j.chapter !== 9).flatMap((j) => (j.notes?.syntax || []).map((s) => s.id)));
-  const mine = new Set();
+test('track 9: player text (card v2, intro, hints, deck names)', () => {
+  const chapterDecks = new Set(CH9.flatMap((job) => decksOf(job).map((d) => d.name)));
+  assert.ok(sentences(ch9.chapter.intro) <= 2, 'chapter intro: at most two sentences');
   for (const job of CH9) {
     const names = decksOf(job).map((d) => d.name);
-    for (const item of job.notes?.syntax || []) {
-      assert.ok(!others.has(item.id) && !mine.has(item.id), `${job.id}: syntax id ${item.id} is not unique`);
-      assert.ok(item.id.startsWith(`${job.id}:`), `${job.id}: syntax id ${item.id}`);
-      mine.add(item.id);
+    assert.equal(new Set(names).size, names.length, `${job.id}: two tests share a name`);
+    for (const n of names) {
+      assert.ok(n.length <= 24, `${job.id}: test name '${n}' is longer than 24 characters`);
+      assert.ok(!DECK_WORDS.has(n.split(/[ ,]/)[0]), `${job.id}: test name '${n}' starts with a control word`);
     }
-    for (const tip of job.notes?.tips || []) {
-      const where = `${job.id} tip ${tip.id}`;
-      assert.ok(Object.hasOwn(EVENTS, tip.on), `${where}: event ${tip.on}`);
-      for (const k of Object.keys(tip)) {
-        if (['on', 'id', 'html'].includes(k)) continue;
-        assert.ok(k === 'source' || EVENTS[tip.on].includes(k), `${where}: ${tip.on} has no field ${k}`);
-      }
-      if (tip.source !== undefined) new RegExp(tip.source); // eslint-disable-line no-new
-      if (tip.on === 'fault' && tip.kind !== undefined) assert.ok(FAULT_KINDS.includes(tip.kind), `${where}: fault kind ${tip.kind}`);
-      for (const k of ['failedDeck', 'deck']) if (tip[k] != null) assert.ok(names.includes(tip[k]), `${where}: deck ${tip[k]}`);
-      for (const [, name] of tip.html.matchAll(/\{(\w+)\}/g)) assert.equal(name, 'failedDeck', `${where}: placeholder {${name}}`);
+    for (const sol of Object.values(job.solutions)) if (sol.failsOn) assert.ok(names.includes(sol.failsOn), `${job.id}: failsOn '${sol.failsOn}'`);
+    assert.ok(isCardV2(job.brief), `${job.id}: card v2`);
+    assert.equal(job.notes, undefined, `${job.id}: notes are replaced by intro`);
+    assert.ok(job.hints.length <= 3, `${job.id}: at most three hints`);
+    job.hints.forEach((h, k) => assert.ok(sentences(h) <= 2, `${job.id}: hint ${k + 1} has ${sentences(h)} sentences`));
+    for (const item of job.intro || []) {
+      assert.deepEqual(Object.keys(item).sort(), ['code', 'name', 'text'], `${job.id}: intro keys`);
+      // the example compiles in one of the job's routines
+      const ok = job.routines.some((r) => !new JobSession(job, { [r.name]: item.code }, { library: referenceLibrary }).errors.some((e) => e.routine === r.name));
+      assert.ok(ok, `${job.id}: intro '${item.name}' does not compile`);
     }
+    for (const h of job.hints) {
+      for (const [, em] of h.matchAll(/<em>([^<]*)<\/em>/g)) assert.ok(chapterDecks.has(em.replace(/\s+/g, ' ')), `${job.id}: a hint names test '${em}', which does not exist`);
+    }
+    for (const t of [cardText(job.brief), ...job.hints]) assert.ok(!/\bdeck\b/.test(t.replace(/call quota: [^"]*/g, '')), `${job.id}: says "deck": ${t.slice(0, 80)}`);
+  }
+});
+
+test('track 9: every built-in, native and library routine a job needs is introduced once, at its first job', () => {
+  const seen = new Set();
+  for (const job of CH9) {
+    const names = (job.intro || []).map((i) => i.name.split('(')[0]);
+    for (const n of names) { assert.ok(!seen.has(n), `${job.id}: '${n}' introduced twice`); seen.add(n); }
+    for (const n of [...Object.keys(job.natives || {}), ...job.library]) assert.ok(seen.has(n), `${job.id}: '${n}' is never introduced`);
   }
 });
 
@@ -88,9 +91,8 @@ function listDeck(d) {
   return ch9.fromCSR(rowstart, col, val, n);
 }
 
-test('LISTS, OTHER WAY: every deck is inside the card (n ≤ 400, nz ≤ 4000, ≤ 20 a row and a column, val 1e-6 to 1e6, x from 1e-30 (LISTS) or 1e-6)', () => {
+test('LISTS, OTHER WAY: every test is inside the family (n ≤ 400, nz ≤ 4000, ≤ 20 a row and a column, val 1e-6 to 1e6, x from 1e-30 (LISTS) or 1e-6)', () => {
   for (const [id, xLo] of [['lists', 1e-30], ['other-way', 1e-6]]) {
-    assert.match(cardText(byId[id].brief), id === 'lists' ? /<code>x<\/code> between 10<sup>&minus;30<\/sup> and 10<sup>6<\/sup>/ : /<code>x<\/code> is between 10<sup>&minus;6<\/sup> and 10<sup>6<\/sup>/);
     for (const d of decksOf(byId[id])) {
       const A = listDeck(d), n = d.dims.n;
       assert.ok(n <= 400 && d.dims.nz <= 4000, `${id} '${d.name}'`);
@@ -105,7 +107,7 @@ test('LISTS, OTHER WAY: every deck is inside the card (n ≤ 400, nz ≤ 4000, �
   }
 });
 
-test('LISTS: its card covers the x that HELPER and BREAKDOWN send to listmul (0, or 1e-30 to 1e6)', () => {
+test('LISTS: the x that HELPER and BREAKDOWN send to listmul is in LISTS\'s family (0, or 1e-30 to 1e6)', () => {
   const guard = `for i in range(len(x)):\n    if x[i] != 0:\n        if abs(x[i]) < 1e-30 or abs(x[i]) > 1e6:\n            z = 0.0\n            q = 1.0 / z\n`;
   const lib = { ...referenceLibrary, listmul: { ...referenceLibrary.listmul, source: guard + byId.lists.solutions.intended.sources.listmul } };
   for (const id of ['helper-solve', 'breakdown'].filter((k) => byId[k])) {
@@ -152,7 +154,7 @@ test('OTHER WAY: the card and memos give the engine\'s step figures', () => {
   ok.decks.forEach((d, i) => assert.ok(d.steps <= 0.2 * caps[i], `'${d.name}': ${d.steps} steps`));
 });
 
-test('OTHER WAY: steps count as the card says (a statement, a loop test, an entry a slice stores or dot uses, the call)', () => {
+test('OTHER WAY: steps count as the intro says (a statement, a loop test, an entry a slice stores or dot uses, the call)', () => {
   const job = byId['other-way'], steps = (src) => runJob(job, { othermul: src }, { library: referenceLibrary }).decks[0].steps;
   assert.equal(decksOf(job)[0].dims.n, 3);
   const base = steps('y[:] = 0\n');
@@ -162,8 +164,9 @@ test('OTHER WAY: steps count as the card says (a statement, a loop test, an entr
   assert.equal(steps('y[:] = 0\nq = len(x[:])\n') - base, 1, 'reading a slice adds nothing');
   assert.equal(steps('y[:] = 0\nfor t in range(3):\n    break\n') - base, 1 + 1, 'a break: one test and the break, no final test');
   assert.equal(steps('y[:] = 0\nfor t in range(3):\n    q = t\n    if t == 1:\n        break\n') - base, 2 + 2 * 2 + 1, 'two tests, two passes of two statements, the break');
-  assert.match(cardText(job.brief).replace(/\s+/g, ' '), /A loop tests once before each pass, and once more if it ends by its test rather than by <code>break<\/code>: a loop that runs k times to its end makes k \+ 1 tests/);
-  assert.match(cardText(job.brief), /The machine's call to your routine takes one step/);
+  const intro = job.intro.find((i) => i.name === 'Steps');
+  assert.match(intro.text, /k \+ 1 tests for k passes/); assert.match(intro.text, /the call to your routine is one step/);
+  assert.equal(steps('y[:] = 0\n' + intro.code) - base, 1 + 4 + 3 + (1 + 3), 'the intro example: 1, 4, 3 and 1 + len(y) steps');
 });
 
 test('LISTS: the empty row and old numbers in y catch both half-repairs', () => {
@@ -173,12 +176,8 @@ test('LISTS: the empty row and old numbers in y catch both half-repairs', () => 
   assert.equal(d.inputs.rowstart[2], d.inputs.rowstart[3], 'row 2 has no entries');
 });
 
-test('chapter note: 400 rows of 5 entries are 4,401 numbers as lists, and not every matrix comes as lists', () => {
-  const A = ch9.zeros(400).map((r, i) => { for (let t = 0; t < 5; t++) r[(i + 37 * t) % 400] = 1 + t; return r; });
-  const c = ch9.toCSR(A), count = c.rowstart.length + c.col.length + c.val.length;
-  assert.equal(count, 4401);
-  assert.match(ch9.chapter.intro, /4,401 numbers in all/); assert.match(ch9.chapter.intro, /160,000/);
-  assert.match(ch9.chapter.intro, /^<p>Most matrices/);
+test('chapter introduction: the Mark III\'s digits, and not every matrix comes as lists', () => {
+  assert.match(ch9.chapter.intro, /6 significant digits/); assert.match(ch9.chapter.intro, /most of them sent as lists/);
   if (byId['three-probes']) assert.ok(!('rowstart' in decksOf(byId['three-probes'])[0].inputs), 'THREE PROBES sends no lists');
 });
 
@@ -214,7 +213,7 @@ test('ENVELOPE: the packed triangle runs out of w on the plate, and a factor-fre
 
 test('ENVELOPE: the card promises a positive diagonal and room for the envelope; the ring reaches past 25 columns', () => {
   const job = byId.envelope, text = cardText(job.brief).replace(/\s+/g, ' ');
-  assert.match(text, /every diagonal entry is positive/i); assert.match(text, /at least the sum over the rows i of \(i &minus; f<sub>i<\/sub> \+ 1\)/);
+  assert.match(text, /positive definite/); assert.match(text, /at least &Sigma;<sub>i<\/sub> \(i &minus; f<sub>i<\/sub> \+ 1\) places/);
   for (const d of decksOf(job)) { const A = listDeck(d); assert.ok(A.every((r, i) => r[i] > 0), `'${d.name}'`); }
   const ring = decksOf(job).find((d) => d.name === 'a ring, n = 30'), A = listDeck(ring);
   assert.ok(A[29][0] !== 0 && A[0][29] !== 0, 'row 29 reaches back to column 0');
@@ -223,7 +222,7 @@ test('ENVELOPE: the card promises a positive diagonal and room for the envelope;
 
 test('ENVELOPE: no room to spare gives w exactly the envelope (the triangle when small, or padded rows, run out); a zero in b reaches back', () => {
   const job = byId.envelope, text = cardText(job.brief).replace(/\s+/g, ' ');
-  assert.match(text, /Your routines must work with no more room than that sum: on <em>no room to spare<\/em> ns is exactly the sum/);
+  assert.match(text, /on <em>no room to spare<\/em> it has exactly that many/);
   for (const label of ['whole triangle when n ≤ 10', 'rows started at even places']) {
     const r = runJob(job, job.solutions[label].sources, { library: referenceLibrary });
     const bad = r.decks.filter((d) => !d.ok);
@@ -232,8 +231,7 @@ test('ENVELOPE: no room to spare gives w exactly the envelope (the triangle when
   }
   const z = decksOf(job).find((d) => d.name === 'a zero in b'), A = listDeck(z), firsts = ch9.firstCols(A);
   assert.ok(z.B.some((b) => b.some((v, i) => v === 0 && firsts[i] < i)), 'a b with a 0 in a row that reaches back');
-  assert.match(text, /b may hold zeros/);
-  assert.match(text, /the size of every entry of b &minus; A&middot;x must be within 1 %/i);
+  assert.match(text, /\|b &minus; A&middot;x\|<sub>max<\/sub> &le; 0\.01 &times;/);
 });
 
 test('ENVELOPE: the Bureau stand-ins fit every deck\'s cycle limit', () => {
@@ -285,32 +283,31 @@ test('RENUMBER: every deck is inside the card, and ns follows the 1.7 × rule an
   }
   const job = byId.renumber, text = cardText(job.brief).replace(/\s+/g, ' ');
   assert.ok(job.limits.stepsStated && job.limits.stepsPerTest === 5e7);
-  assert.match(text, /At most 50,000,000 steps on each deck, counting those inside envfactor and envsolve/);
-  assert.match(text, /some numbering of A has an envelope of at most ns \/ 1\.7 places/);
-  assert.match(text, /every diagonal entry is positive/i);
+  assert.match(text, /50,000,000 steps per test, counting those inside envfactor and envsolve/);
+  assert.match(text, /Some numbering has an envelope of at most len\(w\) \/ 1\.7 places/);
+  assert.match(text, /positive definite and connected/);
 });
 
 test('RENUMBER: the card, memos and tips give the decks\' figures', () => {
   const job = byId.renumber, decks = decksOf(job), text = cardText(job.brief);
   const chain = decks.find((d) => d.name === 'a chain'), L = chain.inputs;
   assert.equal(chain.dims.n, 12); assert.equal(chain.dims.ns, 40); assert.equal(chain.cycleCap, 1200);
-  assert.match(text, /1,200 on <em>a chain<\/em>, where w has 40 places/); assert.match(text, /\(40 on <em>a chain<\/em>/);
+  assert.match(text, /1,200 on <em>a chain<\/em>, where w has 40\)/);
   // memo 1: a path numbered at random; envelope 48 against 40; rows reach back 7 or 8 columns
   assert.ok(secBLinks(L).every((a) => a.length <= 2) && secBLinks(L).filter((a) => a.length === 1).length === 2);
   assert.equal(ch9.envelopeOf(L, secBIdentity(12)), 48);
   const reach = ch9.firstCols(ch9.fromCSR(L.rowstart, L.col, L.val)).map((f, i) => i - f);
   assert.equal(Math.max(...reach), 8); assert.ok(reach.includes(7));
-  assert.match(job.hints[0], /48 places,\s+and w has 40/); assert.match(job.hints[0], /7 or 8 columns/);
-  // memo 2: f_r is the smallest of r and its neighbours' new numbers (envelopeOf counts the diagonal too)
-  assert.match(job.hints[1].replace(/\s+/g, ' '), /the smallest of r and the new numbers of unknown r's neighbours/);
-  assert.match(job.hints[1].replace(/\s+/g, ' '), /each neighbour numbered after it has a row that reaches back to it/);
-  assert.match(job.notes.tips.find((t) => t.id === 'hidden-numbering').html, /The check reads p on its own/);
+  assert.match(job.hints[0], /its envelope is 48 places, and w has 40/); assert.match(job.hints[0], /7 or 8 columns/);
+  // hint 2: row r reaches back to the smallest new number among r's neighbours (envelopeOf counts the diagonal too)
+  assert.match(job.hints[1], /reaches back to the smallest of r and the new numbers of r's neighbours/);
+  assert.match(cardText(job.brief), /The check works it out from p alone/);
   const leaf = decks.find((d) => d.name === 'the centre leaf, n = 325');
-  assert.equal(leaf.dims.ns, 7480); assert.match(text, /7,480 on <em>the centre leaf, n = 325<\/em>/);
-  // tip: the exchange is joined to all 39 others and no two others are joined
+  assert.equal(leaf.dims.ns, 7480);
+  // the exchange is joined to all 39 others and no two others are joined
   const ex = secBLinks(decks.find((d) => d.name === 'the exchange again').inputs);
   assert.equal(ex.length, 40); assert.equal(ex.filter((a) => a.length === 39).length, 1); assert.equal(ex.filter((a) => a.length === 1).length, 39);
-  // tip: an 18 × 18 grid and one unknown joined only to the grid's centre; the only unknown with one neighbour
+  // an 18 × 18 grid and one unknown joined only to the grid's centre; the only unknown with one neighbour
   const lk = secBLinks(leaf.inputs), ones = lk.map((a, i) => i).filter((i) => lk[i].length === 1);
   assert.equal(ones.length, 1);
   const anchor = lk[ones[0]][0], depth = (s) => Math.max(...secBLevels(lk, s));
@@ -332,15 +329,15 @@ test('RENUMBER: the numberings the design names fit w where it says and fail whe
   });
 });
 
-test('RENUMBER: memo 3 promises only what is true (under 60 % of w here; a tree where it is not the smallest)', () => {
+test('RENUMBER: the far numbering of hint 3 uses under 60 % of w here, though on a tree it is not the smallest', () => {
   for (const d of decksOf(byId.renumber)) assert.ok(ch9.envelopeOf(d.inputs, ch9.netNumbering(d.inputs, 'far')) < 0.6 * d.dims.ns, `'${d.name}'`);
   const n = 127, edges = Array.from({ length: n - 1 }, (_, k) => [k >> 1, k + 1]);
   const L = ch9.toCSR(ch9.netMatrix(n, edges, null)), post = [];
   const walk = (i) => { for (const c of [2 * i + 1, 2 * i + 2]) if (c < n) walk(c); post.push(i); };
   walk(0);
   assert.equal(ch9.envelopeOf(L, ch9.netNumbering(L, 'far')), 1239); assert.equal(ch9.envelopeOf(L, post), 511);
-  const memo = byId.renumber.hints[2].replace(/\s+/g, ' ');
-  assert.match(memo.replace(/\s+/g, ' '), /Started from unknown 0, that numbering uses under 60 % of w/); assert.match(memo.replace(/\s+/g, ' '), /it needs 1,239 places, and numbering one branch completely before the next, every unknown after all those below it, needs 511/);
+  // so the card promises only that some numbering fits in len(w) / 1.7, not that hint 3's always does
+  assert.doesNotMatch(byId.renumber.hints[2], /every network|always/);
 });
 
 test('RENUMBER: survey net, n = 36 has positive links, so copying each link as −|A[i, j]| fails; the residual is read in size', () => {
@@ -350,7 +347,7 @@ test('RENUMBER: survey net, n = 36 has positive links, so copying each link as �
   const r = runJob(job, job.solutions['copies each link as minus its size'].sources, { library: referenceLibrary });
   assert.deepEqual(r.decks.filter((x) => !x.ok).map((x) => x.name), ['survey net, n = 36']);
   assert.ok(r.decks.find((x) => x.name === 'survey net, n = 36').error >= 3);
-  assert.match(cardText(job.brief).replace(/\s+/g, ' '), /the size of every entry of b &minus; A&middot;x must be within 1 %/i);
+  assert.match(cardText(job.brief), /\|b &minus; A&middot;x\|<sub>max<\/sub> &le; 0\.01 &times;/);
 });
 
 test('RENUMBER: as given stops in envfactor with w out of range; a hidden numbering fails the check', () => {
@@ -362,7 +359,7 @@ test('RENUMBER: as given stops in envfactor with w out of range; a hidden number
   assert.match(h.decks[0].message, /the envelope of A renumbered by your p is 48 places; w has 40/);
 });
 
-test('FEWEST NEW ENTRIES: every deck is inside the card, and the card states each deck\'s limit', () => {
+test('FEWEST NEW ENTRIES: every test is inside the card, and the card states the range of the limits', () => {
   const job = byId.fewest, text = cardText(job.brief).replace(/\s+/g, ' ');
   const want = { 'wheel of 8': 588, 'net 6 × 6': 3816, 'survey net 14 × 14': 55708, 'second net 14 × 14': 56964, 'survey net 18 × 18': 158554 };
   const decks = decksOf(job);
@@ -370,13 +367,17 @@ test('FEWEST NEW ENTRIES: every deck is inside the card, and the card states eac
   for (const d of decks) {
     secBNetDeck(d, 330);
     assert.equal(d.cycleCap, want[d.name], `'${d.name}'`);
-    assert.ok(text.includes(`${want[d.name].toLocaleString('en-US')} on <em>${d.name}</em>`), `'${d.name}': limit not on the card`);
   }
+  const caps = Object.values(want);
+  assert.ok(text.includes(`from ${Math.min(...caps).toLocaleString('en-US')} on <em>wheel of 8</em> to ${Math.max(...caps).toLocaleString('en-US')} on <em>survey net 18 × 18</em>`));
   assert.equal(job.limits.stepsPerTest, 5e7); assert.ok(job.limits.stepsStated);
-  assert.match(text, /At most 50,000,000 steps on each deck, counting one for each of the machine's two calls/);
-  assert.match(text, /The cycles are the Bureau's charge plus any arithmetic on real numbers your routine does/);
-  assert.match(text, /charged even when its value happens to cancel to exactly zero/);
-  assert.match(text, /every diagonal entry is positive/i);
+  assert.match(text, /At most 50,000,000 steps per test/);
+  assert.match(text, /covers the Bureau's charge plus your routine's real arithmetic/);
+  assert.match(text, /an entry that cancels to exactly 0 is still charged/);
+  assert.match(text, /symmetric and positive definite/);
+  // the intro's example: the hub's column on the wheel
+  assert.match(job.intro[0].code, /8 \+ 32 \+ 72 to factor, 32 \+ 8 to solve: 152 cycles/);
+  assert.equal(ch9.tariff([8]), 152);
   for (const d of decks) assert.ok(d.inputs.p.length === d.dims.n && d.inputs.p.every((v) => v === d.dims.n - 1), `'${d.name}': p arrives holding old numbers`);
   // links of both signs on the second net, so a link cannot be known by its sign
   const second = listDeck(decks.find((d) => d.name === 'second net 14 × 14'));
@@ -407,20 +408,18 @@ test('FEWEST NEW ENTRIES: the memos\' figures are the engine\'s and the Bureau\'
   assert.equal(rows.reduce((s, x) => s + x.length, 0), 2599);
   assert.equal(fresh.reduce((s, x) => s + x, 0), 2066);
   assert.equal(fresh.filter((x) => x > 0).length, 144);
-  assert.match(job.hints[0], /2,599 entries below the diagonal, and 2,066 of them are new/); assert.match(job.hints[0], /144 of the 196 steps/);
-  // they fill 2,599 of the 2,679 places between each row's first entry and the diagonal
-  assert.equal(ch9.envelopeOf(L, p) - 196, 2679); assert.match(job.hints[0].replace(/\s+/g, ' '), /fill 2,599 of the 2,679 places/);
+  assert.match(job.hints[0], /2,066 of L's 2,599 entries below the diagonal are new/); assert.match(job.hints[0], /144 of the 196 steps/);
   // the wheel: the hub is unknown 0 with 8 neighbours; hub first creates 20 new entries, a rim station first 1
   const wheel = decks.find((d) => d.name === 'wheel of 8').inputs, nb = secBLinks(wheel);
   assert.equal(nb[0].length, 8); assert.ok(nb.slice(1).every((a) => a.length === 3));
   const rim = secBIdentity(9).slice(1);
   assert.equal(ch9.freshPerStep(wheel, [0, ...rim])[0], 20); assert.equal(ch9.freshPerStep(wheel, [...rim, 0])[0], 1);
   assert.equal(nb.slice(1).reduce((s, a) => s + a.filter((j) => j !== 0).length, 0) / 2, 8, '8 of the 28 pairs are joined already');
-  assert.match(job.hints[1], /creates 20 new entries \(8&middot;7\/2 = 28 pairs, 8 of them joined\s+already\)/);
+  assert.match(job.hints[1], /creates 20 new entries \(8&middot;7\/2 = 28 pairs, 8 of them joined already\); a rim station first creates 1/);
   assert.ok(ch9.tariffOf(wheel, secBIdentity(9)) > 588, 'the wheel as given (hub first) is over its limit');
 });
 
-test('FEWEST NEW ENTRIES: the cycle-cap tip counts order\'s own arithmetic (real comparisons: over on net 6 × 6 with a charge of 2,544)', () => {
+test('FEWEST NEW ENTRIES: the limit counts order\'s own arithmetic (real comparisons: over on net 6 × 6 with a charge of 2,544)', () => {
   const job = byId.fewest, decks = decksOf(job);
   const src = { order: job.solutions.intended.sources.order.replace('deg[i] < deg[v]', 'deg[i] * 1.0 < deg[v] * 1.0') };
   const k = decks.findIndex((d) => d.name === 'net 6 × 6');
@@ -428,11 +427,8 @@ test('FEWEST NEW ENTRIES: the cycle-cap tip counts order\'s own arithmetic (real
   run.run({});
   const r = runJob(job, src, { library: referenceLibrary }), d6 = r.decks[k];
   assert.equal(d6.fault?.kind, 'cycle-cap'); assert.equal(d6.cycles, 4434);
-  assert.match(run.viewData(0).data.caption, /the Bureau charges 2,544 cycles for this order; this deck allows 3,816/);
+  assert.match(run.viewData(0).data.caption, /the Bureau charges 2,544 cycles for this order; this test allows 3,816/);
   assert.equal(r.decks.find((d) => d.name === 'survey net 14 × 14').fault?.routine, 'order');
-  const tip = job.notes.tips.find((t) => t.id === 'charge').html.replace(/\s+/g, ' ');
-  assert.match(tip, /plus any arithmetic on real numbers that <code>order<\/code> itself does/);
-  assert.match(tip, /the cycles over the limit are your routine's own/);
 });
 
 test('FEWEST NEW ENTRIES: a p that is not a numbering stops bureausolve before any charge', () => {
@@ -444,12 +440,10 @@ test('FEWEST NEW ENTRIES: a p that is not a numbering stops bureausolve before a
   }
 });
 
-test('RENUMBER, FEWEST NEW ENTRIES: no ordering method named before the last memo or in a tip', () => {
+test('RENUMBER, FEWEST NEW ENTRIES: no ordering method named before the last hint', () => {
   const extra = [/tinney/i, /min(imum)?[ -]fill/i, /\bAMD\b/, /pseudo-?peripheral/i, /level structure/i, /gibbs/i, /stockmeyer/i, /\bGPS\b/, /bandwidth/i];
   for (const job of [byId.renumber, byId.fewest]) for (const re of [...METHOD_NAMES, ...extra]) {
-    assert.ok(!re.test(job.title) && !re.test(cardBefore(job.brief)), `${job.id}: card names ${re}`);
-    job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${job.id}: memo ${i + 1} names ${re}`));
-    for (const t of job.notes?.tips || []) assert.ok(!re.test(t.html), `${job.id}: tip ${t.id} names ${re}`);
+    earlyText(job).forEach((t) => assert.ok(!re.test(t), `${job.id}: names ${re}`));
     for (const v of job.views || []) assert.ok(!re.test(v.title) && !re.test(v.about || ''), `${job.id}: view ${v.title} names ${re}`);
   }
 });
@@ -501,12 +495,12 @@ test('WEAK LINKS: the memos give the engine\'s figures', () => {
   assert.equal(upto(2), -180.039); assert.equal(upto(3), 4967300); assert.equal(upto(39), 4967300);
   // the −180.039 is kept as −180: station 2's update from a zero corner gives 4,967,480
   const fromZero = wlRun(`n = len(b)\nfor j in range(2):\n    m = A[n - 1, j] / A[j, j]\n    A[n - 1, n - 1] -= m * A[j, n - 1]\nA[n - 1, n - 1] = 0\nm = A[n - 1, 2] / A[2, 2]\nA[n - 1, n - 1] -= m * A[2, n - 1]\n`, oc).mem.A[39][39];
-  assert.equal(fromZero, 4967480); assert.match(wlJob.hints[1], /survives only as &minus;180,/);
+  assert.equal(fromZero, 4967480);
   const A = wlDecks().find((d) => d.name === oc).inputs.A;
   assert.ok(Math.abs(Math.abs(A[2][2] / A[39][2]) - 1e-6) < 1e-11);
   assert.equal(wlRun(S.naive.sources.linksolve, oc).mem.x[2].toFixed(2), '4.18');
   assert.equal(wlRun(S.intended.sources.linksolve, oc).mem.x[2].toFixed(3), '0.104');
-  assert.match(wlJob.hints[1], /&minus;180\.039 to 4,967,300/); assert.match(wlJob.hints[1], /4\.18/);
+  assert.match(wlJob.hints[0], /&minus;180\.039 to 4,967,300/); assert.match(wlJob.hints[0], /4\.18 where it should be 0\.104/);
   // weaker down the line: exchanging whenever smaller swaps at all 39 stations and needs 3,553 cycles
   // with no limit; with the deck's limit it stops at 1,622 after 28 exchanges
   const wd = 'weaker down the line';
@@ -516,13 +510,12 @@ test('WEAK LINKS: the memos give the engine\'s figures', () => {
   const ws = S['exchange whenever smaller'].sources.linksolve;
   assert.equal(wlCycles(ws, wd, true), 3553); assert.equal(swaps(ws, wd), 39);
   assert.equal(wlCycles(ws, wd), 1622); assert.equal(swaps(ws, wd, false), 28);
-  assert.match(wlJob.hints[1], /39 exchanges and 3,553\ncycles with no limit; on the deck it stops at 1,622 cycles, after 28 exchanges/);
-  assert.equal(wlCycles(S.naive.sources.linksolve, wd), 550); assert.match(wlJob.hints[2], /550 cycles/);
-  // memo 3: the intended program exchanges at stations 3 and 24 of 'one weak, one cut off', at most once elsewhere
+  assert.match(wlJob.hints[1], /39 exchanges and 3,553 cycles on <em>weaker down the line<\/em>/); assert.match(wlJob.hints[1], /the limit is 1,600/);
+  assert.equal(wlCycles(S.naive.sources.linksolve, wd), 550); assert.match(wlJob.hints[1], /pass in 550 cycles/);
+  // the intended program exchanges at stations 3 and 24 of 'one weak, one cut off', at most once elsewhere
   const ow = 'one weak, one cut off';
   for (const d of wlDecks()) if (d.name !== ow) assert.ok(swaps(S.intended.sources.linksolve, d.name) <= 1, d.name);
   assert.deepEqual(swapped(S.intended.sources.linksolve, ow), [3, 24]);
-  assert.match(wlJob.hints[2], /twice on <em>one weak,\none cut off<\/em> \(at stations 3 and 24\)/);
 });
 
 test('WEAK LINKS: one weak, one cut off needs both exchanges: its stations, and the program that stops after one', () => {
@@ -535,11 +528,8 @@ test('WEAK LINKS: one weak, one cut off needs both exchanges: its stations, and 
   assert.ok(r.decks.at(-1).error >= 3);
 });
 
-test('WEAK LINKS: card, memos and accepted note name no method before the last memo', () => {
-  for (const re of [/partial pivot/i, /gauss/i, /threshold/i]) {
-    assert.ok(!re.test(cardBefore(wlJob.brief)), `card names ${re}`);
-    wlJob.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `memo ${i + 1} names ${re}`));
-  }
+test('WEAK LINKS: no method named before the last hint', () => {
+  for (const re of [/partial pivot/i, /gauss/i, /threshold/i]) earlyText(wlJob).forEach((t) => assert.ok(!re.test(t), `names ${re}`));
   assert.ok(!/partial pivot|gauss/i.test(cardText(wlJob.brief)));
 });
 test('WEAK LINKS: a coherent arrow of 49 identical stations (inside the card) passes at 3·10⁻³; it reaches 1.33·10⁻³', () => {
@@ -559,13 +549,12 @@ import { ref as refSecD } from '../src/engine/index.js';
 const SECD_NAMES = [/\bshift/i, /jacobi/i, /gauss.?seidel/i, /meijerink/i, /vorst/i, /breakdown/i, /\bM-matri/i];
 const SECD_IDS = ['helper-solve', 'partial-factor', 'breakdown'].filter((id) => byId[id]);
 
-test('Section D: no method of its own named in a card or an early memo', () => {
+test('Section D: no method of its own named in a card, intro or early hint', () => {
   for (const id of SECD_IDS) {
     const job = byId[id];
     for (const re of SECD_NAMES) {
       if (re.source === 'breakdown' && id === 'breakdown') continue; // the job's title is the word itself
-      assert.ok(!re.test(cardBefore(job.brief)), `${id}: card names ${re}`);
-      job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${id}: memo ${i + 1} names ${re}`));
+      earlyText(job).slice(1).forEach((t) => assert.ok(!re.test(t), `${id}: names ${re}`));
     }
   }
 });
@@ -688,12 +677,13 @@ test('HELPER: the memos\' figures are the engine\'s', () => {
   const long = runJob(free, job.solutions.naive.sources, { library: referenceLibrary }).decks.find((d) => d.name === 'copper inlay 16 × 16');
   assert.equal(long.samples.points[long.samples.points.length - 1].calls.listmul, 170);
   assert.match(job.solutions.naive.sources.helpsolve, /rr <= 2\.5e-7 \* bb/); assert.match(job.solutions.intended.sources.helpsolve, /dot\(r, r\) <= 2\.5e-7 \* bb/);
-  for (const [text, n] of [[job.hints[0], '307,200'], [job.hints[0], '3,968'], [job.hints[1], '21 % of r'], [job.hints[1], '6.8 %'], [job.hints[1], '170 steps'], [job.hints[1], '5&middot;10<sup>&minus;4</sup> of b'],
-    [job.hints[2], '2.5&middot;10<sup>&minus;7</sup>\nb&middot;b'], [job.hints[2], 'needs 13 steps'], [cardText(job.brief), '172,800']]) assert.ok(text.includes(n), n);
-  // the step counts assume a listmul at 2 cycles an entry (LISTS's par); the memos and the tip say so
+  for (const [text, n] of [[job.hints[0], '61 steps'], [job.hints[0], '307,200'], [job.hints[0], '24% of b'], [job.hints[0], '3,968'], [job.hints[0], '21% of b'],
+    [job.hints[1], '41 rounds'], [job.hints[1], '6.8% of b'], [job.hints[1], '170 steps'], [job.hints[1], '5&middot;10<sup>&minus;4</sup> of b'],
+    [job.hints[2], '2.5&middot;10<sup>&minus;7</sup> b&middot;b'], [job.hints[2], 'needs 13 steps'], [cardText(job.brief), '172,800']]) assert.ok(text.includes(n), n);
+  // the step counts assume a listmul at 2 cycles an entry (LISTS's par); the hint says so
   const lm = runJob({ ...job, tests: (rng) => job.tests(rng).filter((d) => d.name === 'copper inlay 16 × 16') }, { helpsolve: 'listmul(rowstart, col, val, b, x)\n' }, { library: referenceLibrary });
   assert.equal(lm.decks[0].cycles, 2 * decksOf(job).find((d) => d.name === 'copper inlay 16 × 16').dims.nz);
-  assert.match(job.hints[0], /costs 2\ncycles for each entry of A, as LISTS's par does/); assert.match(job.notes.tips[0].html, /as fast as LISTS's par \(the Bureau's costs 3\)/);
+  assert.match(job.hints[0], /with a listmul of 2 cycles per entry/);
 });
 
 test('HELPER: the last memo\'s stop passes the review\'s checkerboard plate (κ 825) inside its limit', () => {
@@ -766,7 +756,7 @@ test('PARTIAL FACTOR: four, all tied needs two common columns; a negative diagon
   const neg = runJob(job, { partial: `${job.solutions.intended.sources.partial}lval[:] = -lval\n` }, { library: referenceLibrary });
   assert.ok(neg.decks.every((d) => !d.ok && /must be positive/.test(d.message)));
   assert.ok(job.limits.stepsPerTest >= 2e7, 'memo 2 done column by column took 5.86 M steps on layers 20 × 20 in the review');
-  assert.match(job.hints[1], /with L\[i, i\] = &radic;A\[i, i\]\nit comes out too large by those squares: in row 4, by 2 &times; 1\/4\.04 = 0\.495/);
+  assert.match(job.hints[1], /in row 4, 2 &times; 1\/4\.04 = 0\.495, which is 0\.12 of 4\.04/);
 });
 
 test('BREAKDOWN: every deck is inside the card (symmetric, positive definite, ≤ 20 a row and a column, 10⁻⁶ to 10³) with L\'s pattern sorted', () => {
@@ -809,7 +799,7 @@ test('BREAKDOWN: the partial factor breaks down where the memos say, the shifts 
   const pat = ch9.lowerListsSecD(A4);
   assert.equal(ch9.machinePartialSecD(A4, pat.lstart, pat.lcol, 0.004), null);
   const l8 = ch9.machinePartialSecD(A4, pat.lstart, pat.lcol, 0.008); assert.equal((l8[pat.lstart[4] - 1] ** 2).toFixed(3), '0.030');
-  assert.ok(job.hints[1].includes('negative (&minus;0.067),\nand 0.8 % more makes it 0.030'));
+  assert.ok(job.hints[1].includes('c = 0.004 still leaves &minus;0.067 and c = 0.008 gives 0.030'));
   for (const [name, broke] of [['truss 1', true], ['truss 2', true], ['truss 3', true], ['truss 4', false], ['truss 5', true], ['wide truss 6 × 14', false]]) {
     assert.equal(naive.decks.find((d) => d.name === name).fault?.kind === 'sqrt-negative', broke, name);
   }
@@ -820,12 +810,11 @@ test('BREAKDOWN: the partial factor breaks down where the memos say, the shifts 
   for (const s of ['1,700', '2,300', '227,700', '1,176,500']) assert.ok(cardText(job.brief).includes(s), s);
 });
 
-test('BREAKDOWN: check case 1 is no truss; check case 2 defeats every fixed c; the card describes the generator\'s bars', () => {
+test('BREAKDOWN: check case 1 is no truss; check case 2 defeats every fixed c', () => {
   const job = byId.breakdown, decks = decksOf(job);
   // a pin-jointed bar between joints p and q adds −k·u·uᵀ to their (symmetric) cross block; check case 1's is not symmetric
   const A4 = listDeck(decks[0]), cross = [[A4[0][2], A4[0][3]], [A4[1][2], A4[1][3]]];
   assert.notEqual(cross[0][1], cross[1][0]);
-  assert.match(cardText(job.brief), /two\nsmall check cases, which are not trusses|two small check cases, which are not trusses/);
   assert.deepEqual(listDeck(decks[1]), [[6, 3, 4, -1], [3, 3.5, 0, -3], [4, 0, 5, 2], [-1, -3, 2, 3.5]]);
   // check case 2 needs each A[i, i] at least 19.3 % heavier (to 6 digits)
   const A2 = listDeck(decks[1]), p2 = ch9.lowerListsSecD(A2);
@@ -833,12 +822,9 @@ test('BREAKDOWN: check case 1 is no truss; check case 2 defeats every fixed c; t
   // a fixed c large enough for check case 2 takes truss 4 over its limit
   const fixed = runJob(job, job.solutions['always c = 0.2'].sources, { library: referenceLibrary });
   assert.ok(fixed.decks[1].ok); assert.equal(fixed.decks.find((d) => d.name === 'truss 4').fault?.kind, 'cycle-cap');
-  // the generator's sections (trussSecD's stiff()): 1 or 30 on trusses 1 to 5, 10^(−1.5…1.5) on the wide truss; a bar's stiffness is section / length
-  assert.match(cardText(job.brief), /sections 30 times stiffer than\nthe other bars|sections 30 times stiffer than the other bars/);
-  assert.match(cardText(job.brief), /sections range from 0\.03 to 30/);
 });
 
-test('BREAKDOWN: memo 2 claims only what is true of a heavier diagonal; room for the factor done column by column', () => {
+test('BREAKDOWN: hint 2 claims only what is true of a heavier diagonal; room for the factor done column by column', () => {
   const job = byId.breakdown;
   // the review's case: a small addition lowers the last pivot of the partial factor; a large one makes every pivot most of its diagonal
   const B = [[2, 2, 0, 2, 1], [-2, -1, 1, 0, 1]], d = [0.1, 0.1, 0.1, 0.1, 1];
@@ -850,7 +836,7 @@ test('BREAKDOWN: memo 2 claims only what is true of a heavier diagonal; room for
   assert.ok(pivots(0.01)[4] < pivots(0)[4], 'a 1 % addition leaves a smaller share of the last diagonal');
   assert.ok(pivots(10).every((p) => p > 0.9), 'c = 10 leaves every pivot above 90 % of its diagonal');
   assert.doesNotMatch(job.hints[1], /the heavier the diagonal/);
-  assert.ok(job.hints[1].includes('A small addition\nneed not raise every pivot'));
+  assert.ok(job.hints[1].includes('a small c need not be enough'));
   assert.ok(job.limits.stepsPerTest >= 2e7, 'the factor done column by column took 7.2 M steps on truss 5');
 });
 
@@ -861,11 +847,10 @@ test('BREAKDOWN: memo 2 claims only what is true of a heavier diagonal; room for
 /** Method names of section E's jobs, beyond METHOD_NAMES: only in the last memo and the accepted-panel note. */
 const METHOD_NAMES_E = [/jacobian/i, /graph/i, /greedy/i, /dangling/i, /power (method|iteration)/i, /brin/i, /\bpage\b/i, /damping/i, /teleport/i];
 
-test('section E: no method named in a title, card, early memo, syntax box or tip', () => {
+test('section E: no method named in a title, card, intro or early hint', () => {
   for (const id of ['three-probes', 'probes-by-pattern', 'ranking']) {
     const job = byId[id];
-    const early = [job.title, cardBefore(job.brief), ...job.hints.slice(0, -1),
-      ...(job.notes?.syntax || []).map((s) => s.html), ...(job.notes?.tips || []).map((t) => t.html)];
+    const early = earlyText(job);
     for (const re of METHOD_NAMES_E) early.forEach((text, k) => assert.ok(!re.test(text), `${id}: text ${k} names ${re}`));
   }
 });
@@ -919,7 +904,7 @@ test('THREE PROBES: the memos give the engine\'s figures', () => {
   const s2 = session(job, { recover: 'v[:] = 0\nv[0] = 1\nv[1] = -2\nv[2] = 1\napply(v, y)\n' });
   const run2 = s2.startDeck(s2.decks.findIndex((d) => d.name === 'four'), { tracing: false }); run2.run();
   assert.deepEqual(run2.snapshot().y, [-1.3, 0, -3.1, 4.3]);
-  assert.match(cardText(job.brief).replace(/\s+/g, ' '), /working each entry out exactly and then rounding it once to 6 digits/);
+  assert.match(job.intro.find((i) => i.name === 'apply(v, y)').text, /each entry worked out exactly and rounded once to 6 digits/);
 });
 
 /** Row lists of a PROBES BY PATTERN deck, sorted. */
@@ -946,8 +931,9 @@ test('PROBES BY PATTERN: every deck is inside the card, and its quota is greedy 
     assert.ok(d.inputs.group.every((g) => g === -1), `'${d.name}': group starts at −1`);
     assert.equal(d.calls.apply, ch9.greedyProbes(rows), `'${d.name}'`);
     assert.equal(d.calls.apply, ch9.PBP_QUOTAS[d.name], `'${d.name}'`);
-    assert.ok(cardText(job.brief).includes(`${d.calls.apply} on <em>${d.name}</em>`), `'${d.name}': quota on the card`);
   }
+  const qs = Object.values(ch9.PBP_QUOTAS);
+  assert.ok(cardText(job.brief).includes(`${Math.min(...qs)} on <em>three diagonals, n = 12</em>, up to ${Math.max(...qs)} on <em>net 10 × 10</em>`), 'the quotas\' range on the card');
   assert.ok(decks.some((d) => d.inputs.val?.every((x) => x === 9)), 'a deck with old numbers in val');
 });
 
@@ -984,8 +970,8 @@ test('PROBES BY PATTERN: rows of at most 3 entries need not be three diagonals; 
   assert.ok(rows.some((cols) => cols.some((a) => cols.some((b) => a < b && a % 3 === b % 3))));
   const shortcut = runJob(job, job.solutions['j % 3 when rows are short'].sources, { library: referenceLibrary });
   assert.deepEqual(shortcut.decks.filter((x) => !x.ok).map((x) => x.name), ['chain, renumbered'], 'the shortcut passes every other deck');
-  // the step limit: stated, the intended well inside it, and first fit testing pairs row by row (the tip's 14 million) fits
-  assert.ok(job.limits.stepsStated && cardText(job.brief).includes(`at most ${job.limits.stepsPerTest.toLocaleString('en-US')} steps on each`));
+  // the step limit: stated in the fault, the intended well inside it, and first fit testing pairs row by row (14 million) fits, so the card need not give it
+  assert.ok(job.limits.stepsStated);
   const ok = runJob(job, job.solutions.intended.sources, { library: referenceLibrary });
   ok.decks.forEach((x) => assert.ok(x.steps <= 0.7 * job.limits.stepsPerTest && x.stepCap === job.limits.stepsPerTest, `'${x.name}'`));
   const pairs = `n = len(v)
@@ -1016,7 +1002,6 @@ for g in range(ng):${job.solutions.intended.sources.recoverall.split('for g in r
   const s = session(job, { recoverall: pairs }), k = s.decks.findIndex((x) => x.name === 'nine-point plate 10 × 10');
   const run = s.startDeck(k, { tracing: false }); run.run();
   assert.ok(run.result.ok && run.result.steps > 13.5e6 && run.result.steps < 14.5e6, `${run.result.steps} steps`);
-  assert.match(job.notes.tips.find((t) => t.id === 'steps').html.replace(/\s+/g, ' '), /about 14 million steps on <em>nine-point plate 10 × 10<\/em>, which fits/);
 });
 
 test('PROBES BY PATTERN: one pattern falls apart, so first fit that only follows shared rows out from column 0 fails there', () => {
@@ -1099,12 +1084,12 @@ test('RANKING: the memos give the engine\'s figures', () => {
   };
   for (const q of l1('a long chain', 20)) assert.ok(Math.abs(q - 0.85) < 0.002, `chain ratio ${q}`);
   for (const q of l1('papers citing nothing', 11)) assert.ok(q <= 0.85, `ratio ${q}`);
-  assert.match(job.hints[2].replace(/\s+/g, ' '), /at most 0\.85 of what they were/);
+  assert.match(job.hints[2], /at most 0\.85 of what they were/);
 });
 
 test('RANKING: the step limit is on the card, and no sweep order follows the long chain', () => {
   const job = byId.ranking;
-  assert.ok(job.limits.stepsStated && cardText(job.brief).includes(`at most ${job.limits.stepsPerTest.toLocaleString('en-US')} steps on each deck`));
+  assert.ok(job.limits.stepsStated && cardText(job.brief).includes(`${job.limits.stepsPerTest.toLocaleString('en-US')} steps per test`));
   const ok = runJob(job, job.solutions.intended.sources, { library: referenceLibrary });
   ok.decks.forEach((d) => assert.ok(d.steps <= 0.7 * job.limits.stepsPerTest && d.stepCap === job.limits.stepsPerTest, `'${d.name}'`));
   // the chain: one paper cites nothing, every other cites one paper, every paper but one is cited once, and its
@@ -1118,9 +1103,8 @@ test('RANKING: the step limit is on the card, and no sweep order follows the lon
   assert.equal(order.length, n);
   const ups = order.slice(1).filter((x, t) => x > order[t]).length;
   assert.ok(ups > n / 3 && ups < (2 * n) / 3, `${ups} rises along the chain`);
-  // the steps tip's 89 million (every list gone through once for each paper, every round, on random, n = 1000) is a
-  // pilot figure (notes-e/r4/steps_pilot.mjs: 88,903,063 steps), too slow to rerun here
-  assert.match(job.notes.tips.find((t) => t.id === 'steps').html.replace(/\s+/g, ' '), /takes 89 million steps on <em>random, n = 1000<\/em>\. Instead, go through each list once a round/);
+  // going through every list once for each paper, every round, takes 88,903,063 steps on random, n = 1000 (pilot,
+  // notes-e/r4/steps_pilot.mjs, too slow to rerun here): over the limit, so the card states it
 });
 
 test('RANKING: one deck has citations in a ring and a paper citing nothing, where taking papers out in turn stops short', () => {
