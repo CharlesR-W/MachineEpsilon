@@ -14,7 +14,7 @@ const c = (t) => `<span class="c">${t}</span>`;
 
 export const MANUAL = [
   { id: 'machine', title: 'The machine', html: `
-<p>A real number has p significant digits: 3 at first, more in later chapters (the board and the Memory header give p). Inputs and literals are rounded to p digits, and so is the result of each operation on reals, worked out exactly first. A tie goes to the even digit.</p>
+<p>A real number has p significant digits: 3 at first, more in later chapters (the board and the Memory header give p). Each operation on reals is worked out exactly, then rounded to p digits; inputs and literals are rounded the same way. A tie goes to the even digit.</p>
 <pre>1.23 * 4.56     ${c('# 5.6088 → 5.61')}
 7.50 + 100      ${c('# 107.5  → 108')}
 1.00 + 0.025    ${c('# 1.025  → 1.02')}</pre>
@@ -52,7 +52,7 @@ export const MANUAL = [
 <li>A call to a library routine is a statement of its own: <code>c, s = turn(x, y, k)</code>, then use <code>c</code> and <code>s</code>.</li>
 <li><code>/</code> always gives a real. There is no <code>int()</code> or <code>round()</code>, so indices are worked out with integers.</li>
 <li>An index or slice bound past the end is a fault, not clamped.</li>
-<li>A condition is a comparison, <code>if x != 0:</code>, not <code>if x:</code>. Join comparisons with <code>and</code>: <code>0 <= i and i < n</code>.</li>
+<li>A condition is a comparison, <code>if x != 0:</code>, not <code>if x:</code>. Join comparisons with <code>and</code>: <code>0 &lt;= i and i &lt; n</code>.</li>
 <li>No <code>u * v</code> of vectors: <code>dot(u, v)</code> sums the products, a comprehension keeps them. No <code>v + 1</code> in an expression: <code>v += 1</code> works. No matrix <code>@</code> matrix, no <code>**</code> (<code>x * x</code>). <code>sign(0)</code> is 1.</li>
 <li>One statement per line. No strings, <code>print</code>, <code>def</code>, <code>import</code>, <code>try</code> or <code>True</code>.</li>
 </ul>` },
@@ -69,7 +69,7 @@ export const MANUAL = [
 <tr><td>TIME</td><td>cycles over all tests, including those spent in routines you call</td></tr>
 <tr><td>SIZE</td><td>statements, not counting comments, <code>else:</code>, <code>pass</code> or a last-line <code>return</code> of variables</td></tr>
 <tr><td>ERROR</td><td>the worst test's error ÷ the error allowed; 1 or less is within tolerance</td></tr></table>
-<p>A job is accepted when every test passes and TIME and SIZE are within any limits on the card. A test fails on a fault, an error over 1, or a limit of its own the card states. Run stops at the first test that fails.</p>
-<p>The first accepted version of a routine goes into your library; later jobs that call it spend its cycles and inherit its errors. To put a later version there, press Use in library. Until you solve a job, the Bureau's routine stands in.</p>
-<p>Click a line number to set a breakpoint. While paused, Try evaluates what you type, like <code>v[0]</code>, in the test on screen; memory changed there does not count, as Run grades from fresh inputs.</p>` },
+<p>A job is accepted when every test passes and TIME and SIZE are within any limits on the card. A test fails on a fault, an error over 1, or a per-test limit stated on the card. Run stops at the first test that fails.</p>
+<p>The first accepted version of a routine goes into your library; later jobs that call it spend its cycles and inherit its errors. To put a later version there, press Use in library. Until you solve a job, later jobs use the Bureau's routine for it.</p>
+<p>Click a line number to set a breakpoint. While paused, Try evaluates what you type, like <code>v[0]</code>, in the test on screen. Run always starts from fresh inputs, so changes made in Try do not count.</p>` },
 ];
