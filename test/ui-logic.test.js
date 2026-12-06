@@ -833,7 +833,7 @@ test('entering a track directly: the controls its jobs need are shown, and no mo
   assert.ok(P.neededBy({ routines: [{}, {}] }).includes('tabs'));
   assert.ok(P.neededBy({ routines: [{}], limits: { calls: { apply: 4 } } }).includes('cycles'));
   // the core keeps the index rule exactly
-  assert.deepEqual(P.scheduledFor(by('total')), unlocksThrough('total', P.campaign.order));
+  assert.deepEqual(P.scheduledFor(by('small-difference')), unlocksThrough('small-difference', P.campaign.order));
   // a core job's syntax notes count the core only; a track job's count the core up to its entry point and its own track
   const early = P.earlierJobs(drum);
   assert.ok(early.every((j) => (P.scopeOf(j) === 'core' && j.chapter <= 1) || P.scopeOf(j) === 'drum'));

@@ -35,7 +35,7 @@ export function fingerprintSources(job, sources, library) {
     const run = new DeckRun(session, i, { tracing: true });
     run.run({ ms: Infinity });
     out.runs.push(hash(run.result));
-    out.memory.push(hash(fingerprint(run, memoryDecls(job), {})));
+    out.memory.push(hash(fingerprint(run, memoryDecls(job))));
   });
   return out;
 }
@@ -48,6 +48,6 @@ export function fingerprintJob(job) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const all = {};
-  for (const job of jobs) all[job.id] = fingerprintJob(job);
+  for (const job of jobs.filter((j) => j.chapter <= 7)) all[job.id] = fingerprintJob(job);
   process.stdout.write(JSON.stringify(all, null, 1) + '\n');
 }

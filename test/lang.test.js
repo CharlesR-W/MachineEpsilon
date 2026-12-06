@@ -9,7 +9,7 @@ function parseErr(src, opts) {
 }
 
 test('parses blocks, range loops and line numbers', () => {
-  const src = `# elimination without pivoting
+  const src = `n = len(b)  # elimination without pivoting
 for k in range(n - 1):
     for i in range(k + 1, n):
         m = A[i, k] / A[k, k]
@@ -18,8 +18,8 @@ for k in range(n - 1):
         b[i] -= m * b[k]
 `;
   const ast = parse(src);
-  assert.equal(ast.length, 1);
-  const f = ast[0];
+  assert.equal(ast.length, 2);
+  const f = ast[1];
   assert.equal(f.type, 'for'); assert.equal(f.line, 2); assert.equal(f.var, 'k');
   assert.equal(f.from, null); assert.equal(f.to.op, '-'); assert.equal(f.step, null);
   const inner = f.body[0];
@@ -28,8 +28,8 @@ for k in range(n - 1):
   assert.equal(inner.body[0].type, 'assign');
   assert.equal(inner.body[2].op, '-=');
   assert.equal(inner.body[2].line, 7);
-  assert.equal(countStatements(ast), 6);
-  const down = parse('for i in range(n - 1, -1, -1):\n    x[i] = 0\n')[0];
+  assert.equal(countStatements(ast), 7);
+  const down = parse('for i in range(len(x) - 1, -1, -1):\n    x[i] = 0\n')[0];
   assert.equal(down.step.type, 'neg');
 });
 
@@ -70,8 +70,8 @@ t = metric(x, y)
 });
 
 test('slices parse, with omitted bounds', () => {
-  const ast = parse(`v[2:n] = A[i, :] + A[1:n - 1, j]
-solve(A[k:n, k:], b)
+  const ast = parse(`v[2:len(v)] = A[i, :] + A[1:len(A) - 1, j]
+solve(A[k:, k:], b)
 w[:k] = v[k + 1:]`);
   const t = ast[0].target;
   assert.equal(t.parts[0].type, 'range');
@@ -103,12 +103,12 @@ test('names that are JavaScript object properties are ordinary names', () => {
 });
 
 test('SIZE: else lines, pass and the final return are free; other returns count', () => {
-  assert.equal(countStatements(parse('s = 0\nfor i in range(n):\n    s += v[i]\nreturn s\n')), 3);
+  assert.equal(countStatements(parse('s = 0\nfor i in range(len(v)):\n    s += v[i]\nreturn s\n')), 3);
   assert.equal(countStatements(parse('s = 0\nreturn s\npass\n')), 1);                  // pass after the final return
   assert.equal(countStatements(parse('return v[0] + v[1]\n')), 1);                      // computes something: counted
   assert.equal(countStatements(parse('return 1, 0\n')), 1);                             // literals: counted
   assert.equal(countStatements(parse('if a > 0:\n    return a\nreturn b\n')), 2);      // the early return counts
-  assert.equal(countStatements(parse('for i in range(n):\n    x[i] = 0\nreturn\n')), 2); // a bare final return
+  assert.equal(countStatements(parse('for i in range(len(x)):\n    x[i] = 0\nreturn\n')), 2); // a bare final return
   assert.equal(countStatements(parse('if a > 0:\n    pass\nelse:\n    b = 1\n')), 2);
   assert.equal(countStatements(parse('return acc\n')), 0);
   assert.equal(countStatements(parse('x = 7\nreturn +x\n')), 2);                       // +x is an expression

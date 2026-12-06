@@ -102,7 +102,13 @@ test('decks: every deck lies in the input family its card states', () => {
     const session = new JobSession(job, job.solutions.intended.sources, { library: referenceLibrary });
     for (const deck of session.decks) {
       for (const n of Object.values(deck.dims || {})) assert.ok(n <= fam[0], `${job.id} '${deck.name}': dimension ${n}`);
-      const figs = [...Object.entries(deck.inputs).filter(([k]) => !outputs.has(k)).flatMap(([, v]) => [v].flat(2)), ...(deck.rhs || []).flat()];
+      const inputs = { ...deck.inputs };
+      if (job.chapter === 6) {
+        assert.ok(Number.isInteger(inputs.m) && inputs.m > 0, 'grid side must be a positive integer');
+        assert.equal(inputs.m * inputs.m, inputs.f.length, 'grid side must match the flattened field');
+        delete inputs.m; // the card's magnitude range is for field values
+      }
+      const figs = [...Object.entries(inputs).filter(([k]) => !outputs.has(k)).flatMap(([, v]) => [v].flat(2)), ...(deck.rhs || []).flat()];
       for (const x of figs) assert.ok(x === 0 || (Math.abs(x) >= fam[1] && Math.abs(x) <= fam[2]), `${job.id} '${deck.name}': figure ${x}`);
     }
   }
