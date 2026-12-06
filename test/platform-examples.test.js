@@ -61,7 +61,7 @@ test('JOB-AUTHORING §4.1 probe: quota, draws, samples and a trace view', () => 
   run.run();
   assert.deepEqual(run.viewData(0).data.series[0].y, [6, 6, 6, 6, 6, 6, 6, 6, 6]);
   const nine = runJob(probe, { estimate: src.estimate.replace('range(8)', 'range(9)') }).decks[0];
-  assert.equal(nine.fault.message, 'call quota: apply may be called 8 times on this deck; this was call 9');
+  assert.equal(nine.fault.message, 'call quota: apply may be called 8 times on this test; this was call 9');
 });
 
 test('JOB-AUTHORING §4.1 table: tableDriver, rows, and the reject', () => {

@@ -5,28 +5,28 @@ export const KEYWORDS = new Set(['if', 'elif', 'else', 'while', 'for', 'in', 'br
 /** Python words the order code rejects, each with what to do instead. */
 export const REJECTED = Object.assign(Object.create(null), {
   def: 'the def line is given above the editor; write only the body of the routine here',
-  class: 'there are no classes in the order code',
+  class: 'there are no classes',
   import: 'there is nothing to import: sqrt, abs, sign, min, max, sum, len and dot are built in',
   from: 'there is nothing to import: sqrt, abs, sign, min, max, sum, len and dot are built in',
-  as: "'as' is not in the order code",
-  lambda: 'there are no lambdas in the order code: write the expression where it is needed',
+  as: "there is no 'as'",
+  lambda: 'there is no lambda: write the expression where it is needed',
   global: 'there are no global variables: every variable belongs to the routine that assigns it',
   nonlocal: 'there are no global variables: every variable belongs to the routine that assigns it',
-  try: 'there is no try: a fault stops the deck and shows where it happened',
-  except: 'there is no try or except: a fault stops the deck and shows where it happened',
-  finally: 'there is no try or finally: a fault stops the deck and shows where it happened',
+  try: 'there is no try: a fault stops the test and shows where it happened',
+  except: 'there is no try or except: a fault stops the test and shows where it happened',
+  finally: 'there is no try or finally: a fault stops the test and shows where it happened',
   raise: 'there is no raise: to stop early, write return',
-  with: "'with' is not in the order code",
+  with: "there is no 'with'",
   assert: 'there is no assert: the acceptance test checks the result',
   del: 'there is no del: variables last until the routine returns',
   yield: 'there is no yield: a routine hands back its results with return',
   is: "there is no 'is': compare numbers with == or !=",
-  True: 'there is no True: a condition is a comparison, like k < n (for an endless loop, give the while a comparison that stays true and leave with break or return)',
+  True: 'there is no True: a condition is a comparison, like k < n; for an endless loop, write a comparison that stays true and leave with break or return',
   False: 'there is no False: a condition is a comparison, like k < n',
   None: 'there is no None: a variable has no value until you assign one',
-  async: "'async' is not in the order code",
-  await: "'await' is not in the order code",
-  match: "'match' is not in the order code: use if, elif and else",
+  async: "there is no 'async'",
+  await: "there is no 'await'",
+  match: "there is no 'match': use if, elif and else",
 });
 export const BUILTINS = Object.assign(Object.create(null), {
   sqrt: { args: 1 }, abs: { args: 1 }, sign: { args: 1 }, max: { args: 2 }, min: { args: 2 },
@@ -124,7 +124,7 @@ export function tokenize(src) {
       else if (c === '|') msg = `write 'or' to join two conditions`;
       else if (c === '~') msg = `there are no bitwise operators`;
       else if (c === '!') msg = `write 'not' to negate a condition, or '!=' for "not equal"`;
-      else if (c === '"' || c === "'") msg = `there are no strings in the order code (and no docstrings: write a comment with #)`;
+      else if (c === '"' || c === "'") msg = `there are no strings (and no docstrings: write a comment with #)`;
       throw new LangError(msg, line, tcol);
     }
     if (brackets.length) {
@@ -249,7 +249,7 @@ class LineParser {
     if (x.t === 'op' && x.v === '[') {
       this.next();
       const value = this.atOp(']') ? null : this.expr();
-      if (!value || !this.at('kw', 'for')) this.err('arrays cannot be created from a list literal: use a declared workspace, or write [expression for i in range(n)]', x.col);
+      if (!value || !this.at('kw', 'for')) this.err('arrays cannot be created: use the arrays in the def line, and store a comprehension into a slice, like x[:] = [… for i in range(n)]', x.col);
       const e = this.comprehension(value, 'comp');
       this.expectOp(']', 'to close the comprehension');
       return e;
@@ -377,7 +377,7 @@ class LineParser {
     if (x.v in REJECTED) this.err(REJECTED[x.v], x.col);
     this.next();
     const ref = this.reference(x);
-    if (ref.type === 'shape' || (ref.type === 'name' && ref.transposed)) this.err('assign entries, as in A.T[i, j] = value; an array keeps its declared shape', x.col);
+    if (ref.type === 'shape' || (ref.type === 'name' && ref.transposed)) this.err('assign entries, as in A.T[i, j] = value; an array\'s shape cannot change', x.col);
     return ref;
   }
 }
@@ -386,7 +386,7 @@ function attributeMessage(name, after) {
   const attr = after && after.t === 'name' ? after.v : '';
   if (['np', 'numpy', 'math', 'scipy', 'la', 'linalg'].includes(name)) {
     if (['sqrt', 'abs', 'sign', 'dot', 'max', 'min', 'sum'].includes(attr)) return `there are no modules: ${attr} is built in, so write ${attr}(…)`;
-    if (['zeros', 'ones', 'empty', 'array', 'zeros_like', 'copy', 'eye', 'identity', 'arange'].includes(attr)) return `arrays cannot be created here: the arrays you may use are the ones in the def line, including its scratch arrays`;
+    if (['zeros', 'ones', 'empty', 'array', 'zeros_like', 'copy', 'eye', 'identity', 'arange'].includes(attr)) return `arrays cannot be created: use the arrays in the def line (scratch arrays included)`;
     return `there are no modules or imports: the built-in functions are sqrt, abs, sign, min, max, sum, len and dot`;
   }
   if (['sum', 'max', 'min', 'dot'].includes(attr)) return `write ${attr}(${name}${attr === 'dot' ? ', v' : ''}) to call the built-in function`;
@@ -456,7 +456,7 @@ export function parse(src, opts = {}) {
   function noLoopElse(indent, word) {
     const ln = lines[i];
     if (ln && ln.indent === indent && ln.tokens[0].t === 'kw' && ln.tokens[0].v === 'else') {
-      throw new LangError(`${word} … else is not in the order code: use a variable to remember whether the loop ended early`, ln.line, ln.tokens[0].col);
+      throw new LangError(`there is no ${word} … else: use a variable to remember whether the loop ended early`, ln.line, ln.tokens[0].col);
     }
   }
   function parseStatement(ln, indent, depth) {
@@ -541,7 +541,7 @@ export function parse(src, opts = {}) {
       return parseSimple(p, ln, line, col);
     }
     if (opts.allowExpr) { const e = p.expr(); p.expectEnd('expression'); return { type: 'expr', expr: e, line, col }; }
-    if (first.t === 'op' && first.v === '[') p.err(`arrays cannot be created here: the arrays you may use are the ones in the def line, including its scratch arrays`, col);
+    if (first.t === 'op' && first.v === '[') p.err(`arrays cannot be created: use the arrays in the def line (scratch arrays included)`, col);
     p.err(`a statement must start with a name or a keyword, found ${p.describe(first)}`, col);
   }
   /** Assignment, swap, call or (immediate line) expression; the line starts with a name. */
@@ -985,7 +985,7 @@ export function analyze(body, env) {
       const n = t.name;
       if (arrays.has(n)) {
         const a = arrays.get(n);
-        if (a.mode === 'in') { E(`'${n}' is read-only: it is an input (an 'in' parameter), so this routine cannot change it`, t); t.shape = a.kind === 'matrix' ? 'm' : 'v'; return t.shape; }
+        if (a.mode === 'in') { E(`'${n}' is read-only: it is an input, so this routine cannot change it`, t); t.shape = a.kind === 'matrix' ? 'm' : 'v'; return t.shape; }
         if (a.kind === 'matrix') {
           E(`'${n}' is a matrix: assign its entries one at a time, like ${n}[i, j] = …`, t);
           t.shape = 'm'; return 'm';
@@ -1027,7 +1027,7 @@ export function analyze(body, env) {
         else if (r === 'm') E(s.expr.type === 'index' ? `a sub-matrix like ${s.expr.name}[a:b, c:d] can only be passed to a routine; copy entries one at a time, or one row at a time with slices` : `a matrix cannot be assigned; copy its entries one at a time`, s.expr);
         else if (t === 's' && r === 'v') {
           if (s.target.type === 'name' && (s.expr.type === 'name' || s.expr.type === 'index')) E(`a variable holds one number, not an array; to copy into another array write z[:] = ${s.expr.type === 'name' ? s.expr.name : `${s.expr.name}[…]`}`, s.expr);
-          else if (s.expr.type === 'comp') E('a comprehension makes a temporary vector; store it in a declared slice with x[:] = […] or reduce it with sum(…)', s.expr);
+          else if (s.expr.type === 'comp') E('a comprehension cannot be kept in a variable: store it into a slice, x[:] = […], or reduce it with sum(…)', s.expr);
           else E(`a vector cannot be stored in a single number${!disabled.has('dot') ? '; for the sum of products use dot(u, v)' : ''}`, s.expr);
         }
         else if (t === 'v' && r === 'v' && (s.op === '*=' || s.op === '/=')) E(`vectors cannot be multiplied or divided element by element`, s);
@@ -1109,7 +1109,7 @@ export function analyze(body, env) {
           params.forEach((p, k) => {
             const a = s.args[k];
             if (p.kind === 'scalar') { expect(a, 's', `argument '${p.name}'`); return; }
-            if (a.type !== 'name' && a.type !== 'index') { E(`argument '${p.name}' of ${s.name} must be an array or a slice; store a temporary vector in a declared workspace first`, a); expr(a); return; }
+            if (a.type !== 'name' && a.type !== 'index') { E(`argument '${p.name}' of ${s.name} must be an array or a slice: store the vector into an array first`, a); expr(a); return; }
             const sh = expr(a, true);
             const want = p.kind === 'matrix' ? 'm' : 'v';
             if (sh !== want) { E(`argument '${p.name}' of ${s.name} must be a ${p.kind}`, a); return; }

@@ -576,7 +576,7 @@ export class JobScreen {
   }
   /** The reason in a few words, for the outcome line (the tests list gives it in full). */
   shortReason(r) {
-    if (!r.fault && !r.overAllowance && r.driverFailure == null && Number.isFinite(r.error) && r.error > 1) return `error ${fmtErr(r.error)}, over 1`;
+    if (!r.fault && !r.overAllowance && r.driverFailure == null && Number.isFinite(r.error) && r.error > 1) return `error is ${fmtErr(r.error)}× the tolerance`;
     return this.reason(r);
   }
   /** Why a test failed, in a few words. */

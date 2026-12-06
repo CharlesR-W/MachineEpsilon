@@ -132,8 +132,8 @@ test('parse errors carry line, column and a message that says what to write', ()
     ['for i = 1 to n\n  y = 1', /write for i in range\(n\):.*count from 0/],
     ['for i in range():\n  y = 1', /range takes one, two or three numbers/],
     ['for i in range(1, 2, 3, 4):\n  y = 1', /range takes one, two or three/],
-    ['for i in range(n):\n  y = 1\nelse:\n  y = 2', /for … else is not in the order code/],
-    ['while k < n:\n  k += 1\nelse:\n  y = 2', /while … else is not in the order code/],
+    ['for i in range(n):\n  y = 1\nelse:\n  y = 2', /there is no for … else/],
+    ['while k < n:\n  k += 1\nelse:\n  y = 2', /there is no while … else/],
     ['if a < b < c:\n  y = 1', /cannot be chained/],
     ['x = 10000000000', /too large/],
     ['x = (1 + 2', /not closed.*one line/],
@@ -165,14 +165,14 @@ test('parse errors carry line, column and a message that says what to write', ()
     ['import numpy as np', /nothing to import/],
     ['from math import sqrt', /nothing to import/],
     ['class A:', /no classes/],
-    ['lambda x: x', /no lambdas/],
+    ['lambda x: x', /no lambda/],
     ['global k', /no global variables/],
     ['try:', /no try/],
     ['assert x > 0', /no assert/],
     ['del x', /no del/],
     ['yield x', /no yield/],
     ['raise x', /no raise/],
-    ['with x:', /'with' is not/],
+    ['with x:', /no 'with'/],
     ['while True:\n  k += 1', /there is no True/],
     ['x = None', /there is no None/],
     ['if x is y:\n  k = 1', /no 'is'/],
@@ -376,8 +376,8 @@ s = max(b)
   assert.deepEqual(analysis.locals.sort(), ['ans', 'entry', 'j', 'q', 'r', 's', 't', 'u', 'v', 'val'].sort());
   assert.equal(countStatements(parse(src)), 10);
   assert.match(errs('t = sum(i for i in range(len(x)))\ny = i', opts)[0], /unknown name 'i'/);
-  assert.match(errs('t = [i for i in range(len(x))]', opts)[0], /temporary vector.*x\[:\]/);
-  assert.match(errs('t = norm([z for z in b])', opts)[0], /store a temporary vector in a declared workspace/);
+  assert.match(errs('t = [i for i in range(len(x))]', opts)[0], /comprehension cannot be kept in a variable.*x\[:\]/);
+  assert.match(errs('t = norm([z for z in b])', opts)[0], /store the vector into an array first/);
   assert.match(errs('t = dot((z for z in x), b)', opts)[0], /generator inside sum, max or min/);
   assert.match(errs('t = sum(z for z in b if z)', opts)[0], /condition must be a comparison/);
   assert.match(errs('for z in A:\n    pass', opts)[0], /iterate over a vector or a vector slice/);

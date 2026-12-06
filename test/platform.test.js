@@ -145,12 +145,12 @@ test('quotas: the call over the quota faults at the calling statement, before th
   const r = runJob(probe(), loop4);
   const [a, b] = r.decks;
   assert.equal(a.fault.kind, 'call-quota');
-  assert.equal(a.fault.message, 'call quota: apply may be called 3 times on this deck; this was call 4');
+  assert.equal(a.fault.message, 'call quota: apply may be called 3 times on this test; this was call 4');
   assert.equal(a.fault.routine, 'f');
   assert.equal(a.fault.line, 2);
   assert.deepEqual(a.calls, { apply: 4 });
   assert.deepEqual(a.quotas, { apply: 3 });
-  assert.equal(b.fault.message, 'call quota: apply may be called 1 time on this deck; this was call 2');
+  assert.equal(b.fault.message, 'call quota: apply may be called 1 time on this test; this was call 2');
   assert.deepEqual(b.quotas, { apply: 1 });
   // the denied call did nothing: no cost, no writes (three applies of 5 cycles, plus the copies)
   const s = new JobSession(probe(), loop4);
@@ -251,14 +251,14 @@ test('allowance: over it fails with the check ERROR kept; the runaway ceiling is
   const [a, b, c] = run('for k in range(4):\n    x[:] += 1\n');
   assert.deepEqual([a.ok, a.allowance, a.overAllowance, a.error, a.message], [true, 30, false, 0.5, 'fine']);
   assert.deepEqual([b.ok, b.allowance, b.overAllowance, b.error], [false, 5, true, 0.5]);
-  assert.equal(b.message, "TIME 12 is over this deck's allowance of 5 cycles. fine");
+  assert.equal(b.message, "12 cycles, over this test's allowance of 5. fine");
   assert.equal(c.overAllowance, true);
   const [a2, b2, c2] = run('while 1 < 2:\n    x[0] += 1\n');
   assert.equal(a2.fault.kind, 'cycle-cap');
-  assert.equal(a2.fault.message, "stopped at the runaway ceiling: over 150 cycles, five times this deck's allowance of 30");
+  assert.equal(a2.fault.message, "stopped: over 150 cycles, five times this test's allowance of 30");
   assert.deepEqual([a2.error, a2.allowance, a2.overAllowance], [Infinity, 30, true]);
-  assert.equal(b2.fault.message, "stopped at the runaway ceiling: over 25 cycles, five times this deck's allowance of 5");
-  assert.equal(c2.fault.message, 'over the cycle limit: this deck allows at most 1000000 cycles');
+  assert.equal(b2.fault.message, "stopped: over 25 cycles, five times this test's allowance of 5");
+  assert.equal(c2.fault.message, 'over the cycle limit: at most 1000000 cycles on this test');
   assert.throws(() => new JobSession(job({ allowance: () => 0 }), { f: 'pass\n' }), /allowance must be a finite number > 0/);
 });
 
@@ -266,7 +266,7 @@ test('stated limits: the step cap as a rule of the job, and the caps on every de
   const j = job({ limits: { stepsPerTest: 50, stepsStated: true, cyclesStated: true, cyclesPerTest: 1000 } });
   const d = runJob(j, { f: 'while 1 < 2:\n    s = 1\n' }).decks[0];
   assert.equal(d.fault.kind, 'step-cap');
-  assert.equal(d.fault.message, 'over the step limit for this job: at most 50 steps on this deck');
+  assert.equal(d.fault.message, 'over the step limit for this job: at most 50 steps on this test');
   assert.deepEqual([d.stepCap, d.cycleCap], [50, 1000]);
 });
 

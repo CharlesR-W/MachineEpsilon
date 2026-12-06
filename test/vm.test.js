@@ -63,7 +63,7 @@ test('integer overflow faults before the value is formed; repeated squaring does
 test('step cap stops an integer-only infinite loop ("stopped after N steps")', () => {
   const r = machine('i = 0\nwhile i >= 0:\n  i = i + 1 - 1', { limits: { stepsPerTest: 10000 } });
   assert.equal(r.fault.kind, 'step-cap');
-  assert.match(r.fault.message, /stopped after 10000 steps, the step limit for this deck. The program may be in an endless loop/);
+  assert.match(r.fault.message, /stopped after 10000 steps, the step limit for a test: probably an endless loop/);
   assert.equal(r.run.vm.cycles, 0);
   assert.ok(r.run.vm.steps > 10000 && r.run.vm.steps <= 10001);
 });
@@ -219,7 +219,7 @@ test('calls: shape binding, mismatches, read-only, missing return on the execute
   const extra = [{ name: 'f', params: [MAT('M', 'in', ['m', 'm']), VEC('v', 'out', ['m'])] }];
   let r = machine('f(A, x)', { params: [MAT('A'), VEC('x', 'inout', ['k'])], dims: { n: 3, k: 2 }, extraRoutines: extra, sources: { f: 'v[0] = M[0, 0]' } });
   assert.equal(r.fault.kind, 'shape');
-  assert.match(r.fault.message, /m is 3 from 'M' but 2 from 'v'/);
+  assert.match(r.fault.message, /'M' gives m = 3, 'v' gives m = 2/);
   r = machine('f(A[0:2, 1:3], x)', { params: [MAT('A'), VEC('x', 'inout', ['k'])], dims: { n: 3, k: 2 }, inputs: { A: [[1, 2, 3], [4, 5, 6], [7, 8, 9]] }, extraRoutines: extra, sources: { f: 'v[0] = M[1, 0]\nv[1] = M[0, 1]' } });
   ok(r);
   assert.deepEqual(r.mem.x, [5, 3]);

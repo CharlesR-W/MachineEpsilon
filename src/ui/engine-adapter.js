@@ -17,7 +17,7 @@ import { fmtInt, fmtErr, esc } from './format.js';
 const { deckAllowance } = engine;
 
 // ---------------------------------------------------------------- telemetry
-/** Calls made so far in the deck run, by name. */
+/** Calls made so far in the test's run, by name. */
 export function runCalls(run) { return run && typeof run.calls === 'function' ? run.calls() : {}; }
 /** The drum's telemetry for the run in memory (a detached copy), or null for a job without a store. */
 export function runStore(run) { return run && typeof run.store === 'function' ? run.store() : null; }
@@ -67,22 +67,22 @@ export const usedBy = (r) => (r ? { cycles: r.cycles, steps: r.steps, calls: r.c
 export function limitReason(job, deck, r, inner) {
   if (!r) return null;
   if (r.fault && r.fault.kind === 'step-cap' && job.limits && job.limits.stepsStated) {
-    return `it went over the step limit: at most ${fmtInt(r.stepCap ?? stepCapOf(job, deck))} steps on this deck`;
+    return `over the step limit: at most ${fmtInt(r.stepCap ?? stepCapOf(job, deck))} steps on this test`;
   }
   if (r.fault && r.fault.kind === 'call-quota') {
-    const m = /^call quota: (\S+) may be called (\d+) times? on this deck/.exec(r.fault.message || '');
-    return m ? `it called <code>${esc(m[1])}</code> more than the ${fmtInt(Number(m[2]))} ${m[2] === '1' ? 'time' : 'times'} this deck allows` : esc(r.fault.message);
+    const m = /^call quota: (\S+) may be called (\d+) times? on this test/.exec(r.fault.message || '');
+    return m ? `called <code>${esc(m[1])}</code> more than the ${fmtInt(Number(m[2]))} ${m[2] === '1' ? 'time' : 'times'} this test allows` : esc(r.fault.message);
   }
   if (r.fault && r.fault.kind === 'cycle-cap' && r.allowance != null && (!deck || deck.cycleCap == null)) {
-    return `it was stopped at ${fmtInt(5 * r.allowance)} cycles, five times this deck's allowance of ${fmtInt(r.allowance)}`;
+    return `stopped: over ${fmtInt(5 * r.allowance)} cycles, five times this test's allowance of ${fmtInt(r.allowance)}`;
   }
   if (r.overAllowance && !r.fault) {
     if (r.driverFailure != null) return null;                       // the driver's own failure is the reason
     const passed = Number.isFinite(r.error) && r.error <= 1;
-    // the engine's message leads with the TIME sentence (API §10.8); the check's own follows it
-    const own = { ...r, overAllowance: false, message: String(r.message || '').replace(/^TIME \d+ is over this deck's allowance of \d+ cycles\.\s*/, '') };
-    const tail = passed ? `The answer itself passed: error ${fmtErr(r.error)} of the 1 allowed` : `The answer did not pass either: ${inner(own)}`;
-    return `it took ${fmtInt(r.cycles)} cycles, over this deck's allowance of ${fmtInt(r.allowance ?? allowanceOf(job, deck))}. ${tail}`;
+    // the engine's message leads with the allowance sentence (API §10.8); the check's own follows it
+    const own = { ...r, overAllowance: false, message: String(r.message || '').replace(/^\d+ cycles, over this test's allowance of \d+\.\s*/, '') };
+    const tail = passed ? `the answer itself is within tolerance (error ${fmtErr(r.error)})` : `the answer fails too: ${inner(own)}`;
+    return `${fmtInt(r.cycles)} cycles, over this test's allowance of ${fmtInt(r.allowance ?? allowanceOf(job, deck))}; ${tail}`;
   }
   return null;
 }

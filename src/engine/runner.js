@@ -713,8 +713,8 @@ export class DeckRun {
       tracing: opts.tracing !== false,
       test,
       jobId: job.id,
-      cycleMsg: ceiling ? (cap) => `stopped at the runaway ceiling: over ${cap} cycles, five times this deck's allowance of ${allowance}` : null,
-      stepMsg: limits.stepsStated ? (cap) => `over the step limit for this job: at most ${cap} steps on this deck` : null,
+      cycleMsg: ceiling ? (cap) => `stopped: over ${cap} cycles, five times this test's allowance of ${allowance}` : null,
+      stepMsg: limits.stepsStated ? (cap) => `over the step limit for this job: at most ${cap} steps on this test` : null,
     });
     this.status = 'paused';
     this.fault = null;
@@ -735,7 +735,7 @@ export class DeckRun {
     if (quotas) {
       this.vm.quotas = quotas;
       this.vm.quotaHook = (name, n, q) => {
-        throw new MachineFault('call-quota', `call quota: ${name} may be called ${q} time${q === 1 ? '' : 's'} on this deck; this was call ${n}`);
+        throw new MachineFault('call-quota', `call quota: ${name} may be called ${q} time${q === 1 ? '' : 's'} on this test; this was call ${n}`);
       };
     }
 
@@ -1024,7 +1024,7 @@ export class DeckRun {
       r.overAllowance = this.vm.cycles > this.allowance;
       if (r.overAllowance && !fl && this.driverFailure == null) {
         r.ok = false;
-        r.message = `TIME ${this.vm.cycles} is over this deck's allowance of ${this.allowance} cycles. ${r.message || ''}`.trimEnd();
+        r.message = `${this.vm.cycles} cycles, over this test's allowance of ${this.allowance}. ${r.message || ''}`.trimEnd();
       }
     }
     if (this.session.hasQuotas) {
@@ -1345,7 +1345,7 @@ function aggregate(session, decks) {
   const error = decks.length ? Math.max(...decks.map((d) => d.error)) : Infinity;
   const failures = [];
   if (session.errors.length) failures.push('the program has errors');
-  for (const d of decks) if (!d.ok) failures.push(`deck '${d.name}': ${d.fault ? `fault: ${d.fault.message}` : d.message || 'not accepted'}`);
+  for (const d of decks) if (!d.ok) failures.push(`test '${d.name}': ${d.fault ? `fault: ${d.fault.message}` : d.message || 'not accepted'}`);
   if (limits.cycles != null && time > limits.cycles) failures.push(`TIME ${time} is over the limit of ${limits.cycles}`);
   if (limits.size != null && session.size > limits.size) failures.push(`SIZE ${session.size} is over the limit of ${limits.size}`);
   return {

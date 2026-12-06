@@ -2417,7 +2417,7 @@ export const threeProbes = {
       code: `apply(v, y)    # call 4 of 3: "call quota" fault` },
   ],
   hints: [
-    `<p>One call per column passes <em>two</em> and <em>three</em>, but on <em>four</em> the fourth call stops with "call quota: apply may be called 3 times on this deck; this was call 4". After the first call (v[0] = 1) only y[0] and y[1] are nonzero, because column 0 of T has entries only in rows 0 and 1.</p>`,
+    `<p>One call per column passes <em>two</em> and <em>three</em>, but on <em>four</em> the fourth call stops with "call quota: apply may be called 3 times on this test; this was call 4". After the first call (v[0] = 1) only y[0] and y[1] are nonzero, because column 0 of T has entries only in rows 0 and 1.</p>`,
     `<p>y = T&middot;v is the sum of T's columns, each times its v[j]. Columns 0 and 3 share no row, so with v[0] = v[3] = 1 and every other v[j] = 0, each y[i] is one entry of T: y[0] = T[0, 0], y[1] = T[1, 0], y[2] = T[2, 3], y[3] = T[3, 3].</p>`,
     `<p>For k = 0, 1, 2: set v[j] = 1 for j = k, k + 3, k + 6, &hellip; and 0 elsewhere, call apply(v, y), and for each such j copy d[j] = y[j], up[j &minus; 1] = y[j &minus; 1] and lo[j + 1] = y[j + 1] where they exist. Each copied entry is one entry of T times 1, so nothing is lost to rounding.</p>`,
   ],

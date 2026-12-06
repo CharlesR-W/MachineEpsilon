@@ -325,7 +325,7 @@ export function chartModel(raw, opts = {}, kind = 'plot') {
   const notes = [];
   if (atFloor) notes.push(`${plural(atFloor, 'value', 'values')} at or below ${yAxis.clip > 0 ? fmtNum(yAxis.clip, 2) : 'zero'} ${atFloor === 1 ? 'is' : 'are'} drawn hollow on the bottom line`);
   if (dropped) notes.push(`${plural(dropped, 'point', 'points')} with x at or below zero ${dropped === 1 ? 'is' : 'are'} left out`);
-  if (prev.length) notes.push('dashed: the previous program on this deck');
+  if (prev.length) notes.push('dashed: the previous program on this test');
   return {
     state: 'ok', kind, xAxis, yAxis, series, lines: lines.map((l) => ({ ...l, v: logy && !(l.y > 0) ? null : yAxis.u(l.y) })).filter((l) => l.v !== null && l.v >= -0.001 && l.v <= 1.001),
     marks: !!opts.points, select: select ? { labels: raw.series.map((s) => s.label), selected } : null,
