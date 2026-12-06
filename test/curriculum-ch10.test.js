@@ -44,7 +44,7 @@ test('Track 10: the first job introduces the drum, the store and the name limit;
   const intro = byId['rows-or-columns'].intro.map((it) => `${it.name} ${it.text}`).join('\n');
   for (const re of [/100 cycles/, /lines of 8 numbers/, /32 lines/, /16 names/, /empty when a test starts/]) assert.match(intro, re);
   assert.ok(byId['product-of-tables'].intro.some((it) => it.name.startsWith('eight(')));
-  assert.match(byId['rows-or-columns'].brief.limit, /runs to the end, then fails/);
+  assert.match(byId['rows-or-columns'].brief.limit, /keeps running \(up to 5 times it\), then fails/);
 });
 
 test('Track 10: every job has the drum, the register limit, an allowance and a store picture', () => {

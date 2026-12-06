@@ -22,8 +22,7 @@ const NO_UNITS = ['/', 'sqrt'];
 export const chapter = {
   id: 'ch12', number: 12, title: 'Small routines', machine: 'Mark II', precision: P, track: 'small-routines', after: [0],
   intro: `<p>Reciprocals, square roots, exponentials and sines written with only +, &minus; and
-&times;, the way library routines are. Mark II: 4 digits, with no <code>/</code> or <code>sqrt</code>
-until the last job.</p>`,
+&times;. Mark II: 4 digits, with no <code>/</code> or <code>sqrt</code> until the last job.</p>`,
 };
 
 // ------------------------------------------------------------------ shared machinery
@@ -231,7 +230,7 @@ export const noDivider = {
   hints: [
     `<p>On <em>a = 2</em>, NEAR ONE's series returns 0: with t = 1 &minus; a = &minus;1 its terms are 1, &minus;1, 1, &minus;1. It only works for a near 1.</p>`,
     `<p>If x is a fair guess at 1/a, then a&middot;x is near 1 and 1/a = x &middot; 1/(a&middot;x). Two terms of the series for 1/(a&middot;x) give the better guess x&middot;(2 &minus; a&middot;x), with about twice as many correct digits.</p>`,
-    `<p>Start from a guess within about 50% everywhere on [1, 10] (a straight line through two points of 1/a will do), then repeat <code>x = x * (2.0 - a * x)</code> a fixed number of times, enough for the worst a. Do not stop when x stops changing: on <em>a = 2.699</em> the last digit alternates for ever.</p>`,
+    `<p>Start from a guess within 50% of 1/a everywhere on [1, 10], such as 0.5466 &minus; 0.04969&middot;a (0.1 works too, with more steps), then repeat <code>x = x * (2.0 - a * x)</code> a fixed number of times, enough for the worst a. Do not stop when x stops changing: on <em>a = 2.699</em> the last digit alternates for ever.</p>`,
   ],
   precision: P, features: [], disabled: NO_UNITS, library: ['near'], dims: [],
   routines: [{ name: 'recip', params: [scalar('a', 'in'), scalar('x', 'out')], starter: '' }],
@@ -316,8 +315,8 @@ export const root = {
   ],
   hints: [
     `<p>On <em>a = 3e111</em> a routine built for 1 to 100 overflows or runs out of cycles. The picture for <em>large a</em> (one a per power of ten up to 10<sup>300</sup>) shows where the error or the cycles leave the band.</p>`,
-    `<p>&radic;(100&middot;b) = 10&middot;&radic;b, and multiplying by 100 or 0.01 changes no digit on this machine. So any a can be brought into [1, 100) without losing accuracy.</p>`,
-    `<p>Test for 0 first; then multiply a by 0.01 (or 100) until it lies in [1, 100), counting a factor 10 (or 0.1) each time, and multiply the root by those factors at the end. For &radic;b, start above it and repeat x &larr; &frac12;(x + b&middot;recip(x)) a fixed number of times, keeping what you pass to <code>recip</code> between 1 and 10.</p>`,
+    `<p>&radic;(100&middot;b) = 10&middot;&radic;b, and multiplying by 100 or 0.01 changes no digit on this machine. So any positive a can be brought into [1, 100) without losing accuracy.</p>`,
+    `<p>Test for 0 first; then multiply a by 0.01 (or 100) until it lies in [1, 100), counting a factor 10 (or 0.1) each time, and multiply the root by those factors at the end. For &radic;b, start above it and repeat <code>w = recip(x)</code>, <code>x = 0.5 * (x + b * w)</code> a fixed number of times, keeping what you pass to <code>recip</code> between 1 and 10.</p>`,
   ],
   precision: P, features: [], disabled: NO_UNITS, library: ['recip'], dims: [],
   routines: [{ name: 'root', params: [scalar('a', 'in'), scalar('r', 'out')], starter: '' }],
@@ -390,7 +389,7 @@ export const length = {
   ],
   hints: [
     `<p>On <em>huge</em> (v = [3 &times; 10<sup>199</sup>, 4 &times; 10<sup>199</sup>]) the first square, 9 &times; 10<sup>398</sup>, overflows. On <em>tiny</em> every square becomes 0, though the answers, 5 &times; 10<sup>199</sup> and 5 &times; 10<sup>&minus;199</sup>, are in range.</p>`,
-    `<p>The length is at most &radic;n times the largest |v[i]|, so only the squares leave the range. Multiplying every entry by a power of ten changes no digit and scales the length by the same power.</p>`,
+    `<p>The length is at most &radic;n times the largest |v[i]|, so only the squares leave the range. Multiplying every entry by a power of ten scales the length by that power and changes no digit, except that entries far below the largest may become 0, which does not matter here.</p>`,
     `<p>Test for the zero vector first. Find the largest |v[i]| and the power of ten that brings it into [1, 10); scale each entry by it as you square and add, take <code>root</code> of the sum, and scale back.</p>`,
   ],
   precision: P, features: [], disabled: NO_UNITS, library: ['root', 'recip'], dims: ['n'], exports: [],
@@ -461,7 +460,7 @@ export const growth = {
     task: `Return <code>y</code> = e<sup>x</sup>, for &minus;10 &le; x &le; 10.`,
     accept: `Within ${GROW_TOL * 100}% of e<sup>x</sup>, for every x on the test.`,
     limit: `${GROW_C} cycles and ${GROW_S} steps per value of x; SIZE 30.`,
-    inputs: `<code>c[k]</code> is 1/k! to 4 digits, k = 0 to 40, so e<sup>x</sup> = &Sigma; c[k]&middot;x<sup>k</sup>.`,
+    inputs: `<code>c[k]</code> is 1/k! to 4 digits, k = 0 to 40, so e<sup>x</sup> &asymp; &Sigma; c[k]&middot;x<sup>k</sup>.`,
   }),
   hints: [
     `<p>On <em>x = -5</em> the series summed term by term gives &minus;0.002135; e<sup>&minus;5</sup> = 0.006738. Its terms 5&#8308;/4! and 5&#8309;/5! are both 26.04, with opposite signs.</p>`,
@@ -527,7 +526,7 @@ export const tenToTheK = {
   hints: [
     `<p>On <em>x = 100</em> the GROWTH routine returns 2.021 &times; 10<sup>32</sup>; e<sup>100</sup> = 2.688 &times; 10<sup>43</sup>.</p>`,
     `<p>The series for e<sup>100</sup> needs about a hundred terms, and c has 41. But e<sup>x</sup> = 10<sup>k</sup>&middot;e<sup>x &minus; k&middot;ln 10</sup>, and multiplying by 10 changes no digit.</p>`,
-    `<p>Write x = k&middot;ln 10 + r with |r| &le; 1.151, and sum nine terms for e<sup>r</sup>. ln 10 = 2.302585&hellip; needs more than 4 digits, since k multiplies its error: subtract 2.3 in the loop that counts k (exact), then subtract k &times; 0.002585 once.</p>`,
+    `<p>Write x = k&middot;ln 10 + r with |r| below about 1.3, and sum nine terms for e<sup>r</sup>. ln 10 = 2.302585&hellip; needs more than 4 digits, since k multiplies its error: subtract 2.3 in the loop that counts k (exact), then subtract k &times; 0.002585 once.</p>`,
   ],
   precision: P, features: [], disabled: NO_UNITS, library: ['recip'], dims: [], exports: [],
   routines: [{ name: 'expo', params: [scalar('x', 'in'), vector('c', 'in', [41]), scalar('y', 'out')], starter: '' }],
@@ -759,7 +758,7 @@ export const takings = {
   hints: [
     `<p>On <em>steady takings</em> (1024 readings of 0.7777) a plain loop returns 816.6 instead of 796.4. On <em>one large, then pence</em> (999.9, then 1000 readings of 0.04999) it returns 999.9: each 999.9 + 0.04999 rounds back to 999.9.</p>`,
     `<p>Late in a long loop the total is far larger than each reading, so small readings vanish and equal readings round the same way a thousand times. LEDGER's correction fixes that but costs 4 cycles a reading.</p>`,
-    `<p>Add in pairs, then the pair sums in pairs, and so on: each reading then passes through about 10 additions, each between partial sums of similar size. In one pass, keep one partial sum per level in <code>w</code>, and after reading number i (counting from 1) merge once for each time 2 divides i.</p>`,
+    `<p>Add in pairs, then the pair sums in pairs, and so on: each reading then passes through about 10 additions, each between partial sums of about the same number of readings. In one pass, keep one partial sum per level in <code>w</code>, and after reading number i (counting from 1) merge once for each time 2 divides i.</p>`,
   ],
   precision: P, features: [], disabled: NO_UNITS, library: [], dims: ['n'], exports: [],
   routines: [{ name: 'takings', params: [vector('v', 'in'), vector('w', 'scratch'), scalar('s', 'out')], starter: '' }],
@@ -851,7 +850,7 @@ export const twoRoots = {
   ],
   hints: [
     `<p>On <em>one large, one small</em> (x&sup2; &minus; 1000x + 1, roots 0.001 and 999.999), (&minus;b &plusmn; &radic;(b&sup2; &minus; 4ac))/2a gives 0 and 1000. The large root is right; one of the two subtractions has lost every digit of the small one.</p>`,
-    `<p>With D = b&sup2; &minus; 4ac, &minus;b + &radic;D subtracts two numbers that agree in every digit, and the product of the roots is c/a, so the small root can come from the large one. On <em>nearly equal roots</em>, D itself has no correct digit.</p>`,
+    `<p>With D = b&sup2; &minus; 4ac, here &minus;b &minus; &radic;D subtracts two numbers that agree in every digit; the product of the roots is c/a, so the small root can come from the large one. On <em>nearly equal roots</em>, D itself has no correct digit.</p>`,
     `<p>Take q = &minus;(b + sign(b)&middot;&radic;D)/2, which adds numbers of the same sign, and the roots q/a and c/q (both 0 if q is 0). Form D in <code>acc</code>, which keeps 8 digits, so the cancellation in b&sup2; &minus; 4ac loses only digits the answer does not need.</p>`,
   ],
   precision: P, features: ['acc'], library: [], dims: [], exports: [],
