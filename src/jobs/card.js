@@ -4,23 +4,31 @@
 /** Fields card() accepts. Every value except `reference` is an HTML string. */
 const REQUIRED = ['from', 'body', 'given', 'ret', 'accept'];
 const OPTIONAL = ['acceptPlain', 'budget', 'note', 'acceptedNote', 'reference'];
-const KNOWN = new Set([...REQUIRED, ...OPTIONAL]);
+const V2_REQUIRED = ['summary', 'task'];
+const V2_OPTIONAL = ['accept', 'limit', 'inputs', 'detail', 'reference'];
 /** Text fields in the order STYLE.md §2.2 puts them on the card (used by cardText). */
 const TEXT_ORDER = ['ret', 'budget', 'given', 'accept', 'acceptPlain', 'note', 'from', 'body', 'acceptedNote'];
 
 /**
  * Build a job card. Argument names are the card's field names.
- * @param {{from: string, body: string, given: string, ret: string, accept: string,
+ * @param {{summary:string, task:string, accept?:string, limit?:string, inputs?:string, detail?:string, reference?:object} | {from: string, body: string, given: string, ret: string, accept: string,
  *   acceptPlain?: string, budget?: string, note?: string, acceptedNote?: string,
  *   reference?: Object<string, Object<string, (number|string)>>}} fields
- * @returns {Card} a frozen plain object (see INTERFACES.md §1 for the typedef)
+ * @returns {Card} a frozen v1 or v2 card (docs/redesign/INTERFACES.md §3)
  */
 export function card(fields) {
-  for (const k of Object.keys(fields)) if (!KNOWN.has(k)) throw new Error(`card(): unknown field '${k}'`);
-  for (const k of REQUIRED) if (typeof fields[k] !== 'string') throw new Error(`card(): '${k}' must be a string`);
-  for (const k of OPTIONAL) {
+  const v2 = Object.hasOwn(fields, 'summary') || (Object.hasOwn(fields, 'task') && !Object.hasOwn(fields, 'ret'));
+  const required = v2 ? V2_REQUIRED : REQUIRED;
+  const optional = v2 ? V2_OPTIONAL : OPTIONAL;
+  const keys = [...required, ...optional];
+  for (const k of Object.keys(fields)) if (!keys.includes(k)) throw new Error(`card(): unknown field '${k}'`);
+  for (const k of required) if (typeof fields[k] !== 'string') throw new Error(`card(): '${k}' must be a string`);
+  for (const k of optional) {
     if (fields[k] === undefined || k === 'reference') continue;
     if (typeof fields[k] !== 'string') throw new Error(`card(): '${k}' must be a string`);
+  }
+  if (v2 && ([...fields.summary].length > 60 || /\.\s*$/.test(fields.summary))) {
+    throw new Error('card(): give a summary of at most 60 characters without a trailing period');
   }
   if (fields.reference !== undefined) {
     const r = fields.reference;
@@ -29,7 +37,7 @@ export function card(fields) {
     if (bad) throw new Error("card(): 'reference' must map deck names to { output: number | string }");
   }
   const c = {};
-  for (const k of [...REQUIRED, ...OPTIONAL]) if (fields[k] !== undefined) c[k] = fields[k];
+  for (const k of keys) if (fields[k] !== undefined) c[k] = fields[k];
   if (c.reference) c.reference = Object.freeze(Object.fromEntries(Object.entries(c.reference).map(([d, o]) => [d, Object.freeze({ ...o })])));
   // Implicit string conversion is almost always a bug (a regex test silently seeing
   // "[object Object]", or HTML rendering it); make it loud.
@@ -41,7 +49,8 @@ export function card(fields) {
 }
 
 /** True for an object made by card(). A legacy brief is a plain HTML string. */
-export const isCard = (x) => !!x && typeof x === 'object' && typeof x.ret === 'string' && typeof x.accept === 'string';
+export const isCardV2 = (x) => !!x && typeof x.summary === 'string' && typeof x.task === 'string';
+export const isCard = (x) => isCardV2(x) || (!!x && typeof x === 'object' && typeof x.ret === 'string' && typeof x.accept === 'string');
 
 /**
  * Legacy adapter: the card as the HTML the old card() produced, byte for byte. Fields the old
@@ -51,6 +60,12 @@ export const isCard = (x) => !!x && typeof x === 'object' && typeof x.ret === 's
 export function cardToHtml(brief) {
   if (brief == null) return '';
   if (typeof brief === 'string') return brief;
+  if (isCardV2(brief)) {
+    const rows = ['inputs', 'accept', 'limit'].filter((k) => brief[k])
+      .map((k) => `<dt>${k[0].toUpperCase() + k.slice(1)}</dt><dd>${brief[k]}</dd>`);
+    return [`<p>${brief.task}</p>`, rows.length && `<dl class="card-contract">${rows.join('')}</dl>`,
+      brief.detail && `<details><summary>Details</summary>${brief.detail}</details>`].filter(Boolean).join('\n');
+  }
   const { from, body, given, ret, accept, note } = brief;
   return [
     `<p class="card-from">${from}</p>`,
@@ -72,7 +87,8 @@ export function cardToHtml(brief) {
 export function cardText(brief) {
   if (brief == null) return '';
   if (typeof brief === 'string') return brief;
-  const parts = TEXT_ORDER.map((k) => brief[k]).filter((s) => typeof s === 'string');
+  const order = isCardV2(brief) ? [...V2_REQUIRED, ...V2_OPTIONAL] : TEXT_ORDER;
+  const parts = order.map((k) => brief[k]).filter((s) => typeof s === 'string');
   for (const [deck, outs] of Object.entries(brief.reference || {})) {
     for (const [name, v] of Object.entries(outs)) parts.push(`${deck}: ${name} = ${v}`);
   }
