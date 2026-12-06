@@ -238,8 +238,8 @@ times each round.</p>`,
 its own row, with the neighbours as they were.</p>`,
     `<p>Each round: apply(u, r), r = f &minus; r, stop when r&middot;r &le; about
 1.6&times;10<sup>&minus;5</sup>&middot;f&middot;f, else u += 0.25&middot;r (Jacobi's method). Start
-from u = 0 and keep the stop relative to f&middot;f: on <em>${FAINT}</em>, f is only 0.001 to 0.002
-in size and the old u up to 10.</p>`,
+from u = 0 and keep the stop relative to f&middot;f: on <em>${FAINT}</em>, the nonzero entries of f
+are 0.001 or 0.002 in size and the old u is up to 10.</p>`,
   ],
   precision: P, features: ['vector', 'acc'], library: [], dims: ['n'],
   memory: [field('f', 'in'), field('u', 'inout'), field('r', 'scratch'), gridSide],
@@ -328,7 +328,7 @@ so the entries of A change from row to row.`,
   intro: [
     { name: 'stencil(k, a, j)',
       text: `Row k of A: a[0] = A[k, k] with j[0] = k, then a[1:] and j[1:] for the four neighbours (a = 0 and j = k beyond the edge). ${STENCIL_COST} cycles.`,
-      code: `stencil(13, a, j)   # cell (1, 1)\nt = f[13] - a[0] * u[13] - a[1] * u[j[1]]` },
+      code: `stencil(13, a, j)   # cell (1, 1)\nt = f[13] - dot(a, [u[i] for i in j])` },
   ],
   hints: [
     `<p>A quarter of each residual, as in RELAX, overflows on <em>hot cell, copper centre</em>:
@@ -337,8 +337,8 @@ inside the copper a[0] is 16, not 4. With no spare field, correct u one cell at 
 a[4]&middot;u[j[4]]), and adding t/a[0] to u[k] makes its row hold exactly. Neighbours already
 corrected in this sweep can be used at once.</p>`,
     `<p>Sweep k = 0 to 143: stencil(k, a, j), then u[k] = (f[k] &minus; a[1]&middot;u[j[1]] &minus;
-&hellip; &minus; a[4]&middot;u[j[4]]) / a[0] (the Gauss&ndash;Seidel method). Add up t<sup>2</sup>
-over the sweep, and stop when the sum is below about 4&times;10<sup>&minus;5</sup>&middot;f&middot;f.</p>`,
+&hellip; &minus; a[4]&middot;u[j[4]]) / a[0] (the Gauss&ndash;Seidel method). Add up t<sup>2</sup>,
+taken before each update, over the sweep, and stop when the sum is below about 4&times;10<sup>&minus;5</sup>&middot;f&middot;f.</p>`,
   ],
   precision: P, features: ['vector', 'acc'], library: [], dims: ['n'],
   memory: [field('f', 'in'), field('u', 'inout'), vector('a', 'scratch', [5]), vector('j', 'scratch', [5], 'int'), gridSide],
@@ -501,8 +501,8 @@ export const downhill = {
   }),
   hints: [
     `<p>Your <code>relax</code> routine overflows on <em>hot cell, scale 50</em> (diagonal 200) and
-runs out of cycles on <em>hot top row, scale 0.02</em> (diagonal 0.08). The length of each step has
-to come from numbers you compute.</p>`,
+runs out of cycles on <em>hot top row, scale 0.02</em> (diagonal 0.08): a step of a quarter of r is
+50 times too long on one and 50 times too short on the other.</p>`,
     `<p>As A is symmetric positive definite, u is the lowest point of E(u) =
 &frac12;u&middot;(A&middot;u) &minus; f&middot;u, and r = f &minus; A&middot;u points straight
 downhill. Along u + t&middot;r, E is lowest at t = (r&middot;r)/(r&middot;(A&middot;r)).</p>`,
@@ -599,12 +599,12 @@ before: the path zigzags.</p>`,
     `<p>Look for the lowest point of E on the plane u + a&middot;r + b&middot;p, where p is the last
 step, instead of on the line u + t&middot;r. Setting E's slopes in a and b to zero gives two linear
 equations.</p>`,
-    `<p>They are a&middot;(r&middot;Ar) + b&middot;(r&middot;Ap) = r&middot;r and
-a&middot;(r&middot;Ap) + b&middot;(p&middot;Ap) = r&middot;p, with w = A&middot;r and q = A&middot;p
-from two calls of <code>apply</code>; then p = a&middot;r + b&middot;p, u += p, r &minus;=
-a&middot;w + b&middot;q. With p = 0 on the first step, or when (r&middot;Ar)(p&middot;Ap) &minus;
-(r&middot;Ap)<sup>2</sup> &lt; 10<sup>&minus;6</sup>&middot;(r&middot;Ar)(p&middot;Ap), take the
-DOWNHILL step; stop when r&middot;r &le; about 9&times;10<sup>&minus;10</sup>&middot;f&middot;f.</p>`,
+    `<p>With w = A&middot;r and q = A&middot;p (two calls of <code>apply</code>), solve
+a&middot;(r&middot;w) + b&middot;(p&middot;w) = r&middot;r and a&middot;(p&middot;w) +
+b&middot;(p&middot;q) = r&middot;p, then p = a&middot;r + b&middot;p, u += p, r &minus;= a&middot;w +
+b&middot;q. On the first step (p = 0), or when (r&middot;w)(p&middot;q) &minus; (p&middot;w)<sup>2</sup>
+&lt; 10<sup>&minus;6</sup>&middot;(r&middot;w)(p&middot;q), use a = (r&middot;r)/(r&middot;w), b = 0;
+stop when r&middot;r &le; about 9&times;10<sup>&minus;10</sup>&middot;f&middot;f.</p>`,
   ],
   precision: P, features: ['vector', 'acc'], library: ['downhill'], dims: ['n'],
   memory: [field('f', 'in'), field('u', 'inout'), field('r', 'scratch'), field('p', 'scratch'), field('w', 'scratch'), field('q', 'scratch'), gridSide],
@@ -684,12 +684,12 @@ fewer.`,
   hints: [
     `<p>TWO DIRECTIONS keeps four spare fields (r, p, A&middot;r and A&middot;p), and here there are
 three. DOWNHILL fits, but at this accuracy it runs out of cycles on <em>hot cell, scale 50</em>.</p>`,
-    `<p>Take the next direction as r + &beta;&middot;p, with &beta; chosen so that it is at right
-angles to A&middot;p. Then one line search along it does the work of the plane search of TWO
+    `<p>With w = A&middot;p, take the next direction as r + &beta;&middot;p, with &beta; chosen so
+that (r + &beta;&middot;p)&middot;w = 0. Then one line search along it does the work of the plane search of TWO
 DIRECTIONS, and needs only one call of <code>apply</code>.</p>`,
-    `<p>With w = A&middot;p: t = (r&middot;r)/(p&middot;w), u += t&middot;p, r &minus;= t&middot;w,
-&beta; = (new r&middot;r)/(old r&middot;r), p = r + &beta;&middot;p, starting from r = f &minus;
-A&middot;u and p = r (the conjugate gradient method). Stop when r&middot;r &le; about
+    `<p>Start with r = f &minus; A&middot;u and p = r; each step, with w = A&middot;p:
+t = (r&middot;r)/(p&middot;w), u += t&middot;p, r &minus;= t&middot;w, &beta; = (new r&middot;r)/(old
+r&middot;r), p = r + &beta;&middot;p (the conjugate gradient method). Stop when r&middot;r &le; about
 9&times;10<sup>&minus;10</sup>&middot;f&middot;f.</p>`,
   ],
   precision: P, features: ['vector', 'acc'], library: ['downhill', 'twodirections'], dims: ['n'],
@@ -793,13 +793,13 @@ h[k] = f[k] / &radic;d[k], and |x| is the length of x.</p>`,
   }),
   hints: [
     `<p>Your <code>conjugate</code> routine solves <em>copper, common units</em>, but runs out of
-cycles on <em>units grow by column</em>, the same kind of plate with each column of cells in units 3
-times larger than the last: d runs from about 0.00002 to 700,000.</p>`,
+cycles on <em>units grow by column</em>, where each column of cells is in units 3 times larger than
+the last: d runs from about 0.00002 to 700,000.</p>`,
     `<p>Dividing each row by &radic;d[k] and taking &radic;d[k]&middot;u[k] as the unknown makes every
 diagonal entry 1 and keeps A symmetric. Written back in the original units, that is CONJUGATE's
-method with z = r/d wherever it builds a direction from r.</p>`,
-    `<p>Start with z = r/d and p = z; each step t = (r&middot;z)/(p&middot;A&middot;p), update u and
-r, z = r/d, &beta; = (new r&middot;z)/(old r&middot;z), p = z + &beta;&middot;p (conjugate gradients
+method with z (z[k] = r[k]/d[k]) wherever it builds a direction from r.</p>`,
+    `<p>Start with z[k] = r[k]/d[k] and p = z; each step t = (r&middot;z)/(p&middot;A&middot;p),
+update u and r, recompute z, &beta; = (new r&middot;z)/(old r&middot;z), p = z + &beta;&middot;p (conjugate gradients
 with a diagonal preconditioner). r&middot;z is |g|<sup>2</sup> from the card, so stop when it is
 below about 9&times;10<sup>&minus;10</sup>&middot;f&middot;(f/d); against f&middot;f it stops too
 early on <em>one cell in large units</em>.</p>`,
