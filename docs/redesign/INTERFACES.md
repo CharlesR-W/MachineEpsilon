@@ -5,6 +5,12 @@ December 2026 redesign. `PLAN.md` §4 says what they are for; this file says exa
 are. Where this file and `src/engine/API.md` differ, this file wins until step A has updated
 `API.md` to match. Names in `code` are exported from `src/engine/index.js` unless a file is given.
 
+## Changes since 41d8381
+
+- A driver or load fault can have `current.state().position === null`. Show the engine's reason even without a source line.
+- For a statement containing a generator or list comprehension, `accesses()` reports whole named array views and frame scalars, without running the traversal or its filter.
+- Try uses the existing synchronous `execImmediate` and its step budget. A traversal can yield across graded Run slices; calling `stop()` discards its pending result.
+
 Contents:
 1. Run: `session.startRun()`
 2. Access preview: `DeckRun.accesses()`
@@ -53,7 +59,7 @@ that has just started (a breakpoint on line 1 pauses at the start of each test).
 | `running` | no | working; `advance` returns it after each time slice | progress (`decks.length` of `session.decks.length`) |
 | `breakpoint` | no | `current` is paused *before* a line in `breakpoints` | `current.state()`, `current.frame()`, `current.memory()`, `current.accesses()` |
 | `stopped` | yes | `stop()` was called | nothing from the run |
-| `fault` | yes | a test faulted (including runaway/step and cycle caps, and driver failures that fault) | `current.fault`, paused on the faulting statement (`current.state().position`); memory and stack at the fault |
+| `fault` | yes | a test faulted (including runaway/step and cycle caps, and driver failures that fault) | `current.fault`, positioned on the faulting statement when one exists (`current.state().position` can be null); memory and stack at the fault |
 | `rejected` | yes | a test finished and was not accepted: its check failed, a per-test scoring allowance failed, or the driver called `ctx.fail` | `current` is that finished test, memory as it ended; the message is `current.result.message` (or `driverFailure`) |
 | `over-limit` | yes | every test was accepted but an aggregate limit failed (`limits.cycles` on TIME, `limits.size` on SIZE) | `result.failures` beside the figures |
 | `accepted` | yes | every test accepted and every limit met (`result.passed`) | the three figures |
@@ -138,8 +144,10 @@ nothing. Works whether tracing is on or off.
   - `a and b`, `a or b`: `b` is included only when `a` does not decide.
   - `if`/`elif`/`while`: the condition. `for`: the iteration step about to happen (the loop
     variable written; range bounds or the element read on the first iteration, §4.1 of PLAN).
-  - Vector statements, comprehensions, generators, `sum`/`max`/`min`, `dot`, `@`: every cell
-    they would read and write.
+  - For a statement with a generator or comprehension, list every named array's whole view,
+    in its read/write role, and every named frame scalar. Exclude traversal-local binders.
+    This conservative preview performs no candidate or filter evaluation.
+  - Other vector statements report their individual cells.
   - **Call lines** (player routines, library routines, natives): the caller's view of each
     array argument **whole**, by the parameter's mode: `in` → reads; `out` → writes;
     `inout` and `scratch` → both. Scalars in the argument expressions are reads; the call's

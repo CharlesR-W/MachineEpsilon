@@ -184,6 +184,48 @@ export function libraryEntries(job, sources = null) {
   return out;
 }
 
+// Library-tab metadata. Signatures and costs are independent of the player's saved programs.
+const BUILTIN_LISTING = [
+  ['sqrt', 'sqrt(x)', 'Square root.', '8 cycles'],
+  ['abs', 'abs(x)', 'Absolute value.', 'free'],
+  ['sign', 'sign(x)', '−1 for negative x, otherwise 1.', 'free'],
+  ['min', 'min(a, b) or min(values)', 'Smallest value.', '1 cycle per real comparison, free for ints'],
+  ['max', 'max(a, b) or max(values)', 'Largest value.', '1 cycle per real comparison, free for ints'],
+  ['sum', 'sum(values)', 'Add from left to right.', '1 cycle per real addition, free for ints'],
+  ['len', 'len(a)', 'Number of entries or matrix rows.', 'free'],
+  ['dot', 'dot(u, v)', 'Sum of products.', '2n − 1 cycles (0 if empty)'],
+  ['range', 'range(stop) or range(start, stop[, step])', 'Integer loop bounds.', 'free'],
+  ['enumerate', 'enumerate(v)', 'Visit each index and value.', 'free'],
+  ['zip', 'zip(u, v)', 'Visit corresponding entries.', 'free'],
+];
+
+/** Directly callable entries, with source visibility resolved before handing them to the UI. */
+export function libraryListing(job, { library = {}, info = [], solved = new Set() } = {}) {
+  const disabled = new Set(job.disabled || []);
+  const builtins = BUILTIN_LISTING.filter(([name]) => !disabled.has(name))
+    .map(([name, signature, description, cost]) => ({ name, signature, description, cost }));
+  const natives = Object.entries(job.natives || {}).map(([name, native]) => {
+    const params = native.params || [];
+    const inputs = params.filter((p) => p.kind !== 'scalar' || p.mode !== 'out').map((p) => p.name);
+    const outputs = routineResults(params).map((p) => p.name);
+    const signature = (outputs.length ? outputs.join(', ') + ' = ' : '') + `${name}(${inputs.join(', ')})`;
+    const n = native.cost ?? 0;
+    const cost = native.costText ?? (typeof n === 'function' ? 'varies by call' : `${n} cycle${n === 1 ? '' : 's'}`);
+    return { name, signature, description: native.description || '', cost };
+  });
+  const byName = new Map(info.map((entry) => [entry.name, entry]));
+  const routines = [];
+  for (const name of job.library || []) {
+    const entry = byName.get(name);
+    const implementation = Object.hasOwn(library, name) && library[name];
+    if (!entry?.available || typeof implementation?.source !== 'string') continue;
+    const { from } = entry, owner = implementation.job;
+    routines.push({ name, signature: signature(owner, name).def, description: owner.brief?.summary || '',
+      cost: null, owner: owner.id, from, source: from === 'player' || solved.has(owner.id) ? implementation.source : null });
+  }
+  return { builtins, natives, routines };
+}
+
 /** The job's memory: job.memory if given, else the union of routine params by name. */
 export function memoryDecls(job) {
   if (job.memory) return job.memory.map((d) => ({ type: 'real', mode: 'inout', ...d }));
@@ -533,6 +575,11 @@ export class JobSession {
   startDeck(i, opts = {}) {
     if (!this.ok) throw new Error('cannot run: the program has errors');
     return new DeckRun(this, i, opts);
+  }
+  /** Grade fresh traced decks in order. Breakpoints use the same routine:line keys as DeckRun. */
+  startRun({ breakpoints = new Set() } = {}) {
+    if (!this.ok) throw new Error('cannot run: the program has errors');
+    return new RunController(this, breakpoints);
   }
   /**
    * Time-sliced verification of every deck (fresh inputs, no tracing).
@@ -921,20 +968,21 @@ export class DeckRun {
   // ------------------------------------------------------------- execution
   get finished() { return this.status === 'done' || this.status === 'faulted'; }
 
-  pump(maxSteps, deadline, breakpoints) {
+  pump(maxSteps, deadline, breakpoints, checkFirst = false) {
     let left = maxSteps;
     const vm = this.vm;
     this.ran = 0;
     // a call the driver begins inside this pump does not start where the run resumed, so a breakpoint on its first
     // statement stops; that includes the first call after a slice that ended between two calls (nothing has run yet)
-    let begun = !vm.active;
+    this.breakpointHit = false;
+    let begun = checkFirst || !vm.active;
     for (;;) {
       if (vm.active) {
         const st = vm.run(left, deadline, breakpoints, begun || this.ran > 0);
         left -= vm.ran;
         this.ran += vm.ran;
         if (st === 'fault') { this.finishFault(vm.fault); return; }
-        if (st === 'paused') { this.status = 'paused'; return; }
+        if (st === 'paused') { this.breakpointHit = vm.breakpointHit; this.status = 'paused'; return; }
       }
       // between two driver calls: a time slice may end here (API §10.4, "Host cost and Stop")
       if (deadline !== Infinity && now() >= deadline) { this.status = 'paused'; return; }
@@ -1190,6 +1238,76 @@ export class DeckRun {
     const res = this.vm.execImmediate(src, opts);
     if (res.ok && !res.value) this.tampered = true;
     return res;
+  }
+}
+
+/** UI-driven graded run. Keep the last deck so its stack, memory and trace stay inspectable. */
+export class RunController {
+  constructor(session, breakpoints) {
+    this.session = session;
+    this.breakpoints = breakpoints;
+    this.status = 'running';
+    this.decks = [];
+    this.current = null;
+    this.result = null;
+    this.breakStatement = null;
+  }
+
+  advance(ms = 8) {
+    if (this.status !== 'running') return this.status;
+    const deadline = ms === Infinity ? Infinity : now() + ms;
+    do {
+      if (!this.current) this.current = new DeckRun(this.session, this.decks.length, { tracing: true, deadline });
+      const deck = this.current;
+      if (deck.tampered) {
+        this.restart();
+        continue;
+      }
+      if (!deck.finished) {
+        // Continue bypasses exactly the statement that stopped. A time slice with no
+        // execution keeps that bypass alive. Stepping to another statement cancels it.
+        deck.pump(Infinity, deadline, this.breakpoints, deck.statements !== this.breakStatement);
+        if (deck.breakpointHit) {
+          this.breakStatement = deck.statements;
+          this.status = 'breakpoint';
+          break;
+        }
+      }
+      if (!deck.finished) break;
+      this.decks.push(deck.result);
+      const complete = this.decks.length === this.session.decks.length;
+      if (!deck.result.ok || complete) {
+        this.result = { ...aggregate(this.session, this.decks.slice()), complete };
+        if (deck.fault) this.status = 'fault';
+        else if (!deck.result.ok) this.status = 'rejected';
+        else this.status = this.result.passed ? 'accepted' : 'over-limit';
+        break;
+      }
+      this.current = null;
+      this.breakStatement = null;
+    } while (now() < deadline);
+    return this.status;
+  }
+
+  restart() {
+    this.current = null;
+    this.breakStatement = null;
+    this.decks = [];
+  }
+
+  continue() {
+    if (this.status === 'breakpoint') {
+      if (this.current.tampered) this.restart();
+      this.status = 'running';
+    }
+    return this.status;
+  }
+
+  stop() {
+    if (this.status === 'running' || this.status === 'breakpoint') {
+      this.current = null;
+      this.status = 'stopped';
+    }
   }
 }
 

@@ -29,7 +29,7 @@ const TRIANGLE = {
   id: 'back-substitution',            // also the default PRNG seed
   title: 'TRIANGLE', chapter: 1, order: 1,   // ignored by the engine, used by the UI
   precision: 3,                       // digits, 1..7 (Mark I–IV = 3, 4, 6, 7)
-  features: [],                       // 'vector', 'acc'
+  features: [],                       // add 'acc' for the double-length accumulator
   library: [],                        // names of library routines callable here
   dims: ['n'],
   routines: [{
@@ -102,7 +102,7 @@ A job is a plain object. Fields the engine reads (others, such as `title`, `brie
 | `id` | string | required; default PRNG seed |
 | `seed` | any | optional PRNG seed (default `id`) |
 | `precision` | int 1..7 | significant digits p of the machine |
-| `features` | string[] | `'vector'` (slices, `dot`, vector expressions), `'acc'` (the 2p-digit accumulator) |
+| `features` | string[] | `'acc'` enables the 2p-digit accumulator. Vector operations are always available; legacy `'vector'` is accepted |
 | `disabled` | string[] | built-in functions disabled in this job, e.g. `['sqrt']`. Applies to library code called from this job too |
 | `library` | string[] | library routine names this job's routines may call |
 | `dims` | string[] | dimension names decks provide; usable as read-only ints in the job's routines even when no array shape mentions them |
@@ -340,6 +340,7 @@ Validates the job, collects library routines, parses and checks all sources, and
 | `session.libraryUsed` | reachable library routine names |
 | `session.p` | precision |
 | `session.startDeck(i, { tracing = true })` | a new `DeckRun` on deck i (fresh memory); throws if `!ok`. (Also `storeSink`, test-only, §10.7. `new DeckRun(session, i, { deadline })`, which Verify uses, ends the driver's first run at a clock time; `startDeck` gives none.) |
+| `session.startRun({ breakpoints } = {})` | a traced graded Run in test order (§3.5) |
 | `session.verify(opts?)` | a new `Verify` (fresh, untraced). `opts`: `order` (deck indices to run, in that order; default all), `stopAtFail` (finish at the first deck not accepted), `keep` (a deck index whose finished `DeckRun` is kept) |
 
 Make a new session whenever a source changes (editing stops the run, §7.3).
@@ -348,14 +349,14 @@ Make a new session whenever a source changes (editing stops the run, §7.3).
 
 Created paused at the first statement of the first routine the driver calls (or already finished if the routine is empty or a fault happened while loading).
 
-After a fault the call stack is **kept**: `state().position` is the faulting statement, `state().stack`, `frame(depth)` (variables, arrays, `acc`) and the immediate line all describe the machine at the moment of the fault, whether or not tracing was on. Nothing further runs.
+After a fault the call stack is **kept**: `state().position` is the faulting statement (null for a load or driver fault outside a routine), `state().stack`, `frame(depth)` (variables, arrays, `acc`) and the immediate line all describe the machine at the moment of the fault, whether or not tracing was on. Nothing further runs.
 
 | member | description |
 |---|---|
 | `status` | `'paused'`, `'done'` or `'faulted'` |
 | `finished` | `status !== 'paused'` |
 | `step()` | execute one statement; returns `state()` |
-| `run({ maxSteps, ms, breakpoints, untilStatement })` | run until finished, `maxSteps` statements, `untilStatement` (stop once that many statements have executed in this deck, i.e. `statements === untilStatement`; to stop just before a fault from an earlier run, pass `fault.statement - 1`), `ms` milliseconds (the clock is read between statements after about every 1000 units of work, counting steps including vector elements plus cycles, so a slice overruns by at most one statement and that much work), or a breakpoint (a `Set` of `'routine:line'` strings; a breakpoint stops *before* that line, but never on the statement the run resumes from, so calling `run` again continues past it). Returns the status (unchanged for compatibility); `run.ran` then holds the number of statements this call executed. For Run/Fast use `ms: 8` per animation frame. |
+| `run({ maxSteps, ms, breakpoints, untilStatement })` | run to a verdict, statement limit, deadline or breakpoint. `maxSteps` counts statements in this slice; `untilStatement` is an absolute deck statement count. Breakpoints use `'routine:line'` keys and skip the starting position on resume. A generator, comprehension, unary reduction or matrix-vector product can yield mid-statement with its source position retained. Returns the deck status. |
 | `ran` | statements executed by the last `step()`/`run()` call |
 | `statements` | statements executed so far in this deck (also `state().statements`) |
 | `tracing`, `setTracing(on)` | whether reads, writes and the tape are recorded; switch it at any time between calls (e.g. off for Run/Fast, on for Step). Switching clears the last statement's trace. Results are identical either way. |
@@ -368,6 +369,7 @@ After a fault the call stack is **kept**: `state().position` is the faulting sta
 | `checkLive()` | the check as it would come out if the routine stopped now: memory plus the provisional previews of the outermost routine's results (`previews()`). Returns `{ waiting: [names] }` while a memory scalar still has no value |
 | `previews()` | `{ memoryName: value \| undefined }`: while the outermost routine runs, a provisional value for each of its results, by the memory scalar the result is bound to, taken from the variable its final return names in that position (`undefined`: waiting). Display only, labelled provisional; the value that counts is the one returned (§6.9). Empty when no routine is running |
 | `execImmediate(text, { stepCap })` | see §4.5 |
+| `accesses()` | what the next statement would read and write, without effects: see §4.6 |
 | `snapshot()` | plain copy of memory (as `check` sees it) |
 | `loaded` | plain copy of memory just after inputs were loaded |
 | `result` | `DeckResult` once finished, else `null` |
@@ -395,6 +397,28 @@ function frame() { if (!v.advance(8)) requestAnimationFrame(frame); else show(v.
 | `decks` | `DeckResult`s in the order run (`result.decks` is sorted by deck index; `result.complete` is false when not every deck ran) |
 
 Verify always builds fresh memory from the decks, so immediate-line experiments never affect a score.
+
+### 3.5 Run: `session.startRun({ breakpoints }) → RunController`
+
+The Run button: every test in deck order, from fresh memory, traced, pausable, with breakpoints
+(a `Set` of `'routine:line'` strings that the controller reads live). `advance(ms = 8)` works for
+a time slice and returns the status: `running`, then exactly one of `breakpoint` (paused;
+`continue()` passes it once), `fault` (paused on the faulting line; the position is `null` when a
+driver raised the fault), `rejected` (a test finished without a fault and is not ok: its check
+failed, a per-test allowance was exceeded, or the driver called `ctx.fail`; `current` holds its
+end state and the engine's reason), `over-limit` (every test was accepted but an aggregate limit,
+`limits.cycles` or `limits.size`, failed), `accepted`; or `stopped` after `stop()`. A statement typed into the
+immediate line while paused marks `current.tampered`, and `continue()` then restarts from the
+first test with fresh memory: the job is graded only by a fresh run. Members (`status`,
+`current`, `decks`, `result`, `advance`, `continue`, `stop`) and every rule are specified in
+`docs/redesign/INTERFACES.md` §1, which is the contract.
+
+### 3.6 Library listing: `libraryListing(job, { library, info, solved }) → Listing`
+
+Pure. Everything the player can call in this job, for the Library tab: `builtins` (minus
+`job.disabled`), `natives` (with their cost text) and the job's direct library `routines`
+(signature, one-line description, owner, `'player'` or `'bureau'`, and source, which is `null`
+for a Bureau routine while its job is unsolved). Specified in `docs/redesign/INTERFACES.md` §4.
 
 ---
 
@@ -491,7 +515,7 @@ Indices are 0-based everywhere in this API, as in the order code (§6.16): `valu
 
 ### 4.5 The immediate line: `run.execImmediate(text)`
 
-Runs one simple statement (an assignment, including augmented and slice assignment; a swap `a, b = b, a`; a call, with its results assigned as in `t = inner(x, y)`) or evaluates one expression against the paused state (§6.13): the innermost frame, or memory when nothing is running (before, between or after calls). New variable names are created in that frame. Cycles, steps and statements are **not** counted. A call runs to completion, bounded by `opts.stepCap` (default 200,000 steps, `IMMEDIATE_STEP_CAP`); beyond that it fails with a `step-cap` fault ("machine stopped by operator … nothing was changed"). **A line that fails changes nothing**: memory, variables and `acc` are restored to how they were. A successful statement that changes state marks the run `tampered`.
+Runs one simple statement (an assignment, including augmented and slice assignment; a swap `a, b = b, a`; a call, with its results assigned as in `t = inner(x, y)`) or evaluates one expression against the paused state (§6.13): the innermost frame, or memory when nothing is running (before, between or after calls). New variable names are created in that frame. Cycles, steps and statements are **not** counted. The line runs synchronously, to completion, under a small step budget: a call, comprehension or generator in it is bounded by `opts.stepCap` (default `IMMEDIATE_STEP_CAP`, 200,000 steps); beyond that it fails with a `step-cap` fault ("machine stopped by operator … nothing was changed"). **A line that fails changes nothing**: memory, variables and `acc` are restored to how they were. A successful statement that changes state marks the run `tampered`.
 
 ```js
 run.execImmediate('A[1, 1] * 3')
@@ -506,7 +530,27 @@ run.execImmediate('1e301')           // { ok: false, error: LangError 'number 1e
 run.execImmediate('z = x[9]')        // { ok: false, fault: Fault }   (the run itself continues)
 ```
 
-Block headers (`for`, `while`, `if`, …), `return`, `break`, `continue` and `pass` are rejected ("the immediate line takes one simple statement or expression"). Errors are always returned, never thrown; afterwards the machine's tracing flag, caps, counters and `state().access`/`tape` (which still describe the last real statement) are restored. A routine or native cannot share a built-in's name (§6.1), so `dot(x, y)` is always the built-in and a call is never ambiguous.
+Block headers (`for`, `while`, `if`, …), `return`, `break`, `continue` and `pass` are rejected ("the immediate line takes one simple statement or expression"). Errors are always returned, never thrown; afterwards the machine's tracing flag, caps, counters and `state().access`/`tape` (which still describe the last real statement) are restored. For compatibility, a declared routine called `sum` retains precedence in a standalone call or call assignment.
+
+### 4.6 Access preview: `run.accesses()`
+
+What the **next** statement (the one at `state().position`) would read and write, for the
+access colours, without effects: it touches no memory, tape, counter, drum recency, native call
+count, PRNG or `tampered`, traced or not.
+
+```js
+{ scalarReads: ['k', 'm'], scalarWrites: ['m'], indexOnly: ['i', 'n'],
+  cellReads: [ { array: 'A', i: 1, j: 2, index: 5 } ], cellWrites: [ { array: 'b', i: 1, j: null, index: 1 } ] }
+```
+
+Cells are in memory coordinates (as `state().access`, also through a parameter, slice or `.T`);
+`indexOnly` holds variables that occur only inside subscripts and slice bounds; lists are
+deduplicated in first-occurrence order. `a and b` includes `b` only when `a` does not decide. A
+call line reports each array argument whole, by parameter mode. The preview never runs a
+generator or comprehension: for a statement containing one it reports, conservatively, every
+named array (whole view) and every named frame scalar. Comprehension-local names are excluded. Otherwise accesses stop at the point
+where evaluation would fault. All lists are empty when no statement is next. Specified in full in
+`docs/redesign/INTERFACES.md` §2.
 
 ---
 
@@ -528,9 +572,9 @@ A fault ends the deck (it fails). `kind`:
 | `sqrt-negative` | `sqrt` of a negative machine value |
 | `overflow` | a result above 9.99…×10³⁰⁰ (the "non-finite value" of DESIGN §2.6) |
 | `integer-overflow` | an integer value or intermediate outside ±10⁹ |
-| `index` | index or slice bound out of range, including any negative index or bound (§6.4, §6.5); a cell that does not exist (mask) |
+| `index` | index or slice bound out of range, of either sign (a negative one counts from the end first, §6.4, §6.5); a cell that does not exist (mask) |
 | `type` | real index, slice bound or `range` argument; `range` step 0; a real operand of `//` or `%`; real stored into an int array; real passed to an int parameter or returned as an int result, … |
-| `shape` | vector lengths differ, argument shapes inconsistent with the parameters |
+| `shape` | vector lengths differ (also `zip`, `@`), argument shapes inconsistent with the parameters |
 | `read-only` | write to a read-only array |
 | `unassigned` | a variable read before it has a value; a routine with results that reaches the end of its body without `return` |
 | `cycle-cap` | more than `cyclesPerTest` cycles |
@@ -559,12 +603,12 @@ Loading a deck's inputs can fault (`routine: '(load)'`). Faults raised while bin
 - `inner returns t: keep it, as in t = inner(…)` / `call inner on a line of its own: write t = inner(…), then use t`
 - `inner must hand back s: end it with return s`
 - `'sqrt' is disabled in this job; compute it another way`
-- `a slice needs the vector unit, which this job does not have; use a for loop over the entries instead`
+- `the accumulator 'acc' is not available in this job`
 - `'U' is read-only: it is an input (an 'in' parameter), so this routine cannot change it`
 - `recursion is not allowed: a → b → a`
 - `library routine 'backsolve' is not available`
 
-The static checks: syntax (§6.2–§6.8, including every rejection of §6.14); unknown names, routines and functions; argument counts and kinds (array vs scalar, vector vs matrix); a call's results go into plain variables, exactly one per result, and a call is a statement of its own; `return` values against the routine's results (§6.9); feature gating (`vector`, `acc`); disabled built-ins; `break` and `continue` outside a loop; assignment to dimensions, built-ins, routines, reserved names, bare array names or `in` arrays; passing a read-only array to a writable parameter; arrays stored in variables; sub-matrix slices outside call arguments; conditions that are not comparisons; comparisons used as numbers; real literals out of range; integer literals above 10⁹; recursion in the call graph.
+The static checks: syntax (§6.2–§6.8, including every rejection of §6.14); unknown names, routines and functions; argument counts and kinds (array vs scalar, vector vs matrix); a call's results go into plain variables, exactly one per result, and a call is a statement of its own; `return` values against the routine's results (§6.9); availability of `acc`; disabled built-ins; `break` and `continue` outside a loop; assignment to dimensions, built-ins, routines, reserved names, bare array names or `in` arrays; passing a read-only array to a writable parameter; arrays stored in variables; invalid uses of matrix operands; conditions that are not comparisons; comparisons used as numbers; real literals out of range; integer literals above 10⁹; recursion in the call graph.
 
 ---
 
@@ -603,8 +647,9 @@ def backsolve(U, b, x):      # given: n = len(b); writes x
   goes in and comes back out is an `in` scalar plus an `out` scalar of another name. Memory
   scalars (`job.memory`) keep any mode, so a driver may still pass one call's result into another
   call. Array modes (`in`, `out`, `inout`, `scratch`) are unchanged.
-- A routine or native may not be named like a built-in function (§6.7), a keyword (§6.8) or
-  `acc` (`validateJob` reports it), so `t = name(…)` is never ambiguous.
+- Keywords, `acc` and the original built-in names are reserved. Existing declarations
+  named `sum`, `enumerate` or `zip` remain valid. A declared `sum` takes precedence in a
+  standalone routine call or call assignment; in arithmetic `sum` is the reduction.
 
 **The body** is the text in the editor, and only the body is saved, hashed, counted for SIZE and
 numbered: line 1 is the body's first line. Its first statement may start in any column; every
@@ -646,11 +691,12 @@ else with another tab width is a compile error ("indent with spaces only"). A
   variable before it has a value is the fault `unassigned`. A variable holds one number, never an
   array.
 - **Names** are `[A-Za-z_][A-Za-z0-9_]*`. Not assignable: the keywords and rejected Python words
-  of §6.8, the built-in names of §6.7, `acc` (except as §6.11 allows), the routine's dimension
+  of §6.8, the built-in names of §6.7 except `sum`, `zip` and `enumerate` (existing programs use
+  them as scalar variable names, which stays valid), `acc` (except as §6.11 allows), the routine's dimension
   names, its array names (except as targets of element, slice or in-place assignment), and the
   names of routines and natives it may call.
 
-There are no strings, lists, tuples as values, dicts, sets, classes or objects.
+Collections beyond the temporary vectors and array shapes described below are unavailable.
 
 ### 6.4 Arrays and indexing
 
@@ -659,18 +705,21 @@ There are no strings, lists, tuples as values, dicts, sets, classes or objects.
   here; the arrays you may use are the ones in the def line, including its scratch arrays").
 - Indices are ints and count from 0: `v[i]` for 0 ≤ i < len(v); `A[i, j]` for 0 ≤ i < rows and
   0 ≤ j < columns.
-- **A negative index is out of range**: the fault `index`, raised when the access executes, with
-  the message "x[-1] is out of range: x has 5 entries, x[0] to x[4]. A negative index does not
-  count from the end here: the last entry is x[len(x) - 1]". (It is a fault, not a compile error,
-  so an access on a path that never runs costs nothing, as before.)
+- **A negative index counts from the end**, as in Python: `v[-1]` is `v[len(v) - 1]`, and on each
+  axis of a matrix `A[-1, 0]` is the last row's first entry. So the valid indices on an axis of
+  length n are −n … n − 1; anything else is the fault `index`, raised when the access executes
+  ("x[-6] is out of range: x has 5 entries, x[0] to x[4]"; never clamped). Free, like any
+  indexing. This holds in the player's code only (also the immediate line): the host APIs
+  (natives' `io.args`, drivers' `ctx.view`, `MemArray`, §6.16) stay strictly 0-based, and a
+  negative index there is out of range.
 - A real index is the fault `type` ("an index must be an integer, but this one is the real 2.00;
   '/' always gives a real, so use // for a whole-number quotient").
 - `A[i][j]` is a compile error ("write A[i, j]"). `A[i]` on a matrix is a compile error ("write
-  A[i, j] for one entry", adding "or A[i, :] for row i" where the job has the vector unit).
+  A[i, j] for one entry", adding "or A[i, :] for row i").
 - Masks (§2.1) are unchanged: a cell outside the stored triangle faults `index`; a routine
   parameter's mask limits its view the same way.
 
-### 6.5 Slices (vector unit)
+### 6.5 Slices
 
 | form | selects | where allowed |
 |---|---|---|
@@ -678,24 +727,34 @@ There are no strings, lists, tuples as values, dicts, sets, classes or objects.
 | `v[:b]`, `v[a:]`, `v[:]` | a defaults to 0, b to len(v) | anywhere a vector is |
 | `A[i, a:b]`, `A[i, :]` (and omitted bounds) | part of row i | anywhere a vector is |
 | `A[a:b, j]`, `A[:, j]` | part of column j | anywhere a vector is |
-| `A[a:b, c:d]`, `A[:, c:d]`, `A[a:b, :]`, `A[:, :]` | a sub-matrix, a strided view | only as a call argument to a matrix parameter |
+| `A[a:b, c:d]`, `A[:, c:d]`, `A[a:b, :]`, `A[:, :]` | a sub-matrix, a strided view | as a matrix argument, in `.shape`, or on the left of `@` |
 | `v` (bare vector name) | all of v | anywhere a vector is, except as a swap target (write `v[:]`) |
-| `A` (bare matrix name) | all of A | only as a call argument, and in `len(A)` |
+| `A` (bare matrix name) | all of A | only as a call argument, in `len(A)`, `A.shape`, `A.T` and as the left operand of `@` |
+| `A.T` | the transpose of A: a view of the same storage | indexed and sliced like a matrix (`A.T[i, j]` is `A[j, i]`), as a call argument, in `len(A.T)` (the columns of A) and as the left operand of `@` |
 
 - **Half-open**: `v[a:b]` is entries a, a+1, …, b−1 and has b − a entries when b > a.
 - **Bounds**, checked on every axis whenever the slice is evaluated, empty or not: each written
-  bound must be an int (fault `type`) with 0 ≤ a ≤ length and 0 ≤ b ≤ length, else the fault
-  `index`: "x[2:9] is out of range: x has 5 entries, so slice bounds run from 0 to 5". This also
-  catches the NumPy habit `x[:-1]`: "a negative slice bound does not count from the end here:
-  write x[:len(x) - 1]". With both bounds in range, b ≤ a gives an empty slice (as in Python).
-  The machine never clamps out-of-range bounds, as Python does.
+  bound must be an int (fault `type`). A negative bound counts from the end, as in Python
+  (`x[:-1]` is all but the last entry, `x[-2:]` the last two); after that, 0 ≤ a ≤ length and
+  0 ≤ b ≤ length, else the fault `index`: "x[2:9] is out of range: x has 5 entries, so slice
+  bounds run from 0 to 5" (from −5 to 5 when a bound was negative). With both bounds in range,
+  b ≤ a gives an empty slice (as in Python). The machine never clamps out-of-range bounds, as
+  Python does. A fixed row or column index in a slice (`A[-1, :]`) counts from the end too.
 - A slice step (`v[a:b:c]`, `v[::-1]`) is a compile error.
 - A slice is a view of the array: storing into it stores into the array, and passing it to a
   routine passes that part of the array by reference, strides and all.
-- A slice or bare vector name is a vector operand: in vector expressions, `dot`, `len`, slice
-  assignment and swaps (a swap names slices, §6.8), and as a call argument. A matrix operand
-  (bare name or sub-matrix) is only a call argument; a bare matrix name may also be the argument
-  of `len`.
+- A slice or bare vector name is a vector operand: in vector expressions, `dot`, `@`, `len`,
+  `sum`/`max`/`min`, as the iterable of a `for` or a comprehension, in slice assignment and swaps
+  (a swap names slices, §6.8), and as a call argument. A matrix operand (bare name, `A.T` or
+  sub-matrix) can be passed to a matrix parameter, inspected with `.shape`, or multiplied by a vector with `@`.
+  A bare matrix name or `A.T` can also be the argument of `len`.
+- **`A.T`** is a view of A's storage with the axes exchanged: no copy, free, A's read-only flag
+  kept (stores through it go into A). Its accesses are reported in A's coordinates. `A.T` of an
+  array with a triangular mask (upper or lower) is a fault with a plain message.
+- `rows, cols = A.shape` unpacks a matrix's dimensions into two writable scalar names.
+  `a.shape[k]` reads axis k of a vector or matrix view; k is any integer expression.
+  Negative axes count from the end. An invalid axis faults `index`; a real axis faults
+  `type`. Try can display `a.shape` directly as a vector of integers. The metadata query itself reads no elements and costs no cycles.
 
 ### 6.6 Expressions
 
@@ -708,9 +767,9 @@ Operators, lowest precedence first:
 | 3 | `not` | |
 | 4 | `<` `<=` `>` `>=` `==` `!=` | not chained: `a < b < c` is a compile error ("write a < b and b < c") |
 | 5 | `+` `-` | left to right |
-| 6 | `*` `/` `//` `%` | left to right |
+| 6 | `*` `@` `/` `//` `%` | left to right |
 | 7 | unary `-`, `+` | |
-| 8 | literal, name, `v[…]`, `A[…, …]`, built-in call, `( … )` | |
+| 8 | literal, name, `v[…]`, `A[…, …]`, `A.T`, `A.shape`, built-in call, comprehension `[…]`, `( … )` | |
 
 - Operands are evaluated left to right; each real operation is rounded once to the statement's
   precision (DESIGN §7.2). Nothing is fused or reassociated.
@@ -723,16 +782,39 @@ Operators, lowest precedence first:
   whole-number quotient of reals"). A zero divisor is the fault `divide-by-zero`. Both are free.
 - Comparisons of two ints are free; a comparison involving a real is a real comparison (1 cycle),
   the int converted first. `==` and `!=` on reals compare machine values exactly.
-- **Vector expressions** (vector unit): `u + v` and `u - v` (equal lengths, else fault `shape`),
+- **Vector expressions**: `u + v` and `u - v` (equal lengths, else fault `shape`),
   `s * v`, `v * s`, `v / s`, `-v`, with `s` a scalar. Each element costs what the scalar
   operation costs. `u * v` and `u / v` are compile errors ("there is no element-by-element
   product; for the sum of products use dot(u, v)"); so are `v + s`, `s + v`, `v - s` and `s - v`,
   with a message that keeps the operator and the order ("write a loop over the entries, like
   w[i] = v[i] - s (or v[:] -= s to change v itself)"; for `s - v`, "like w[i] = s - v[i]"). A
-  matrix never appears in arithmetic.
+  matrix never appears in arithmetic, except as the left operand of `@`.
+- **`@`**. `x @ y` with two vector operands is exactly `dot(x, y)` (same value, rounding, cycles,
+  steps and faults). `A @ x`, with `A` a matrix (bare name or `A.T`) and `x` a vector operand of
+  length columns(A) (else fault `shape`), is the vector whose entry i is `dot(A[i, :], x)`, rows in
+  order: m·max(0, 2n − 1) cycles and m·n steps for m rows and n columns. Memory is read row by row,
+  `A[i, :]` and then `x` for each row in turn (on drum jobs that is the access order charged). A
+  computed right operand (a vector expression or comprehension) is evaluated once into a
+  temporary before the first row, and each row reads the temporary. Like every vector expression
+  it is evaluated in full before anything is stored, so `x[:] = A @ x` uses the old `x` in every
+  row. `A @ B` (matrix by matrix) is a compile error. `@` is part of `dot`: a job that disables
+  `dot` disables `@` too (§10.3). `dot` itself is unchanged.
+- **Comprehensions and generator expressions**: `[e for v in it]`, `[e for v in it if c]`, and the
+  same without brackets as the sole argument of `sum`, `max` or `min`
+  (`sum(a * b for a, b in zip(x, y))`). One `for` clause and at most one `if` filter. The
+  iterable `it` is one of those a `for` loop takes (§6.8: a vector operand, `range(…)`,
+  `zip(…)`, `enumerate(…)`), with the same unpacking. The binders (`v`, or `i, x`) are local to
+  the comprehension: they do not create or change the routine's variables, and a binder may
+  reuse a variable's name, which is unchanged afterwards. Each candidate, filtered out or not,
+  takes one step; `e` and `c` cost what they would as scalar expressions. A comprehension is a
+  temporary vector operand. Use it in vector arithmetic, slice assignment, `dot`,
+  `sum`, `max`, `min` or `@`. Binding it to a name or passing it by reference to a routine is a compile error. Its length is capped at the number of cells of the largest array in
+  the job's memory, or 64 if that is larger; a longer one faults. The step cap, the time slice
+  and Stop are honoured inside the traversal (§3.3). Unary reductions and matrix-vector products also yield during evaluation.
+  A fault in one of these statements discards its pending assignments; recorded machine work still counts.
 - Not in the language (compile errors that say what to write): `**` and `^` ("multiply:
-  x * x"), `@` ("no matrix product operator: write the loop"), bitwise operators, conditional
-  expressions (`a if c else b`), `lambda`, attribute access (`x.shape`, `np.dot`, `math.sqrt`).
+  x * x"), bitwise operators, conditional expressions (`a if c else b`), `lambda`, attribute
+  access other than `A.T` and `A.shape` (`x.size`, `np.dot`, `math.sqrt`).
 - A routine call is never part of an expression (§6.9).
 
 ### 6.7 Built-in functions
@@ -743,15 +825,20 @@ Operators, lowest precedence first:
 | `abs(x)` | same type as x | free |
 | `sign(x)` | int: 1 if x ≥ 0, −1 if x < 0. **`sign(0) == 1`** (NumPy's `sign(0)` is 0). Machine-only, no shadow | free |
 | `min(a, b)`, `max(a, b)` | exactly two scalar arguments; an int if both are ints | ints free, else 1 |
-| `len(a)` | int: the number of entries of a bare vector name or a vector slice (`v[a:b]`, `A[i, a:b]`, `A[a:b, j]`, omitted bounds allowed), or the number of rows of a bare matrix name. Nothing else: not a sub-matrix, a vector expression or a number (compile error). The slice's bounds and row or column index are evaluated as anywhere else (their reads, cycles and faults count); the query itself reads no entry, costs nothing and takes no step. Needs the vector unit only for a slice argument | free |
-| `dot(u, v)` | vector unit; real; u, v vector operands of equal length (else fault `shape`). For n = 0 the real 0 at no cost; otherwise n products and n − 1 additions, accumulated left to right (`u[0]v[0] + u[1]v[1]`, then `+ u[2]v[2]`, …), each rounded; int entries are converted to reals first | 2n − 1 (0 for n = 0); n steps |
+| `sum(s)`, `max(s)`, `min(s)` | one argument `s`: a vector operand, a comprehension or a generator expression. Seeded with the first element, then left to right, each operation rounded (`sum` of ints stays an exact int, as int arithmetic is). Empty: `sum` gives the int 0; `max` and `min` fault | n − 1 operations at the usual cost (int operations free); steps: n for a vector operand; for a generator, one per candidate only; for a comprehension, one per candidate plus n |
+| `len(a)` | int: the number of entries of a bare vector name or a vector slice (`v[a:b]`, `A[i, a:b]`, `A[a:b, j]`, omitted bounds allowed), or the number of rows of a bare matrix name or of `A.T`. Nothing else: not a sub-matrix, a vector expression or a number (compile error). The slice's bounds and row or column index are evaluated as anywhere else (their reads, cycles and faults count); the query itself reads no entry, costs nothing and takes no step | free |
+| `dot(u, v)` | real; u, v vector operands of equal length (else fault `shape`). For n = 0 the real 0 at no cost; otherwise n products and n − 1 additions, accumulated left to right (`u[0]v[0] + u[1]v[1]`, then `+ u[2]v[2]`, …), each rounded; int entries are converted to reals first | 2n − 1 (0 for n = 0); n steps |
 
 - Built-ins are used only inside expressions. A job may disable any of them (`job.disabled`);
   using a disabled built-in is a compile error.
+- `zip(u, v)` and `enumerate(v)` are used only as the iterable of a `for` loop or a
+  comprehension (§6.8); `range` likewise.
+- In a statement that assigns to `acc` (§6.11), `sum`, `dot` and `@` are evaluated at double
+  length, as `dot` always was.
 - Not available, each a compile error with the replacement: `div(a, b)` and `mod(a, b)` (the old
-  names: "write a // b" / "write a % b"), `pow`, `round`, `int`, `float`, `sum`, `print`, `zip`,
-  `enumerate`, `range` outside a `for` header, and anything written `module.name`.
-- `max(v)` or `min(v)` of one vector, and three or more arguments, are compile errors.
+  names: "write a // b" / "write a % b"), `pow`, `round`, `int`, `float`, `print`, `reversed`,
+  `sorted`, `list`, and anything written `module.name`.
+- `max` or `min` with three or more arguments is a compile error.
 
 ### 6.8 Statements
 
@@ -763,7 +850,7 @@ Operators, lowest precedence first:
 | call | `f(args)`, `t = f(args)`, `t1, t2 = f(args)` | 1 | 1 |
 | `if` / `elif` / `else` | `if cond:` … `elif cond:` … `else:` … | 1 per `if` and per `elif`; `else:` 0 | 1 per condition evaluated |
 | `while` | `while cond:` | 1 | 1 per test, including the last |
-| `for` | `for i in range(…):` | 1 | 1 on entry, 1 per further test, including the last |
+| `for` | `for i in range(…):`, `for x in v:`, `for i, x in enumerate(v):`, `for a, b in zip(u, v):` | 1 | 1 on entry, 1 per further test, including the last (n + 1 for n iterations) |
 | `break`, `continue` | | 1 | 1 |
 | `return` | `return`, `return e`, `return e1, e2, …` | 1, except the final return: 0 | 1, except the final return: 0 |
 | `pass` | | 0 | 0 |
@@ -774,7 +861,10 @@ except finally raise with assert del yield is True False None async await match`
 and not `range`, can name a variable, routine, native or parameter. (Jobs whose results were
 called `lambda` call them `lam`.)
 
-**Assignment targets**: a variable; an element `v[i]` or `A[i, j]`; a slice (vector unit); a bare
+**Tuple unpacking** is allowed only where these forms need it: `for i, x in enumerate(…)`,
+`for a, b in zip(…)`, the same in a comprehension, `m, n = A.shape`, a swap and a call's results.
+
+**Assignment targets**: a variable; an element `v[i]` or `A[i, j]`; a slice; a bare
 vector name with an augmented operator; `acc`. The target's address (its index expressions and
 slice bounds) is evaluated once, before the right side. Then the right side is evaluated in full;
 for a slice target every element of the right side is computed before any is stored, so
@@ -789,9 +879,9 @@ A fault at any point before the stores leaves memory unchanged.
   `t = t op e` apart from the cycles of evaluating the address a second time. On a variable it
   needs the variable to have a value (fault `unassigned`, checked before the right side is
   evaluated). On a bare vector name it works in place, as in NumPy: `v /= s`,
-  `x += y`, `x -= t * y` (vector unit). On a bare matrix name it is a compile error.
+  `x += y`, `x -= t * y`. On a bare matrix name it is a compile error.
 - A bare array name with `=` is a compile error: "x is an array: to store into every entry write
-  x[:] = …" (vector unit) or "store its entries one at a time, as in x[i] = …" (otherwise); for a
+  x[:] = …"; for a
   matrix "assign A's entries one at a time, like A[i, j] = …". This catches the NumPy habit
   `x = y`, which would rebind a name rather than copy.
 - A variable cannot be given an array: `y = x` with x an array, or `y = x[0:3]`, is a compile
@@ -816,9 +906,8 @@ Two deliberate differences from Python, both stated in the manual:
 - Addresses are taken before anything is stored. `i, x[i] = x[i], i` with `i = 0` writes x[0];
   Python would assign i first and then write x at the new i.
 
-Any other tuple assignment (`a, b = 1, 2`, `a, b = b, a + b`) is a compile error: "write one
-assignment per line (a, b = b, a is the only two-target form, for a swap)", except the results of
-a call (§6.9).
+Multiple assignment supports swaps, matrix shapes and routine results (§6.9).
+For other expressions such as `a, b = b, a + b`, use separate statements.
 
 **Conditions** of `if`, `elif` and `while` are comparisons, possibly joined by `and`, `or`,
 `not` and parentheses. A bare number or variable as a condition is a compile error ("write the
@@ -836,9 +925,17 @@ comparison: if x != 0:"). `else if` is a compile error ("write elif").
   the body does not change the iteration. After the loop the variable holds the last value it was
   given (unchanged if the body never ran).
 - The loop variable may not be an array, a dimension, `acc` or a reserved name.
-- `for x in v:`, `for i, x in enumerate(v):` and `for` over anything but `range(…)` are compile
-  errors ("for loops count: for i in range(len(v)): … v[i]"). `for … else` and `while … else`
-  are compile errors.
+
+**`for x in v`, `enumerate`, `zip`**: `for x in v:` with v a vector operand (bare name, slice,
+including slices of `A.T`); `for i, x in enumerate(v):` (i counts from 0); `for a, b in zip(u, v):`
+(vector operands, one variable each). The views and their lengths are fixed on entry;
+`zip` of unequal lengths is the fault `shape`, on entry. Each iteration costs one step, as a
+`range` loop does (n + 1 tests for n entries), and reads its elements at the start of the
+iteration, so a store into a later entry in the body is seen when the loop reaches it. The
+loop variables follow the rules of `for i in range`: they keep their last values afterwards.
+The same iterables, with `range(…)`, serve comprehensions (§6.6). `for` over anything else is a
+compile error. `for … else` and
+`while … else` are compile errors.
 
 **`break`** leaves the innermost loop. **`continue`** goes on to the innermost loop's next
 iteration: in a `for`, the counter advances and the loop test runs (a step); in a `while`, the
@@ -917,7 +1014,8 @@ with its results waiting again. A deck run gives these as
 
 ### 6.10 Dimensions and the signature line
 
-A routine's dimension names (§2.1) are read-only ints inside it. The signature line is generated
+A routine's dimension names (§2.1) are read-only ints inside it. They stay predefined for now
+(PLAN §2.1 removes them in a later step); `len(v)`, `len(A)` and `A.shape` give the same sizes. The signature line is generated
 from the routine's declaration and lives outside the body (§6.1): it is not saved, hashed,
 counted or numbered. `signature(job, routineName)` (exported by `runner.js`) returns what the UI
 shows above the editor, also for read-only library tabs (where `job` is the owning job):
@@ -964,14 +1062,22 @@ Costs and steps are those of the machine (§2.7, DESIGN §2.2, §7.3), with the 
 as the old ones were:
 
 - Cycles: real `+ − ×` 1; real comparison (including int with real) 1; real `max`/`min` 1; real
-  `/` 4; `sqrt` 8; `dot` of length n 2n − 1 (0 when n = 0). Free: everything on ints
+  `/` 4; `sqrt` 8; `dot` and `x @ y` of length n 2n − 1 (0 when n = 0); `A @ x` m·max(0, 2n − 1);
+  `sum`/`max`/`min` of n elements n − 1 operations. Free: everything on ints
   (`+ - * // %`, comparisons, `min`/`max`), converting an int to a real, `abs`, unary minus, `sign`,
-  `len`, assignment, swap, indexing, slicing, control flow, calls and returns. Natives cost their
+  `len`, `.shape`, `.T`, negative indices, assignment, swap, indexing, slicing, control flow,
+  calls and returns. Natives cost their
   stated cost. Vector expressions cost per element what the scalar loop would.
 - Steps: one per executed statement (each `if`/`elif` condition evaluated, each loop test
   including the one that leaves the loop, each call, `break`, `continue`, and every `return`
-  except the final return); plus one per element for each slice store, slice swap and `dot`;
-  plus one per driver `ctx.call`. `pass` and the final return take none.
+  except the final return); plus one per element for each slice store, slice swap, `dot` and
+  `x @ y`; m·n for `A @ x`; n for `sum`/`max`/`min` of a vector operand; one per candidate of a
+  comprehension or generator (a reduction over a comprehension adds n more for the n elements
+  it produced; one over a generator adds nothing); plus one per driver `ctx.call`. `pass` and the final return charge no statement step. A
+  `for x in v`/`enumerate`/`zip` loop takes n + 1 steps for its tests, like `range`.
+- **Access order.** A vector statement reads all its operands, then writes (§6.8). On drum jobs
+  that is a different access order from the element loop and costs accordingly; `A @ x` reads
+  `A[i, :]` then the memory-backed `x` for each row in turn.
 - **SIZE** counts statements as in §6.8: not counted are `else:` lines, comments, `pass` and the
   final return (§6.9).
 - **When faults fall.** These orders are the old machine's and are kept exactly, since a run that
@@ -979,7 +1085,7 @@ as the old ones were:
   - cycles are charged by each primitive operation as it succeeds (the one that faults charges
     nothing); the cycle and step caps are checked after each counted statement, after each
     native, before a `return` publishes results, and when a driver's `ctx.call` has charged its
-    step (before the routine starts);
+    step (before the routine starts). New traversals also check caps within the statement (§6.6);
   - a statement's step is charged before it executes; the final return charges none, but the
     debugger stops on it (it counts in `statements`, the number used to replay a run to just
     before a fault);
@@ -999,15 +1105,16 @@ as the old ones were:
 One simple statement or one expression, in the same syntax, run against the paused frame (§4.5):
 an assignment (including augmented and slice assignment), a swap, a call with its results assigned
 (`t = inner(x, y)`; new variable names are created), or an expression whose value is shown
-(`A[0, 0] * 2`, `x[0:3]`, `dot(x, y)`, `A[1, 1] < 0`, `len(x)`). `return`, `break`, `continue`,
+(`A[0, 0] * 2`, `x[0:3]`, `dot(x, y)`, `A[1, 1] < 0`, `len(x)`, `x[-1]`, `A @ x`,
+`sum(x[i] * y[i] for i in range(len(x)))`). Dimension names stay available there for now. `return`, `break`, `continue`,
 `pass` and block headers are rejected ("the immediate line takes one simple statement or
 expression").
 
 ### 6.14 Differences from Python, in one place
 
 Python habits that the machine treats differently, or rejects. The manual repeats this table.
-Every rejection says what to write instead; all are compile errors except negative indices and
-`//`/`%` on reals, which fault when they execute.
+Every rejection says what to write instead; all are compile errors except `//`/`%` on reals,
+which fault when they execute.
 
 **Works differently (runs, with a different result):**
 
@@ -1017,7 +1124,9 @@ Every rejection says what to write instead; all are compile errors except negati
 | floats are binary doubles | reals are p-digit decimals, every result rounded |
 | `np.sign(0) == 0` | `sign(0) == 1` |
 | `//` and `%` work on floats | `//` and `%` take ints only (fault `type` on a real) |
-| slice bounds past the end are clamped | they fault `index` |
+| slice bounds past the end are clamped | they fault `index` (negative indices and bounds do count from the end, as in Python) |
+| `A.T` of any array | a fault on an array with a triangular mask |
+| `x[:] = A @ x` | the same (the right side is complete before any store), at dot's cost per row |
 | `A[0, :], A[1, :] = A[1, :], A[0, :]` copies a view (both rows end equal) | the rows are exchanged |
 | `i, x[i] = x[i], i` assigns i, then writes x at the new i | both addresses are taken first |
 | any value can be a condition | conditions are comparisons |
@@ -1027,32 +1136,32 @@ Every rejection says what to write instead; all are compile errors except negati
 
 | written | message says |
 |---|---|
-| `x[-1]` (when run) | fault `index`: a negative index does not count from the end; the last entry is `x[len(x) - 1]` |
-| `x[:-1]` (when run) | fault `index`: all but the last entry is `x[:len(x) - 1]` |
 | `x, y = y, x` (arrays) | `x[:], y[:] = y[:], x[:]` exchanges the contents |
 | `x ** 2`, `x ^ 2`, `pow(x, 2)` | multiply: `x * x` |
 | `[0] * n`, `[1, 2]`, `np.zeros(n)`, `np.array(…)` | arrays cannot be created; use the def line's arrays (scratch included) |
 | `A[i][j]` | write `A[i, j]` |
-| `A[i]` (matrix) | write `A[i, j]`, or `A[i, :]` for row i (vector unit) |
-| `x = y`, `x = 0` (x an array) | write `x[:] = y`, `x[:] = 0` (vector unit), or one entry at a time |
+| `A[i]` (matrix) | write `A[i, j]`, or `A[i, :]` for row i |
+| `x = y`, `x = 0` (x an array) | write `x[:] = y`, `x[:] = 0`, or one entry at a time |
 | `y = x` (x an array, y a variable) | a variable holds one number |
 | `x[a:b:c]`, `x[::-1]` | slices have no step |
 | `a < b < c` | write `a < b and b < c` |
 | `if x:`, `while k:` | write the comparison: `if x != 0:` |
 | `True`, `False`, `None` | conditions are comparisons; there are no truth values to store |
 | `else if` | write `elif` |
-| `for x in v:`, `enumerate`, `zip` | `for i in range(len(v)):` and use `v[i]` |
+| `for` over anything but a vector, `range`, `zip` or `enumerate` | `for i in range(len(v)):` and use `v[i]` |
+| `[e for i in a for j in b]`, a second `if` in a comprehension | one `for` clause and at most one `if` filter |
+| `y = [e for …]`, a comprehension passed to a routine | a comprehension is a temporary: assign it to a slice (`y[:] = […]`) or reduce it |
 | `for … else`, `while … else` | not in the order code |
-| `a, b = 1, 2`; `a = b = 0` | one assignment per line (two targets only for a swap or a call's results) |
+| `a, b = 1, 2`; `a = b = 0` | one assignment per line (two-target forms are a swap, shape unpacking or a call's results) |
 | `k //= 2`, `k %= 2`, `x **= 2` | `k = k // 2`; `k = k % 2`; `x = x * x` |
 | `div(a, b)`, `mod(a, b)` | write `a // b`, `a % b` |
 | `int(x)`, `float(k)`, `round(x)` | ints become reals by themselves when mixed with a real; a real never becomes an int |
-| `sum(v)`, `max(v)`, `min(a, b, c)` | write the loop; `max(a, b)` takes two numbers |
+| `min(a, b, c)` | `max` and `min` take two numbers or one sequence |
 | `w[:] = v + 1` (vector plus number) | a loop: `w[i] = v[i] + 1`; or `v[:] += 1` to change v itself |
 | `print(…)` | memory shows every variable and array as the program runs |
 | `def …`, `class`, `import`, `from`, `lambda`, `global`, `try`, `with`, `assert`, `del`, `yield`, `raise`, `is` | not in the order code (each named) |
-| `x.shape`, `np.dot(…)`, `math.sqrt(…)` | no modules or attributes: `sqrt` and `dot` are built in; sizes are `n`, `len(x)` |
-| `A @ x` | no matrix product operator: write the loop |
+| `x.size`, `np.dot(…)`, `math.sqrt(…)` | no modules or attributes other than `A.T` and `A.shape`: `sqrt` and `dot` are built in; sizes are `len(x)`, `A.shape` |
+| `A @ B` (two matrices) | no matrix-by-matrix product: write the loop |
 | `"…"`, `'…'` | there are no strings |
 | `;`, `\` at the end of a line, a bracket left open at the end of a line | one statement per line, on one line |
 | `if x > 0: y = 1` | put the block on the next line, indented |
@@ -1104,7 +1213,7 @@ general can behave differently in these ways, all deliberate:
   and the caps; a native that sets no value for a result faults `native`;
 - a routine with results that ends without `return` faults `unassigned`, where it used to leave
   its unset `out` scalars as they were;
-- negative indices fault as before, with a message about counting from the end;
+- negative indices and slice bounds, which faulted, now count from the end (redesign step A);
 - an explicit `return` that was the old routine's last statement (`s = 1`, then `return`) cost a
   step and a SIZE; its conversion, the final return `return s`, costs neither (no shipped source
   ended that way);
@@ -1138,7 +1247,8 @@ version 1 or 2 save is loaded or imported:
 ### 6.16 Index conventions outside the order code
 
 Everything that holds or takes an index is 0-based, so that a job author's JS and a player's code
-agree:
+agree. Only the player's code accepts negative indices (§6.4); every host API below is strict, and
+a negative index there is out of range:
 
 - Natives: `io.args[name].get(i[, j])`, `shadow(i[, j])`, `set(i[, j], value, shadow)` take
   0-based indices into the argument as the native sees it (a slice argument starts at its own 0).
@@ -1214,7 +1324,7 @@ A real is `Real { m, e, s }`: value m × 10^e with m an integer normalised to P 
 
 ### 8.2 `lang`
 
-`tokenize(src)`, `parse(src, { allowExpr })` → statement AST of a routine body (nodes carry `line`, `col`; statements `assign`, `swap`, `call` with its result targets, `for` over `range`, `while`, `if` with its `elif` branches, `break`, `continue`, `pass`, `return`), `analyze(ast, env)` → `{ errors, locals, dims, calls }` (annotates expression nodes with `.shape`: `'s'`, `'v'`, `'m'`, `'b'`, and marks the final return `.final`), `finalReturn(ast)` (the final return of §6.9, or null), `countStatements(ast)` (SIZE, §6.12), `LangError`, `BUILTINS`, `KEYWORDS`, `RESERVED` (every name that cannot name a variable, routine or parameter, §6.8), `INT_LIMIT`.
+`tokenize(src)`, `parse(src, { allowExpr })` → statement AST of a routine body (nodes carry `line`, `col`; statements `assign`, `swap`, `call` with its result targets, `for` over `range`, `foreach` over vector views, `unpack` for matrix shape, `while`, `if` with its `elif` branches, `break`, `continue`, `pass`, `return`), `analyze(ast, env)` → `{ errors, locals, dims, calls }` (annotates expression nodes with `.shape`: `'s'`, `'v'`, `'m'`, `'b'`, and marks the final return `.final`), `finalReturn(ast)` (the final return of §6.9, or null), `countStatements(ast)` (SIZE, §6.12), `LangError`, `BUILTINS`, `KEYWORDS`, `RESERVED` (every name that cannot name a variable, routine or parameter, §6.8), `INT_LIMIT`.
 
 ### 8.3 `vm`
 
@@ -1440,6 +1550,7 @@ disabled: ['/', 'sqrt']
   has no divider (whole-number // and % still work)`.
 - A disabled built-in is the compile error `'sqrt' is disabled in this job; compute it another
   way`.
+- Disabling `dot` also disables `@` (`x @ y` is `dot`, and `A @ x` is a `dot` per row).
 - **Where it applies**: every routine compiled for the job, which is the job's own routines **and
   every library routine collected through `library` lists, whether or not anything calls it**
   (each with the union of its own job's and the running job's `disabled`, §9 decision 26), and the
@@ -1801,7 +1912,7 @@ runs by the totals in `DeckResult.store`. The UI does not use the sink.
 **The register limit** (`limits.registers: N`, Track 10 §2.6). A routine's **names** are its `in`
 scalar parameters, every dimension name available to it (those in its parameters' shapes and its
 job's `dims`, used or not), and every name it assigns (loop variables included). Results, array
-names, built-ins and expression temporaries are not names. A routine with more than N names does
+names, built-ins and expression temporaries (including comprehension-local binders) do not count. A routine with more than N names does
 not compile, with the error on its line 1: `too many names: the machine has 16 registers, and this
 routine uses 17 names (i, j, n, s, …); reuse a name, or keep values in an array`. It applies to
 every routine compiled for the job, library routines included (each counted on its own, with its
