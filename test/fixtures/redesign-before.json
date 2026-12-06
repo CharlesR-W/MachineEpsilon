@@ -59296,5 +59296,5377 @@
     ]
    ]
   }
+ },
+ "demo-power": {
+  "par": {
+   "cycles": 17100,
+   "size": 6,
+   "error": 0.3
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 17064,
+    "size": 5,
+    "errors": 0,
+    "decks": [
+     [
+      "12 unknowns",
+      4968,
+      1478,
+      true,
+      0.027999999999694936,
+      null
+     ],
+     [
+      "30 unknowns",
+      12096,
+      3422,
+      true,
+      0.01999999999946489,
+      null
+     ]
+    ]
+   },
+   "tooManyCalls": {
+    "passed": false,
+    "time": 18960,
+    "size": 5,
+    "errors": 0,
+    "decks": [
+     [
+      "12 unknowns",
+      5520,
+      1643,
+      false,
+      "inf",
+      "call-quota"
+     ],
+     [
+      "30 unknowns",
+      13440,
+      3803,
+      false,
+      "inf",
+      "call-quota"
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 17064,
+   "size": 5,
+   "errors": 0,
+   "decks": [
+    [
+     "12 unknowns",
+     4968,
+     1478,
+     true,
+     0.027999999999694936,
+     null
+    ],
+    [
+     "30 unknowns",
+     12096,
+     3422,
+     true,
+     0.01999999999946489,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-8-2": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-8-3": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-8-4": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-8-5": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-8-6": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-8-7": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-8-8": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-fill": {
+  "par": {
+   "cycles": 6800,
+   "size": 7,
+   "error": 0.01
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 8911,
+    "size": 7,
+    "errors": 0,
+    "decks": [
+     [
+      "arrow, point first",
+      1848,
+      1806,
+      true,
+      0.00954778010293151,
+      null
+     ],
+     [
+      "arrow, point last",
+      198,
+      321,
+      true,
+      0.0012444444443815428,
+      null
+     ],
+     [
+      "plate 6 by 6",
+      6865,
+      9557,
+      true,
+      0.003528856878808205,
+      null
+     ]
+    ]
+   },
+   "noSkip": {
+    "passed": false,
+    "time": 13680,
+    "size": 5,
+    "errors": 0,
+    "decks": [
+     [
+      "arrow, point first",
+      1276,
+      1234,
+      true,
+      0.00954778010293151,
+      null
+     ],
+     [
+      "arrow, point last",
+      402,
+      389,
+      false,
+      "inf",
+      "cycle-cap"
+     ],
+     [
+      "plate 6 by 6",
+      12002,
+      11841,
+      false,
+      "inf",
+      "cycle-cap"
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 8911,
+   "size": 7,
+   "errors": 0,
+   "decks": [
+    [
+     "arrow, point first",
+     1848,
+     1806,
+     true,
+     0.00954778010293151,
+     null
+    ],
+    [
+     "arrow, point last",
+     198,
+     321,
+     true,
+     0.0012444444443815428,
+     null
+    ],
+    [
+     "plate 6 by 6",
+     6865,
+     9557,
+     true,
+     0.003528856878808205,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-wide": {
+  "par": {
+   "cycles": 354,
+   "size": 3,
+   "error": 0.01
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 354,
+    "size": 3,
+    "errors": 0,
+    "decks": [
+     [
+      "survey net 24",
+      24,
+      51,
+      true,
+      0,
+      null
+     ],
+     [
+      "survey net 330",
+      330,
+      663,
+      true,
+      0,
+      null
+     ]
+    ]
+   },
+   "everyEntry": {
+    "passed": false,
+    "time": 4,
+    "size": 5,
+    "errors": 0,
+    "decks": [
+     [
+      "survey net 24",
+      2,
+      83,
+      false,
+      "inf",
+      "step-cap"
+     ],
+     [
+      "survey net 330",
+      2,
+      1001,
+      false,
+      "inf",
+      "step-cap"
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 354,
+   "size": 3,
+   "errors": 0,
+   "decks": [
+    [
+     "survey net 24",
+     24,
+     51,
+     true,
+     0,
+     null
+    ],
+    [
+     "survey net 330",
+     330,
+     663,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-9-3": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-9-4": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-9-5": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-9-6": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-9-7": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-9-8": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-9-9": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-9-10": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-9-11": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-colsums": {
+  "par": {
+   "cycles": 3200,
+   "size": 3,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 3192,
+    "size": 3,
+    "errors": 0,
+    "decks": [
+     [
+      "16 rows, 8 columns",
+      808,
+      290,
+      true,
+      0.0181537211036767,
+      null
+     ],
+     [
+      "24 rows, 16 columns",
+      2384,
+      818,
+      true,
+      0.062393478666046116,
+      null
+     ]
+    ]
+   },
+   "downTheColumns": {
+    "passed": false,
+    "time": 10872,
+    "size": 3,
+    "errors": 0,
+    "decks": [
+     [
+      "16 rows, 8 columns",
+      2728,
+      274,
+      false,
+      0.0181537211036767,
+      null
+     ],
+     [
+      "24 rows, 16 columns",
+      8144,
+      802,
+      false,
+      0.062393478666046116,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 3192,
+   "size": 3,
+   "errors": 0,
+   "decks": [
+    [
+     "16 rows, 8 columns",
+     808,
+     290,
+     true,
+     0.0181537211036767,
+     null
+    ],
+    [
+     "24 rows, 16 columns",
+     2384,
+     818,
+     true,
+     0.062393478666046116,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-10-2": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-10-3": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-10-4": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-10-5": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-10-6": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-10-7": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-10-8": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-11-1": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-11-2": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-11-3": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-11-4": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-11-5": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-11-6": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-11-7": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-recip": {
+  "par": {
+   "cycles": 1700,
+   "size": 2,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 1700,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "25 values",
+      100,
+      50,
+      true,
+      0.1367333333333054,
+      null
+     ],
+     [
+      "400 values",
+      1600,
+      800,
+      true,
+      0.14933333333329765,
+      null
+     ]
+    ]
+   },
+   "twoTerms": {
+    "passed": false,
+    "time": 1700,
+    "size": 2,
+    "errors": 0,
+    "decks": [
+     [
+      "25 values",
+      100,
+      75,
+      false,
+      333.3333333333333,
+      null
+     ],
+     [
+      "400 values",
+      1600,
+      1200,
+      false,
+      333.3333333333333,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 1700,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "25 values",
+     100,
+     50,
+     true,
+     0.1367333333333054,
+     null
+    ],
+    [
+     "400 values",
+     1600,
+     800,
+     true,
+     0.14933333333329765,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-12-2": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-12-3": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-12-4": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-12-5": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-12-6": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-12-7": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-12-8": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-12-9": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-12-10": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-13-1": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-13-2": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-13-3": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-13-4": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-13-5": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-13-6": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-13-7": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-13-8": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-14-1": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-14-2": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-14-3": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-14-4": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-14-5": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-14-6": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-smooth": {
+  "par": {
+   "cycles": 6048,
+   "size": 4,
+   "error": 0.9
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 9504,
+    "size": 4,
+    "errors": 0,
+    "decks": [
+     [
+      "checkerboard and bump",
+      9504,
+      1754,
+      true,
+      0.6107502257888774,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 9504,
+   "size": 4,
+   "errors": 0,
+   "decks": [
+    [
+     "checkerboard and bump",
+     9504,
+     1754,
+     true,
+     0.6107502257888774,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-15-2": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-15-3": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-15-4": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-15-5": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-16-1": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-16-2": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-16-3": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-16-4": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-16-5": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-16-6": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-16-7": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-16-8": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-17-1": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-17-2": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-17-3": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-17-4": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-17-5": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-17-6": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-17-7": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-17-8": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-17-9": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-19-1": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-19-2": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-19-3": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-19-4": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-19-5": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-19-6": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-19-7": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-19-8": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-19-9": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-odd": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0.11428571428570779,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0.11428571428570779,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-99-2": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0.11428571428570779,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0.11428571428570779,
+     null
+    ]
+   ]
+  }
+ },
+ "demo-99-3": {
+  "par": {
+   "cycles": 2,
+   "size": 1,
+   "error": 0.2
+  },
+  "solutions": {
+   "intended": {
+    "passed": true,
+    "time": 2,
+    "size": 1,
+    "errors": 0,
+    "decks": [
+     [
+      "two prices",
+      1,
+      2,
+      true,
+      0,
+      null
+     ],
+     [
+      "a debit",
+      1,
+      2,
+      true,
+      0.11428571428570779,
+      null
+     ]
+    ]
+   }
+  },
+  "bureau": {
+   "passed": true,
+   "time": 2,
+   "size": 1,
+   "errors": 0,
+   "decks": [
+    [
+     "two prices",
+     1,
+     2,
+     true,
+     0,
+     null
+    ],
+    [
+     "a debit",
+     1,
+     2,
+     true,
+     0.11428571428570779,
+     null
+    ]
+   ]
+  }
  }
 }
