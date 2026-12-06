@@ -35,7 +35,7 @@ export async function start({ width = 1366, height = 768, outDir = null, theme =
   const srv = await serve();
   const out = outDir ? resolve(ROOT, outDir) : null;
   if (out) mkdirSync(out, { recursive: true });
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/home/crw/.local/bin/chromium', headless: true });
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium', headless: true });
   const ctx = await browser.newContext({ viewport: { width, height }, colorScheme: theme, acceptDownloads: true });
   const page = await ctx.newPage();
   const errors = [];
