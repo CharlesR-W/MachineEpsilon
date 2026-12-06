@@ -118,13 +118,14 @@ function symFromSpectrum(rng, lams, d = 4) {
 // ----------------------------------------------------------------------------- sources
 
 export const SRC = {
-  dominant: `ss = 0
+  dominant: `n = len(A)
+ss = 0
 for i in range(n):
     v[i] = i + 1
     ss = ss + dot(A[i, :], A[i, :])
 v[:] = v / sqrt(dot(v, v))
 for it in range(400):
-    matvec(A, v, w)
+    w[:] = A @ v
     lam = dot(v, w)
     e = 0
     for i in range(n):
@@ -173,8 +174,8 @@ every other eigenvalue. Its eigenvector makes an angle of less than 80&deg; with
 <code>w</code> is a scratch vector for your own use.`,
     accept: EIGEN_ACCEPT(DOM_TOL, 'the eigenvalue of A largest in size'),
     acceptPlain: EIGEN_PLAIN('2&times;10<sup>&minus;5</sup>'),
-    note: `You may call <code>s = inner(x, y)</code> (PRODUCT: s = x&middot;y) and
-<code>matvec(A, x, y)</code> (TABLE: y = A&middot;x). Once accepted, this routine is filed in the
+    note: `You may use <code>s = dot(x, y)</code> (s = x&middot;y) and
+<code>y[:] = A @ x</code> (y = A&middot;x). Once accepted, this routine is filed in the
 library as <code>lam = dominant(A, v, w)</code>.`,
     from: 'Aircraft Establishment, flutter section',
     body: `<p>Each matrix describes a wing: A[i, j] is how much a push at station i moves station j.
@@ -223,7 +224,7 @@ loop did not end. If the eigenvalue is negative, v changes sign every round and 
 changing. Stop on the size of A&middot;v &minus; lam&middot;v instead.` },
     ],
   },
-  precision: P, features: ['vector', 'acc'], library: ['inner', 'matvec'], dims: ['n'],
+  precision: P, features: ['vector', 'acc'], library: [], dims: ['n'],
   routines: [{
     name: 'dominant',
     params: [matrix('A', 'in'), vector('v', 'out'), scalar('lam', 'out'), vector('w', 'scratch')],
@@ -254,14 +255,15 @@ changing. Stop on the size of A&middot;v &minus; lam&middot;v instead.` },
     return eigenVerdict(eigenFigures(A, mem.v, mem.lam, dominantOf(A)), DOM_TOL);
   },
   limits: { cyclesPerTest: DOM_CAP },
-  par: { cycles: 25774, size: 15, error: 0.152 },
+  par: { cycles: 24680, size: 16, error: 0.152 },
   reference: {
     dominant: `# Bureau standard routine: measures A afresh every round, compares lengths by their square roots, and divides by v·v though v has length 1
+n = len(A)
 for i in range(n):
     v[i] = i + 1
 v[:] = v / sqrt(dot(v, v))
 for it in range(400):
-    matvec(A, v, w)
+    w[:] = A @ v
     lam = dot(v, w) / dot(v, v)
     ss = 0
     for i in range(n):
@@ -295,12 +297,13 @@ return lam
       expect: 'fail', failsOn: 'row 0 is (1, 0, 0)',
     },
     'stops when lambda settles': {
-      sources: { dominant: `for i in range(n):
+      sources: { dominant: `n = len(A)
+for i in range(n):
     v[i] = i + 1
 v[:] = v / sqrt(dot(v, v))
 old = 0
 for it in range(400):
-    matvec(A, v, w)
+    w[:] = A @ v
     lam = dot(v, w)
     if abs(lam - old) <= 1e-6 * abs(lam):
         return lam
@@ -311,11 +314,12 @@ return lam
       expect: 'fail', failsOn: 'close second eigenvalue',
     },
     'stops when v settles': {
-      sources: { dominant: `for i in range(n):
+      sources: { dominant: `n = len(A)
+for i in range(n):
     v[i] = i + 1
 v[:] = v / sqrt(dot(v, v))
 for it in range(100000):
-    matvec(A, v, w)
+    w[:] = A @ v
     lam = dot(v, w)
     s = sqrt(dot(w, w))
     e = 0
@@ -350,12 +354,13 @@ const QUO_TOL = 1e-5;        // the frequency, and the length of v
 const QUO_SHAPE = 1e-2;      // the shape
 const QUO_CAP = 23000;
 
-SRC.quotient = `for i in range(n):
+SRC.quotient = `n = len(A)
+for i in range(n):
     v[i] = i + 1
 v[:] = v / sqrt(dot(v, v))
 old = 0
 for it in range(1, 401):
-    matvec(A, v, w)
+    w[:] = A @ v
     lam = dot(v, w)
     v[:] = w / sqrt(dot(w, w))
     if it > 1 and abs(lam - old) <= 1e-7 * abs(lam):
@@ -380,7 +385,7 @@ eigenvalue of A largest in size, computed by the Bureau. ‖A‖ is the square r
 squares of all the entries of A, and |x| is the length of a vector x.`,
     acceptPlain: `lam must be right to within 10<sup>&minus;5</sup> of ‖A‖ and v must have
 length 1, but A&middot;v only has to equal lam&middot;v to within 1 % of ‖A‖.`,
-    note: `You may call <code>s = inner(x, y)</code>, <code>matvec(A, x, y)</code> and
+    note: `You may use <code>s = dot(x, y)</code>, <code>y[:] = A @ x</code> and
 <code>lam = dominant(A, v, w)</code> (DOMINANT). Once accepted, this routine is filed in the
 library as <code>lam = quotient(A, v, w)</code>.`,
     from: 'Turbine Division, blade section',
@@ -415,7 +420,7 @@ wants lam to 5 digits but v only roughly; look at how many rounds ago lam stoppe
 changing.` },
     ],
   },
-  precision: P, features: ['vector', 'acc'], library: ['inner', 'matvec', 'dominant'], dims: ['n'],
+  precision: P, features: ['vector', 'acc'], library: ['dominant'], dims: ['n'],
   routines: [{
     name: 'quotient',
     params: [matrix('A', 'in'), vector('v', 'out'), scalar('lam', 'out'), vector('w', 'scratch')],
@@ -442,15 +447,16 @@ changing.` },
     return eigenVerdict(eigenFigures(A, mem.v, mem.lam, dominantOf(A)), QUO_TOL, QUO_TOL, QUO_SHAPE);
   },
   limits: { cyclesPerTest: QUO_CAP },
-  par: { cycles: 34287, size: 11, error: 0.297 },
+  par: { cycles: 32690, size: 12, error: 0.297 },
   reference: {
     quotient: `# Bureau standard routine: runs 50 rounds before it starts to compare lam with the round before
+n = len(A)
 for i in range(n):
     v[i] = i + 1
 v[:] = v / sqrt(dot(v, v))
 old = 0
 for it in range(1, 401):
-    matvec(A, v, w)
+    w[:] = A @ v
     lam = dot(v, w) / dot(v, v)
     v[:] = w / sqrt(dot(w, w))
     if it > 50 and abs(lam - old) <= 1e-7 * abs(lam):
@@ -463,12 +469,13 @@ return lam
     intended: { sources: { quotient: SRC.quotient }, expect: 'pass' },
     naive: { sources: { quotient: 'lam = dominant(A, v, w)\nreturn lam\n' }, expect: 'fail', failsOn: 'close second, n = 8' },
     'largest entry as the scale': {
-      sources: { quotient: `for i in range(n):
+      sources: { quotient: `n = len(A)
+for i in range(n):
     v[i] = i + 1
 v[:] = v / n
 old = 0
 for it in range(400):
-    matvec(A, v, w)
+    w[:] = A @ v
     k = 0
     for i in range(1, n):
         if abs(w[i]) > abs(w[k]):
@@ -546,7 +553,8 @@ function shiftNear(rng, A, maxRatio, minRatio = 0, minAngle = 0) {
   throw new Error('shiftNear: none');
 }
 
-SRC.nearest = `ss = 0
+SRC.nearest = `n = len(A)
+ss = 0
 for i in range(n):
     for j in range(n):
         F[i, j] = A[i, j]
@@ -558,7 +566,7 @@ v[:] = v / sqrt(dot(v, v))
 for it in range(200):
     solve(F, p, v, w, t)
     v[:] = w / sqrt(dot(w, w))
-    matvec(A, v, w)
+    w[:] = A @ v
     lam = dot(v, w)
     e = 0
     for i in range(n):
@@ -585,7 +593,7 @@ with the vector (1, 2, &hellip;, n). <code>v</code> may hold old numbers when yo
 <code>p</code> (n integers), <code>w</code> and <code>t</code> (n numbers each).`,
     accept: EIGEN_ACCEPT(NEAR_TOL, 'the eigenvalue of A nearest mu'),
     acceptPlain: EIGEN_PLAIN('2&times;10<sup>&minus;5</sup>'),
-    note: `You may call <code>s = inner(x, y)</code>, <code>matvec(A, x, y)</code>,
+    note: `You may use <code>s = dot(x, y)</code>, <code>y[:] = A @ x</code>,
 <code>lam = dominant(A, v, w)</code>, and <code>factor(A, p)</code> and
 <code>solve(A, p, b, x, w)</code> (STANDING ORDER: factor a matrix once, then solve
 A&middot;x = b for any b). Once accepted, this routine is filed in the library as
@@ -622,7 +630,7 @@ an n by n matrix costs far more than one call of <code>solve</code>; if your loo
 A&middot;v &minus; lam&middot;v instead.` },
     ],
   },
-  precision: P, features: ['vector', 'acc'], library: ['inner', 'matvec', 'dominant', 'factor', 'solve'], dims: ['n'],
+  precision: P, features: ['vector', 'acc'], library: ['dominant', 'factor', 'solve'], dims: ['n'],
   routines: [{ name: 'nearest', params: nearestParams(), starter: '' }],
   tests(rng) {
     const bays = [[7, 1, -2], [1, 4, 1], [-2, 1, 7]];
@@ -649,9 +657,10 @@ A&middot;v &minus; lam&middot;v instead.` },
     return eigenVerdict(eigenFigures(A, mem.v, mem.lam, nearestOf(A, info.loaded.mu)), NEAR_TOL);
   },
   limits: { cyclesPerTest: NEAR_CAP },
-  par: { cycles: 14421, size: 20, error: 0.15 },
+  par: { cycles: 14071, size: 21, error: 0.15 },
   reference: {
     nearest: `# Bureau standard routine: runs 10 rounds before its first test, and divides by v·v though v has length 1
+n = len(A)
 ss = 0
 for i in range(n):
     for j in range(n):
@@ -664,7 +673,7 @@ v[:] = v / sqrt(dot(v, v))
 for it in range(1, 201):
     solve(F, p, v, w, t)
     v[:] = w / sqrt(dot(w, w))
-    matvec(A, v, w)
+    w[:] = A @ v
     lam = dot(v, w) / dot(v, v)
     if it >= 10:
         e = 0
@@ -681,7 +690,8 @@ return lam
     naive: { sources: { nearest: 'lam = dominant(A, v, w)\nreturn lam\n' }, expect: 'fail', failsOn: 'mu = 5.5, nearest is 6' },
     'shifted, not inverted': {
       // multiplies by A − μI instead of solving: finds the eigenvalue farthest from μ
-      sources: { nearest: `for i in range(n):
+      sources: { nearest: `n = len(A)
+for i in range(n):
     for j in range(n):
         F[i, j] = A[i, j]
     F[i, i] = A[i, i] - mu
@@ -706,7 +716,8 @@ return lam
       expect: 'fail', failsOn: 'eigenvalue 0.00005',
     },
     'stops when v settles': {
-      sources: { nearest: `for i in range(n):
+      sources: { nearest: `n = len(A)
+for i in range(n):
     for j in range(n):
         F[i, j] = A[i, j]
     F[i, i] = A[i, i] - mu
@@ -724,7 +735,7 @@ for it in range(200):
     v[:] = w / s
     if e <= 1e-12:
         break
-matvec(A, v, w)
+w[:] = A @ v
 lam = dot(v, w)
 return lam
 ` },
@@ -817,12 +828,13 @@ function sketchDeck(rng, n, angleDeg, centre, lo = 0.3) {
   throw new Error('sketchDeck: none');
 }
 
-SRC.fast = `ss = 0
+SRC.fast = `n = len(s)
+ss = 0
 for i in range(n):
     ss = ss + dot(A[i, :], A[i, :])
 v[:] = s / sqrt(dot(s, s))
 for it in range(20):
-    matvec(A, v, w)
+    w[:] = A @ v
     lam = dot(v, w)
     e = 0
     for i in range(n):
@@ -875,7 +887,7 @@ eigenvalue &lambda; (and so further from every other eigenvector). The quotient
 as from any other eigenvalue. <code>w</code> is a scratch vector for your own use.`,
     accept: EIGEN_ACCEPT(FAST_TOL, 'the eigenvalue whose eigenvector is nearest the sketch'),
     acceptPlain: EIGEN_PLAIN('2&times;10<sup>&minus;5</sup>'),
-    note: `You may call <code>t = inner(x, y)</code> and <code>matvec(A, x, y)</code>, and the
+    note: `You may use <code>t = dot(x, y)</code> and <code>y[:] = A @ x</code>, and the
 Bureau routine <code>shifted(sigma, b, x)</code>: it solves (A &minus; sigma&middot;I)&middot;x = b
 for this deck's A and any number sigma, for a flat ${DESK} cycles a call. If
 A &minus; sigma&middot;I has no inverse, it moves sigma by 10<sup>&minus;7</sup>&middot;‖A‖ and
@@ -904,7 +916,7 @@ from v = s/|s|. Each round: w = A&middot;v, lam = v&middot;w; stop if
 square of the error in v, and a shift that close cuts the error in v by about that factor, so the number of correct digits roughly triples each round. Test before each call: once v is
 right to the last digit, another call costs ${DESK} cycles and changes nothing.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: ['inner', 'matvec'], dims: ['n'],
+  precision: P, features: ['vector', 'acc'], library: [], dims: ['n'],
   natives: { shifted: shiftedNative },
   routines: [{
     name: 'polish',
@@ -926,15 +938,16 @@ right to the last digit, another call costs ${DESK} cycles and changes nothing.<
     return eigenVerdict(eigenFigures(A, mem.v, mem.lam, nearestShape(A, info.loaded.s).value), FAST_TOL);
   },
   limits: { cyclesPerTest: FAST_CAP },
-  par: { cycles: 10864, size: 15, error: 0.019 },
+  par: { cycles: 10704, size: 16, error: 0.019 },
   reference: {
     polish: `# Bureau standard routine: sends v to the Desk before it looks at the test, so it always takes one solve more
+n = len(s)
 ss = 0
 for i in range(n):
     ss = ss + dot(A[i, :], A[i, :])
 v[:] = s / sqrt(dot(s, s))
 for it in range(20):
-    matvec(A, v, w)
+    w[:] = A @ v
     lam = dot(v, w) / dot(v, v)
     e = 0
     for i in range(n):
@@ -951,7 +964,7 @@ return lam
     intended: { sources: { polish: SRC.fast }, expect: 'pass' },
     naive: {
       // NEAREST's method with the quotient of the sketch held fixed
-      sources: { polish: SRC.fast.replace('v[:] = s / sqrt(dot(s, s))\n', 'v[:] = s / sqrt(dot(s, s))\nmatvec(A, v, w)\nsigma = dot(v, w)\n').replace('    shifted(lam, v, w)\n', '    shifted(sigma, v, w)\n') },
+      sources: { polish: SRC.fast.replace('v[:] = s / sqrt(dot(s, s))\n', 'v[:] = s / sqrt(dot(s, s))\nw[:] = A @ v\nsigma = dot(v, w)\n').replace('    shifted(lam, v, w)\n', '    shifted(sigma, v, w)\n') },
       expect: 'fail', failsOn: 'sketch 22° off, n = 4',
     },
     'a shift fixed in advance': {
@@ -1149,7 +1162,8 @@ function spectrumFigure(A, lam) {
   return worst;
 }
 
-SRC.spectrum = `ss = 0
+SRC.spectrum = `n = len(A)
+ss = 0
 for i in range(n):
     ss = ss + dot(A[i, :], A[i, :])
 for sweep in range(20):
@@ -1189,7 +1203,7 @@ corresponding eigenvalue of the A loaded, computed by the Bureau. ‖A‖ is the
 sum of the squares of all the entries of A.`,
     acceptPlain: `Every eigenvalue must be right to within 10<sup>&minus;4</sup> of ‖A‖, the size of
 A.`,
-    note: `You may call <code>s = inner(x, y)</code>, <code>matvec(A, x, y)</code>,
+    note: `You may use <code>s = dot(x, y)</code>, <code>y[:] = A @ x</code>,
 <code>l = dominant(A, v, w)</code> and <code>c, s = axes(a, b, d)</code> (NO SHEAR). Once
 accepted, this routine is filed in the library as <code>spectrum(A, lam, v, w)</code>.`,
     from: 'Admiralty, hull vibration',
@@ -1223,7 +1237,7 @@ all of A. One sweep is not enough on a 6 by 6. Skip a pair whose |A[p, q]| is 0 
 cannot separate them, so a routine built on <code>dominant</code> fails here.` },
     ],
   },
-  precision: P, features: ['vector', 'acc'], library: ['inner', 'matvec', 'dominant', 'axes'], dims: ['n'],
+  precision: P, features: ['vector', 'acc'], library: ['dominant', 'axes'], dims: ['n'],
   routines: [{
     name: 'spectrum',
     params: [matrix('A', 'inout'), vector('lam', 'out'), vector('v', 'scratch'), vector('w', 'scratch')],
@@ -1250,9 +1264,10 @@ cannot separate them, so a routine built on <code>dominant</code> fails here.` }
     return verdict(spectrumFigure(info.loaded.A, mem.lam), SPEC_TOL, 'the largest error in an eigenvalue, as a fraction of ‖A‖,');
   },
   limits: { cyclesPerTest: 12000 },
-  par: { cycles: 25888, size: 25, error: 0.028 },
+  par: { cycles: 25888, size: 26, error: 0.028 },
   reference: {
     spectrum: `# Bureau standard routine: always gives the matrix at least 5 sweeps, measuring the whole of it afresh each time, and leaves alone any pair below 1e-11 of its size
+n = len(A)
 for sweep in range(1, 21):
     ss = 0
     off = 0
@@ -1289,7 +1304,8 @@ for i in range(n):
     },
     'largest, then the rest': {
       // dominant eigenpair, remove it (A − λvvᵀ), repeat
-      sources: { spectrum: `for k in range(n):
+      sources: { spectrum: `n = len(A)
+for k in range(n):
     l = dominant(A, v, w)
     lam[k] = l
     for i in range(n):
@@ -1318,7 +1334,8 @@ function sameSpectrum(A, d, e) {
   return spectrumFigure(A, tridiagonalValues(d, e));
 }
 
-SRC.tridiag = `for k in range(n - 2):
+SRC.tridiag = `n = len(A)
+for k in range(n - 2):
     if dot(A[k + 2:, k], A[k + 2:, k]) == 0:
         e[k] = A[k + 1, k]
     else:
@@ -1361,7 +1378,7 @@ the corresponding eigenvalue of the A loaded, computed by the Bureau. ‖A‖ is
 the sum of the squares of all the entries of A.`,
     acceptPlain: `The eigenvalues of T must match those of A to within 10<sup>&minus;4</sup> of
 ‖A‖.`,
-    note: `You may call <code>s = inner(x, y)</code>, <code>matvec(A, x, y)</code>,
+    note: `You may use <code>s = dot(x, y)</code>, <code>y[:] = A @ x</code>,
 <code>alpha, beta = mirror(x, v)</code> (MIRROR), <code>c, s = axes(a, b, d)</code> and
 <code>spectrum(A, lam, v, w)</code>. Once accepted, this routine is filed in the library as
 <code>tridiag(A, d, e, v, w)</code>.`,
@@ -1398,7 +1415,7 @@ zeros. MIRROR's card covers only x not all zero. Check whether the column below 
 the diagonal is already 0 before you call <code>mirror</code>.` },
     ],
   },
-  precision: P, features: ['vector', 'acc'], library: ['inner', 'matvec', 'mirror', 'axes', 'spectrum'], dims: ['n'],
+  precision: P, features: ['vector', 'acc'], library: ['mirror', 'axes', 'spectrum'], dims: ['n'],
   routines: [{
     name: 'tridiag',
     params: [matrix('A', 'inout'), vector('d', 'out'), vector('e', 'out', ['n-1']), vector('v', 'scratch'), vector('w', 'scratch')],
@@ -1421,9 +1438,10 @@ the diagonal is already 0 before you call <code>mirror</code>.` },
     return verdict(sameSpectrum(info.loaded.A, mem.d, mem.e), TRI_TOL, 'the largest difference between an eigenvalue of T and one of A, as a fraction of ‖A‖,');
   },
   limits: { cyclesPerTest: TRI_CAP },
-  par: { cycles: 9288, size: 15, error: 0.006 },
+  par: { cycles: 9288, size: 16, error: 0.006 },
   reference: {
     tridiag: `# Bureau standard routine: applies each mirror from the left, then again from the right, working out v·v for every line
+n = len(A)
 for k in range(n - 2):
     if dot(A[k + 2:, k], A[k + 2:, k]) == 0:
         e[k] = A[k + 1, k]
@@ -1446,7 +1464,8 @@ e[n - 2] = A[n - 1, n - 2]
     intended: { sources: { tridiag: SRC.tridiag }, expect: 'pass' },
     naive: {
       // the mirror applied on the left only, as in TRIANGLE BY MIRRORS: not a similarity
-      sources: { tridiag: `for k in range(n - 2):
+      sources: { tridiag: `n = len(A)
+for k in range(n - 2):
     if dot(A[k + 2:, k], A[k + 2:, k]) != 0:
         alpha, beta = mirror(A[k + 1:, k], v[k + 1:])
         for j in range(n):
@@ -1465,7 +1484,7 @@ for k in range(n - 1):
     },
     'turn to diagonal': {
       // SPECTRUM's turns, then the diagonal as d and zeros as e: correct, but far too slow at eleven
-      sources: { tridiag: `spectrum(A, d, v, w)\nfor k in range(n - 1):\n    e[k] = 0\n` },
+      sources: { tridiag: `n = len(A)\nspectrum(A, d, v, w)\nfor k in range(n - 1):\n    e[k] = 0\n` },
       expect: 'fail', failsOn: 'random 1, n = 11',
     },
   },
@@ -1476,7 +1495,8 @@ for k in range(n - 1):
 const BIG_TOL = 1e-4;
 const BIG_CAP = 40000;
 
-SRC.fullspectrum = `tridiag(A, d, e, v, w)
+SRC.fullspectrum = `n = len(A)
+tridiag(A, d, e, v, w)
 hi = n - 1
 for it in range(30 * n):
     if hi == 0:
@@ -1527,7 +1547,7 @@ corresponding eigenvalue of the A loaded, computed by the Bureau. ‖A‖ is the
 sum of the squares of all the entries of A.`,
     acceptPlain: `Every eigenvalue must be right to within 10<sup>&minus;4</sup> of ‖A‖, the size of
 A.`,
-    note: `You may call <code>s = inner(x, y)</code>, <code>matvec(A, x, y)</code>,
+    note: `You may use <code>s = dot(x, y)</code>, <code>y[:] = A @ x</code>,
 <code>alpha, beta = mirror(x, v)</code>, <code>c, s = axes(a, b, d)</code>,
 <code>spectrum(A, lam, v, w)</code> and <code>tridiag(A, d, e, v, w)</code> (THREE DIAGONALS).
 Once accepted, this routine is filed in the library as
@@ -1563,7 +1583,7 @@ new e[k &minus; 1] and that extra entry, moves it one place down; repeat until i
 bottom. The result is the same as one round of the first hint with the shift of the second, at a
 few dozen cycles per row.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: ['inner', 'matvec', 'mirror', 'axes', 'spectrum', 'tridiag'], dims: ['n'],
+  precision: P, features: ['vector', 'acc'], library: ['mirror', 'axes', 'spectrum', 'tridiag'], dims: ['n'],
   routines: [{
     name: 'fullspectrum',
     params: [matrix('A', 'inout'), vector('lam', 'out'), vector('d', 'scratch'), vector('e', 'scratch', ['n-1']), vector('v', 'scratch'), vector('w', 'scratch')],
@@ -1587,9 +1607,10 @@ few dozen cycles per row.</p>`,
     return verdict(spectrumFigure(info.loaded.A, mem.lam), BIG_TOL, 'the largest error in an eigenvalue, as a fraction of ‖A‖,');
   },
   limits: { cyclesPerTest: BIG_CAP },
-  par: { cycles: 42636, size: 35, error: 0.013 },
+  par: { cycles: 42636, size: 36, error: 0.013 },
   reference: {
     fullspectrum: `# Bureau standard routine: lets each off-diagonal fall further than it needs to before setting it aside
+n = len(A)
 tridiag(A, d, e, v, w)
 hi = n - 1
 for it in range(30 * n):
@@ -1641,7 +1662,8 @@ for i in range(n):
     },
     'three diagonals, then counting': {
       // Sturm counts: the negative pivots of T − xI (no exchanges) number the eigenvalues below x; halve intervals
-      sources: { fullspectrum: `tridiag(A, d, e, v, w)
+      sources: { fullspectrum: `n = len(A)
+tridiag(A, d, e, v, w)
 lo = d[0] - abs(e[0])
 hi = d[0] + abs(e[0])
 for i in range(1, n):

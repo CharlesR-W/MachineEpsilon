@@ -71,7 +71,7 @@ function randDominant(rng, n, whole = false) {
  * stops it.
  */
 function unrolledResolve(maxN) {
-  const out = [];
+  const out = ['n = len(b)'];
   for (let N = 1; N <= maxN; N++) {
     // The scalar names keep the old 1-based numbering (a11 holds A[0, 0]); only addresses shift.
     const L = (t, d = 1) => out.push('    '.repeat(d) + t);
@@ -147,19 +147,22 @@ const systemParams = () => [matrix('A', 'inout'), vector('b', 'inout'), vector('
 // ----------------------------------------------------------------------------- sources
 
 export const SRC = {
-  backsolve: `for i in range(n - 1, -1, -1):
+  backsolve: `n = len(b)
+for i in range(n - 1, -1, -1):
     s = b[i]
     for j in range(i + 1, n):
         s = s - U[i, j] * x[j]
     x[i] = s / U[i, i]
 `,
-  lowersolve: `for i in range(n):
+  lowersolve: `n = len(b)
+for i in range(n):
     s = b[i]
     for j in range(i):
         s = s - L[i, j] * x[j]
     x[i] = s
 `,
-  eliminate: `for k in range(n - 1):
+  eliminate: `n = len(b)
+for k in range(n - 1):
     for i in range(k + 1, n):
         m = A[i, k] / A[k, k]
         for j in range(k + 1, n):
@@ -167,7 +170,8 @@ export const SRC = {
         b[i] = b[i] - m * b[k]
 backsolve(A, b, x)
 `,
-  zsolve: `for k in range(n - 1):
+  zsolve: `n = len(b)
+for k in range(n - 1):
     q = k
     while A[q, k] == 0:
         q = q + 1
@@ -182,7 +186,8 @@ backsolve(A, b, x)
         b[i] = b[i] - m * b[k]
 backsolve(A, b, x)
 `,
-  gsolve: `for k in range(n - 1):
+  gsolve: `n = len(b)
+for k in range(n - 1):
     q = k
     for i in range(k + 1, n):
         if abs(A[i, k]) > abs(A[q, k]):
@@ -198,7 +203,8 @@ backsolve(A, b, x)
         b[i] = b[i] - m * b[k]
 backsolve(A, b, x)
 `,
-  factor: `for k in range(n):
+  factor: `n = len(A)
+for k in range(n):
     p[k] = k
 for k in range(n - 1):
     q = k
@@ -214,12 +220,14 @@ for k in range(n - 1):
         for j in range(k + 1, n):
             A[i, j] = A[i, j] - A[i, k] * A[k, j]
 `,
-  solve: `for i in range(n):
+  solve: `n = len(b)
+for i in range(n):
     x[i] = b[p[i]]
 lowersolve(A, x, w)
 backsolve(A, w, x)
 `,
-  ssolve: `for i in range(n):
+  ssolve: `n = len(b)
+for i in range(n):
     big = abs(b[i])
     for j in range(n):
         big = max(big, abs(A[i, j]))
@@ -233,6 +241,7 @@ gsolve(A, b, x)
 // The Bureau's sealed stand-ins (job.reference): correct, but plainer and slower than SRC.
 export const BUREAU = {
   backsolve: `# Bureau standard routine: tests each entry for zero, sums the known terms, then takes them from b
+n = len(b)
 for i in range(n - 1, -1, -1):
     s = 0
     for j in range(i + 1, n):
@@ -241,6 +250,7 @@ for i in range(n - 1, -1, -1):
     x[i] = (b[i] - s) / U[i, i]
 `,
   lowersolve: `# Bureau standard routine: tests every entry for zero before multiplying
+n = len(b)
 for i in range(n):
     s = b[i]
     for j in range(i):
@@ -249,6 +259,7 @@ for i in range(n):
     x[i] = s
 `,
   eliminate: `# Bureau standard routine: divides by the pivot afresh for every entry
+n = len(b)
 for k in range(n - 1):
     for i in range(k + 1, n):
         for j in range(k + 1, n):
@@ -257,6 +268,7 @@ for k in range(n - 1):
 backsolve(A, b, x)
 `,
   zsolve: `# Bureau standard routine: takes the first nonzero pivot and divides by it afresh for every entry
+n = len(b)
 for k in range(n - 1):
     q = k
     while A[q, k] == 0:
@@ -272,6 +284,7 @@ for k in range(n - 1):
 backsolve(A, b, x)
 `,
   gsolve: `# Bureau standard routine: compares sizes by their squares and divides by the pivot afresh for every entry
+n = len(b)
 for k in range(n - 1):
     q = k
     for i in range(k + 1, n):
@@ -288,6 +301,7 @@ for k in range(n - 1):
 backsolve(A, b, x)
 `,
   factor: `# Bureau standard routine: tests each multiplier for zero before working its row
+n = len(A)
 for k in range(n):
     p[k] = k
 for k in range(n - 1):
@@ -306,12 +320,14 @@ for k in range(n - 1):
                 A[i, j] = A[i, j] - A[i, k] * A[k, j]
 `,
   solve: `# Bureau standard routine: puts b in pivot order, then calls the two triangle routines
+n = len(b)
 for i in range(n):
     x[i] = b[p[i]]
 lowersolve(A, x, w)
 backsolve(A, w, x)
 `,
   ssolve: `# Bureau standard routine: scales each row by a power of ten, found by counting places, then calls gsolve
+n = len(b)
 for i in range(n):
     big = abs(b[i])
     for j in range(n):
@@ -366,7 +382,7 @@ starts as 5, 5, 5.</p>`,
 <code>step</code> and stops before <code>stop</code>, so <code>range(n - 1, -1, -1)</code> counts
 down from n &minus; 1 to 0. An empty range (<code>range(4, 3)</code>) runs zero times. Index
 expressions such as <code>x[i + 1]</code> are allowed.`,
-        code: `c = 0\nfor i in range(n - 1, -1, -1):     # n - 1, n - 2, …, 0\n    for j in range(i + 1, n):        # runs zero times when i = n - 1\n        c = c + U[i, j]` },
+        code: `c = 0\nfor i in range(len(b) - 1, -1, -1):     # n - 1, n - 2, …, 0\n    for j in range(i + 1, len(b)):        # runs zero times when i = n - 1\n        c = c + U[i, j]` },
     ],
     tips: [
       { id: 'old-x', on: 'run', deck: 'old numbers in x', passed: false,
@@ -397,16 +413,16 @@ j &ge; i. Every index runs from 0 to n &minus; 1.` },
   },
   check(test, mem, info) { return verdict(rowError(upperOf(info.loaded.U), mem.x, info.loaded.b), TOL, LABEL, '', { percent: true }); },
   limits: { cyclesPerTest: 1e4 },
-  par: { cycles: 272, size: 5, error: 0.06 },
+  par: { cycles: 272, size: 6, error: 0.06 },
   reference: { backsolve: BUREAU.backsolve },
   solutions: {
     intended: { sources: { backsolve: SRC.backsolve }, expect: 'pass' },
     'top down': {
-      sources: { backsolve: `for i in range(n):\n    s = b[i]\n    for j in range(i + 1, n):\n        s = s - U[i, j] * x[j]\n    x[i] = s / U[i, i]\n` },
+      sources: { backsolve: `n = len(b)\nfor i in range(n):\n    s = b[i]\n    for j in range(i + 1, n):\n        s = s - U[i, j] * x[j]\n    x[i] = s / U[i, i]\n` },
       expect: 'fail', failsOn: 'two rows',
     },
     'by columns': {
-      sources: { backsolve: `for i in range(n):\n    x[i] = b[i]\nfor j in range(n - 1, -1, -1):\n    x[j] = x[j] / U[j, j]\n    for i in range(j):\n        x[i] = x[i] - U[i, j] * x[j]\n` },
+      sources: { backsolve: `n = len(b)\nfor i in range(n):\n    x[i] = b[i]\nfor j in range(n - 1, -1, -1):\n    x[j] = x[j] / U[j, j]\n    for i in range(j):\n        x[i] = x[i] - U[i, j] * x[j]\n` },
       expect: 'pass',
     },
     'divides by at least 1': {
@@ -414,7 +430,7 @@ j &ge; i. Every index runs from 0 to n &minus; 1.` },
       expect: 'fail', failsOn: 'small and large entries',
     },
     'by columns, trusting a blank sheet': {
-      sources: { backsolve: `for j in range(n - 1, -1, -1):\n    x[j] = (b[j] - x[j]) / U[j, j]\n    for i in range(j):\n        x[i] = x[i] + U[i, j] * x[j]\n` },
+      sources: { backsolve: `n = len(b)\nfor j in range(n - 1, -1, -1):\n    x[j] = (b[j] - x[j]) / U[j, j]\n    for i in range(j):\n        x[i] = x[i] + U[i, j] * x[j]\n` },
       expect: 'fail', failsOn: 'old numbers in x',
     },
   },
@@ -478,20 +494,20 @@ total) before adding to it.` },
   },
   check(test, mem, info) { return verdict(rowError(unitLowerOf(info.loaded.L), mem.x, info.loaded.b), TOL, LABEL, '', { percent: true }); },
   limits: { cyclesPerTest: 1e4 },
-  par: { cycles: 112, size: 5, error: 0.098 },
+  par: { cycles: 112, size: 6, error: 0.098 },
   reference: { lowersolve: BUREAU.lowersolve },
   solutions: {
     intended: { sources: { lowersolve: SRC.lowersolve }, expect: 'pass' },
     'divides by the diagonal': {
-      sources: { lowersolve: `for i in range(n):\n    s = b[i]\n    for j in range(i):\n        s = s - L[i, j] * x[j]\n    x[i] = s / L[i, i]\n` },
+      sources: { lowersolve: `n = len(b)\nfor i in range(n):\n    s = b[i]\n    for j in range(i):\n        s = s - L[i, j] * x[j]\n    x[i] = s / L[i, i]\n` },
       expect: 'fail', failsOn: 'two rows',
     },
     'by columns': {
-      sources: { lowersolve: `for i in range(n):\n    x[i] = b[i]\nfor j in range(n):\n    for i in range(j + 1, n):\n        x[i] = x[i] - L[i, j] * x[j]\n` },
+      sources: { lowersolve: `n = len(b)\nfor i in range(n):\n    x[i] = b[i]\nfor j in range(n):\n    for i in range(j + 1, n):\n        x[i] = x[i] - L[i, j] * x[j]\n` },
       expect: 'pass',
     },
     'by columns, trusting a blank sheet': {
-      sources: { lowersolve: `for j in range(n):\n    x[j] = b[j] - x[j]\n    for i in range(j + 1, n):\n        x[i] = x[i] + L[i, j] * x[j]\n` },
+      sources: { lowersolve: `n = len(b)\nfor j in range(n):\n    x[j] = b[j] - x[j]\n    for i in range(j + 1, n):\n        x[i] = x[i] + L[i, j] * x[j]\n` },
       expect: 'fail', failsOn: 'old numbers in x',
     },
   },
@@ -554,7 +570,7 @@ You may change <code>A</code> and <code>b</code> here (they are <code>inout</cod
   },
   check: solveCheck,
   limits: { cyclesPerTest: 2e4 },
-  par: { cycles: 568, size: 7, error: 0.099 },
+  par: { cycles: 568, size: 8, error: 0.099 },
   reference: { eliminate: BUREAU.eliminate },
   solutions: {
     intended: { sources: { eliminate: SRC.eliminate }, expect: 'pass' },
@@ -563,7 +579,7 @@ You may change <code>A</code> and <code>b</code> here (they are <code>inout</cod
       expect: 'fail', failsOn: 'two equations',
     },
     'clears above as well': {
-      sources: { eliminate: `for k in range(n):\n    for i in range(n):\n        if i != k:\n            m = A[i, k] / A[k, k]\n            for j in range(k + 1, n):\n                A[i, j] = A[i, j] - m * A[k, j]\n            b[i] = b[i] - m * b[k]\nfor i in range(n):\n    x[i] = b[i] / A[i, i]\n` },
+      sources: { eliminate: `n = len(b)\nfor k in range(n):\n    for i in range(n):\n        if i != k:\n            m = A[i, k] / A[k, k]\n            for j in range(k + 1, n):\n                A[i, j] = A[i, j] - m * A[k, j]\n            b[i] = b[i] - m * b[k]\nfor i in range(n):\n    x[i] = b[i] / A[i, i]\n` },
       expect: 'pass',
     },
   },
@@ -631,7 +647,7 @@ exchanges two entries and costs nothing.`,
   },
   check: solveCheck,
   limits: { cyclesPerTest: 2e4 },
-  par: { cycles: 975, size: 14, error: 0.172 },
+  par: { cycles: 975, size: 15, error: 0.172 },
   reference: { zsolve: BUREAU.zsolve },
   solutions: {
     intended: { sources: { zsolve: SRC.zsolve }, expect: 'pass' },
@@ -691,7 +707,7 @@ larger than 1 in size.</p>`,
       { id: 'abs-max-min', manual: 'builtins',
         html: `<code>abs(x)</code> is the size of <code>x</code>, and costs nothing.
 <code>max(a, b)</code> and <code>min(a, b)</code> cost 1 cycle for reals.`,
-        code: `big = 0\nfor i in range(n):\n    big = max(big, abs(b[i]))    # the largest |b[i]|` },
+        code: `big = 0\nfor i in range(len(b)):\n    big = max(big, abs(b[i]))    # the largest |b[i]|` },
     ],
   },
   precision: P, features: [], library: ['backsolve'], dims: ['n'],
@@ -713,7 +729,7 @@ larger than 1 in size.</p>`,
   },
   check: solveCheck,
   limits: { cyclesPerTest: 3e4 },
-  par: { cycles: 1410, size: 15, error: 0.16 },
+  par: { cycles: 1410, size: 16, error: 0.16 },
   reference: { gsolve: BUREAU.gsolve },
   solutions: {
     intended: { sources: { gsolve: SRC.gsolve }, expect: 'pass' },
@@ -786,7 +802,7 @@ using <code>backsolve</code>.</p>`,
         html: `This job has two routines, each in its own tab. <code>p</code> holds whole numbers,
 so it can record row exchanges. An entry of <code>p</code> can be used as an index.
 <code>w</code> is scratch space you may use freely.`,
-        code: `for i in range(n):         # in solve\n    w[i] = b[p[i]]         # w gets b's entries in the order p lists them` },
+        code: `for i in range(len(b)):         # in solve\n    w[i] = b[p[i]]         # w gets b's entries in the order p lists them` },
     ],
     tips: [
       { id: 'cycle-limit', on: 'fault', kind: 'cycle-cap',
@@ -830,7 +846,7 @@ work that depends on b.` },
     return verdict(worst, TOL, LABEL, '', { percent: true });
   },
   limits: { cyclesPerTest: WEEK },
-  par: { cycles: 3116, size: 19, error: 0.237 },
+  par: { cycles: 3116, size: 21, error: 0.237 },
   reference: { factor: BUREAU.factor, solve: BUREAU.solve },
   solutions: {
     intended: { sources: { factor: SRC.factor, solve: SRC.solve }, expect: 'pass' },
@@ -838,7 +854,7 @@ work that depends on b.` },
       sources: {
         factor: SRC.factor.replace('        A[i, k] = A[i, k] / A[k, k]\n        for j in range(k + 1, n):\n            A[i, j] = A[i, j] - A[i, k] * A[k, j]\n',
           '        m = A[i, k] / A[k, k]\n        A[i, k] = 0\n        for j in range(k + 1, n):\n            A[i, j] = A[i, j] - m * A[k, j]\n'),
-        solve: `for i in range(n):\n    w[i] = b[p[i]]\nbacksolve(A, w, x)\n`,
+        solve: `n = len(b)\nfor i in range(n):\n    w[i] = b[p[i]]\nbacksolve(A, w, x)\n`,
       },
       expect: 'fail', failsOn: 'zero pivot at k = 1',
     },
@@ -913,26 +929,26 @@ row.</p>`,
   },
   check: solveCheck,
   limits: { cyclesPerTest: 3e4 },
-  par: { cycles: 1271, size: 8, error: 0.096 },
+  par: { cycles: 1271, size: 9, error: 0.096 },
   reference: { ssolve: BUREAU.ssolve },
   solutions: {
     intended: { sources: { ssolve: SRC.ssolve }, expect: 'pass' },
     naive: { sources: { ssolve: 'gsolve(A, b, x)\n' }, expect: 'fail', failsOn: 'different units' },
     'turn the card over': {
       // reverse the order of the equations, then eliminate without exchanges
-      sources: { ssolve: `i = 0\nj = n - 1\nwhile i < j:\n    for c in range(n):\n        A[i, c], A[j, c] = A[j, c], A[i, c]\n    b[i], b[j] = b[j], b[i]\n    i = i + 1\n    j = j - 1\n` + SRC.eliminate },
+      sources: { ssolve: `n = len(b)\ni = 0\nj = n - 1\nwhile i < j:\n    for c in range(n):\n        A[i, c], A[j, c] = A[j, c], A[i, c]\n    b[i], b[j] = b[j], b[i]\n    i = i + 1\n    j = j - 1\n` + SRC.eliminate.replace('n = len(b)\n', '') },
       expect: 'fail', failsOn: 'different units, swapped',
     },
     'scale by the right-hand side': {
-      sources: { ssolve: `for i in range(n):\n    d = abs(b[i])\n    for j in range(n):\n        A[i, j] = A[i, j] / d\n    b[i] = b[i] / d\ngsolve(A, b, x)\n` },
+      sources: { ssolve: `n = len(b)\nfor i in range(n):\n    d = abs(b[i])\n    for j in range(n):\n        A[i, j] = A[i, j] / d\n    b[i] = b[i] / d\ngsolve(A, b, x)\n` },
       expect: 'fail', failsOn: 'a zero in b',
     },
     'scale by the right-hand side, guarded': {
-      sources: { ssolve: `for i in range(n):\n    d = abs(b[i])\n    if d == 0:\n        d = 1\n    for j in range(n):\n        A[i, j] = A[i, j] / d\n    b[i] = b[i] / d\ngsolve(A, b, x)\n` },
+      sources: { ssolve: `n = len(b)\nfor i in range(n):\n    d = abs(b[i])\n    if d == 0:\n        d = 1\n    for j in range(n):\n        A[i, j] = A[i, j] / d\n    b[i] = b[i] / d\ngsolve(A, b, x)\n` },
       expect: 'fail', failsOn: 'tiny row, zero in b',
     },
     'pivot relative to its row': {
-      sources: { ssolve: `for k in range(n - 1):\n    q = k\n    best = 0\n    for i in range(k, n):\n        big = 0\n        for j in range(k, n):\n            big = max(big, abs(A[i, j]))\n        r = abs(A[i, k]) / big\n        if r > best:\n            best = r\n            q = i\n    for j in range(k, n):\n        A[k, j], A[q, j] = A[q, j], A[k, j]\n    b[k], b[q] = b[q], b[k]\n    for i in range(k + 1, n):\n        m = A[i, k] / A[k, k]\n        for j in range(k + 1, n):\n            A[i, j] = A[i, j] - m * A[k, j]\n        b[i] = b[i] - m * b[k]\nbacksolve(A, b, x)\n` },
+      sources: { ssolve: `n = len(b)\nfor k in range(n - 1):\n    q = k\n    best = 0\n    for i in range(k, n):\n        big = 0\n        for j in range(k, n):\n            big = max(big, abs(A[i, j]))\n        r = abs(A[i, k]) / big\n        if r > best:\n            best = r\n            q = i\n    for j in range(k, n):\n        A[k, j], A[q, j] = A[q, j], A[k, j]\n    b[k], b[q] = b[q], b[k]\n    for i in range(k + 1, n):\n        m = A[i, k] / A[k, k]\n        for j in range(k + 1, n):\n            A[i, j] = A[i, j] - m * A[k, j]\n        b[i] = b[i] - m * b[k]\nbacksolve(A, b, x)\n` },
       expect: 'pass',
     },
   },

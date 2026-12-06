@@ -80,7 +80,7 @@ test('decks: every figure on a deck is exactly what the machine loads', () => {
 // The input family each card states: largest dimension, smallest nonzero and largest magnitude
 // of any figure on a deck (output sheets that arrive holding old figures are not inputs).
 const FAMILY = {
-  add: [4, 0, 100], total: [20, 0, 1000], product: [20, 0, 1000], table: [8, 0, 1000], 'small-difference': [0, 0, 5000], ledger: [200, 0, 1000],
+  add: [4, 0, 100], 'small-difference': [0, 0, 5000], ledger: [200, 0, 1000],
   triangle: [8, 1e-8, 1e6], lower: [8, 1e-8, 1e6], eliminate: [8, 0, 100], zero: [6, 0, 100],
   'small-pivot': [8, 1e-16, 1e6], 'standing-order': [7, 1e-8, 1e6], scale: [6, 1e-8, 1e7],
   survey: [12, 1e-3, 100], 'square-up': [10, 1e-3, 1e3], 'nearly-parallel': [16, 1e-10, 1e3], curve: [16, 1e-3, 1e3],

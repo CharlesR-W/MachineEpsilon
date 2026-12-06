@@ -57,7 +57,7 @@ export function calls(id, name, sources = null) {
       const f = run.frame();
       const args = {};
       for (const a of f.arrays) args[a.name] = viewValues(a.view);
-      for (const s of f.scalars) if (s.role === 'in' || s.role === 'inout' || s.role === 'dim') args[s.name] = s.value;
+      for (const s of f.scalars) if (s.role === 'in' || s.role === 'inout') args[s.name] = s.value;
       out.push({ deck: deck.name, args });
     }
   });

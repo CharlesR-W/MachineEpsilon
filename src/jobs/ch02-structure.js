@@ -165,7 +165,8 @@ const systemParams = () => [matrix('A', 'inout'), vector('b', 'inout'), vector('
 // ----------------------------------------------------------------------------- sources
 
 export const SRC = {
-  bandsolve: `for i in range(1, n):
+  bandsolve: `n = len(b)
+for i in range(1, n):
     m = A[i, i - 1] / A[i - 1, i - 1]
     A[i, i] = A[i, i] - m * A[i - 1, i]
     b[i] = b[i] - m * b[i - 1]
@@ -173,7 +174,8 @@ x[n - 1] = b[n - 1] / A[n - 1, n - 1]
 for i in range(n - 2, -1, -1):
     x[i] = (b[i] - A[i, i + 1] * x[i + 1]) / A[i, i]
 `,
-  arrowsolve: `for j in range(1, n):
+  arrowsolve: `n = len(b)
+for j in range(1, n):
     m = A[0, j] / A[j, j]
     A[0, 0] = A[0, 0] - m * A[j, 0]
     b[0] = b[0] - m * b[j]
@@ -181,30 +183,35 @@ x[0] = b[0] / A[0, 0]
 for i in range(1, n):
     x[i] = (b[i] - A[i, 0] * x[0]) / A[i, i]
 `,
-  symfactor: `for k in range(n):
+  symfactor: `n = len(A)
+for k in range(n):
     A[k, k] = sqrt(A[k, k])
     A[k + 1:n, k] = A[k + 1:n, k] / A[k, k]
     for j in range(k + 1, n):
         A[j:n, j] = A[j:n, j] - A[j, k] * A[j:n, k]
 `,
-  symsolve: `for i in range(n):
+  symsolve: `n = len(b)
+for i in range(n):
     x[i] = (b[i] - dot(A[i, :i], x[:i])) / A[i, i]
 for i in range(n - 1, -1, -1):
     x[i] = (x[i] - dot(A[i + 1:n, i], x[i + 1:n])) / A[i, i]
 `,
   // symmetric elimination keeping each pivot apart (no square roots)
-  signfactor: `for k in range(n):
+  signfactor: `n = len(A)
+for k in range(n):
     for j in range(k + 1, n):
         m = A[j, k] / A[k, k]
         A[j:n, j] = A[j:n, j] - m * A[j:n, k]
         A[j, k] = m
 `,
-  signsolve: `for i in range(n):
+  signsolve: `n = len(b)
+for i in range(n):
     x[i] = b[i] - dot(A[i, :i], x[:i])
 for i in range(n - 1, -1, -1):
     x[i] = x[i] / A[i, i] - dot(A[i + 1:n, i], x[i + 1:n])
 `,
-  invert: `for i in range(1, n):
+  invert: `n = len(A)
+for i in range(1, n):
     A[i, i - 1] = A[i, i - 1] / A[i - 1, i - 1]
     A[i, i] = A[i, i] - A[i, i - 1] * A[i - 1, i]
 for j in range(n):
@@ -219,7 +226,8 @@ for j in range(n):
 };
 
 /** Dense elimination that skips rows whose multiplier would be zero (a control for BAND and ARROW). */
-const SKIP_ZEROS = `for k in range(n - 1):
+const SKIP_ZEROS = `n = len(b)
+for k in range(n - 1):
     for i in range(k + 1, n):
         if A[i, k] != 0:
             m = A[i, k] / A[k, k]
@@ -286,7 +294,7 @@ to b&minus;1 of v (b&minus;a entries; none when b &le; a), <code>A[i, a:b]</code
 is part of column j. A bound left out means the start or the end, so <code>:</code> alone is the
 whole row or column. It shortens programs (SIZE), but each entry costs the same cycles as in a
 loop.`,
-        code: `x[0:n] = 0                  # x[0] to x[n - 1]: every entry of x
+        code: `x[0:len(b)] = 0                  # x[0] to x[n - 1]: every entry of x
 A[1, :] -= 0.5 * A[0, :]    # row 1 minus 0.5 times row 0
 s = dot(A[0, :], b)         # row 0 times b, added left to right`,
       },
@@ -321,9 +329,10 @@ arithmetic on a zero costs the same cycles as on any other number.`,
     return decks;
   },
   check: solveCheck,
-  par: { cycles: 2526, size: 7, error: 0.008 },
+  par: { cycles: 2526, size: 8, error: 0.008 },
   reference: {
     bandsolve: `# Bureau standard routine: divides by the pivot afresh in every term
+n = len(b)
 for i in range(1, n):
     A[i, i] = A[i, i] - A[i, i - 1] / A[i - 1, i - 1] * A[i - 1, i]
     b[i] = b[i] - A[i, i - 1] / A[i - 1, i - 1] * b[i - 1]
@@ -337,15 +346,15 @@ for i in range(n - 2, -1, -1):
     naive: { sources: { bandsolve: 'gsolve(A, b, x)\n' }, expect: 'fail', failsOn: 'random, n = 40' },
     'skips the zeros below': { sources: { bandsolve: SKIP_ZEROS }, expect: 'fail', failsOn: 'random, n = 40' },
     'narrow elimination, library back substitution': {
-      sources: { bandsolve: `for i in range(1, n):\n    m = A[i, i - 1] / A[i - 1, i - 1]\n    A[i, i] = A[i, i] - m * A[i - 1, i]\n    b[i] = b[i] - m * b[i - 1]\nbacksolve(A, b, x)\n` },
+      sources: { bandsolve: `n = len(b)\nfor i in range(1, n):\n    m = A[i, i - 1] / A[i - 1, i - 1]\n    A[i, i] = A[i, i] - m * A[i - 1, i]\n    b[i] = b[i] - m * b[i - 1]\nbacksolve(A, b, x)\n` },
       expect: 'fail', failsOn: 'random, n = 40',
     },
     'whole rows with the vector unit': {
-      sources: { bandsolve: `for i in range(1, n):\n    m = A[i, i - 1] / A[i - 1, i - 1]\n    A[i, i - 1:n] = A[i, i - 1:n] - m * A[i - 1, i - 1:n]\n    b[i] = b[i] - m * b[i - 1]\n` + SRC.bandsolve.split('\n').slice(4).join('\n') },
+      sources: { bandsolve: `n = len(b)\nfor i in range(1, n):\n    m = A[i, i - 1] / A[i - 1, i - 1]\n    A[i, i - 1:n] = A[i, i - 1:n] - m * A[i - 1, i - 1:n]\n    b[i] = b[i] - m * b[i - 1]\n` + SRC.bandsolve.split('\n').slice(5).join('\n') },
       expect: 'fail', failsOn: 'random, n = 40',
     },
     'one loop back up': {
-      sources: { bandsolve: `for i in range(1, n):\n    m = A[i, i - 1] / A[i - 1, i - 1]\n    A[i, i] = A[i, i] - m * A[i - 1, i]\n    b[i] = b[i] - m * b[i - 1]\nfor i in range(n - 1, -1, -1):\n    s = b[i]\n    if i < n - 1:\n        s = s - A[i, i + 1] * x[i + 1]\n    x[i] = s / A[i, i]\n` },
+      sources: { bandsolve: `n = len(b)\nfor i in range(1, n):\n    m = A[i, i - 1] / A[i - 1, i - 1]\n    A[i, i] = A[i, i] - m * A[i - 1, i]\n    b[i] = b[i] - m * b[i - 1]\nfor i in range(n - 1, -1, -1):\n    s = b[i]\n    if i < n - 1:\n        s = s - A[i, i + 1] * x[i + 1]\n    x[i] = s / A[i, i]\n` },
       expect: 'pass',
     },
   },
@@ -430,9 +439,10 @@ next to the diagonal. This matrix also has nonzero entries along row 0 and colum
     return decks;
   },
   check: solveCheck,
-  par: { cycles: 1724, size: 7, error: 0.013 },
+  par: { cycles: 1724, size: 8, error: 0.013 },
   reference: {
     arrowsolve: `# Bureau standard routine: divides by each diagonal afresh in every term
+n = len(b)
 for j in range(1, n):
     A[0, 0] = A[0, 0] - A[0, j] / A[j, j] * A[j, 0]
     b[0] = b[0] - A[0, j] / A[j, j] * b[j]
@@ -448,7 +458,8 @@ for i in range(1, n):
     'skips the zeros below': { sources: { arrowsolve: SKIP_ZEROS }, expect: 'fail', failsOn: 'random, n = 40' },
     'exchange first and last': {
       // renumber so the exchange is last: then elimination from the top fills nothing
-      sources: { arrowsolve: `A[0, :], A[n - 1, :] = A[n - 1, :], A[0, :]
+      sources: { arrowsolve: `n = len(b)
+A[0, :], A[n - 1, :] = A[n - 1, :], A[0, :]
 A[:, 0], A[:, n - 1] = A[:, n - 1], A[:, 0]
 b[0], b[n - 1] = b[n - 1], b[0]
 for k in range(n - 1):
@@ -604,9 +615,10 @@ what stopped the machine, read A[j, i] instead: it holds the same number.`,
   },
   *driver(ctx, test) { return yield* factorThenSolve(ctx, test, 'symfactor', 'symsolve'); },
   check: halfCheck,
-  par: { cycles: 5846, size: 9, error: 0.016 },
+  par: { cycles: 5846, size: 11, error: 0.016 },
   reference: {
     symfactor: `# Bureau standard routine: divides by the root afresh for every entry it touches
+n = len(A)
 for k in range(n):
     A[k, k] = sqrt(A[k, k])
     for j in range(k + 1, n):
@@ -614,6 +626,7 @@ for k in range(n):
     A[k + 1:n, k] = A[k + 1:n, k] / A[k, k]
 `,
     symsolve: `# Bureau standard routine: plain substitution down, then up
+n = len(b)
 for i in range(n):
     x[i] = (b[i] - dot(A[i, :i], x[:i])) / A[i, i]
 for i in range(n - 1, -1, -1):
@@ -624,14 +637,14 @@ for i in range(n - 1, -1, -1):
     intended: { sources: { symfactor: SRC.symfactor, symsolve: SRC.symsolve }, expect: 'pass' },
     'eliminates as before': {
       sources: {
-        symfactor: `for k in range(n - 1):\n    for i in range(k + 1, n):\n        A[i, k] = A[i, k] / A[k, k]\n        for j in range(k + 1, n):\n            A[i, j] = A[i, j] - A[i, k] * A[k, j]\n`,
+        symfactor: `n = len(A)\nfor k in range(n - 1):\n    for i in range(k + 1, n):\n        A[i, k] = A[i, k] / A[k, k]\n        for j in range(k + 1, n):\n            A[i, j] = A[i, j] - A[i, k] * A[k, j]\n`,
         symsolve: `lowersolve(A, b, x)\n`,
       },
       expect: 'fail', failsOn: 'two by two',
     },
     'multipliers too soon': {
       sources: {
-        symfactor: `for k in range(n):\n    A[k + 1:n, k] = A[k + 1:n, k] / A[k, k]\n    for j in range(k + 1, n):\n        A[j:n, j] = A[j:n, j] - A[j, k] * A[j:n, k]\n`,
+        symfactor: `n = len(A)\nfor k in range(n):\n    A[k + 1:n, k] = A[k + 1:n, k] / A[k, k]\n    for j in range(k + 1, n):\n        A[j:n, j] = A[j:n, j] - A[j, k] * A[j:n, k]\n`,
         symsolve: SRC.signsolve,
       },
       expect: 'fail', failsOn: 'two by two',
@@ -641,7 +654,7 @@ for i in range(n - 1, -1, -1):
       // no factor at all: sweep the equations in turn until they settle (converges for these tables)
       sources: {
         symfactor: '',
-        symsolve: `x[:] = 0\nfor t in range(40):\n    for i in range(n):\n        s = b[i] - dot(A[i, :i], x[:i]) - dot(A[i + 1:n, i], x[i + 1:n])\n        x[i] = s / A[i, i]\n`,
+        symsolve: `n = len(b)\nx[:] = 0\nfor t in range(40):\n    for i in range(n):\n        s = b[i] - dot(A[i, :i], x[:i]) - dot(A[i + 1:n, i], x[i + 1:n])\n        x[i] = s / A[i, i]\n`,
       },
       expect: 'fail', failsOn: 'random, n = 12',
     },
@@ -726,14 +739,16 @@ square root of a negative number stops the machine.`,
   },
   *driver(ctx, test) { return yield* factorThenSolve(ctx, test, 'signfactor', 'signsolve'); },
   check: symCheck,
-  par: { cycles: 2684, size: 9, error: 0.014 },
+  par: { cycles: 2684, size: 11, error: 0.014 },
   reference: {
     signfactor: `# Bureau standard routine: keeps no multipliers; divides by the pivot afresh for every entry
+n = len(A)
 for k in range(n):
     for j in range(k + 1, n):
         A[j:n, j] = A[j:n, j] - A[j, k] * (A[j:n, k] / A[k, k])
 `,
     signsolve: `# Bureau standard routine: no multipliers on file, so each is divided out afresh for every b
+n = len(b)
 for i in range(n):
     s = b[i]
     for j in range(i):
@@ -846,9 +861,10 @@ then after the first column A no longer holds the matrix you were given.`,
     }
     return verdict(worst, TOL, 'over every column of X, in the worst equation, the difference between the two sides, in % of that equation\'s size,', '', { percent: true });
   },
-  par: { cycles: 35020, size: 11, error: 0.015 },
+  par: { cycles: 35020, size: 12, error: 0.015 },
   reference: {
     invert: `# Bureau standard routine: divides by the diagonal afresh in every term of the back substitution
+n = len(A)
 for i in range(1, n):
     A[i, i - 1] = A[i, i - 1] / A[i - 1, i - 1]
     A[i, i] = A[i, i] - A[i, i - 1] * A[i - 1, i]
@@ -865,11 +881,11 @@ for j in range(n):
   solutions: {
     intended: { sources: { invert: SRC.invert }, expect: 'pass' },
     naive: {
-      sources: { invert: `for j in range(n):\n    e[:] = 0\n    e[j] = 1\n    bandsolve(A, e, X[:, j])\n` },
+      sources: { invert: `n = len(A)\nfor j in range(n):\n    e[:] = 0\n    e[j] = 1\n    bandsolve(A, e, X[:, j])\n` },
       expect: 'fail', failsOn: 'two supports',
     },
     'full table, factored once': {
-      sources: { invert: `factor(A, p)\nfor j in range(n):\n    e[:] = 0\n    e[j] = 1\n    solve(A, p, e, X[:, j], w)\n` },
+      sources: { invert: `n = len(A)\nfactor(A, p)\nfor j in range(n):\n    e[:] = 0\n    e[j] = 1\n    solve(A, p, e, X[:, j], w)\n` },
       expect: 'fail', failsOn: 'random, n = 40',
     },
     'every column from the top': {
