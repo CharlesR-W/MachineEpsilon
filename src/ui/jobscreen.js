@@ -576,7 +576,7 @@ export class JobScreen {
   }
   /** The reason in a few words, for the outcome line (the tests list gives it in full). */
   shortReason(r) {
-    if (!r.fault && !r.overAllowance && r.driverFailure == null && Number.isFinite(r.error) && r.error > 1) { const e = fmtErr(r.error); return e === '> 1' ? 'error is just over the tolerance' : `error is ${e}× the tolerance`; }
+    if (!r.fault && !r.overAllowance && r.driverFailure == null && Number.isFinite(r.error) && r.error > 1) { const e = fmtErr(r.error); return e === '> 1' ? 'error is just over the tolerance' : `error is ${e}${e.includes('×') ? ' times' : '×'} the tolerance`; }
     return this.reason(r);
   }
   /** Why a test failed, in a few words. */

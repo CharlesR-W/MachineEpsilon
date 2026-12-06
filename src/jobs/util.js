@@ -74,7 +74,8 @@ export function fmtMeasure(x, sig = 2) {
  */
 function errorClause(error) {
   if (error > 1 && Number(error.toPrecision(2)) <= 1) return 'just over the tolerance';
-  return `${fmtMeasure(error)}× the tolerance`;
+  const t = fmtMeasure(error);
+  return t.includes('×') ? `${t} times the tolerance` : `${t}× the tolerance`;
 }
 
 /**

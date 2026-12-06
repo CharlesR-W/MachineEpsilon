@@ -19,7 +19,7 @@ export const MANUAL = [
 7.50 + 100      ${c('# 107.5  → 108')}
 1.00 + 0.025    ${c('# 1.025  → 1.02')}</pre>
 <p>Integers are exact, within ±10<sup>9</sup>. An integer used with a real becomes a real; a real never becomes an integer.</p>
-<p>Every run is repeated in double precision, along the same path. A number's <b>drift</b> is how far it is from its double-precision twin, as a fraction of its size (an array's tiny entries are measured against its largest): about 10<sup>−p</sup> after one rounding, near 1 when no digit is right. The Drift view colours memory by it.</p>
+<p>Every run is repeated in double precision, along the same path. A number's <b>drift</b> is how far it is from its double-precision twin, as a fraction of its size (or of 10<sup>−p</sup> × its array's largest entry, if that is bigger): about 10<sup>−p</sup> after one rounding, near 1 when no digit is right. The Drift view colours memory by it.</p>
 <h3>Cycles</h3>
 <table>
 <tr><td>real <code>+ - *</code>, a comparison involving a real, <code>max(a, b)</code> or <code>min(a, b)</code> of reals</td><td>1</td></tr>
@@ -60,14 +60,14 @@ export const MANUAL = [
   { id: 'rules', title: 'Rules and scoring', html: `
 <p>These hold for every job unless its card says otherwise.</p>
 <ul>
-<li>The inputs are as the card describes. In an acceptance rule, <code>A</code>, <code>b</code> and the like are the inputs as sent.</li>
+<li>The inputs are as the card describes. In an acceptance rule, <code>A</code>, <code>b</code> and the like are the inputs as loaded into memory.</li>
 <li>Any method that passes is accepted.</li>
-<li>Results are checked in ordinary double precision against the inputs.</li>
+<li>Results are checked in ordinary double precision.</li>
 <li>Writing to an array the routine may not change does not compile.</li>
 </ul>
 <table>
 <tr><td>TIME</td><td>cycles over all tests, including those spent in routines you call</td></tr>
-<tr><td>SIZE</td><td>statements, not counting comments, <code>else:</code>, <code>pass</code> or a last-line <code>return</code> of variables</td></tr>
+<tr><td>SIZE</td><td>statements, not counting comments, <code>else:</code>, <code>pass</code> or a final top-level <code>return</code> of variables</td></tr>
 <tr><td>ERROR</td><td>the worst test's error ÷ the error allowed; 1 or less is within tolerance</td></tr></table>
 <p>A job is accepted when every test passes and TIME and SIZE are within any limits on the card. A test fails on a fault, an error over 1, or a per-test limit stated on the card. Run stops at the first test that fails.</p>
 <p>The first accepted version of a routine goes into your library; later jobs that call it spend its cycles and inherit its errors. To put a later version there, press Use in library. Until you solve a job, later jobs use the Bureau's routine for it.</p>

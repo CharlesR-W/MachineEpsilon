@@ -177,7 +177,8 @@ test('LISTS: the empty row and old numbers in y catch both half-repairs', () => 
 });
 
 test('chapter introduction: the Mark III\'s digits, and not every matrix comes as lists', () => {
-  assert.match(ch9.chapter.intro, /6 significant digits/); assert.match(ch9.chapter.intro, /most of them sent as lists/);
+  assert.equal(ch9.chapter.precision, 6);   // the board's meta line shows the digits; the intro need not
+  assert.match(ch9.chapter.intro, /most of them sent as lists/);
   if (byId['three-probes']) assert.ok(!('rowstart' in decksOf(byId['three-probes'])[0].inputs), 'THREE PROBES sends no lists');
 });
 
