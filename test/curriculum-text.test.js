@@ -114,7 +114,7 @@ test('campaign: check messages have no e-notation, and after ADD say how ERROR i
         const text = `${d.label ?? ''} ${d.message ?? ''}`;
         assert.ok(!eNotation.test(text), `${job.id}/${label} deck '${d.name}': ${text}`);
         if (d.quantity == null || d.tolerance == null) continue;
-        if (job.id !== 'add') assert.match(d.message, /ERROR for this deck/, `${job.id}/${label} deck '${d.name}': no ERROR clause`);
+        if (job.id !== 'add') assert.match(d.message, /(×|times|over) the tolerance/, `${job.id}/${label} deck '${d.name}': no tolerance clause`);
         else assert.doesNotMatch(d.message, /ERROR/, `${job.id}: ADD does not show ERROR`);
       }
     }
