@@ -482,3 +482,21 @@ test('drivers read ctx.cycles / ctx.steps and can fail a deck with ctx.fail', ()
   assert.equal(run.result.driverFailure, d.message);
   assert.equal(run.checkNow().ok, false);
 });
+
+test('the tape keeps the earlier operations of a traced test (recentTape), not the last statement only', () => {
+  const session = new JobSession(TRIANGLE, { backsolve: BACKSOLVE_GOOD });
+  const run = session.startDeck(1, { tracing: true });
+  let ops = 0;
+  for (let k = 0; k < 40 && !run.finished; k++) { run.step(); ops += run.vm.tape.length; }
+  const seen = run.vm.recentTape.length + run.vm.tape.length;
+  assert.ok(ops > run.vm.tape.length && seen === ops, `every traced operation so far is kept (${seen} of ${ops})`);
+  assert.ok(run.vm.recentTape.every((e) => typeof e.text === 'string' && Number.isInteger(e.line)));
+  const before = run.vm.recentTape.length;
+  run.execImmediate('b[0] + 1');
+  assert.equal(run.vm.recentTape.length, before, 'Try leaves the history as it was');
+  run.setTracing(true);
+  assert.equal(run.vm.recentTape.length, 0, 'switching tracing clears it');
+  const fast = session.startDeck(1);
+  fast.setTracing(false); fast.run({ maxSteps: 20 });
+  assert.equal(fast.vm.recentTape.length, 0, 'an untraced run keeps nothing');
+});

@@ -16,7 +16,7 @@ import { sound } from './audio.js';
 import { keyList } from './keys.js';
 import { ViewPanel } from './views.js';
 import { briefOf, introOf } from './brief.js';
-import { limitRows, rowText, usedBy, limitReason, runCalls, runStore, identity, startRun, accessesOf, listing } from './engine-adapter.js';
+import { limitRows, cycleCapOf, rowText, usedBy, limitReason, runCalls, runStore, identity, startRun, accessesOf, listing } from './engine-adapter.js';
 
 const TAPE_MAX = 400;
 const FRAME_MS = 8;
@@ -101,7 +101,7 @@ export class JobScreen {
     const memPanel = h('section', { class: 'panel mem-panel' },
       h('header', {}, h('h3', {}, 'Memory'), h('span', { class: 'meta', title: 'Every result is rounded to this many significant digits.' },
         `${job.precision} digits${(job.features || []).includes('acc') ? ` · acc ${2 * job.precision}` : ''}`),
-      this.legendEl, h('span', { class: 'sp' }), this.indicesBtn,
+      h('span', { class: 'sp' }), this.indicesBtn,
       h('div', { class: 'seg' }, vb('value', 'Value', `The numbers as stored (${keyList('view-value')})`), vb('drift', 'Drift', `How far rounding has moved each number (${keyList('view-drift')})`))),
       this.callEl, this.varsEl, this.memWrap);
     // the tabs under memory: Tape, Library, Try, and the job's pictures
@@ -312,7 +312,7 @@ export class JobScreen {
   /** Can the program run? Shows the compile errors when it cannot. */
   runnable() {
     this.flushCompile();
-    if (!this.session || this.blank) return false;
+    if (!this.session || !this.session.decks.length) return false;
     if (!this.session.ok) { this.showErrors(); return false; }
     return true;
   }
@@ -380,8 +380,8 @@ export class JobScreen {
       run.run({ ms: FRAME_MS, breakpoints: this.bps.size ? this.bps : null });
       if (run.ran > 0) this.passKey = null;
       const k = !run.finished && run.vm.active ? posKey(run.vm.position()) : null;
-      if (run.finished) { this.mode = 'idle'; run.setTracing(true); this.testDone(run, false); return; }
-      if (k && this.bps.has(k) && k !== this.passKey) { this.mode = 'idle'; run.setTracing(true); this.setOutcome('paused', this.pausedText()); this.afterPause(); return; }
+      if (run.finished) { this.mode = 'idle'; this.testDone(run, false); return; }
+      if (k && this.bps.has(k) && k !== this.passKey) { this.mode = 'idle'; this.showTape(run); this.setOutcome('paused', this.pausedText()); this.afterPause(); return; }
       this.render(); this.loop();
     }
   }
@@ -491,7 +491,6 @@ export class JobScreen {
     this.syncBps();
     const run = this.stepRun;
     this.passKey = posKey(run.vm.position());
-    run.setTracing(false);
     this.mode = 'continuing';
     this.outcome = null;
     this.loop();
@@ -511,7 +510,7 @@ export class JobScreen {
       this.marks[run.index] = { state: r.ok ? 'pass' : 'fail', r };
       this.setOutcome('paused', `test ${run.index + 1} ${r.ok ? 'passes' : 'fails'} · Continue goes on`);
     }
-    this.showTape(null, stepped);
+    if (!stepped) this.showTape(run);
     this.maybePicture();
     this.render();
   }
@@ -535,8 +534,6 @@ export class JobScreen {
 
   afterPause() {
     sound('step');
-    const run = this.run;
-    if (run && run !== this.stepRun && run.tracing) this.showTape(run);
     this.maybePicture();
     this.render();
   }
@@ -585,7 +582,7 @@ export class JobScreen {
     const lim = limitReason(this.job, deck, r, (x) => this.reason(x));
     if (lim) return lim;
     if (r.fault) {
-      if (r.fault.kind === 'cycle-cap') return `over the cycle limit${deck && deck.cycleCap != null ? ` of ${fmtInt(deck.cycleCap)}` : ''}`;
+      if (r.fault.kind === 'cycle-cap') { const cap = cycleCapOf(this.job, deck); return `over the cycle limit${cap != null ? ` of ${fmtInt(cap)}` : ''}`; }
       const multi = this.job.routines.length > 1 || r.fault.routine !== this.job.routines[0].name;
       return `${esc(r.fault.message)}${r.fault.line ? ` · line ${r.fault.line}${multi ? ` of ${esc(r.fault.routine)}` : ''}` : ''}`;
     }
@@ -640,14 +637,18 @@ export class JobScreen {
     while (this.tapeBody.childElementCount > TAPE_MAX) this.tapeBody.firstChild.remove();
     this.tapeEl.scrollTop = this.tapeEl.scrollHeight;
   }
-  /** The tape of a run's last statement (a pause, a fault), or nothing. */
-  showTape(run, keep = false) {
-    if (!keep) this.clearTape();
-    if (run && run.tracing && run.vm.tape) this.appendTape(run.vm.tape, run.vm.tapeTruncated);
+  /** The tape of a test so far (a pause, a fault, the end): the last statement's operations marked, the earlier ones above them. */
+  showTape(run) {
+    this.clearTape();
+    if (!run || !run.tracing) return;
+    const st = run.state();
+    if (st.recentTape) this.appendTape(st.recentTape, false, false, false);
+    if (st.tape) this.appendTape(st.tape, st.tapeTruncated);
   }
-  appendTape(entries, truncated, imm = false) {
+  /** Add operations to the tape; `last`: they are the latest statement's (marked). */
+  appendTape(entries, truncated, imm = false, last = true) {
     if (!entries || !entries.length) return;
-    for (const prev of this.tapeBody.querySelectorAll('tr.last')) prev.className = '';
+    if (last) for (const prev of this.tapeBody.querySelectorAll('tr.last')) prev.className = '';
     const frag = document.createDocumentFragment();
     for (let i = Math.max(0, entries.length - TAPE_MAX); i < entries.length; i++) {
       const e = entries[i];
@@ -661,7 +662,7 @@ export class JobScreen {
         let k = 0; while (k < exact.length && k < st.length && exact[k] === st[k]) k++;
         exactTd.append(exact.slice(0, k), h('span', { class: 'drop' }, exact.slice(k)));
       } else exactTd.textContent = exact;
-      frag.append(h('tr', { class: 'last' }, h('td', {}, imm ? '›' : e.line ? String(e.line) : ''), h('td', { class: 'l' }, op), exactTd, h('td', {}, st), h('td', { class: 'cost' }, e.cost ? String(e.cost) : '')));
+      frag.append(h('tr', { class: last ? 'last' : '' }, h('td', {}, imm ? '›' : e.line ? String(e.line) : ''), h('td', { class: 'l' }, op), exactTd, h('td', {}, st), h('td', { class: 'cost' }, e.cost ? String(e.cost) : '')));
     }
     if (truncated) frag.append(h('tr', { class: 'mark' }, h('td', { colspan: 5 }, 'More than 2000 operations in this statement; the rest are not listed.')));
     this.tapeBody.append(frag);
@@ -729,10 +730,10 @@ export class JobScreen {
     this.renderButtons();
     this.renderFigures();
     this.renderTests();
+    this.legendEl.hidden = !this.acc || !(this.acc.cellReads.length + this.acc.cellWrites.length + this.acc.scalarReads.length + this.acc.scalarWrites.length);
     this.renderMemory();
     this.renderVars();
     this.paintExec();
-    this.legendEl.hidden = !this.acc || !(this.acc.cellReads.length + this.acc.cellWrites.length + this.acc.scalarReads.length + this.acc.scalarWrites.length);
     if (this.views && this.lower === 'pic') this.views.refresh();
   }
 
@@ -740,12 +741,13 @@ export class JobScreen {
     const moving = this.mode !== 'idle';
     const ctlPaused = this.ctl && this.ctl.status === 'breakpoint' && this.ctlShown && !this.stepRun;
     const cont = !moving && (ctlPaused || (this.paused && this.run === this.stepRun));
-    const can = !!this.session && !this.blank;
+    const can = !!this.session && this.session.decks.length > 0;
     this.btnRun.textContent = moving ? 'Stop' : cont ? 'Continue' : 'Run';
     this.btnRun.disabled = !moving && !can;
     this.btnRun.title = moving ? 'Stop (Esc)' : cont ? `Run on to the next breakpoint or the end (${keyList('run')})` : `Run every test (${keyList('run')})`;
     this.btnStep.disabled = moving || !can || (ctlPaused && this.ctl.current.finished);
-    this.btnReset.disabled = moving || (!this.ctl && !this.stepRun && !this.outcome && !(this.fresh && this.fresh.tampered));
+    // nothing to reset: no run, no stepped test, no Try changes, and no outcome other than a compile error
+    this.btnReset.disabled = moving || (!this.ctl && !this.stepRun && !(this.outcome && !this.errorsShown) && !(this.fresh && this.fresh.tampered));
   }
 
   /** The last graded run of what is in the editor, from this visit or the save. */
@@ -813,6 +815,9 @@ export class JobScreen {
     const arrays = run.memory().arrays;
     this.memWrap.hidden = !arrays.length;
     this.mem.setData(arrays, this.job.precision, alias, { key });
+    // the memory column asks for what its arrays need (styles: --mem-want); it only grows during a visit
+    const want = this.mem.naturalWidth();
+    if (want > (this.memWant || 0)) { this.memWant = want; this.root.style.setProperty('--mem-want', `${want}px`); }
     const acc = this.acc;
     if (acc) this.mem.setAccess({ reads: acc.cellReads, writes: acc.cellWrites });
     else if (!run.fault) this.mem.setAccess(null);
@@ -862,7 +867,9 @@ export class JobScreen {
       const ef = run.finished && !this.display && this.session && this.session.size > 0 ? run.endFrame() : null;        // the routine's own variables, greyed
       if (ef) list.push(...ef.scalars.filter((s) => s.role === 'local' && s.type !== null && !list.some((x) => x.name === s.name)).map((s) => ({ ...s, gone: true })));
     }
-    if (!list.length && !accReg) return;
+    // the read / written legend ends the variables' row while the access colours are shown
+    const legend = () => { if (!this.legendEl.hidden) el.append(this.legendEl); };
+    if (!list.length && !accReg) { legend(); return; }
     if (title) el.append(h('div', { class: 'vhead' }, title));
     const tt = document.getElementById('tooltip');
     const cell = (s) => {
@@ -883,6 +890,7 @@ export class JobScreen {
     };
     for (const s of list) el.append(cell(s));
     if (accReg) el.append(cell({ name: 'acc', ...accReg }));
+    legend();
   }
 
   /** The line about to run (or the faulting one), and the names in it the next statement reads and writes. */

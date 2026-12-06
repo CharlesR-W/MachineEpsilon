@@ -187,6 +187,30 @@ export class MemoryPanel {
 
   request() { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.draw(); }); }
 
+  /**
+   * The width the widest array takes at full size (the others wrap below it): the job screen sizes
+   * the memory column from it. Large arrays (drawn as cell maps) ask for 14 px a cell, more than
+   * most screens give, and so get the widest column the screen allows.
+   */
+  naturalWidth() {
+    if (!this.arrays.length) return 0;
+    const ctx = this.ctx, T = this.T;
+    ctx.font = `500 16px ${T.mono}`;
+    const cw = ctx.measureText('0').width;
+    let w = 0;
+    for (const A of this.arrays) {
+      const isVec = A.kind === 'vector', field = A.decl && A.decl.display && A.decl.display.field;
+      const cell = Math.ceil(cw * textLen(A, this.p) + 16) + CELL_GAP;
+      let bw;
+      if (field && isVec && field[0] * field[1] === A.rows) bw = 28 * field[1];
+      else if (isVec) bw = A.rows <= VEC_NUMERIC_MAX ? cell : 14 * A.rows;
+      else bw = A.rows <= NUMERIC_MAX && A.cols <= NUMERIC_MAX ? cell * A.cols : 14 * A.cols;
+      ctx.font = `600 15px ${T.mono}`;
+      w = Math.max(w, bw, ctx.measureText(A.name).width + 90);
+    }
+    return Math.ceil(w + 2 * PAD);
+  }
+
   // ------------------------------------------------------------- layout
   layout() {
     const W = this.host.clientWidth, H = this.host.clientHeight;

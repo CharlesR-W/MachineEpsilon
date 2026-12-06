@@ -56,6 +56,7 @@ code { font-size: .95em; background: var(--paper-3); padding: 1px 5px; border-ra
 kbd { font: 400 12.5px var(--mono); color: var(--ink-3); }
 a, .textlink { color: var(--teal); text-decoration: underline; text-underline-offset: 3px; font-weight: 500; cursor: pointer; background: none; border: 0; padding: 0; font-size: inherit; }
 :focus-visible { outline: 2px solid var(--teal-line); outline-offset: 2px; }
+.quiet-focus:focus-visible { outline: none !important; }
 .sp, .grow { flex: 1; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .boot { padding: 40px; font: 700 16px var(--cond); letter-spacing: .08em; color: var(--ink-3); }
@@ -118,9 +119,13 @@ a, .textlink { color: var(--teal); text-decoration: underline; text-underline-of
 
 /* ============================================================ job screen (PLAN §2.3)
    Three columns: the brief and the tests; the program and the buttons under it; memory and the
-   tabs under it (Tape, Library, Try, pictures). */
+   tabs under it (Tape, Library, Try, pictures). The program is the widest column; memory takes
+   the width its arrays want (--mem-want, set by jobscreen.js), at least 400px and at most 45% of
+   what the brief leaves. */
 .jobscreen { height: 100%; display: grid; gap: 10px; padding: 10px; max-width: 1840px; margin: 0 auto;
-  grid-template-columns: clamp(250px, 20vw, 330px) minmax(0, 1fr) minmax(340px, .85fr); grid-template-rows: minmax(0, 1fr);
+  --brief-w: clamp(250px, 20vw, 300px);
+  grid-template-columns: var(--brief-w) minmax(0, 1fr) min(max(400px, var(--mem-want, 0px)), calc((100% - var(--brief-w) - 20px) * .45));
+  grid-template-rows: minmax(0, 1fr);
   --a0: var(--teal); --a1: var(--brass); --a2: var(--ink-2); --a3: var(--rule-strong); }
 .col-brief, .col-code, .col-mem { display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 0; position: relative; }
 .panel { background: var(--paper-1); border: 1px solid var(--rule); border-radius: var(--r); min-height: 0; overflow: hidden; display: flex; flex-direction: column; position: relative; }
@@ -300,7 +305,7 @@ a, .textlink { color: var(--teal); text-decoration: underline; text-underline-of
 
 /* ---- memory */
 .mem-panel > header { gap: 8px; }
-.acc-legend { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+.acc-legend { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--ink-2); white-space: nowrap; margin-left: auto; }
 .acc-legend i { width: 12px; height: 12px; border-radius: 3px; border: 2px solid; }
 .acc-legend i.rd { border-color: var(--rd); }
 .acc-legend i.wr { border-color: var(--wr); margin-left: 6px; }

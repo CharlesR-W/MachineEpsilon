@@ -15,6 +15,7 @@ export const DEFAULT_STEP_CAP = 5_000_000;
 export const DEFAULT_CYCLE_CAP = 1e9;
 export const MAX_DEPTH = 32;
 const TAPE_MAX = 2000;
+const RECENT_MAX = 200;      // tape entries of earlier statements kept for the UI (recentTape)
 const WORK_PER_CHECK = 1000;
 export const IMMEDIATE_STEP_CAP = 200_000;
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -278,6 +279,7 @@ export class VM {
     this.varWrites = [];
     this.tape = [];
     this.tapeTruncated = false;
+    this.recentTape = [];  // traced entries of the statements before the last one, oldest first, at most RECENT_MAX
     this.curLine = 0;
     this.compiled = new Map();
     this.root = null; // memory-level frame (set by the runner)
@@ -768,9 +770,14 @@ export class VM {
   /** Switch tracing on or off between statements (clears the last statement's trace). */
   setTracing(on) {
     this.tracing = !!on;
-    this.reads = []; this.writes = []; this.varWrites = []; this.tape = []; this.tapeTruncated = false;
+    this.reads = []; this.writes = []; this.varWrites = []; this.tape = []; this.tapeTruncated = false; this.recentTape = [];
   }
   beginStep(op) {
+    if (this.tape.length) {
+      const rt = this.recentTape;
+      for (const e of this.tape) rt.push(e);
+      if (rt.length > 2 * RECENT_MAX) rt.splice(0, rt.length - RECENT_MAX);
+    }
     this.reads = []; this.writes = []; this.varWrites = []; this.tape = []; this.tapeTruncated = false;
     this.curLine = op.line;
   }
@@ -896,6 +903,7 @@ export class VM {
       statements: this.statements,
       cycles: this.cycles, steps: this.steps, tracing: this.tracing, stepCap: this.stepCap, cycleCap: this.cycleCap,
       reads: this.reads, writes: this.writes, varWrites: this.varWrites, tape: this.tape, tapeTruncated: this.tapeTruncated, curLine: this.curLine,
+      recentTape: this.recentTape.slice(),
     };
     let result;
     const depth = this.stack.length;

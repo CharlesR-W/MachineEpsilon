@@ -1,6 +1,8 @@
 // UI check of the layout, at 1366×768 and 1920×1080 (and, best effort, 1280×720 and 960×600), in both themes:
 // - nothing scrolls sideways on the title, the board, the job screen or the manual;
 // - Run, Step and Reset are whole and visible; the editor has the centre column's height above them;
+// - the editor is the widest column; the brief is about 270px; memory is at least 400px, wider for a
+//   job with large arrays;
 // - memory and the tabs under it are visible; the brief scrolls on its own;
 // - the board's rows are one height; the manual fits the window.
 // Screenshots go to outDir when given.
@@ -64,11 +66,21 @@ for (const theme of ['light', 'dark']) {
       const r = (s) => document.querySelector(s).getBoundingClientRect();
       const col = r('.col-code'), ed = r('.editor-panel'), tr = r('.transport');
       return { edShare: ed.height / col.height, below: tr.top >= ed.bottom - 1, mem: r('.mem-panel').height, lower: r('.lower').height,
+        widths: ['.col-brief', '.col-code', '.col-mem'].map((s) => Math.round(r(s).width)),
         briefScrolls: /auto|scroll/.test(getComputedStyle(document.querySelector('.brief')).overflowY) };
     });
     check(g.edShare > 0.8 && g.below, `job: the editor takes the centre column above the buttons (${Math.round(g.edShare * 100)}%)`);
     check(g.mem >= 150 && g.lower >= 120, `job: memory (${Math.round(g.mem)}px) and the tabs (${Math.round(g.lower)}px) both have room`);
     check(g.briefScrolls, 'job: the brief scrolls on its own');
+    if (w >= 1280) {
+      const [bw, cw, mw] = g.widths;
+      check(cw > mw && cw > bw && bw >= 250 && bw <= 300 && mw >= 399, `job: the editor is the widest column (brief ${bw}, code ${cw}, memory ${mw})`);
+      await t.job('claimed-and-true');
+      const big = await page.evaluate(() => ['.col-code', '.col-mem'].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().width)));
+      check(big[1] > mw && big[0] > big[1], `job: large arrays widen memory, still narrower than the editor (code ${big[0]}, memory ${big[1]})`);
+      if (w === 1366 || w === 1920) await t.shot(`job-large-${w}x${h}-${theme}`);
+      await t.job(JOB);
+    }
     await t.shot(`job-${w}x${h}-${theme}`);
 
     await page.keyboard.press('F1'); await wait(250);

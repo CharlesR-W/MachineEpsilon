@@ -1182,6 +1182,7 @@ export class DeckRun {
       ran: this.ran,
       access: vm.tracing ? vm.lastAccess() : null,
       tape: vm.tracing ? vm.tape : null,
+      recentTape: vm.tracing ? vm.recentTape : null,
       tapeTruncated: vm.tapeTruncated,
       tampered: this.tampered,
       result: this.result,

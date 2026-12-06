@@ -33,24 +33,19 @@ export function quotasOf(job, deck) {
   return Object.fromEntries(Object.entries(q).filter(([, v]) => Number.isInteger(v) && v >= 0));
 }
 const stepCapOf = (job, deck) => (deck && deck.stepCap) ?? (job.limits || {}).stepsPerTest ?? null;
-const cycleCapOf = (job, deck) => (deck && deck.cycleCap) ?? (job.limits || {}).cyclesPerTest ?? null;
-/** Does the job state limits deck by deck, or count steps or calls? Then each deck's line carries its figures. */
-export function hasStatedLimits(job, decks) {
-  const lim = (job && job.limits) || {};
-  return !!(lim.stepsStated || lim.cyclesStated || lim.calls || (job && typeof job.allowance === 'function') || (decks || []).some((d) => d.cycleCap != null || d.allowance != null || d.calls));
-}
+export const cycleCapOf = (job, deck) => (deck && deck.cycleCap) ?? (job.limits || {}).cyclesPerTest ?? null;
 /**
  * The limit rows of one deck: [{ id, label, used, limit, over, hard }]. `used` comes from the run
  * in memory (`live`: { cycles, steps, calls }) or from a deck result; null when neither has it.
- * A stated allowance is the limit that is shown; the runaway ceiling behind it (five allowances) is
- * a guard and is left out. `hard`: going over stops the machine.
+ * The per-test cycle cap is shown whenever the job or deck has one; a stated allowance is
+ * shown in its place, and the runaway ceiling behind it (five allowances) is left out. `hard`: going over stops the machine.
  */
 export function limitRows(job, deck, used = {}) {
   const lim = (job && job.limits) || {}, rows = [];
   const allow = allowanceOf(job, deck);
   const row = (id, label, u, limit, hard) => rows.push({ id, label, used: Number.isFinite(u) ? u : null, limit, over: Number.isFinite(u) && u > limit, hard });
   if (allow != null) row('cycles', 'Cycles', used.cycles, allow, false);
-  else if (lim.cyclesStated || (deck && deck.cycleCap != null)) { const cap = cycleCapOf(job, deck); if (Number.isFinite(cap)) row('cycles', 'Cycles', used.cycles, cap, true); }
+  else { const cap = cycleCapOf(job, deck); if (Number.isFinite(cap)) row('cycles', 'Cycles', used.cycles, cap, true); }
   if (lim.stepsStated) { const cap = stepCapOf(job, deck); if (Number.isFinite(cap)) row('steps', 'Steps', used.steps, cap, true); }
   for (const [name, q] of Object.entries(quotasOf(job, deck))) row(`calls:${name}`, name, (used.calls || {})[name] ?? (used.calls ? 0 : null), q, true);
   return rows;

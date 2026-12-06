@@ -102,7 +102,8 @@ class App {
     const menu = h('div', { class: 'menu-pop', role: 'menu' });
     const close = () => { menu.remove(); document.removeEventListener('mousedown', away, true); document.removeEventListener('keydown', esc, true); };
     const away = (ev) => { if (!menu.contains(ev.target)) close(); };
-    const esc = (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); ev.preventDefault(); close(); anchor.focus(); } };
+    const ring = hasRing(anchor);
+    const esc = (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); ev.preventDefault(); close(); refocus(anchor, ring); } };
     for (const it of items) {
       if (!it) { menu.append(h('hr')); continue; }
       const [label, fn, o = {}] = it;
@@ -133,21 +134,21 @@ class App {
   overlay(sheet, onClose) {
     this.closeOverlay();
     const ov = h('div', { class: 'overlay', onmousedown: (e) => { if (e.target === ov) this.closeOverlay(); } }, sheet);
-    const prevFocus = document.activeElement;
+    const prevFocus = document.activeElement, ring = hasRing(prevFocus);
     if (prevFocus && prevFocus.blur) prevFocus.blur();
     this.main.inert = true; this.top.inert = true;       // keys must not reach the editor underneath
     this.overlayRoot.append(ov);
     sheet.tabIndex = -1; sheet.focus();
-    this.ov = { el: ov, onClose, prevFocus };
+    this.ov = { el: ov, onClose, prevFocus, ring };
     return ov;
   }
   closeOverlay() {
     if (!this.ov) return false;
-    const { el, onClose, prevFocus } = this.ov;
+    const { el, onClose, prevFocus, ring } = this.ov;
     this.ov = null;
     el.remove();
     this.main.inert = false; this.top.inert = false;
-    if (prevFocus && prevFocus.focus && document.contains(prevFocus)) prevFocus.focus();
+    refocus(prevFocus, ring);
     if (onClose) onClose();
     return true;
   }
@@ -273,3 +274,23 @@ boot().catch((e) => {
   console.error(e);
   document.getElementById('app').innerHTML = `<div class="boot">The game could not start: ${String(e.message || e).replace(/</g, '&lt;')}</div>`;
 });
+
+// How each element last got focus: a click or tap, or the keyboard. Browsers ring a focused element
+// as soon as a key is pressed (F1, Esc), so a tab that was clicked would keep a ring after a sheet
+// opened by key closes; this remembers that it was clicked.
+const pointerFocused = new WeakSet();
+let byPointer = false;
+document.addEventListener('pointerdown', () => { byPointer = true; }, true);
+document.addEventListener('keydown', () => { byPointer = false; }, true);
+document.addEventListener('focusin', (e) => { if (byPointer) pointerFocused.add(e.target); else pointerFocused.delete(e.target); }, true);
+/** Should `el` show a focus ring when focus goes back to it? Only if the keyboard put it there. */
+const hasRing = (el) => !!el && !pointerFocused.has(el);
+/**
+ * Give focus back to `el` after a sheet or menu closes. A key closed it, so the browser would ring
+ * the element even if a click had focused it: keep the ring only if it had one before.
+ */
+function refocus(el, ring) {
+  if (!el || !el.focus || !document.contains(el)) return;
+  if (!ring) { el.classList.add('quiet-focus'); el.addEventListener('blur', () => el.classList.remove('quiet-focus'), { once: true }); }
+  el.focus({ preventScroll: true, focusVisible: ring });
+}

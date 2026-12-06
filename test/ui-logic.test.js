@@ -76,7 +76,7 @@ test('player-facing numbers: no e-notation, ERROR never contradicts the verdict'
 
 // =================================================================== expansion platform (INTERFACES §9)
 const { VIEW_KINDS, GRID_MAX, SERIES_MAX, spyModel, heatModel, fieldModel, chartModel, traceSeries, plotSeries, ticksModel, storeModel, modelFor, decimate, binFor, pow10 } = await import('../src/ui/view-model.js');
-const { limitRows, limitReason, rowText, allowanceOf, hasStatedLimits, quotasOf, runCalls, runStore, identity } = await import('../src/ui/engine-adapter.js');
+const { limitRows, limitReason, rowText, allowanceOf, quotasOf, runCalls, runStore, identity } = await import('../src/ui/engine-adapter.js');
 const { JobSession, runJob, validateViews, checkViewData } = await import('../src/engine/index.js');
 const viewProblems = (views) => validateViews({ views });
 const demo = await import('../src/jobs/ch99-demo.js');
@@ -421,8 +421,7 @@ test('limit rows: steps against a stated step limit, cycles against an allowance
   assert.deepEqual(fmt(limitRows({}, { cycleCap: 2600 }, { cycles: 1848 })), ['cycles 1 848 of 2 600']);
   assert.deepEqual(fmt(limitRows({}, { cycleCap: 2600 }, {})), ['cycles — of 2 600']);
   assert.deepEqual(limitRows({}, {}, { cycles: 5 }), []);
-  assert.deepEqual(limitRows({ limits: { cyclesPerTest: 900 } }, {}, { cycles: 5 }), [], 'a cap the job does not state is not a row');
-  assert.deepEqual(fmt(limitRows({ limits: { cyclesPerTest: 900, cyclesStated: true } }, {}, { cycles: 5 })), ['cycles 5 of 900']);
+  assert.deepEqual(fmt(limitRows({ limits: { cyclesPerTest: 900 } }, {}, { cycles: 5 })), ['cycles 5 of 900'], 'every per-test cycle cap is a row');
   // an allowance is the limit shown; the ceiling behind it is left out
   const drum = { allowance: (d) => 3 * d.m * d.n };
   const rows = limitRows(drum, { dims: { m: 16, n: 8 } }, { cycles: 400 });
@@ -441,11 +440,6 @@ test('limit rows: steps against a stated step limit, cycles against an allowance
   assert.deepEqual(quotasOf(quota, { calls: { apply: 12 } }), { apply: 12, dot: 5 });
   assert.deepEqual(quotasOf(quota, { calls: { apply: 0 } }), { apply: 0, dot: 5 }, 'a quota of 0 is a quota');
   assert.deepEqual(fmt(limitRows(quota, {}, {})), ['calls:apply — of 40', 'calls:dot — of 5']);
-  assert.equal(hasStatedLimits({}, [{}, {}]), false);
-  assert.equal(hasStatedLimits({}, [{ cycleCap: 9 }]), true);
-  assert.equal(hasStatedLimits(quota, []), true);
-  assert.equal(hasStatedLimits(drum, []), true);
-  assert.equal(hasStatedLimits({ limits: { cyclesStated: true } }, []), true);
   // the reasons these limits add
   const inner = (r) => `the sums are wrong${r.message ? ` (${r.message})` : ''}`;
   assert.equal(limitReason({ limits: { stepsStated: true } }, { stepCap: 82 }, { fault: { kind: 'step-cap' }, stepCap: 82 }, inner), 'it went over the step limit: at most 82 steps on this deck');
@@ -459,7 +453,7 @@ test('limit rows: steps against a stated step limit, cycles against an allowance
 
   // the demonstration jobs carry each kind of limit, and the engine's own results give these reasons
   const wide = demoJob('demo-wide'), s = new JobSession(wide, wide.solutions.intended.sources);
-  assert.deepEqual(limitRows(wide, s.decks[0], {}).map((r) => r.id), ['steps']);
+  assert.deepEqual(limitRows(wide, s.decks[0], {}).map((r) => r.id), ['cycles', 'steps']);
   const bad = runJob(wide, wide.solutions.everyEntry.sources);
   assert.equal(bad.decks[0].fault.kind, 'step-cap');
   assert.equal(limitReason(wide, s.decks[0], bad.decks[0], inner), 'it went over the step limit: at most 82 steps on this deck');
@@ -467,10 +461,10 @@ test('limit rows: steps against a stated step limit, cycles against an allowance
   const power = demoJob('demo-power'), deck = new JobSession(power, power.solutions.intended.sources).decks[0];
   const pr = finished(power);
   assert.deepEqual(runCalls(pr).apply, 36);
-  assert.deepEqual(fmt(limitRows(power, deck, { cycles: pr.vm.cycles, steps: pr.vm.steps, calls: runCalls(pr) })), ['calls:apply 36 of 40']);
+  assert.deepEqual(fmt(limitRows(power, deck, { cycles: pr.vm.cycles, steps: pr.vm.steps, calls: runCalls(pr) })), ['cycles 4 968 of 200 000', 'calls:apply 36 of 40']);
   const denied = runJob(power, power.solutions.tooManyCalls.sources).decks[0];
   assert.equal(denied.fault.kind, 'call-quota');
-  assert.deepEqual(fmt(limitRows(power, deck, { calls: denied.calls })), ['calls:apply 41 of 40 over']);
+  assert.deepEqual(fmt(limitRows(power, deck, { calls: denied.calls })), ['cycles — of 200 000', 'calls:apply 41 of 40 over']);
   assert.equal(limitReason(power, deck, denied, inner), 'it called <code>apply</code> more than the 40 times this deck allows');
   assert.deepEqual(runCalls(null), {});
   // an allowance: the answer passes and the time does not

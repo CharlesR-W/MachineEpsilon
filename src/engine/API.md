@@ -445,6 +445,7 @@ Tracing (reads, writes, tape) is on by default in `startDeck`; pass `{ tracing: 
   },
   tape: [ TapeEntry ],      // real operations of the statement just executed (null when tracing is off)
   tapeTruncated: false,     // more than 2000 operations in one statement
+  recentTape: [ TapeEntry ],  // the test's earlier traced operations, oldest first, the last 200 or more (null when tracing is off); cleared when tracing is switched
   tampered: false,
   result: null,             // DeckResult once finished
 }

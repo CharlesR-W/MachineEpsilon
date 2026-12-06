@@ -1,12 +1,14 @@
 // UI check of the job screen (PLAN §2.3) on campaign jobs, in a real browser:
 // - the title screen offers Start on a new save and Continue afterwards;
-// - Run / Step / Reset only, disabled when they do not apply; no FAST, no speed, no status sentence;
+// - Run / Step / Reset only; Run and Step always apply to the selected test, Reset only when there is
+//   something to reset; no FAST, no speed, no status sentence; an empty program runs and fails;
 // - Run accepts a correct program (figures, Next job); a wrong one names the failing test;
-// - a breakpoint set in the gutter stops Run; Continue and Step go on from there; Reset clears;
+// - a breakpoint set in the gutter stops Run, with the test's earlier operations on the tape;
+//   Continue and Step go on from there; Reset clears; Try works on a finished run;
 // - Step on a fresh test stops before its first statement, then goes one statement at a time;
-// - tests collapse to dots and expand to a list; variables show int / real;
+// - tests collapse to dots and expand to a list with each test's cycle limit; variables show int / real;
 // - the Try, Library and Tape tabs; hints opened survive a reload; slots keep separate programs;
-// - the manual opens on F1 in three parts.
+// - the manual opens on F1 in three parts; a clicked tab gets no focus ring back when it closes.
 //   node scripts/ui-check.mjs
 import { start } from './ui-lib.mjs';
 
@@ -32,14 +34,17 @@ await t.job('triangle');
 eq(await page.evaluate(() => [...document.querySelectorAll('.transport .btn')].map((b) => b.textContent)), ['Run', 'Step', 'Reset'], 'three buttons: Run, Step, Reset');
 ok(await count('.speed, [data-act=fast], .status, .coach, .notes') === 0, 'no FAST, no speed slider, no status sentence, no coach marks or notes');
 await t.program('');
-ok(await disabled('run') && await disabled('step') && await disabled('reset'), 'an empty program: all three disabled');
+ok(!(await disabled('run')) && !(await disabled('step')) && await disabled('reset'), 'an empty program: Run and Step enabled, Reset not');
 eq((await outcome()).text, '', 'and nothing written beside them');
+await run();
+eq((await outcome()).kind, 'fail', 'Run on an empty program shows why it fails where failures are shown');
 const sol = await t.solution();
 await t.program(sol.backsolve);
 ok(!(await disabled('run')) && !(await disabled('step')) && await disabled('reset'), 'a program: Run and Step enabled, Reset not yet');
 ok(await count('.tests .dots .dot') >= 3 && await count('.tests .tlist') === 0, 'tests are a row of dots, collapsed');
 await page.click('.tests .thead'); await wait(100);
 ok(await count('.tests .tlist li') === await count('.tests .dots .dot'), 'the Tests label opens the list');
+eq(await count('.tests .tlist .lim'), await count('.tests .tlist li'), "each test shows its cycle limit");
 await page.click('.tests .thead'); await wait(100);
 
 // ---- Run: accepted
@@ -59,6 +64,10 @@ eq(o.kind, 'fail', 'a wrong program is not accepted');
 ok(/^✕\s*test \d+/.test(o.text), `the outcome names the failing test: "${o.text}"`);
 ok(await count('.tests .dots .dot.fail') === 1, 'its dot is marked');
 ok(await S(() => !!window.__app.screen.run && window.__app.screen.run.finished), 'its memory stays shown');
+await page.click('[data-lower=try]'); await wait(100);
+await page.fill('.immediate input', 'b[0] + 1'); await page.keyboard.press('Enter'); await wait(150);
+ok(/= -?\d/.test(await page.evaluate(() => [...document.querySelectorAll('.try-log div')].pop().textContent)), 'Try works on the end state of the failed test');
+await page.click('[data-lower=tape]'); await wait(100);
 
 // ---- breakpoints: gutter click, Run stops, Continue, Step, Reset
 await t.program(sol.backsolve);
@@ -68,6 +77,7 @@ await run();
 eq(await execLine(), 5, 'Run stops before the breakpoint line');
 eq(await text('[data-act=run]'), 'Continue', 'Run reads Continue while paused');
 eq((await outcome()).kind, 'paused', 'the outcome says where it paused');
+ok(await count('.tape tbody tr') > 0, 'the tape keeps the earlier operations of the test, though the last statement did no arithmetic');
 ok(await count('.line-exec') === 1, 'the line is highlighted');
 await page.click('[data-act=step]'); await wait(150);
 ok(await execLine() !== 5 || await S(() => window.__app.screen.run.vm.steps) > 0, 'Step goes one statement on');
@@ -117,6 +127,9 @@ eq(await page.evaluate(() => [...document.querySelectorAll('.manual .toc a')].ma
 ok(await count('.manual table.keys') === 1, 'and the keys');
 await page.keyboard.press('Escape'); await wait(150);
 ok(await count('.manual') === 0, 'Esc closes it');
+await page.click('[data-lower=lib]'); await wait(100);
+await page.keyboard.press('F1'); await wait(250); await page.keyboard.press('Escape'); await wait(150);
+ok(await S(() => { const a = document.activeElement; return a && a.dataset.lower === 'lib' && getComputedStyle(a).outlineStyle === 'none'; }), 'a clicked tab gets focus back without a ring');
 
 // ---- the board
 await page.click('[data-nav=jobs]'); await wait(300);
