@@ -293,4 +293,5 @@ function refocus(el, ring) {
   if (!el || !el.focus || !document.contains(el)) return;
   if (!ring) { el.classList.add('quiet-focus'); el.addEventListener('blur', () => el.classList.remove('quiet-focus'), { once: true }); }
   el.focus({ preventScroll: true, focusVisible: ring });
+  if (!ring) pointerFocused.add(el);         // focusin above ran during a key press: it is still the clicked element
 }

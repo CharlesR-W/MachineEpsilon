@@ -500,3 +500,15 @@ test('the tape keeps the earlier operations of a traced test (recentTape), not t
   fast.setTracing(false); fast.run({ maxSteps: 20 });
   assert.equal(fast.vm.recentTape.length, 0, 'an untraced run keeps nothing');
 });
+
+test('recentTape: a statement whose tape was cut short leaves a gap mark; a state handed out is not changed by Try', () => {
+  const session = new JobSession(TRIANGLE, { backsolve: BACKSOLVE_GOOD });
+  const run = session.startDeck(1, { tracing: true });
+  for (let k = 0; k < 6 && !run.finished; k++) run.step();
+  const st = run.state(), lines = st.recentTape.map((e) => e.line);
+  run.execImmediate('b[0] + b[1]');
+  assert.deepEqual(st.recentTape.map((e) => e.line), lines, 'Try leaves a returned history alone');
+  run.vm.tape = Array.from({ length: 3 }, () => ({ line: 9, text: 'x' })); run.vm.tapeTruncated = true;
+  run.vm.beginStep({ line: 10 });
+  assert.equal(run.vm.recentTape.at(-1).gap, true, 'the cut is marked');
+});

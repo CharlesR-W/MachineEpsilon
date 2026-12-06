@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { JobSession, runJob } from '../src/engine/index.js';
+import { JobSession, runJob, signature } from '../src/engine/index.js';
 import { jobs } from '../src/jobs/index.js';
 import { referenceLibrary } from '../src/jobs/library.js';
 import { cardText, isCard } from '../src/jobs/card.js';
@@ -71,10 +71,16 @@ function checkJob(job) {
       }
     }
     for (const k of ['name', 'text', 'code']) assert.ok(typeof item[k] === 'string' && item[k].trim(), `${job.id}: intro ${k}`);
+    // an example is a fragment: it may leave out the routine's results (set and returned at the end),
+    // which are added before compiling
     const compiles = job.routines.some(r => {
-      const sources = { ...job.solutions.intended.sources, [r.name]: item.code };
-      const { errors } = new JobSession(job, sources, options);
-      return errors.every(e => e.routine === r.name && /^\S+ must hand back .+: end it with return .+$/.test(e.message));
+      const results = signature(job, r.name).results.map(x => x.name);
+      const ret = results.length ? `\nreturn ${results.join(', ')}` : '';
+      const set = results.map(x => `\n${x} = 0`).join('');
+      return [item.code, item.code + ret, item.code + set + ret].some(code => {
+        const { errors } = new JobSession(job, { ...job.solutions.intended.sources, [r.name]: code }, options);
+        return !errors.length;
+      });
     });
     assert.ok(compiles, `${job.id}: intro '${item.name}' compiles in no routine\n${item.code}`);
   }
@@ -113,4 +119,9 @@ test('campaign: check messages have no e-notation, and after ADD say how ERROR i
       }
     }
   }
+});
+
+test('an intro example must compile once its final return is added', () => {
+  const add = jobs.find(j => j.id === 'add');
+  assert.throws(() => checkJob({ ...add, intro: [{ name: 'x', text: 'y', code: 's = 1e999' }] }), /compiles in no routine/);
 });

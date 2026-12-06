@@ -534,13 +534,16 @@ test('regression: native scalar inputs and results preserve values, shadows and 
   assert.equal(r.fault.kind, 'type');
 });
 
-test('regression: time slices stay near their budget even with long vector statements', () => {
-  const r = machine('for k in range(1, 100001):\n  x[:] = (x * 1.1) + x + x\n  x[:] = 0.0', { params: [VEC('x')], dims: { n: 4096 }, noRun: true, tracing: false, limits: { stepsPerTest: 1e10 } });
-  r.run.run({ ms: 8 }); // warm up
-  const times = [];
-  for (let i = 0; i < 5; i++) { const t = performance.now(); r.run.run({ ms: 8 }); times.push(performance.now() - t); }
-  times.sort((a, b) => a - b);
-  assert.ok(times[2] < 20, `median slice ${times[2].toFixed(1)} ms for an 8 ms budget`);
+test('regression: time slices stay near their budget even with long vector statements, traced or not', () => {
+  // traced (Run, a stepped test run on): a full tape stops formatting entries, so tracing costs little more
+  for (const tracing of [false, true]) {
+    const r = machine('for k in range(1, 100001):\n  x[:] = (x * 1.1) + x + x\n  x[:] = 0.0', { params: [VEC('x')], dims: { n: 4096 }, noRun: true, tracing, limits: { stepsPerTest: 1e10 } });
+    r.run.run({ ms: 8 }); // warm up
+    const times = [];
+    for (let i = 0; i < 5; i++) { const t = performance.now(); r.run.run({ ms: 8 }); times.push(performance.now() - t); }
+    times.sort((a, b) => a - b);
+    assert.ok(times[2] < 20, `tracing ${tracing}: median slice ${times[2].toFixed(1)} ms for an 8 ms budget`);
+  }
 });
 
 // ---------------------------------------------------------------- UI API additions

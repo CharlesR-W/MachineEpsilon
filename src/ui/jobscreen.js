@@ -359,7 +359,7 @@ export class JobScreen {
     const was = this.mode;
     this.abort();
     if (was === 'running') { this.ctlShown = false; this.loadFresh(); this.setOutcome('note', 'Stopped. Nothing was graded.'); }
-    else this.setOutcome('paused', this.pausedText());
+    else { if (was === 'continuing') this.showTape(this.run); this.setOutcome('paused', this.pausedText()); }
     this.render();
   }
 
@@ -652,6 +652,7 @@ export class JobScreen {
     const frag = document.createDocumentFragment();
     for (let i = Math.max(0, entries.length - TAPE_MAX); i < entries.length; i++) {
       const e = entries[i];
+      if (e.gap) { frag.append(gapRow()); continue; }
       const [left, stored] = String(e.text).split(' → ');
       const eq = left.lastIndexOf(' = ');
       let op = left, exact = '', st = stored ?? '';
@@ -664,7 +665,7 @@ export class JobScreen {
       } else exactTd.textContent = exact;
       frag.append(h('tr', { class: last ? 'last' : '' }, h('td', {}, imm ? '›' : e.line ? String(e.line) : ''), h('td', { class: 'l' }, op), exactTd, h('td', {}, st), h('td', { class: 'cost' }, e.cost ? String(e.cost) : '')));
     }
-    if (truncated) frag.append(h('tr', { class: 'mark' }, h('td', { colspan: 5 }, 'More than 2000 operations in this statement; the rest are not listed.')));
+    if (truncated) frag.append(gapRow());
     this.tapeBody.append(frag);
     this.pruneTape();
   }
@@ -943,6 +944,7 @@ export class JobScreen {
 }
 
 // ------------------------------------------------------------------ helpers
+const gapRow = () => h('tr', { class: 'mark' }, h('td', { colspan: 5 }, 'More than 2000 operations in this statement; the rest are not listed.'));
 function plainText(html) { const d = document.createElement('div'); d.innerHTML = html; return d.textContent; }
 /** "TIME 1200 is over the limit of 1000" → "TIME 1 200 is over the limit of 1 000" */
 const overText = (s) => s.replace(/\d{4,}/g, (n) => fmtInt(Number(n)));

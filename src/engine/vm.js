@@ -279,7 +279,7 @@ export class VM {
     this.varWrites = [];
     this.tape = [];
     this.tapeTruncated = false;
-    this.recentTape = [];  // traced entries of the statements before the last one, oldest first, at most RECENT_MAX
+    this.recentTape = [];  // traced entries of the statements before the last one, oldest first; the last RECENT_MAX at least
     this.curLine = 0;
     this.compiled = new Map();
     this.root = null; // memory-level frame (set by the runner)
@@ -305,7 +305,7 @@ export class VM {
   // ---------------------------------------------------------- arithmetic
   conv(n, P) {
     const r = fp.fromInt(n, P);
-    if (this.tracing && fp.cmp(r, new Real(n, 0, n)) !== 0) this.tapePush({ op: 'convert', a: String(n), exact: String(n), stored: fp.toText(r), digits: P, cost: 0 });
+    if (this.tracing && this.tapeRoom() && fp.cmp(r, new Real(n, 0, n)) !== 0) this.tapePush({ op: 'convert', a: String(n), exact: String(n), stored: fp.toText(r), digits: P, cost: 0 });
     return r;
   }
   toR(x, P) { return typeof x === 'number' ? this.conv(x, P) : x; }
@@ -325,7 +325,7 @@ export class VM {
       throw e;
     }
     this.cycles += COST[op];
-    if (this.tracing) this.tapeOp(op, x, y, r, P);
+    if (this.tracing && this.tapeRoom()) this.tapeOp(op, x, y, r, P);
     return r;
   }
   rsqrt(a, P) {
@@ -339,7 +339,7 @@ export class VM {
     }
     const r = fp.sqrt(x, P);
     this.cycles += COST.sqrt;
-    if (this.tracing) this.tapeOp('sqrt', x, null, r, P);
+    if (this.tracing && this.tapeRoom()) this.tapeOp('sqrt', x, null, r, P);
     return r;
   }
   /** generic scalar arithmetic for ints and reals (used element-wise by vector ops) */
@@ -359,7 +359,7 @@ export class VM {
       const y = typeof b === 'number' ? this.conv(b, P) : b;
       c = fp.cmp(x, y);
       this.cycles += COST.cmp;
-      if (this.tracing) {
+      if (this.tracing && this.tapeRoom()) {
         const res = cmpResult(op, c);
         this.tapePush({ op, a: fp.toText(x), b: fp.toText(y), exact: String(res), stored: String(res), digits: P, cost: 1 });
       }
@@ -376,18 +376,20 @@ export class VM {
     const s = op === 'max' ? Math.max(x.s, y.s) : Math.min(x.s, y.s);
     const r = new Real(pick.m, pick.e, s);
     this.cycles += COST[op];
-    if (this.tracing) this.tapePush({ op, a: fp.toText(x), b: fp.toText(y), exact: fp.toText(pick), stored: fp.toText(pick), digits: P, cost: 1 });
+    if (this.tracing && this.tapeRoom()) this.tapePush({ op, a: fp.toText(x), b: fp.toText(y), exact: fp.toText(pick), stored: fp.toText(pick), digits: P, cost: 1 });
     return r;
   }
   accRead(f) {
     const a = f.acc;
     if (a === null) return new Real(0, 0, 0);
     const r = fp.round(a, this.p);
-    if (this.tracing && r !== a && fp.cmp(r, a) !== 0) this.tapePush({ op: 'round', a: fp.toText(a), exact: fp.toText(a), stored: fp.toText(r), digits: this.p, cost: 0 });
+    if (this.tracing && this.tapeRoom() && r !== a && fp.cmp(r, a) !== 0) this.tapePush({ op: 'round', a: fp.toText(a), exact: fp.toText(a), stored: fp.toText(r), digits: this.p, cost: 0 });
     return r;
   }
 
   // -------------------------------------------------------------- tracing
+  /** Is there room on the tape for another entry? When it is full, mark it truncated, so that no work is spent formatting entries that would be dropped. */
+  tapeRoom() { if (this.tape.length < TAPE_MAX) return true; this.tapeTruncated = true; return false; }
   tapeOp(op, x, y, r, P) {
     this.tapePush({ op, a: fp.toText(x), b: y ? fp.toText(y) : null, exact: fp.exactText(op, x, y, P), stored: fp.toText(r), digits: P, cost: COST[op] });
   }
@@ -776,6 +778,7 @@ export class VM {
     if (this.tape.length) {
       const rt = this.recentTape;
       for (const e of this.tape) rt.push(e);
+      if (this.tapeTruncated) rt.push({ gap: true, line: this.curLine, text: '' });   // operations of that statement not listed
       if (rt.length > 2 * RECENT_MAX) rt.splice(0, rt.length - RECENT_MAX);
     }
     this.reads = []; this.writes = []; this.varWrites = []; this.tape = []; this.tapeTruncated = false;
@@ -903,8 +906,9 @@ export class VM {
       statements: this.statements,
       cycles: this.cycles, steps: this.steps, tracing: this.tracing, stepCap: this.stepCap, cycleCap: this.cycleCap,
       reads: this.reads, writes: this.writes, varWrites: this.varWrites, tape: this.tape, tapeTruncated: this.tapeTruncated, curLine: this.curLine,
-      recentTape: this.recentTape.slice(),
+      recentTape: this.recentTape,
     };
+    this.recentTape = this.recentTape.slice();     // the line works on a copy: a history already handed out never changes
     let result;
     const depth = this.stack.length;
     // the immediate line changes memory only: no counts, quotas, samples or drum, and natives it

@@ -128,8 +128,8 @@ ok(await count('.manual table.keys') === 1, 'and the keys');
 await page.keyboard.press('Escape'); await wait(150);
 ok(await count('.manual') === 0, 'Esc closes it');
 await page.click('[data-lower=lib]'); await wait(100);
-await page.keyboard.press('F1'); await wait(250); await page.keyboard.press('Escape'); await wait(150);
-ok(await S(() => { const a = document.activeElement; return a && a.dataset.lower === 'lib' && getComputedStyle(a).outlineStyle === 'none'; }), 'a clicked tab gets focus back without a ring');
+for (let k = 0; k < 2; k++) { await page.keyboard.press('F1'); await wait(250); await page.keyboard.press('Escape'); await wait(150); }
+ok(await S(() => { const a = document.activeElement; return a && a.dataset.lower === 'lib' && getComputedStyle(a).outlineStyle === 'none'; }), 'a clicked tab gets focus back without a ring, however often the manual opens');
 
 // ---- the board
 await page.click('[data-nav=jobs]'); await wait(300);
