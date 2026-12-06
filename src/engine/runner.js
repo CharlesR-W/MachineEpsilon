@@ -8,7 +8,7 @@
 
 import * as fp from './fp.js';
 import { MachineFault } from './fp.js';
-import { parseShapeEntry, LangError, RESERVED, routineResults, BUILTINS } from './lang.js';
+import { parseShapeEntry, LangError, RESERVED, routineResults, BUILTINS, ITERATORS } from './lang.js';
 import { prepareProgram, VM, Buffer, View, Frame, makeRootRoutine, describeValue, viewPlain, DEFAULT_STEP_CAP, DEFAULT_CYCLE_CAP } from './vm.js';
 import { makeRng } from './ref.js';
 import { Store } from './store.js';
@@ -96,7 +96,7 @@ function validatePlatform(job) {
   // disabled operators and built-ins (§10.3)
   if (job.disabled !== undefined) {
     if (!Array.isArray(job.disabled)) probs.push('job.disabled must be an array');
-    else for (const d of job.disabled) if (d !== '/' && !(d in BUILTINS)) probs.push(`job.disabled: '${d}' is neither '/' nor a built-in (${Object.keys(BUILTINS).join(' ')})`);
+    else for (const d of job.disabled) if (d !== '/' && !(d in BUILTINS) && !ITERATORS.has(d)) probs.push(`job.disabled: '${d}' is neither '/' nor a built-in (${[...Object.keys(BUILTINS), ...ITERATORS].join(' ')})`);
   }
   const limits = job.limits || {};
   // quotas (§10.2)
@@ -1144,6 +1144,9 @@ export class DeckRun {
   }
 
   // ------------------------------------------------------------ inspection
+  /** The next statement's scalar and cell accesses, including index-only scalar reads. */
+  accesses() { return this.vm.accesses(); }
+
   /** Snapshot for the UI after a step. */
   state() {
     const vm = this.vm;

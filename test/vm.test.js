@@ -106,7 +106,7 @@ test('faults report kind, routine and line', () => {
     ['y = 1.0\ny = x[0] / 0', 'divide-by-zero', 2],
     ['y = sqrt(x[1])', 'sqrt-negative', 1],
     ['y = x[2]', 'index', 1],
-    ['y = A[-1, 0]', 'index', 1],
+    ['y = A[-5, 0]', 'index', 1],
     ['y = x[0.0]', 'type', 1],
     ['q[0] = 0.5', 'type', 1],
     ['y = z\nz = 1', 'unassigned', 1],
@@ -702,12 +702,12 @@ test('// and %: floored integer division, remainder has the sign of b, free, int
 
 test('fault messages say what went wrong and how to fix it', () => {
   const p = { params: [VEC('v'), MAT('A', 'inout', ['n', 'n'])], dims: { n: 4 }, inputs: { v: [1, 2, 3, 4] } };
-  let r = machine('y = v[-1]', p);
+  let r = machine('y = v[-5]', p);
   assert.equal(r.fault.kind, 'index');
-  assert.match(r.fault.message, /v\[-1\] is out of range: v has 4 entries, v\[0\] to v\[3\].*negative index does not count from the end/);
+  assert.match(r.fault.message, /v\[-5\] is out of range: v has 4 entries, v\[0\] to v\[3\]/);
   r = machine('y = v[4]', p);
   assert.match(r.fault.message, /v has 4 entries, v\[0\] to v\[3\]/);
-  r = machine('y = A[-1, 0]', p);
+  r = machine('y = A[-5, 0]', p);
   assert.match(r.fault.message, /4 rows \(0 to 3\) and 4 columns \(0 to 3\)/);
   r = machine('s = s + v[0]', p);
   assert.equal(r.fault.kind, 'unassigned');
@@ -841,7 +841,7 @@ return nv, ns, nm, nr, nc`, {
     assert.deepEqual(empty.mem.x, [1, 2, 3, 4]);
     assert.equal(empty.state.steps, 4);
     assert.equal(cyc(empty), 0);
-    for (const slice of ['x[5:0]', 'x[0:5]', 'x[-1:0]', 'x[0:-1]', 'A[2:0, 4:0]', 'A[4:0, 2:0]', 'A[2:0, -1:0]', 'A[-1:0, 2:0]']) {
+    for (const slice of ['x[5:0]', 'x[0:5]', 'x[-4:0]', 'x[0:-4]', 'A[2:0, 4:0]', 'A[4:0, 2:0]', 'A[2:0, -4:0]', 'A[-4:0, 2:0]']) {
       // A sub-matrix may only be used as a call argument. Check both axes even if the other is empty.
       const matrix = slice.startsWith('A');
       const r = machine(matrix ? `take(${slice})` : `${slice} = 9`, {
@@ -853,11 +853,10 @@ return nv, ns, nm, nr, nc`, {
       assert.equal(r.fault.kind, 'index', slice);
       assert.equal(cyc(r), 0);
       assert.equal(r.state.steps, 2);
-      if (slice.includes('-1')) assert.match(r.fault.message, /negative slice bound does not count from the end/);
     }
-    const bad = machine('s = x[-1]', { tracing, params: [VEC('x')], dims: { n: 5 } });
+    const bad = machine('s = x[-6]', { tracing, params: [VEC('x')], dims: { n: 5 } });
     assert.equal(bad.fault.kind, 'index');
-    assert.equal(bad.fault.message, 'x[-1] is out of range: x has 5 entries, x[0] to x[4]. A negative index does not count from the end here: the last entry is x[len(x) - 1]');
+    assert.equal(bad.fault.message, 'x[-6] is out of range: x has 5 entries, x[0] to x[4].');
     assert.equal(bad.state.steps, 2);
     assert.equal(cyc(bad), 0);
   });
@@ -1015,3 +1014,13 @@ return a, b, i`, {
     assert.equal(r.session.size, 2);
   });
 }
+
+test('Try displays vector and transposed matrix dimensions without reading an element', () => {
+  const { run } = machine('pass', { params: [MAT('A', 'in', [2, 3]), VEC('v', 'in', [4])] });
+  for (const [expr, expected] of [['A.shape', [2, 3]], ['A.T.shape', [3, 2]], ['v.shape', [4]]]) {
+    const result = run.execImmediate(expr);
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.value.items.map((n) => n.value), expected);
+    assert.deepEqual(result.access.reads, []);
+  }
+});

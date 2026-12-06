@@ -310,3 +310,39 @@ test('drum: misses are cycles inside the statement, so the cap is checked after 
   assert.equal(r2.decks[0].fault.kind, 'index');
   assert.equal(r2.decks[0].store.misses, 3);
 });
+
+test('drum: view metadata, ordered reads, temporary operands and aliased writes', () => {
+  const memory = [mat('A', 'in'), vec('x', 'inout'), vec('y', 'inout')];
+  const inputs = { A: [[1, 2], [3, 4]], x: [2, 3], y: [5, 7] };
+  const fixture = { memory, routines: one(memory), dims: { n: 2 }, inputs };
+  // Flat base-buffer indices, in execution order. A leading > denotes a write.
+  // A occupies two drum lines (one per row); x and y occupy one line each.
+  const cases = [
+    ['x[:] = A @ x', 'A0 A1 x0 x1 A2 A3 x0 x1 >x0 >x1', 306, 8, [8, 18]],
+    ['x[:] = A.T @ x', 'A0 A2 x0 x1 A1 A3 x0 x1 >x0 >x1', 306, 8, [11, 16]],
+    ['x[:] = A @ (x + x)', 'x0 x1 x0 x1 A0 A1 A2 A3 >x0 >x1', 308, 8, [16, 36]],
+    ['x[:] = A @ [2 * t for t in x]', 'x0 x1 A0 A1 A2 A3 >x0 >x1', 308, 10, [16, 36]],
+    ['x[0] = x @ y', 'x0 x1 y0 y1 >x0', 203, 4, [31, 3]],
+    ['x[0] = dot([z for z in x], y)', 'x0 x1 y0 y1 >x0', 203, 6, [31, 3]],
+    ['x[-1] = sum(a * b for a, b in zip(x, y) if a > 2)', 'x0 y0 x1 y1 >x1', 203, 4, [2, 21]],
+    ['x[0] = min(y) + max(x)', 'y0 y1 x0 x1 >x0', 203, 6, [8, 3]],
+    ['x[:-1] = [t for t in x if t > 2]', 'x0 x1 >x0', 102, 5, [3, 3]],
+    ['for t in x:\n    x[-1] += t', 'x0 x1 >x1 x1 x1 >x1', 102, 6, [2, 10]],
+    ['for i, t in enumerate(x):\n    x[i] = i * t', 'x0 >x0 x1 >x1', 102, 6, [0, 3]],
+    ['for a, b in zip(x, y):\n    x[-1] = a + b', 'x0 y0 >x1 x1 y1 >x1', 202, 6, [2, 14]],
+    ['rows, cols = A.T.shape\nx[-1] = rows + A.shape[-1] + len(A)', '>x1', 100, 3, [2, 6]],
+    ['x[-1] = A.T[-1, 0]', 'A1 >x1', 200, 2, [2, 2]],
+    ['x[-1] = sum(z for z in x[-3:])', '', 0, 2, [2, 3], 'index'],
+    ['for a, b in zip(x[:1], y):\n    x[0] = b', '', 0, 2, [2, 3], 'shape'],
+  ];
+  for (const [source, order, cycles, steps, x, fault] of cases) {
+    for (const tracing of [true, false]) {
+      const { run, events } = runFixture({ ...fixture, src: { f: source } }, { tracing, stepwise: tracing });
+      assert.equal(run.fault?.kind, fault, source);
+      assert.equal(events.map((e) => `${e.write ? '>' : ''}${e.array}${e.index}`).join(' '), order, source);
+      assert.equal(run.result.cycles, cycles, source);
+      assert.equal(run.result.steps, steps, source);
+      assert.deepEqual(run.snapshot().x, x, source);
+    }
+  }
+});
