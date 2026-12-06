@@ -253,3 +253,28 @@ stays reachable from the result line.
 - D: text fields of `src/jobs/chNN-*.js` and `test/curriculum-text.test.js`.
 - F regenerates the wording-sensitive platform fingerprints after reviewing numerical
   differences separately.
+
+**4.8 After the re-check.**
+- A computed vector operand (a comprehension or vector expression) of `@`, `dot`, `sum` is
+  evaluated once into its temporary, then used; a memory-backed operand is read by each
+  row's `dot` as it is reached.
+- Comprehension length cap: the largest array in the job's memory, or 64 if larger.
+- Stopping inside a statement: traversals count steps and yield to the time slice like
+  statements do, so Run can be stopped mid-traversal (the statement's pending writes are
+  discarded, as for a fault). Try runs synchronously under a small step budget and rolls
+  back with a plain message when it exceeds it. The access preview never runs a generator:
+  for a statement containing one it reports the whole arrays and the scalars named in it.
+- Run outcomes: `rejected` covers every test that finished without a fault and is not ok
+  (failed check, per-test allowance exceeded, a driver's `ctx.fail`), with the engine's
+  reason and end state. `over-limit` is for aggregate limits only. The paused line may be
+  null (a fault raised by a driver).
+- Global rule wording: "ERROR ≤ 1 meets the numerical tolerance" (a test can still fail its
+  allowance).
+- Pictures: a job with several keeps the existing selector; the console switches to the
+  picture tab automatically at most once per job visit.
+- Ownership corrections: `test/store.test.js` is an engine test (A, then B). B also owns the
+  engine's dimension-removal changes and tests, after A lands. `src/ui/manual-text.js`: C
+  writes a placeholder, E replaces it. D owns test-name references and assertions when it
+  renames tests. The numerical baseline for B's before/after comparison is captured from
+  commit `4813ec6` (before A), with `scripts/baseline.mjs`, Bureau sources included, so
+  that a change introduced by A is caught as well.
