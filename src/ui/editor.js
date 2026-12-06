@@ -1,12 +1,12 @@
-// editor.js — CodeMirror 5 glue: the order-code mode, one document per routine,
-// breakpoints, the executing line, and compile errors drawn inline. The editor holds only the
+// editor.js — CodeMirror 5 glue: the Python mode, one document per routine,
+// breakpoints, the executing line and the names it reads and writes, and compile errors drawn inline. The editor holds only the
 // routine's body: the job screen draws its def line above it (API §6.10), so line 1 is the
 // body's first line.
 /* global CodeMirror */
 
 // the order code's keywords (API §6.8) and built-in functions (§6.7; range only in a for header)
 const KW = ['if', 'elif', 'else', 'while', 'for', 'in', 'break', 'continue', 'pass', 'return', 'and', 'or', 'not'];
-const BI = ['sqrt', 'abs', 'sign', 'min', 'max', 'len', 'dot', 'range'];
+const BI = ['sqrt', 'abs', 'sign', 'min', 'max', 'len', 'dot', 'range', 'sum', 'enumerate', 'zip'];
 export const INDENT = 4;          // one level of indentation, in spaces
 
 let modeDefined = false;
@@ -87,9 +87,7 @@ function backspace(cm) {
 
 /**
  * One editor with a document per routine.
- * opts: { onChange(routine, text), onBreakpoints(), onLeaveLine(), canBreak() }
- * onLeaveLine: the cursor moved to another line (compile errors may then be shown at once).
- * canBreak: are breakpoints unlocked? (default: yes)
+ * opts: { onChange(routine, text), onBreakpoints() }
  */
 export class CodeEditor {
   constructor(host, opts) {
@@ -114,14 +112,9 @@ export class CodeEditor {
     this.lineClasses = [];         // [doc, handle, class]
     this.current = null;
     this.cm.on('gutterClick', (cm, line, gutter) => {
-      if (this.opts.canBreak && !this.opts.canBreak()) return;
       if (gutter === 'gutter-bp' || gutter === 'CodeMirror-linenumbers') this.toggleBp(line + 1);
     });
-    let lastLine = 0;
-    this.cm.on('cursorActivity', (cm) => {
-      const l = cm.getCursor().line;
-      if (l !== lastLine) { lastLine = l; if (this.opts.onLeaveLine) this.opts.onLeaveLine(); }
-    });
+    this.nameMarks = [];
     this.suppress = false;
   }
 
@@ -198,7 +191,7 @@ export class CodeEditor {
   refreshBpGutter() {
     this.cm.clearGutter('gutter-bp');
     for (const l of this.bpLines(this.current)) {
-      const m = document.createElement('span'); m.className = 'bp-marker'; m.textContent = '●'; m.title = 'Breakpoint. Click to remove it.';
+      const m = document.createElement('span'); m.className = 'bp-marker'; m.textContent = '●'; m.title = 'Breakpoint: Run pauses before this line';
       this.cm.setGutterMarker(l - 1, 'gutter-bp', m);
     }
   }
@@ -213,6 +206,20 @@ export class CodeEditor {
   clearLines() {
     for (const [doc, line, cls] of this.lineClasses) doc.removeLineClass(line, 'background', cls);
     this.lineClasses = [];
+    for (const m of this.nameMarks) m.clear();
+    this.nameMarks = [];
+  }
+  /** Tint the names on a line: `reads` as read, `writes` as written (both when in both). */
+  markNames(routine, line, reads, writes) {
+    const doc = this.docs.get(routine);
+    if (!doc || !line || line > doc.lineCount()) return;
+    const code = stripComment(doc.getLine(line - 1)), rd = new Set(reads), wr = new Set(writes);
+    for (const m of code.matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)) {
+      const name = m[0], r = rd.has(name), w = wr.has(name);
+      if (!r && !w) continue;
+      const cls = [r ? 'tok-rd' : '', w ? 'tok-wr' : ''].filter(Boolean).join(' ');
+      this.nameMarks.push(doc.markText({ line: line - 1, ch: m.index }, { line: line - 1, ch: m.index + name.length }, { className: cls }));
+    }
   }
   markLine(routine, line, cls, reveal = false) {
     const doc = this.docs.get(routine);

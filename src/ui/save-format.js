@@ -54,7 +54,16 @@ function checkShape(s) {
 export function normalize(s, info = null) {
   checkShape(s);
   let v = structuredClone(s);
-  if (v.version === 3) { v = migrateV3toV4(v, info); checkShape({ ...v, version: VERSION }); }
+  if (v.version === 3) {
+    // the fields a normalised version-3 save always had (INTERFACES §5 takes one)
+    v.library ||= {}; v.archivedLibrary = isObj(v.archivedLibrary) ? v.archivedLibrary : {};
+    for (const r of Object.values(v.jobs)) {
+      r.notes = isObj(r.notes) ? r.notes : { hints: 0 };
+      r.view = isObj(r.view) ? r.view : { deck: 0, checked: '' };
+    }
+    v = migrateV3toV4(v, info || { prefixes: {}, removed: [] });
+    checkShape({ ...v, version: VERSION });
+  }
   const out = blank();
   const st = isObj(v.settings) ? v.settings : {};
   out.settings = {

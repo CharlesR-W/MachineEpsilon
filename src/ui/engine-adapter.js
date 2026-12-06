@@ -9,8 +9,14 @@
 //   job.limits.calls, deck.calls      quotas; a deck overrides the job name by name          (§10.2)
 //   job.limits.stepsStated / .cyclesStated, deck.stepCap / .cycleCap                         (§10.9)
 //   fault kinds 'step-cap', 'cycle-cap', 'call-quota'
-import { deckAllowance } from '../engine/index.js';
+//
+// It also bridges the redesign's engine contracts (docs/redesign/INTERFACES.md §1, §2, §4) while
+// step A is landing: each function uses the engine's own implementation when it exists and a
+// small stand-in otherwise. Step F deletes the stand-ins.
+import * as engine from '../engine/index.js';
 import { fmtInt, fmtErr, esc } from './format.js';
+
+const { deckAllowance } = engine;
 
 // ---------------------------------------------------------------- telemetry
 /** Calls made so far in the deck run, by name. */
@@ -85,3 +91,123 @@ export function limitReason(job, deck, r, inner) {
 
 /** A hash of what a run was made of besides its sources: used to tell one program from another. */
 export const identity = (sourcesHash, libVersions) => `${sourcesHash}:${JSON.stringify(libVersions || {})}`;
+
+// ---------------------------------------------------------------- Run (INTERFACES §1)
+const posKey = (pos) => (pos ? `${pos.routine}:${pos.line}` : null);
+const now = () => performance.now();
+
+/** session.startRun({ breakpoints }), or the stand-in below while the engine has none. */
+export function startRun(session, breakpoints) {
+  return typeof session.startRun === 'function' ? session.startRun({ breakpoints }) : new RunStandIn(session, breakpoints);
+}
+
+/** The aggregate of finished tests, as the engine's Verify gives it. */
+function aggregate(session, decks) {
+  const limits = session.job.limits || {};
+  const sorted = [...decks].sort((a, b) => a.index - b.index);
+  const time = sorted.reduce((s, d) => s + d.cycles, 0);
+  const error = sorted.length ? Math.max(...sorted.map((d) => d.error)) : Infinity;
+  const failures = [];
+  for (const d of sorted) if (!d.ok) failures.push(`deck '${d.name}': ${d.fault ? `fault: ${d.fault.message}` : d.message || 'not accepted'}`);
+  if (limits.cycles != null && time > limits.cycles) failures.push(`TIME ${time} is over the limit of ${limits.cycles}`);
+  if (limits.size != null && session.size > limits.size) failures.push(`SIZE ${session.size} is over the limit of ${limits.size}`);
+  return {
+    passed: failures.length === 0, errors: [], time, size: session.size, error, decks: sorted, failures,
+    limits: { cycles: limits.cycles ?? null, size: limits.size ?? null, cyclesPerTest: limits.cyclesPerTest ?? null },
+    libraryUsed: session.libraryUsed, complete: sorted.length === session.decks.length,
+  };
+}
+
+/** The Run controller of INTERFACES §1, built on DeckRun. Same members and statuses. */
+class RunStandIn {
+  constructor(session, breakpoints) {
+    if (!session.ok) throw new Error('cannot run: the program has errors');
+    this.session = session; this.bps = breakpoints || new Set();
+    this.status = 'running'; this.current = null; this.decks = []; this.result = null;
+    this.i = 0; this.pass = null; this.last = null;
+  }
+  advance(ms = 8) {
+    if (this.status !== 'running') return this.status;
+    const deadline = ms === Infinity ? Infinity : now() + ms, n = this.session.decks.length;
+    for (;;) {
+      if (!this.current) {
+        if (this.i >= n) return this.final(this.result = aggregate(this.session, this.decks), true);
+        this.current = this.session.startDeck(this.i, { tracing: false });
+        this.pass = null;
+      }
+      const run = this.current;
+      if (!run.finished) {
+        run.run({ ms: deadline === Infinity ? Infinity : Math.max(0, deadline - now()), breakpoints: this.bps.size ? this.bps : null });
+        if (run.ran > 0) this.pass = null;
+        if (!run.finished) {
+          const k = posKey(run.vm.active ? run.vm.position() : null);
+          if (k && this.bps.has(k) && k !== this.pass) { run.setTracing(true); this.status = 'breakpoint'; return this.status; }
+          if (now() >= deadline) return this.status;
+          continue;
+        }
+      }
+      this.decks.push(run.result);
+      if (run.fault || !run.result.ok) {
+        run.setTracing(true);
+        this.result = aggregate(this.session, this.decks);
+        this.result.passed = false;
+        this.status = run.fault ? 'fault' : 'rejected';
+        return this.status;
+      }
+      this.last = run; this.current = null; this.i++;
+      if (this.i < n && now() >= deadline) return this.status;
+    }
+  }
+  final(result) {
+    this.current = this.last;
+    if (this.current) this.current.setTracing(true);
+    this.status = result.passed ? 'accepted' : 'over-limit';
+    return this.status;
+  }
+  continue() {
+    if (this.status !== 'breakpoint') return this.status;
+    if (this.current.tampered) { this.decks = []; this.i = 0; this.current = null; this.last = null; }
+    else { this.current.setTracing(false); this.pass = this.current.finished ? null : posKey(this.current.vm.position()); }
+    this.status = 'running';
+    return this.status;
+  }
+  stop() { if (this.status === 'running' || this.status === 'breakpoint') { this.status = 'stopped'; this.current = null; } }
+}
+
+// ---------------------------------------------------------------- access preview (INTERFACES §2)
+const NO_ACCESS = Object.freeze({ scalarReads: [], scalarWrites: [], indexOnly: [], cellReads: [], cellWrites: [] });
+/** What the next statement of `run` reads and writes, or the empty lists (no preview in this engine, or nothing next). */
+export function accessesOf(run) {
+  if (!run || run.finished || typeof run.accesses !== 'function') return NO_ACCESS;
+  try { return run.accesses() || NO_ACCESS; } catch (e) { console.warn('accesses()', e); return NO_ACCESS; }
+}
+
+// ---------------------------------------------------------------- library listing (INTERFACES §4)
+// stand-in descriptions until the engine's listing exists
+const BUILTIN_STANDIN = {
+  sqrt: ['sqrt(x)', 'Square root, rounded to p digits.'], abs: ['abs(x)', 'Size of x.'], sign: ['sign(x)', '−1, 0 or 1.'],
+  max: ['max(a, b)', 'The larger of two numbers.'], min: ['min(a, b)', 'The smaller of two numbers.'],
+  len: ['len(v)', 'Number of entries of v; len(A) is the number of rows.'], dot: ['dot(x, y)', 'x[0]·y[0] + x[1]·y[1] + …, rounded after each step.'],
+};
+/** Everything callable in a job: { builtins, natives, routines } as INTERFACES §4 describes. */
+export function listing(job, lib, solved) {
+  if (typeof engine.libraryListing === 'function') return engine.libraryListing(job, { library: lib.map, info: lib.info, solved });
+  const off = new Set(job.disabled || []);
+  const builtins = Object.keys(engine.BUILTINS).filter((n) => !off.has(n)).map((n) => {
+    const [signature, description] = BUILTIN_STANDIN[n] || [`${n}(…)`, ''];
+    return { name: n, signature, description, cost: null };
+  });
+  const natives = Object.entries(job.natives || {}).map(([name, nat]) => ({
+    name, signature: `${name}(${(nat.params || []).map((p) => p.name).join(', ')})`, description: nat.description || '',
+    cost: nat.costText || (typeof nat.cost === 'number' ? `${nat.cost} cycles` : typeof nat.cost === 'function' ? 'varies by call' : '0 cycles'),
+  }));
+  const routines = lib.info.filter((i) => i.available && (job.library || []).includes(i.name)).map((i) => {
+    let signature = `def ${i.name}(…):`;
+    try { signature = engine.signature(i.owner, i.name).def; } catch { /* keep the bare name */ }
+    const brief = i.owner && i.owner.brief;
+    const open = i.from === 'player' || solved.has(i.owner && i.owner.id);
+    return { name: i.name, signature, description: brief && typeof brief.summary === 'string' ? brief.summary : '', cost: null,
+      owner: i.owner ? i.owner.id : null, from: i.from, source: open && lib.map[i.name] ? lib.map[i.name].source : null };
+  });
+  return { builtins, natives, routines };
+}
