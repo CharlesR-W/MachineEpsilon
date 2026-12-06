@@ -39,13 +39,15 @@ const TRIANGLE = {
   limits: { cyclesPerTest: 1e4 },
 };
 
-const BACKSOLVE_GOOD = `for i in range(n - 1, -1, -1):
+const BACKSOLVE_GOOD = `n = len(b)
+for i in range(n - 1, -1, -1):
   s = b[i]
   for j in range(i + 1, n):
     s = s - U[i,j] * x[j]
   x[i] = s / U[i,i]
 `;
-const BACKSOLVE_BAD = `# forgets the diagonal
+const BACKSOLVE_BAD = `n = len(b)
+# forgets the diagonal
 for i in range(n - 1, -1, -1):
   s = b[i]
   for j in range(i + 1, n):
@@ -82,7 +84,8 @@ const ELIMINATE = {
   limits: { cyclesPerTest: 2e4 },
 };
 
-const GAUSS_PIVOT = `for k in range(n - 1):
+const GAUSS_PIVOT = `n = len(b)
+for k in range(n - 1):
   # largest pivot in column k
   p = k
   for i in range(k + 1, n):
@@ -100,7 +103,8 @@ const GAUSS_PIVOT = `for k in range(n - 1):
     b[i] = b[i] - m * b[k]
 backsolve(A, b, x)
 `;
-const GAUSS_NAIVE = `for k in range(n - 1):
+const GAUSS_NAIVE = `n = len(b)
+for k in range(n - 1):
   for i in range(k + 1, n):
     m = A[i,k] / A[k,k]
     for j in range(k, n):
@@ -114,7 +118,7 @@ test('example job TRIANGLE: a passing and a failing solution', () => {
   const good = runJob(TRIANGLE, { backsolve: BACKSOLVE_GOOD });
   assert.equal(good.passed, true, good.failures.join('\n'));
   assert.equal(good.decks.length, 5);
-  assert.equal(good.size, 5);
+  assert.equal(good.size, 6);
   assert.ok(good.error <= 0.5, `error ${good.error}`);
   assert.equal(good.time, good.decks.reduce((s, d) => s + d.cycles, 0));
   // by hand deck: n=3 → 3 divisions (12) + 3 multiply-subtract pairs (6)
@@ -136,13 +140,13 @@ test('example job ELIMINATE calls the player\'s backsolve from the library', () 
   assert.equal(good.passed, true, good.failures.join('\n'));
   assert.deepEqual(good.libraryUsed, ['backsolve']);
   // SIZE counts only this job's routine
-  assert.equal(good.size, 16);
+  assert.equal(good.size, 17);
   const naive = runJob(ELIMINATE, { gauss: GAUSS_NAIVE }, { library });
   assert.equal(naive.passed, false);
   const z = naive.decks.find((d) => d.name === 'zero pivot');
   assert.equal(z.fault.kind, 'divide-by-zero');
   assert.equal(z.fault.routine, 'gauss');
-  assert.equal(z.fault.line, 3);
+  assert.equal(z.fault.line, 4);
   assert.ok(naive.decks.slice(1).every((d) => d.ok), 'naive passes the dominant decks');
   // a sloppy library routine bites: the bad backsolve makes good elimination fail
   const bitten = runJob(ELIMINATE, { gauss: GAUSS_PIVOT }, { library: { backsolve: { source: BACKSOLVE_BAD, job: TRIANGLE } } });
@@ -226,14 +230,16 @@ test('custom driver, int arrays, scalars and the driver result reach check', () 
       return { quantity: worst, tolerance: 1e-3 };
     },
   };
-  const factor = `for k in range(n):
+  const factor = `n = len(A)
+for k in range(n):
   p[k] = k
 for k in range(n - 1):
   for i in range(k + 1, n):
     A[i,k] = A[i,k] / A[k,k]
     for j in range(k + 1, n):
       A[i,j] = A[i,j] - A[i,k] * A[k,j]`;
-  const solve = `for i in range(1, n):
+  const solve = `n = len(b)
+for i in range(1, n):
   for j in range(i):
     b[i] = b[i] - A[i,j] * b[j]
 for i in range(n - 1, -1, -1):
@@ -243,10 +249,12 @@ for i in range(n - 1, -1, -1):
   x[i] = s / A[i,i]`;
   const res = runJob(STANDING, { factor, solve });
   assert.equal(res.passed, true, res.failures.join('\n'));
-  assert.equal(res.size, 3 + 4 + 8 - 0);
+  assert.equal(res.size, 17);
   // a solve that eliminates again in place destroys the factorisation: wrong on later right-hand sides
-  const factorNothing = `for k in range(n):\n  p[k] = k`;
-  const res2 = runJob(STANDING, { factor: factorNothing, solve: `for k in range(n - 1):\n  for i in range(k + 1, n):\n    m = A[i,k] / A[k,k]\n    b[i] -= m * b[k]\nx[n - 1] = b[n - 1] / A[n - 1,n - 1]` });
+  const factorNothing = `n = len(p)
+for k in range(n):\n  p[k] = k`;
+  const res2 = runJob(STANDING, { factor: factorNothing, solve: `n = len(b)
+for k in range(n - 1):\n  for i in range(k + 1, n):\n    m = A[i,k] / A[k,k]\n    b[i] -= m * b[k]\nx[n - 1] = b[n - 1] / A[n - 1,n - 1]` });
   assert.equal(res2.passed, false);
   // a driver-level binding error is a fault, not a crash
   const res3 = runJob({ ...STANDING, *driver(ctx) { yield* ctx.call('solve', { x: ctx.view('A', 0, [0, 3]), b: ctx.view('A', null, 1) }); } }, { factor, solve: 'x[0] = 1.0' });
@@ -264,7 +272,7 @@ test('check exceptions, non-numeric verdicts and budget limits', () => {
   const r3 = runJob({ ...base, limits: { cycles: 50, size: 3 } }, { backsolve: BACKSOLVE_GOOD });
   assert.equal(r3.passed, false);
   assert.ok(r3.failures.some((f) => /TIME/.test(f)));
-  assert.ok(r3.failures.some((f) => /SIZE 5 is over the limit of 3/.test(f)));
+  assert.ok(r3.failures.some((f) => /SIZE 6 is over the limit of 3/.test(f)));
   const r4 = runJob(base, { backsolve: 'x[0] = U[0, 0] +' });
   assert.equal(r4.passed, false);
   assert.equal(r4.errors[0].routine, 'backsolve');

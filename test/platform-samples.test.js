@@ -8,12 +8,13 @@ const vec = (name, mode, shape = ['n'], type = 'real') => ({ name, kind: 'vector
 const apply = { params: [vec('v', 'in'), vec('w', 'out')], cost: 5, run(io) { for (let i = 0; i < io.args.v.length; i++) io.args.w.set(i, io.args.v.get(i) / 2); } };
 
 function sampled(samples, over = {}) {
+  const count = { name: 'm', kind: 'scalar', type: 'int', mode: 'in' };
   return {
     id: 'smp', precision: 4, features: ['vector'], dims: ['n', 'm'],
     natives: { apply },
-    memory: [vec('x', 'inout'), vec('y', 'inout')],
-    routines: [{ name: 'f', params: [vec('x', 'inout'), vec('y', 'inout')] }],
-    tests: () => [{ name: 'd', dims: { n: 2, m: 3 }, inputs: { x: [8, 4] } }],
+    memory: [vec('x', 'inout'), vec('y', 'inout'), count],
+    routines: [{ name: 'f', params: [vec('x', 'inout'), vec('y', 'inout'), count] }],
+    tests: () => [{ name: 'd', dims: { n: 2, m: 3 }, inputs: { x: [8, 4], m: 3 } }],
     check: (t, mem) => ({ ok: mem.x[0] < 8 }),
     samples,
     ...over,
@@ -106,7 +107,7 @@ test('samples: identical traced, untraced, stepped and in Verify', () => {
 
 test('samples: thinning by a doubling stride keeps (k − 1) mod stride = 0 and the end; measure-count bound', () => {
   let calls = 0;
-  const j = sampled({ at: ['apply'], limit: 16, measure: () => { calls++; return 0; } }, { tests: () => [{ name: 'd', dims: { n: 1, m: 100 }, inputs: { x: [8] } }] });
+  const j = sampled({ at: ['apply'], limit: 16, measure: () => { calls++; return 0; } }, { tests: () => [{ name: 'd', dims: { n: 1, m: 100 }, inputs: { x: [8], m: 100 } }] });
   const d = runJob(j, loop).decks[0];
   const s = d.samples;
   assert.equal(s.checkpoints, 101);

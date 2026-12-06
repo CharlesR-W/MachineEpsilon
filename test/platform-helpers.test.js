@@ -47,7 +47,7 @@ test('drawNative: sign and uniform vectors, the same every run, different per de
 test('drawNative: index draws are in range, m < 1 faults, and the stream continues across calls', () => {
   const natives = { pick: drawNative({ kind: 'index', key: 'pick' }) };
   const j = drawJob(natives, [sca('m', 'in', 'int'), vec('v', 'inout', ['n'], 'int')], [{ name: 'a', dims: { n: 200 }, inputs: { m: 7 } }], { memory: [sca('m', 'in', 'int'), vec('v', 'inout', ['n'], 'int')] });
-  const run = drawn(j, 'for i in range(n):\n    t = pick(m)\n    v[i] = t\n');
+  const run = drawn(j, 'for i in range(len(v)):\n    t = pick(m)\n    v[i] = t\n');
   const v = run.memory().arrays[0].toPlain();
   assert.ok(v.every((x) => Number.isInteger(x) && x >= 0 && x < 7));
   assert.equal(new Set(v).size, 7);

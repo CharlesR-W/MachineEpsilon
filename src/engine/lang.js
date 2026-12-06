@@ -712,10 +712,10 @@ const list = (names) => names.join(', ');
  *   callables: Map name -> { params } (routines and natives this routine may call),
  *   extraArrays?: Map name -> {kind, type, mode}  (immediate line at memory level)
  *   extraScalars?: Set (names that exist as variables, immediate line)
- *   extraDims?: names, immediate?: bool
+ *   immediate?: bool
  * }
  * Annotates expression nodes with .shape ('s' scalar, 'v' vector, 'm' matrix, 'b' boolean) and
- * marks the final return (.final). Returns { errors: LangError[], locals, dims, calls }.
+ * marks the final return (.final). Returns { errors: LangError[], locals, calls }.
  */
 const DIVIDER_DISABLED = `'/' is disabled in this job: the machine has no divider (whole-number // and % still work)`;
 
@@ -725,15 +725,12 @@ export function analyze(body, env) {
   const E = (msg, node, col) => { errors.push(new LangError(msg, node.line, col ?? node.col, routine)); };
   const arrays = new Map();
   const inScalars = new Map();
-  const dims = new Set();
   const res = results(env.params);
   for (const p of env.params) {
     if (p.kind === 'scalar') { if (p.mode !== 'out') inScalars.set(p.name, p); }
     else arrays.set(p.name, p);
-    for (const s of (p.shape || [])) { const se = parseShapeEntry(s); if (se.sym) dims.add(se.sym); }
   }
   if (env.extraArrays) for (const [k, v] of env.extraArrays) arrays.set(k, v);
-  if (env.extraDims) for (const d of env.extraDims) dims.add(d);
   const features = env.features || new Set();
   const disabled = env.disabled || new Set();
   let scoped = new Set(); // comprehension binders never become routine locals
@@ -742,7 +739,7 @@ export function analyze(body, env) {
   const calls = new Set();
 
   // pass 1: collect assigned scalar names
-  const isVarName = (n) => !arrays.has(n) && !dims.has(n) && !RESERVED.has(n) && !env.callables.has(n);
+  const isVarName = (n) => !arrays.has(n) && !RESERVED.has(n) && !env.callables.has(n);
   function collect(stmts) {
     for (const s of stmts) {
       // 'sum' was a legal routine name before the built-in existed. A declared routine
@@ -762,7 +759,7 @@ export function analyze(body, env) {
   }
   collect(body);
 
-  const known = () => [...arrays.keys(), ...dims, ...assigned];
+  const known = () => [...arrays.keys(), ...assigned];
   function didYouMean(n) {
     const m = closestName(n, known());
     return m ? `; did you mean '${m}'?` : '';
@@ -770,7 +767,7 @@ export function analyze(body, env) {
 
   function nameKind(n, node) {
     if (arrays.has(n)) return arrays.get(n).kind === 'matrix' ? 'm' : 'v';
-    if (scoped.has(n) || dims.has(n) || assigned.has(n)) return 's';
+    if (scoped.has(n) || assigned.has(n)) return 's';
     if (n in BUILTINS) { E(`'${n}' is a built-in function; call it like ${n}(x)`, node); return 's'; }
     if (n === 'range') { E(`use range(…) in a loop or comprehension, as in for i in range(n):`, node); return 's'; }
     if (env.callables.has(n)) { E(`'${n}' is a routine; call it on a line of its own`, node); return 's'; }
@@ -779,7 +776,7 @@ export function analyze(body, env) {
       return 's';
     }
     const hint = didYouMean(n);
-    E(`unknown name '${n}': it is not a parameter or a dimension, and no line of this routine assigns to it${hint || `. Assign it first, as in ${n} = 0`}`, node);
+    E(`unknown name '${n}': it is not a parameter, and no line of this routine assigns to it${hint || `. Assign it first, as in ${n} = 0`}`, node);
     return 's';
   }
 
@@ -787,7 +784,7 @@ export function analyze(body, env) {
   function indexShape(node, asArg) {
     const a = arrays.get(node.name);
     if (!a) {
-      if (scoped.has(node.name) || dims.has(node.name) || assigned.has(node.name)) E(`'${node.name}' is a single number, not an array, so it takes no index`, node);
+      if (scoped.has(node.name) || assigned.has(node.name)) E(`'${node.name}' is a single number, not an array, so it takes no index`, node);
       else {
         const m = closestName(node.name, [...arrays.keys()]);
         E(`unknown array '${node.name}'${m ? `; did you mean '${m}'?` : '; your routine can use only the arrays in its def line'}`, node);
@@ -832,7 +829,6 @@ export function analyze(body, env) {
 
   function checkBinder(n, node, col) {
     if (arrays.has(n)) E(`'${n}' is an array and cannot be a loop variable`, node, col);
-    else if (dims.has(n)) E(`'${n}' is a dimension (an array size) and cannot be a loop variable; use another name, like i`, node, col);
     else if (n === 'acc') E(`'acc' cannot be a loop variable`, node, col);
     else if (RESERVED.has(n)) E(`'${n}' is a built-in name and cannot be a loop variable`, node, col);
     else if (env.callables.has(n)) E(`'${n}' is a routine and cannot be a loop variable`, node, col);
@@ -1000,8 +996,7 @@ export function analyze(body, env) {
         }
         t.shape = 'v'; return 'v';
       }
-      if (dims.has(n)) E(`'${n}' is a dimension (an array size) and is already given: your routine can read it but cannot assign to it. Use another name for a variable of your own`, t);
-      else if (n in BUILTINS && RESERVED.has(n)) E(`'${n}' is a built-in function and cannot be assigned`, t);
+      if (n in BUILTINS && RESERVED.has(n)) E(`'${n}' is a built-in function and cannot be assigned`, t);
       else if (n === 'range') E(`'range' supplies the indices in a loop or comprehension; use another name`, t);
       else if (env.callables.has(n)) E(`'${n}' is a routine and cannot be assigned`, t);
       t.shape = 's';
@@ -1174,6 +1169,6 @@ export function analyze(body, env) {
     E(`${routine} must hand back ${names}: end it with return ${names}`, last, 1);
   }
 
-  const locals = [...assigned].filter((n) => !inScalars.has(n) && !dims.has(n) && !(env.extraScalars && env.extraScalars.has(n)));
-  return { errors, locals, dims: [...dims], calls };
+  const locals = [...assigned].filter((n) => !inScalars.has(n) && !(env.extraScalars && env.extraScalars.has(n)));
+  return { errors, locals, calls };
 }

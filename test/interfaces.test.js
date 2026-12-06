@@ -8,13 +8,12 @@ import { jobs } from '../src/jobs/index.js';
 import { MANUAL_SECTION_IDS } from '../src/ui/manual-sections.js';
 import { IN, OUT, VEC, MAT, makeJob } from './helpers.js';
 
-test('signature lists arguments, dimensions, array effects and ordered scalar results', () => {
+test('signature lists arguments, array modes and ordered scalar results', () => {
   const job = makeJob({ dims: { n: 3 }, params: [
     MAT('A', 'inout'), OUT('c'), VEC('b', 'in'), VEC('x', 'out'), IN('k', 'int'), OUT('s', 'int'),
   ] });
   assert.deepEqual(signature(job, 'main'), {
-    def: 'def main(A, b, x, k: int):',
-    note: 'given: n = len(b); changes A; writes x; returns c, s',
+    def: 'def main(A, b, x, k):',
     params: [
       { name: 'A', kind: 'matrix', type: 'real', mode: 'inout' },
       { name: 'b', kind: 'vector', type: 'real', mode: 'in' },
@@ -22,7 +21,6 @@ test('signature lists arguments, dimensions, array effects and ordered scalar re
       { name: 'k', kind: 'scalar', type: 'int', mode: 'in' },
     ],
     results: [{ name: 'c', type: 'real' }, { name: 's', type: 'int' }],
-    dims: [{ name: 'n', text: 'n = len(b)' }],
   });
 });
 

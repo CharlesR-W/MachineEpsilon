@@ -215,14 +215,14 @@ export function prepareProgram(spec) {
       analysis = analyze(ast, {
         name: r.name, params: r.params,
         features: new Set(r.features || []), disabled: new Set(r.disabled || []),
-        callables, extraDims: r.dims || [],
+        callables,
       });
       for (const e of analysis.errors) errors.push(e);
-      // the register limit (API §10.7): in scalar parameters, dimensions and assigned names
+      // the register limit (API §10.7): in scalar parameters and assigned names
       if (spec.registers != null && !analysis.errors.length) {
         const names = new Set([
           ...r.params.filter((p) => p.kind === 'scalar' && p.mode === 'in').map((p) => p.name),
-          ...analysis.dims, ...analysis.locals,
+          ...analysis.locals,
         ]);
         if (names.size > spec.registers) {
           errors.push(new LangError(`too many names: the machine has ${spec.registers} registers, and this routine uses ${names.size} names (${[...names].join(', ')}); reuse a name, or keep values in an array`, 1, 1, r.name));
@@ -500,7 +500,7 @@ export class VM {
     }
     if (native) {
       const copy = this.enter(name, params, bound);
-      return this.runNative(name, native, params, bound, dims, caller, line, copy);
+      return this.runNative(name, native, params, bound, caller, line, copy);
     }
     const f = new Frame(routine);
     f.callerLine = line;
@@ -514,14 +514,6 @@ export class VM {
         if (!f.outs) f.outs = [];
         f.outs.push({ ref: bound[k], name: p.name, type: p.type || 'real' });
       }
-    }
-    for (const [d, slot] of routine.dimSlot) {
-      // dimensions not fixed by argument shapes come from the deck (job.dims)
-      if (!dims.has(d)) {
-        const dd = this.test && this.test.dims;
-        if (!dd || !Number.isInteger(dd[d])) fault('shape', `dimension ${d} of ${name} could not be determined from its arguments or the deck`);
-        f.vars[slot] = dd[d];
-      } else f.vars[slot] = dims.get(d);
     }
     f.sampleArgs = this.enter(name, params, bound);
     this.stack.push(f);
@@ -587,12 +579,12 @@ export class VM {
     if (this.cycles > this.cycleCap) fault('cycle-cap', this.cycleMsg(this.cycleCap));
     if (this.steps > this.stepCap) fault('step-cap', this.stepMsg(this.stepCap));
   }
-  runNative(name, native, params, bound, dims, caller, line, copy = null) {
+  runNative(name, native, params, bound, caller, line, copy = null) {
     // natives are the job's machinery: the drum is suspended while they run (API §10.7)
     const mem = this.mem;
     this.mem = null;
     let staged;
-    try { staged = this.runNativeBody(name, native, params, bound, dims); } finally { this.mem = mem; }
+    try { staged = this.runNativeBody(name, native, params, bound); } finally { this.mem = mem; }
     if (!this.immediate) {
       let results = null;
       if (this.sampler !== null) {
@@ -604,7 +596,7 @@ export class VM {
     }
     return null;
   }
-  runNativeBody(name, native, params, bound, dims) {
+  runNativeBody(name, native, params, bound) {
     const vm = this;
     const args = {};
     const staged = new Map(), outNames = [];
@@ -635,7 +627,7 @@ export class VM {
       args[p.name] = nativeArray(vm, b);
     });
     const io = {
-      args, dims: Object.fromEntries(dims), p: this.p, test: this.test, job: this.jobId, name,
+      args, p: this.p, test: this.test, job: this.jobId, name,
       state: this.runState,
       fault: (msg, kind = 'native') => {
         if (!NATIVE_FAULT_KINDS.has(kind)) throw new Error(`native ${name}: io.fault kind '${kind}' is not one of ${[...NATIVE_FAULT_KINDS].join(', ')}`);
@@ -884,7 +876,7 @@ export class VM {
       name: r.name, params,
       features: new Set(info.features || []), disabled: new Set(info.disabled || []),
       callables, extraScalars, immediate: true,
-      extraArrays: r.extraArrays, extraDims: r.dimNames,
+      extraArrays: r.extraArrays,
     });
     if (an.errors.length) return { ok: false, error: an.errors[0] };
     const memo = this.snapshotState();
@@ -1131,15 +1123,14 @@ function link(ops) {
 function compileRoutine(vm, info) {
   const r = {
     name: info.name, params: info.params, info,
-    varSlot: new Map(), arraySlot: new Map(), dimSlot: new Map(), roles: new Map(),
+    varSlot: new Map(), arraySlot: new Map(), roles: new Map(),
     nSlots: 0, nArrays: 0, code: null, usesAcc: false,
-    dimNames: new Set(), extraArrays: null,
+    extraArrays: null,
   };
   for (const p of info.params) {
     if (p.kind === 'scalar') { if (p.mode === 'in') { r.varSlot.set(p.name, r.nSlots++); r.roles.set(p.name, 'in'); } }
     else r.arraySlot.set(p.name, r.nArrays++);
   }
-  for (const d of info.analysis.dims) { r.dimSlot.set(d, r.nSlots); r.varSlot.set(d, r.nSlots++); r.roles.set(d, 'dim'); r.dimNames.add(d); }
   for (const l of info.analysis.locals) if (!r.varSlot.has(l)) r.varSlot.set(l, r.nSlots++);
   // the provisional preview of each result (API §6.9): the variable the final return names
   const fin = finalReturn(info.ast);
@@ -1170,15 +1161,14 @@ function lastLineOf(stmts) {
 }
 
 /** Builds a memory-level pseudo routine for the immediate line when nothing is running. */
-export function makeRootRoutine(info, arrays, scalars, dims) {
+export function makeRootRoutine(info, arrays, scalars) {
   const r = {
     name: '(memory)', params: [], info,
-    varSlot: new Map(), arraySlot: new Map(), dimSlot: new Map(), roles: new Map(),
-    nSlots: 0, nArrays: 0, code: [], usesAcc: false, dimNames: new Set(), extraArrays: new Map(),
+    varSlot: new Map(), arraySlot: new Map(), roles: new Map(),
+    nSlots: 0, nArrays: 0, code: [], usesAcc: false, extraArrays: new Map(),
   };
   for (const [name, V] of arrays) { r.arraySlot.set(name, r.nArrays++); r.extraArrays.set(name, { kind: V.isMatrix ? 'matrix' : 'vector', type: V.buf.type, mode: 'inout' }); }
   for (const name of scalars) { r.varSlot.set(name, r.nSlots++); r.roles.set(name, 'memory'); }
-  for (const d of dims) { r.varSlot.set(d, r.nSlots++); r.roles.set(d, 'dim'); r.dimNames.add(d); }
   const end = new Op(0, false); end.exec = () => 0;
   r.code = [end];
   return r;

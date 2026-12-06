@@ -66,7 +66,6 @@ export function validateJob(job) {
     if (RESERVED.has(n)) probs.push(`native ${n}: '${n}' is a reserved word or built-in name of the order code`);
     checkParams(d.params, `native ${n}`);
   }
-  for (const d of job.dims || []) if (RESERVED.has(d)) probs.push(`dimension ${d}: '${d}' is a reserved word of the order code`);
   try { memoryDecls(job); } catch (e) { probs.push(e.message); }
   const names = new Set((job.routines || []).map((r) => r.name));
   if (job.exports !== undefined) {
@@ -256,43 +255,18 @@ function shapeOf(decl, dims, where) {
 
 /**
  * The read-only signature line of a routine (API §6.10), generated from its declaration:
- * { def, note, params, results, dims }. `job` is the job that declares the routine.
+ * { def, params, results }. `job` is the job that declares the routine.
  */
 export function signature(job, routineName) {
   const r = job.routines.find((x) => x.name === routineName);
   if (!r) throw new Error(`signature: job ${job.id} has no routine '${routineName}'`);
   const params = (r.params || []).filter((p) => !(p.kind === 'scalar' && p.mode === 'out'));
   const results = routineResults(r.params || []).map((p) => ({ name: p.name, type: p.type || 'real' }));
-  const def = `def ${r.name}(${params.map((p) => ((p.type || 'real') === 'int' ? `${p.name}: int` : p.name)).join(', ')}):`;
-  // every (param, axis, offset) binding a dimension; vectors before matrices, offset 0 first
-  const binds = [];
-  params.forEach((p, k) => (p.shape || []).forEach((e, axis) => {
-    const se = parseShapeEntry(e);
-    if (se.sym) binds.push({ sym: se.sym, p, axis, off: se.off, rank: (p.kind === 'vector' ? 0 : axis === 0 ? 1 : 2) * 2 + (se.off === 0 ? 0 : 1), k });
-  }));
-  const order = [];
-  for (const b of binds) if (!order.includes(b.sym)) order.push(b.sym);
-  for (const d of job.dims || []) if (!order.includes(d)) order.push(d);
-  const dims = order.map((name) => {
-    const cand = binds.filter((b) => b.sym === name).sort((a, b) => a.rank - b.rank || a.k - b.k);
-    if (!cand.length) return { name, text: job.dimText && job.dimText[name] ? `${name} = ${job.dimText[name]}` : `${name} given` };
-    const b = cand[0];
-    const base = b.p.kind === 'vector' ? `len(${b.p.name})` : b.axis === 0 ? `len(${b.p.name})` : `columns of ${b.p.name}`;
-    const adj = b.off > 0 ? ` - ${b.off}` : b.off < 0 ? ` + ${-b.off}` : '';
-    return { name, text: `${name} = ${base}${adj}` };
-  });
-  const mode = (m) => params.filter((p) => p.kind !== 'scalar' && p.mode === m).map((p) => p.name);
-  // "given: n = len(b), m": a statement of what the routine already has, not lines to type
-  const bound = new Set(binds.map((b) => b.sym));
-  const parts = dims.length ? [`given: ${dims.map((d) => (bound.has(d.name) || (job.dimText && job.dimText[d.name]) ? d.text : d.name)).join(', ')}`] : [];
-  if (mode('inout').length) parts.push(`changes ${mode('inout').join(', ')}`);
-  if (mode('out').length) parts.push(`writes ${mode('out').join(', ')}`);
-  if (mode('scratch').length) parts.push(`scratch ${mode('scratch').join(', ')}`);
-  if (results.length) parts.push(`returns ${results.map((x) => x.name).join(', ')}`);
+  const def = `def ${r.name}(${params.map((p) => p.name).join(', ')}):`;
   return {
-    def, note: parts.join('; '),
+    def,
     params: params.map((p) => ({ name: p.name, kind: p.kind, type: p.type || 'real', mode: p.mode })),
-    results, dims,
+    results,
   };
 }
 
@@ -313,7 +287,7 @@ function collectRoutines(job, sources, library) {
     have.add(r.name);
     list.push({
       name: r.name, params: r.params || [], source: sources[r.name] ?? r.starter ?? '',
-      features: job.features || [], disabled, owner: job.id, library: false, dims: job.dims || [],
+      features: job.features || [], disabled, owner: job.id, library: false,
       callables: [...own, ...nativeNames, ...(job.library || [])],
     });
   }
@@ -334,7 +308,7 @@ function collectRoutines(job, sources, library) {
       features: ljob.features || [],
       // the running job's disabled built-ins apply to library code too
       disabled: [...new Set([...(ljob.disabled || []), ...disabled])],
-      owner: ljob.id, library: true, dims: ljob.dims || [],
+      owner: ljob.id, library: true,
       callables: [...siblings, ...nativeNames, ...(ljob.library || [])],
       // the names this routine's own job gives it to call (unique-name rule, API §10.2)
       ownCallables: ljob === job ? [] : [...siblings, ...(ljob.library || [])].filter((n) => n !== name),
@@ -781,10 +755,9 @@ export class DeckRun {
       name: '(memory)', params: [], features: job.features || [], disabled: job.disabled || [],
       callables: new Map([...session.program.sigs].filter(([n]) => job.routines.some((r) => r.name === n) || (job.library || []).includes(n) || (job.natives && n in job.natives))),
     };
-    const rootR = makeRootRoutine(rootInfo, this.views, scalars, Object.keys(test.dims));
+    const rootR = makeRootRoutine(rootInfo, this.views, scalars);
     const root = new Frame(rootR);
     for (const [name, V] of this.views) root.arrays[rootR.arraySlot.get(name)] = V;
-    for (const [d, v] of Object.entries(test.dims)) root.vars[rootR.varSlot.get(d)] = v;
     this.root = root;
     this.vm.root = root;
     if (job.samples) { this.sampler = new Sampler(this); this.vm.sampler = this.sampler; }

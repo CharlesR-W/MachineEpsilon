@@ -80,11 +80,11 @@ const F = {};
 }
 {
   const memory = [vec('v', 'inout')];
-  F.F9 = { memory, routines: one(memory), dims: { n: 3 }, inputs: { v: [1, 2, 3] }, src: { f: 'v[1:] = v[:n - 1]\n' } };
+  F.F9 = { memory, routines: one(memory), dims: { n: 3 }, inputs: { v: [1, 2, 3] }, src: { f: 'v[1:] = v[:len(v) - 1]\n' } };
 }
 {
   const memory = [vec('x', 'in')];
-  F.F10 = { memory, routines: one(memory), dims: { n: 3 }, inputs: { x: [1, 2, 3] }, src: { f: 'i = n\ns = 0\nif i < n and x[i] > 0:\n    s = 1\n' } };
+  F.F10 = { memory, routines: one(memory), dims: { n: 3 }, inputs: { x: [1, 2, 3] }, src: { f: 'i = len(x)\ns = 0\nif i < len(x) and x[i] > 0:\n    s = 1\n' } };
 }
 {
   const memory = [mat('B', 'in'), vec('perm', 'in', ['n'], 'int')];
@@ -95,7 +95,7 @@ const F = {};
 }
 {
   const memory = [mat('A', 'in', ['m', 'n'])];
-  F.F13 = { memory, routines: one(memory), dims: { m: 40, n: 8 }, inputs: { A: Array.from({ length: 40 }, () => real(8)) }, src: { f: 's = 0\nfor t in range(2):\n    for i in range(m):\n        s += A[i, 0]\n' } };
+  F.F13 = { memory, routines: one(memory), dims: { m: 40, n: 8 }, inputs: { A: Array.from({ length: 40 }, () => real(8)) }, src: { f: 's = 0\nfor t in range(2):\n    for i in range(len(A)):\n        s += A[i, 0]\n' } };
 }
 {
   const memory = [vec('x', 'in'), vec('y', 'in')];
@@ -107,9 +107,9 @@ const F = {};
 {
   const memory = [vec('x', 'inout'), vec('y', 'in')];
   const base = { memory, routines: one(memory), dims: { n: 3 }, inputs: { x: [0, 0, 0], y: [1, 2, 3] } };
-  F.F15a = { ...base, src: { f: 'x[n] = y[0]\n' } };
-  F.F15b = { ...base, src: { f: 'x[0] = y[n]\n' } };
-  F.F15c = { ...base, src: { f: 'x[:] = y[0:n + 1]\n' } };
+  F.F15a = { ...base, src: { f: 'x[len(x)] = y[0]\n' } };
+  F.F15b = { ...base, src: { f: 'x[0] = y[len(y)]\n' } };
+  F.F15c = { ...base, src: { f: 'x[:] = y[0:len(y) + 1]\n' } };
   F.F15d = { ...base, inputs: { x: [0, 0, 0], y: [1, 0, 3] }, src: { f: 'x[:] = y[:] / y[1]\n' } };
   F.F15e = { ...base, src: { f: 'x[0] = y[0] / (y[1] - y[1])\n' } };
 }

@@ -211,10 +211,10 @@ test("disabling '/': every form is a compile error, // and % stay, library and i
 
 // ---------------------------------------------------------- register limit
 
-test('register limit: in scalars, every available dimension and every assigned name count', () => {
+test('register limit: in scalars and assigned names count; unused dimensions take no registers', () => {
   const j = job({ limits: { registers: 4 }, dims: ['n', 'm'], routines: [{ name: 'f', params: [vec('x', 'inout'), sca('a', 'in')] }], memory: [vec('x', 'inout'), sca('a', 'in')], tests: () => [{ dims: { n: 3, m: 1 }, inputs: { x: [1, 2, 3], a: 1 } }] });
-  assert.deepEqual(errors(j, { f: 's = a\n' }), []); // a, n, m, s
-  const e = new JobSession(j, { f: 's = a\nfor i in range(n):\n    x[i] = s\n' }).errors;
+  assert.deepEqual(errors(j, { f: 's = a\n' }), []); // only a and s
+  const e = new JobSession(j, { f: 'n = len(x)\nm = n\ns = a\nfor i in range(n):\n    x[i] = s\n' }).errors;
   assert.equal(e.length, 1);
   assert.equal(e[0].message, 'too many names: the machine has 4 registers, and this routine uses 5 names (a, n, m, s, i); reuse a name, or keep values in an array');
   assert.equal(e[0].line, 1);
