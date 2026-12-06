@@ -208,7 +208,7 @@ export function operatorNative(opts = {}) {
   const { matrix: matrixOf, apply, transpose = false, cost, shape = ['n', 'n'], x = 'x', y = 'y' } = opts;
   if ((typeof matrixOf === 'function') === (typeof apply === 'function')) throw new Error('operatorNative: give exactly one of matrix(test) and apply(test, x)');
   if (transpose && !matrixOf) throw new Error('operatorNative: transpose needs matrix(test)');
-  if (!(finite(cost) && cost >= 0) && typeof cost !== 'function') throw new Error('operatorNative: cost must be a number ≥ 0 or a function (dims, test) → cycles');
+  if (!(finite(cost) && cost >= 0) && typeof cost !== 'function') throw new Error('operatorNative: cost must be a number ≥ 0 or a function ({ rows, cols }, test) → cycles');
   if (!Array.isArray(shape) || shape.length !== 2) throw new Error('operatorNative: shape must be [rows, cols]');
   if (typeof x !== 'string' || typeof y !== 'string' || x === y) throw new Error('operatorNative: x and y must be two different parameter names');
   const [R, C] = shape;
@@ -236,7 +236,9 @@ export function operatorNative(opts = {}) {
         if (io.args[x].length !== nin) io.fault(`${io.name}: the operator is ${rows} × ${cols}, but ${x} has ${io.args[x].length} entries`, 'shape');
         if (io.args[y].length !== nout) io.fault(`${io.name}: the operator is ${rows} × ${cols}, but ${y} has ${io.args[y].length} entries`, 'shape');
       }
-      return typeof cost === 'function' ? cost(io.dims, io.test) : cost;
+      if (typeof cost !== 'function') return cost;
+      const rows = io.args[transpose ? x : y].length, cols = io.args[transpose ? y : x].length;
+      return cost({ rows, cols }, io.test);
     },
     run(io) {
       const X = io.args[x], Y = io.args[y];

@@ -365,7 +365,7 @@ export function operatorOf(test) {
   return OPS.get(key);
 }
 
-const applyCost = ({ n }) => PER_ENTRY * n;
+const applyCost = ({ cols }) => PER_ENTRY * cols;
 const sealedApply = operatorNative({ matrix: (test) => operatorOf(test).A, cost: applyCost });
 const APPLY_COST_TEXT = (n) => `${PER_ENTRY * n} cycles for n = ${n}`;
 
@@ -446,7 +446,8 @@ function spanCheck(test, mem, info) {
 }
 
 const SPAN_SRC = {
-  intended: `Q[:, 0] = b / sqrt(dot(b, b))
+  intended: `k = Q.shape[1]
+Q[:, 0] = b / sqrt(dot(b, b))
 for j in range(1, k):
     apply(Q[:, j - 1], w)
     a = sqrt(dot(w, w))
@@ -460,7 +461,8 @@ for j in range(1, k):
     Q[:, j] = w / s
 return k
 `,
-  naive: `Q[:, 0] = b / sqrt(dot(b, b))
+  naive: `k = Q.shape[1]
+Q[:, 0] = b / sqrt(dot(b, b))
 for j in range(1, k):
     apply(Q[:, j - 1], w)
     Q[:, j] = w / sqrt(dot(w, w))
@@ -476,7 +478,8 @@ return k
 SPAN_SRC.onePass = SPAN_SRC.intended.replace('for t in range(2):', 'for t in range(1):');
 SPAN_SRC.noStop = SPAN_SRC.intended.replace('    if s <= 0.001 * a:\n        return j\n', '');
 SPAN_SRC.exactZero = SPAN_SRC.intended.replace('if s <= 0.001 * a:', 'if s == 0:');
-SPAN_SRC.classical = `Q[:, 0] = b / sqrt(dot(b, b))
+SPAN_SRC.classical = `k = Q.shape[1]
+Q[:, 0] = b / sqrt(dot(b, b))
 for j in range(1, k):
     apply(Q[:, j - 1], w)
     a = sqrt(dot(w, w))
@@ -627,7 +630,7 @@ nothing is left once its part along b is removed.` },
       } },
   ],
   limits: { cyclesPerTest: 70000 },
-  par: { cycles: 156882, size: 12, error: 0.0174 },
+  par: { cycles: 156882, size: 13, error: 0.0172 },
   solutions: {
     intended: { sources: { span: SPAN_SRC.intended }, expect: 'pass' },
     naive: { sources: { span: SPAN_SRC.naive }, expect: 'fail', failsOn: 'bridge, k = 10 (40)' },
@@ -655,7 +658,8 @@ export function bestFamily(test) {
 }
 
 const BEST_SRC = {
-  intended: `for i in range(k):
+  intended: `k = Q.shape[1]
+for i in range(k):
     S[i, :] = 0
 Q[:, 0] = b / sqrt(dot(b, b))
 for j in range(k):
@@ -679,14 +683,16 @@ for step in range(100):
     v[0:k] = w[0:k] / sqrt(dot(w[0:k], w[0:k]))
 return lam
 `,
-  power: `v[:] = b / sqrt(dot(b, b))
+  power: `k = Q.shape[1]
+v[:] = b / sqrt(dot(b, b))
 for j in range(k):
     apply(v, w)
     lam = dot(v, w)
     v[:] = w / sqrt(dot(w, w))
 return lam
 `,
-  aitken: `v[:] = b / sqrt(dot(b, b))
+  aitken: `k = Q.shape[1]
+v[:] = b / sqrt(dot(b, b))
 l0 = 0
 l1 = 0
 l2 = 0
@@ -702,7 +708,8 @@ if d == 0:
 lam = l2 - (l2 - l1) * (l2 - l1) / d
 return lam
 `,
-  plane: `v[:] = b / sqrt(dot(b, b))
+  plane: `k = Q.shape[1]
+v[:] = b / sqrt(dot(b, b))
 apply(v, w)
 th = dot(v, w)
 for j in range(1, k):
@@ -727,7 +734,8 @@ for j in range(1, k):
     w[:] = w / s
 return th
 `,
-  reapply: `for i in range(k):
+  reapply: `k = Q.shape[1]
+for i in range(k):
     S[i, :] = 0
 Q[:, 0] = b / sqrt(dot(b, b))
 for j in range(k):
@@ -860,7 +868,7 @@ responses you need.` },
       } },
   ],
   limits: { cyclesPerTest: 140000, calls: { apply: 10 } },
-  par: { cycles: 568996, size: 22, error: 0.0868 },
+  par: { cycles: 568996, size: 23, error: 0.0868 },
   solutions: {
     intended: { sources: { best: BEST_SRC.intended }, expect: 'pass' },
     naive: { sources: { best: BEST_SRC.power }, expect: 'fail', failsOn: 'in the plane' },
@@ -889,7 +897,8 @@ export function chainFamily(test) {
 }
 
 const THREE_SRC = {
-  intended: `u[:] = 0
+  intended: `k = len(d)
+u[:] = 0
 v[:] = b / sqrt(dot(b, b))
 s = 0
 for j in range(k):
@@ -903,7 +912,8 @@ for j in range(k):
         u[:] = v
         v[:] = w / s
 `,
-  power: `v[:] = b / sqrt(dot(b, b))
+  power: `k = len(d)
+v[:] = b / sqrt(dot(b, b))
 for j in range(k):
     apply(v, w)
     lam = dot(v, w)
@@ -912,7 +922,8 @@ d[:] = 0
 e[:] = 0
 d[0] = lam
 `,
-  plane: `v[:] = b / sqrt(dot(b, b))
+  plane: `k = len(d)
+v[:] = b / sqrt(dot(b, b))
 apply(v, w)
 th = dot(v, w)
 for j in range(1, k):
@@ -940,7 +951,8 @@ e[:] = 0
 d[0] = th
 `,
 };
-THREE_SRC.alphaFirst = `u[:] = 0
+THREE_SRC.alphaFirst = `k = len(d)
+u[:] = 0
 v[:] = b / sqrt(dot(b, b))
 s = 0
 for j in range(k):
@@ -1030,7 +1042,7 @@ operator's matrix on the clean vectors. This is the Lanczos process (1950).</p>`
   ],
   rejects: [{ label: 'BEST IN SPAN\'s program', sources: { chain3: BEST_SRC.intended }, error: "unknown array 'Q'" }],
   limits: { cyclesPerTest: 200000, calls: { apply: 30 }, registers: 16 },
-  par: { cycles: 662760, size: 13, error: 0.0271 },
+  par: { cycles: 662760, size: 14, error: 0.0271 },
   solutions: {
     intended: { sources: { chain3: THREE_SRC.intended }, expect: 'pass' },
     naive: { sources: { chain3: THREE_SRC.power }, expect: 'fail', failsOn: 'three 47' },
@@ -1042,7 +1054,8 @@ operator's matrix on the clean vectors. This is the Lanczos process (1950).</p>`
 // ============================================================================= 8.4 COPIES
 
 const COPIES_SRC = {
-  intended: `Q[:, 0] = b / sqrt(dot(b, b))
+  intended: `k = len(d)
+Q[:, 0] = b / sqrt(dot(b, b))
 for j in range(k):
     apply(Q[:, j], w)
     d[j] = dot(Q[:, j], w)
@@ -1056,7 +1069,8 @@ for j in range(k):
         e[j] = sqrt(dot(w, w))
         Q[:, j + 1] = w / e[j]
 `,
-  previous: `w[:] = 0
+  previous: `k = len(d)
+w[:] = 0
 Q[:, 0] = b / sqrt(dot(b, b))
 s = 0
 for j in range(k):
@@ -1074,7 +1088,7 @@ for j in range(k):
 COPIES_SRC.lastTwenty = COPIES_SRC.intended.replace('for i in range(j + 1):', 'for i in range(max(0, j - 19), j + 1):');
 COPIES_SRC.twice = COPIES_SRC.intended.replace('    for i in range(j + 1):\n        c = dot(Q[:, i], w)\n        w[:] = w - c * Q[:, i]\n',
   '    for t in range(2):\n        for i in range(j + 1):\n            c = dot(Q[:, i], w)\n            w[:] = w - c * Q[:, i]\n');
-COPIES_SRC.stopAt = (m) => COPIES_SRC.previous.replace('for j in range(k):', `d[:] = 0\ne[:] = 0\nfor j in range(${m}):`).replace('if j + 1 < k:', `if j + 1 < ${m}:`);
+COPIES_SRC.stopAt = (m) => COPIES_SRC.previous.replace('k = len(d)\n', '').replace('for j in range(k):', `d[:] = 0\ne[:] = 0\nfor j in range(${m}):`).replace('if j + 1 < k:', `if j + 1 < ${m}:`);
 
 export const copies = {
   id: 'copies', chapter: 8, order: 4, title: 'COPIES',
@@ -1175,7 +1189,7 @@ angles, and each note appears once. This is the Lanczos process with full reorth
       } },
   ],
   limits: { cyclesPerTest: 900000, calls: { apply: 40 } },
-  par: { cycles: 2467320, size: 13, error: 0.049 },
+  par: { cycles: 2467320, size: 14, error: 0.049 },
   solutions: {
     intended: { sources: { chain4: COPIES_SRC.intended }, expect: 'pass' },
     naive: { sources: { chain4: COPIES_SRC.previous }, expect: 'fail', failsOn: 'copies 1' },

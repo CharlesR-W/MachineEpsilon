@@ -106,7 +106,7 @@ test('LISTS, OTHER WAY: every deck is inside the card (n ≤ 400, nz ≤ 4000, �
 });
 
 test('LISTS: its card covers the x that HELPER and BREAKDOWN send to listmul (0, or 1e-30 to 1e6)', () => {
-  const guard = `for i in range(n):\n    if x[i] != 0:\n        if abs(x[i]) < 1e-30 or abs(x[i]) > 1e6:\n            z = 0.0\n            q = 1.0 / z\n`;
+  const guard = `for i in range(len(x)):\n    if x[i] != 0:\n        if abs(x[i]) < 1e-30 or abs(x[i]) > 1e6:\n            z = 0.0\n            q = 1.0 / z\n`;
   const lib = { ...referenceLibrary, listmul: { ...referenceLibrary.listmul, source: guard + byId.lists.solutions.intended.sources.listmul } };
   for (const id of ['helper-solve', 'breakdown'].filter((k) => byId[k])) {
     const job = byId[id], uncapped = { ...job, tests: (rng) => job.tests(rng).map((d) => ({ ...d, cycleCap: undefined })) };
@@ -497,10 +497,10 @@ test('WEAK LINKS: the memos give the engine\'s figures', () => {
   assert.deepEqual(two.x, [0, 1]); assert.equal(two.A[1][1], -6000000);
   assert.match(wlJob.hints[0], /x = \[0, 1\]/); assert.match(wlJob.hints[0], /&minus;6,000,000/);
   const oc = 'one cut off, n = 40';
-  const upto = (k) => wlRun(`for j in range(${k}):\n    m = A[n - 1, j] / A[j, j]\n    A[n - 1, n - 1] -= m * A[j, n - 1]\n    b[n - 1] -= m * b[j]\n`, oc).mem.A[39][39];
+  const upto = (k) => wlRun(`n = len(b)\nfor j in range(${k}):\n    m = A[n - 1, j] / A[j, j]\n    A[n - 1, n - 1] -= m * A[j, n - 1]\n    b[n - 1] -= m * b[j]\n`, oc).mem.A[39][39];
   assert.equal(upto(2), -180.039); assert.equal(upto(3), 4967300); assert.equal(upto(39), 4967300);
   // the −180.039 is kept as −180: station 2's update from a zero corner gives 4,967,480
-  const fromZero = wlRun(`for j in range(2):\n    m = A[n - 1, j] / A[j, j]\n    A[n - 1, n - 1] -= m * A[j, n - 1]\nA[n - 1, n - 1] = 0\nm = A[n - 1, 2] / A[2, 2]\nA[n - 1, n - 1] -= m * A[2, n - 1]\n`, oc).mem.A[39][39];
+  const fromZero = wlRun(`n = len(b)\nfor j in range(2):\n    m = A[n - 1, j] / A[j, j]\n    A[n - 1, n - 1] -= m * A[j, n - 1]\nA[n - 1, n - 1] = 0\nm = A[n - 1, 2] / A[2, 2]\nA[n - 1, n - 1] -= m * A[2, n - 1]\n`, oc).mem.A[39][39];
   assert.equal(fromZero, 4967480); assert.match(wlJob.hints[1], /survives only as &minus;180,/);
   const A = wlDecks().find((d) => d.name === oc).inputs.A;
   assert.ok(Math.abs(Math.abs(A[2][2] / A[39][2]) - 1e-6) < 1e-11);
@@ -988,7 +988,8 @@ test('PROBES BY PATTERN: rows of at most 3 entries need not be three diagonals; 
   assert.ok(job.limits.stepsStated && cardText(job.brief).includes(`at most ${job.limits.stepsPerTest.toLocaleString('en-US')} steps on each`));
   const ok = runJob(job, job.solutions.intended.sources, { library: referenceLibrary });
   ok.decks.forEach((x) => assert.ok(x.steps <= 0.7 * job.limits.stepsPerTest && x.stepCap === job.limits.stepsPerTest, `'${x.name}'`));
-  const pairs = `ng = 0
+  const pairs = `n = len(v)
+ng = 0
 for j in range(n):
     work[:] = 0
     for c in range(j):

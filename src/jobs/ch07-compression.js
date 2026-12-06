@@ -130,7 +130,8 @@ function uniqueName(decks, name) {
 // ----------------------------------------------------------------------------- sources
 
 export const SRC = {
-  rankone: `big = 0
+  rankone: `m, n = A.shape
+big = 0
 q = 0
 for j in range(n):
     t = dot(A[:, j], A[:, j])
@@ -155,7 +156,8 @@ for it in range(1000):
         return sigma
 return sigma
 `,
-  rankk: `for j in range(k):
+  rankk: `m, k = U.shape
+for j in range(k):
     s = rankone(A, U[:, j], V[:, j])
     for i in range(j):
         U[:, j] -= dot(U[:, i], U[:, j]) * U[:, i]
@@ -267,9 +269,10 @@ round.` },
   },
   check: rankOneCheck,
   limits: { cyclesPerTest: 3e5 },
-  par: { cycles: 102453, size: 23, error: 0.18 },
+  par: { cycles: 102453, size: 24, error: 0.18 },
   reference: {
     rankone: `# Bureau standard routine: never trusts the stop before round 25, and checks |u| every round
+m, n = A.shape
 big = 0
 q = 0
 for j in range(n):
@@ -303,11 +306,12 @@ return sigma
     intended: { sources: { rankone: SRC.rankone }, expect: 'pass' },
     naive: {
       // an even start: every u[i] the same
-      sources: { rankone: SRC.rankone.replace(/^big = 0\nq = 0\nfor j in range\(n\):\n {4}t = dot\(A\[:, j\], A\[:, j\]\)\n {4}if t > big:\n {8}big = t\n {8}q = j\nu\[:\] = A\[:, q\] \/ sqrt\(big\)\n/, 'u[:] = 1\n') },
+      sources: { rankone: SRC.rankone.replace(/big = 0\nq = 0\nfor j in range\(n\):\n {4}t = dot\(A\[:, j\], A\[:, j\]\)\n {4}if t > big:\n {8}big = t\n {8}q = j\nu\[:\] = A\[:, q\] \/ sqrt\(big\)\n/, 'u[:] = 1\n') },
       expect: 'fail', failsOn: 'checkerboard',
     },
     'from the largest row': {
-      sources: { rankone: `big = 0
+      sources: { rankone: `m, n = A.shape
+big = 0
 q = 0
 for i in range(m):
     t = dot(A[i, :], A[i, :])
@@ -329,7 +333,7 @@ u /= sqrt(dot(u, u))
       expect: 'fail', failsOn: 'two nearly equal layers',
     },
     'never rescaled': {
-      sources: { rankone: `u[:] = A[:, 0]\nfor it in range(60):\n    for j in range(n):\n        v[j] = dot(A[:, j], u)\n    for i in range(m):\n        u[i] = dot(A[i, :], v)\nsigma = sqrt(dot(u, u)) / sqrt(dot(v, v))\nu /= sqrt(dot(u, u))\nv /= sqrt(dot(v, v))\nreturn sigma\n` },
+      sources: { rankone: `m, n = A.shape\nu[:] = A[:, 0]\nfor it in range(60):\n    for j in range(n):\n        v[j] = dot(A[:, j], u)\n    for i in range(m):\n        u[i] = dot(A[i, :], v)\nsigma = sqrt(dot(u, u)) / sqrt(dot(v, v))\nu /= sqrt(dot(u, u))\nv /= sqrt(dot(v, v))\nreturn sigma\n` },
       expect: 'fail', failsOn: 'large entries, 16 × 16',
     },
   },
@@ -431,9 +435,10 @@ one at a time like this is called deflation.)</p>`,
   },
   check: rankKCheck,
   limits: { cyclesPerTest: 1e6 },
-  par: { cycles: 179409, size: 10, error: 0.252 },
+  par: { cycles: 179409, size: 11, error: 0.252 },
   reference: {
     rankk: `# Bureau standard routine: sets each new layer at right angles to the earlier ones twice over
+m, k = U.shape
 for j in range(k):
     s = rankone(A, U[:, j], V[:, j])
     for rep in range(2):
@@ -451,11 +456,11 @@ for j in range(k):
     intended: { sources: { rankk: SRC.rankk }, expect: 'pass' },
     naive: {
       // the strongest layer, k times over
-      sources: { rankk: `for j in range(k):\n    s = rankone(A, U[:, j], V[:, j])\n    S[j] = s\n` },
+      sources: { rankk: `k = len(S)\nfor j in range(k):\n    s = rankone(A, U[:, j], V[:, j])\n    S[j] = s\n` },
       expect: 'fail', failsOn: 'exactly two layers',
     },
     'subtract and repeat': {
-      sources: { rankk: `for j in range(k):\n    s = rankone(A, U[:, j], V[:, j])\n    S[j] = s\n    for i in range(m):\n        A[i, :] -= (s * U[i, j]) * V[:, j]\n` },
+      sources: { rankk: `m, k = U.shape\nfor j in range(k):\n    s = rankone(A, U[:, j], V[:, j])\n    S[j] = s\n    for i in range(m):\n        A[i, :] -= (s * U[i, j]) * V[:, j]\n` },
       expect: 'fail', failsOn: 'strong and faint layers',
     },
   },

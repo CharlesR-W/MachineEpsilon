@@ -54,7 +54,8 @@ test('Chapter 6: every plate is symmetric, positive definite and inside its card
   const inRange = (x) => x === 0 || (Math.abs(x) >= 1e-3 && Math.abs(x) <= 10);
   for (const job of CH6) {
     for (const d of decksOf(job)) {
-      assert.deepEqual(d.dims, { n: 144, m: 12 }, `${job.id} '${d.name}' dims`);
+      assert.deepEqual(d.dims, { n: 144 }, `${job.id} '${d.name}' dims`);
+      assert.equal(d.inputs.m, 12);
       const { f, u } = d.inputs;
       assert.ok(f.some((x) => x !== 0) && f.every(inRange), `${job.id} '${d.name}': f outside the card`);
       if (u) assert.ok(u.every(inRange), `${job.id} '${d.name}': old u outside the card`);
@@ -115,8 +116,8 @@ test('RELAX: the apply desk gives A·x entry for entry', () => {
 
 test('Chapter 6: memory is as scarce as the cards say', () => {
   const names = (id) => jobById[id].memory.map((m) => m.name).sort();
-  assert.deepEqual(names('in-place'), ['a', 'f', 'j', 'u']);
-  assert.deepEqual(names('conjugate'), ['f', 'p', 'r', 'u', 'w']);
+  assert.deepEqual(names('in-place'), ['a', 'f', 'j', 'm', 'u']);
+  assert.deepEqual(names('conjugate'), ['f', 'm', 'p', 'r', 'u', 'w']);
   // the plane search of TWO DIRECTIONS needs a fourth field and does not fit CONJUGATE's drum
   const r = runJob(jobById.conjugate, { conjugate: SRC.twodirections }, { library: referenceLibrary });
   assert.ok(r.errors.length > 0 || !r.passed, 'TWO DIRECTIONS ran in CONJUGATE’s memory');

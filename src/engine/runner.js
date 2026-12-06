@@ -8,7 +8,7 @@
 
 import * as fp from './fp.js';
 import { MachineFault } from './fp.js';
-import { parseShapeEntry, LangError, RESERVED, routineResults, BUILTINS } from './lang.js';
+import { parseShapeEntry, LangError, RESERVED, routineResults, BUILTINS, ITERATORS } from './lang.js';
 import { prepareProgram, VM, Buffer, View, Frame, makeRootRoutine, describeValue, viewPlain, DEFAULT_STEP_CAP, DEFAULT_CYCLE_CAP } from './vm.js';
 import { makeRng } from './ref.js';
 import { Store } from './store.js';
@@ -66,7 +66,6 @@ export function validateJob(job) {
     if (RESERVED.has(n)) probs.push(`native ${n}: '${n}' is a reserved word or built-in name of the order code`);
     checkParams(d.params, `native ${n}`);
   }
-  for (const d of job.dims || []) if (RESERVED.has(d)) probs.push(`dimension ${d}: '${d}' is a reserved word of the order code`);
   try { memoryDecls(job); } catch (e) { probs.push(e.message); }
   const names = new Set((job.routines || []).map((r) => r.name));
   if (job.exports !== undefined) {
@@ -96,7 +95,7 @@ function validatePlatform(job) {
   // disabled operators and built-ins (§10.3)
   if (job.disabled !== undefined) {
     if (!Array.isArray(job.disabled)) probs.push('job.disabled must be an array');
-    else for (const d of job.disabled) if (d !== '/' && !(d in BUILTINS)) probs.push(`job.disabled: '${d}' is neither '/' nor a built-in (${Object.keys(BUILTINS).join(' ')})`);
+    else for (const d of job.disabled) if (d !== '/' && !(d in BUILTINS) && !ITERATORS.has(d)) probs.push(`job.disabled: '${d}' is neither '/' nor a built-in (${[...Object.keys(BUILTINS), ...ITERATORS].join(' ')})`);
   }
   const limits = job.limits || {};
   // quotas (§10.2)
@@ -184,6 +183,48 @@ export function libraryEntries(job, sources = null) {
   return out;
 }
 
+// Library-tab metadata. Signatures and costs are independent of the player's saved programs.
+const BUILTIN_LISTING = [
+  ['sqrt', 'sqrt(x)', 'Square root.', '8 cycles'],
+  ['abs', 'abs(x)', 'Absolute value.', 'free'],
+  ['sign', 'sign(x)', '−1 for negative x, otherwise 1.', 'free'],
+  ['min', 'min(a, b) or min(values)', 'Smallest value.', '1 cycle per real comparison, free for ints'],
+  ['max', 'max(a, b) or max(values)', 'Largest value.', '1 cycle per real comparison, free for ints'],
+  ['sum', 'sum(values)', 'Add from left to right.', '1 cycle per real addition, free for ints'],
+  ['len', 'len(a)', 'Number of entries or matrix rows.', 'free'],
+  ['dot', 'dot(u, v)', 'Sum of products.', '2n − 1 cycles (0 if empty)'],
+  ['range', 'range(stop) or range(start, stop[, step])', 'Integer loop bounds.', 'free'],
+  ['enumerate', 'enumerate(v)', 'Visit each index and value.', 'free'],
+  ['zip', 'zip(u, v)', 'Visit corresponding entries.', 'free'],
+];
+
+/** Directly callable entries, with source visibility resolved before handing them to the UI. */
+export function libraryListing(job, { library = {}, info = [], solved = new Set() } = {}) {
+  const disabled = new Set(job.disabled || []);
+  const builtins = BUILTIN_LISTING.filter(([name]) => !disabled.has(name))
+    .map(([name, signature, description, cost]) => ({ name, signature, description, cost }));
+  const natives = Object.entries(job.natives || {}).map(([name, native]) => {
+    const params = native.params || [];
+    const inputs = params.filter((p) => p.kind !== 'scalar' || p.mode !== 'out').map((p) => p.name);
+    const outputs = routineResults(params).map((p) => p.name);
+    const signature = (outputs.length ? outputs.join(', ') + ' = ' : '') + `${name}(${inputs.join(', ')})`;
+    const n = native.cost ?? 0;
+    const cost = native.costText ?? (typeof n === 'function' ? 'varies by call' : `${n} cycle${n === 1 ? '' : 's'}`);
+    return { name, signature, description: native.description || '', cost };
+  });
+  const byName = new Map(info.map((entry) => [entry.name, entry]));
+  const routines = [];
+  for (const name of job.library || []) {
+    const entry = byName.get(name);
+    const implementation = Object.hasOwn(library, name) && library[name];
+    if (!entry?.available || typeof implementation?.source !== 'string') continue;
+    const { from } = entry, owner = implementation.job;
+    routines.push({ name, signature: signature(owner, name).def, description: owner.brief?.summary || '',
+      cost: null, owner: owner.id, from, source: from === 'player' || solved.has(owner.id) ? implementation.source : null });
+  }
+  return { builtins, natives, routines };
+}
+
 /** The job's memory: job.memory if given, else the union of routine params by name. */
 export function memoryDecls(job) {
   if (job.memory) return job.memory.map((d) => ({ type: 'real', mode: 'inout', ...d }));
@@ -214,43 +255,18 @@ function shapeOf(decl, dims, where) {
 
 /**
  * The read-only signature line of a routine (API §6.10), generated from its declaration:
- * { def, note, params, results, dims }. `job` is the job that declares the routine.
+ * { def, params, results }. `job` is the job that declares the routine.
  */
 export function signature(job, routineName) {
   const r = job.routines.find((x) => x.name === routineName);
   if (!r) throw new Error(`signature: job ${job.id} has no routine '${routineName}'`);
   const params = (r.params || []).filter((p) => !(p.kind === 'scalar' && p.mode === 'out'));
   const results = routineResults(r.params || []).map((p) => ({ name: p.name, type: p.type || 'real' }));
-  const def = `def ${r.name}(${params.map((p) => ((p.type || 'real') === 'int' ? `${p.name}: int` : p.name)).join(', ')}):`;
-  // every (param, axis, offset) binding a dimension; vectors before matrices, offset 0 first
-  const binds = [];
-  params.forEach((p, k) => (p.shape || []).forEach((e, axis) => {
-    const se = parseShapeEntry(e);
-    if (se.sym) binds.push({ sym: se.sym, p, axis, off: se.off, rank: (p.kind === 'vector' ? 0 : axis === 0 ? 1 : 2) * 2 + (se.off === 0 ? 0 : 1), k });
-  }));
-  const order = [];
-  for (const b of binds) if (!order.includes(b.sym)) order.push(b.sym);
-  for (const d of job.dims || []) if (!order.includes(d)) order.push(d);
-  const dims = order.map((name) => {
-    const cand = binds.filter((b) => b.sym === name).sort((a, b) => a.rank - b.rank || a.k - b.k);
-    if (!cand.length) return { name, text: job.dimText && job.dimText[name] ? `${name} = ${job.dimText[name]}` : `${name} given` };
-    const b = cand[0];
-    const base = b.p.kind === 'vector' ? `len(${b.p.name})` : b.axis === 0 ? `len(${b.p.name})` : `columns of ${b.p.name}`;
-    const adj = b.off > 0 ? ` - ${b.off}` : b.off < 0 ? ` + ${-b.off}` : '';
-    return { name, text: `${name} = ${base}${adj}` };
-  });
-  const mode = (m) => params.filter((p) => p.kind !== 'scalar' && p.mode === m).map((p) => p.name);
-  // "given: n = len(b), m": a statement of what the routine already has, not lines to type
-  const bound = new Set(binds.map((b) => b.sym));
-  const parts = dims.length ? [`given: ${dims.map((d) => (bound.has(d.name) || (job.dimText && job.dimText[d.name]) ? d.text : d.name)).join(', ')}`] : [];
-  if (mode('inout').length) parts.push(`changes ${mode('inout').join(', ')}`);
-  if (mode('out').length) parts.push(`writes ${mode('out').join(', ')}`);
-  if (mode('scratch').length) parts.push(`scratch ${mode('scratch').join(', ')}`);
-  if (results.length) parts.push(`returns ${results.map((x) => x.name).join(', ')}`);
+  const def = `def ${r.name}(${params.map((p) => p.name).join(', ')}):`;
   return {
-    def, note: parts.join('; '),
+    def,
     params: params.map((p) => ({ name: p.name, kind: p.kind, type: p.type || 'real', mode: p.mode })),
-    results, dims,
+    results,
   };
 }
 
@@ -271,7 +287,7 @@ function collectRoutines(job, sources, library) {
     have.add(r.name);
     list.push({
       name: r.name, params: r.params || [], source: sources[r.name] ?? r.starter ?? '',
-      features: job.features || [], disabled, owner: job.id, library: false, dims: job.dims || [],
+      features: job.features || [], disabled, owner: job.id, library: false,
       callables: [...own, ...nativeNames, ...(job.library || [])],
     });
   }
@@ -292,7 +308,7 @@ function collectRoutines(job, sources, library) {
       features: ljob.features || [],
       // the running job's disabled built-ins apply to library code too
       disabled: [...new Set([...(ljob.disabled || []), ...disabled])],
-      owner: ljob.id, library: true, dims: ljob.dims || [],
+      owner: ljob.id, library: true,
       callables: [...siblings, ...nativeNames, ...(ljob.library || [])],
       // the names this routine's own job gives it to call (unique-name rule, API §10.2)
       ownCallables: ljob === job ? [] : [...siblings, ...(ljob.library || [])].filter((n) => n !== name),
@@ -534,6 +550,11 @@ export class JobSession {
     if (!this.ok) throw new Error('cannot run: the program has errors');
     return new DeckRun(this, i, opts);
   }
+  /** Grade fresh traced decks in order. Breakpoints use the same routine:line keys as DeckRun. */
+  startRun({ breakpoints = new Set() } = {}) {
+    if (!this.ok) throw new Error('cannot run: the program has errors');
+    return new RunController(this, breakpoints);
+  }
   /**
    * Time-sliced verification of every deck (fresh inputs, no tracing).
    * opts: { order, stopAtFail, keep } (see Verify).
@@ -734,10 +755,9 @@ export class DeckRun {
       name: '(memory)', params: [], features: job.features || [], disabled: job.disabled || [],
       callables: new Map([...session.program.sigs].filter(([n]) => job.routines.some((r) => r.name === n) || (job.library || []).includes(n) || (job.natives && n in job.natives))),
     };
-    const rootR = makeRootRoutine(rootInfo, this.views, scalars, Object.keys(test.dims));
+    const rootR = makeRootRoutine(rootInfo, this.views, scalars);
     const root = new Frame(rootR);
     for (const [name, V] of this.views) root.arrays[rootR.arraySlot.get(name)] = V;
-    for (const [d, v] of Object.entries(test.dims)) root.vars[rootR.varSlot.get(d)] = v;
     this.root = root;
     this.vm.root = root;
     if (job.samples) { this.sampler = new Sampler(this); this.vm.sampler = this.sampler; }
@@ -921,20 +941,21 @@ export class DeckRun {
   // ------------------------------------------------------------- execution
   get finished() { return this.status === 'done' || this.status === 'faulted'; }
 
-  pump(maxSteps, deadline, breakpoints) {
+  pump(maxSteps, deadline, breakpoints, checkFirst = false) {
     let left = maxSteps;
     const vm = this.vm;
     this.ran = 0;
     // a call the driver begins inside this pump does not start where the run resumed, so a breakpoint on its first
     // statement stops; that includes the first call after a slice that ended between two calls (nothing has run yet)
-    let begun = !vm.active;
+    this.breakpointHit = false;
+    let begun = checkFirst || !vm.active;
     for (;;) {
       if (vm.active) {
         const st = vm.run(left, deadline, breakpoints, begun || this.ran > 0);
         left -= vm.ran;
         this.ran += vm.ran;
         if (st === 'fault') { this.finishFault(vm.fault); return; }
-        if (st === 'paused') { this.status = 'paused'; return; }
+        if (st === 'paused') { this.breakpointHit = vm.breakpointHit; this.status = 'paused'; return; }
       }
       // between two driver calls: a time slice may end here (API §10.4, "Host cost and Stop")
       if (deadline !== Infinity && now() >= deadline) { this.status = 'paused'; return; }
@@ -1144,6 +1165,9 @@ export class DeckRun {
   }
 
   // ------------------------------------------------------------ inspection
+  /** The next statement's scalar and cell accesses, including index-only scalar reads. */
+  accesses() { return this.vm.accesses(); }
+
   /** Snapshot for the UI after a step. */
   state() {
     const vm = this.vm;
@@ -1187,6 +1211,76 @@ export class DeckRun {
     const res = this.vm.execImmediate(src, opts);
     if (res.ok && !res.value) this.tampered = true;
     return res;
+  }
+}
+
+/** UI-driven graded run. Keep the last deck so its stack, memory and trace stay inspectable. */
+export class RunController {
+  constructor(session, breakpoints) {
+    this.session = session;
+    this.breakpoints = breakpoints;
+    this.status = 'running';
+    this.decks = [];
+    this.current = null;
+    this.result = null;
+    this.breakStatement = null;
+  }
+
+  advance(ms = 8) {
+    if (this.status !== 'running') return this.status;
+    const deadline = ms === Infinity ? Infinity : now() + ms;
+    do {
+      if (!this.current) this.current = new DeckRun(this.session, this.decks.length, { tracing: true, deadline });
+      const deck = this.current;
+      if (deck.tampered) {
+        this.restart();
+        continue;
+      }
+      if (!deck.finished) {
+        // Continue bypasses exactly the statement that stopped. A time slice with no
+        // execution keeps that bypass alive. Stepping to another statement cancels it.
+        deck.pump(Infinity, deadline, this.breakpoints, deck.statements !== this.breakStatement);
+        if (deck.breakpointHit) {
+          this.breakStatement = deck.statements;
+          this.status = 'breakpoint';
+          break;
+        }
+      }
+      if (!deck.finished) break;
+      this.decks.push(deck.result);
+      const complete = this.decks.length === this.session.decks.length;
+      if (!deck.result.ok || complete) {
+        this.result = { ...aggregate(this.session, this.decks.slice()), complete };
+        if (deck.fault) this.status = 'fault';
+        else if (!deck.result.ok) this.status = 'rejected';
+        else this.status = this.result.passed ? 'accepted' : 'over-limit';
+        break;
+      }
+      this.current = null;
+      this.breakStatement = null;
+    } while (now() < deadline);
+    return this.status;
+  }
+
+  restart() {
+    this.current = null;
+    this.breakStatement = null;
+    this.decks = [];
+  }
+
+  continue() {
+    if (this.status === 'breakpoint') {
+      if (this.current.tampered) this.restart();
+      this.status = 'running';
+    }
+    return this.status;
+  }
+
+  stop() {
+    if (this.status === 'running' || this.status === 'breakpoint') {
+      this.current = null;
+      this.status = 'stopped';
+    }
   }
 }
 

@@ -115,13 +115,15 @@ export function leastSquares(A, b) {
 // ----------------------------------------------------------------------------- sources
 
 export const SRC = {
-  survey: `for j in range(n):
+  survey: `n = A.shape[1]
+for j in range(n):
     for k in range(n):
         G[j, k] = dot(A[:, j], A[:, k])
     z[j] = dot(A[:, j], b)
 gsolve(G, z, x)
 `,
-  squareup: `for k in range(n):
+  squareup: `n = A.shape[1]
+for k in range(n):
     Q[:, k] = A[:, k]
     for i in range(k):
         R[i, k] = dot(Q[:, i], A[:, k])
@@ -129,7 +131,8 @@ gsolve(G, z, x)
     R[k, k] = sqrt(dot(Q[:, k], Q[:, k]))
     Q[:, k] /= R[k, k]
 `,
-  orthonorm: `for k in range(n):
+  orthonorm: `n = A.shape[1]
+for k in range(n):
     Q[:, k] = A[:, k]
     for i in range(k):
         R[i, k] = dot(Q[:, i], Q[:, k])
@@ -137,7 +140,8 @@ gsolve(G, z, x)
     R[k, k] = sqrt(dot(Q[:, k], Q[:, k]))
     Q[:, k] /= R[k, k]
 `,
-  curve: `for i in range(m):
+  curve: `m, n = A.shape
+for i in range(m):
     A[i, 0] = 1
     for j in range(1, n):
         A[i, j] = A[i, j - 1] * t[i]
@@ -162,7 +166,8 @@ return alpha, beta
 };
 
 /** Gram–Schmidt with the whole removal done twice (a sound alternative in 4.2 and 4.3). */
-const TWICE = `for k in range(n):
+const TWICE = `n = A.shape[1]
+for k in range(n):
     Q[:, k] = A[:, k]
     for i in range(k + 1):
         R[i, k] = 0
@@ -271,9 +276,10 @@ every column of A.</p>`,
   },
   check: surveyCheck,
   limits: { cyclesPerTest: 2e4 },
-  par: { cycles: 1679, size: 5, error: 0.274 },
+  par: { cycles: 1679, size: 6, error: 0.274 },
   reference: {
     survey: `# Bureau standard routine: scales every column to length 1 before forming the normal equations
+n = A.shape[1]
 for j in range(n):
     z[j] = sqrt(dot(A[:, j], A[:, j]))
 for j in range(n):
@@ -292,11 +298,11 @@ for j in range(n):
     intended: { sources: { survey: SRC.survey }, expect: 'pass' },
     naive: {
       // solve the first n observations exactly and ignore the rest
-      sources: { survey: `for j in range(n):\n    for k in range(n):\n        G[j, k] = A[j, k]\n    z[j] = b[j]\ngsolve(G, z, x)\n` },
+      sources: { survey: `n = A.shape[1]\nfor j in range(n):\n    for k in range(n):\n        G[j, k] = A[j, k]\n    z[j] = b[j]\ngsolve(G, z, x)\n` },
       expect: 'fail', failsOn: 'one length, 4 readings',
     },
     'double-length sums': {
-      sources: { survey: `for j in range(n):\n    for k in range(n):\n        acc = dot(A[:, j], A[:, k])\n        G[j, k] = acc\n    acc = dot(A[:, j], b)\n    z[j] = acc\ngsolve(G, z, x)\n` },
+      sources: { survey: `n = A.shape[1]\nfor j in range(n):\n    for k in range(n):\n        acc = dot(A[:, j], A[:, k])\n        G[j, k] = acc\n    acc = dot(A[:, j], b)\n    z[j] = acc\ngsolve(G, z, x)\n` },
       expect: 'pass',
     },
   },
@@ -401,9 +407,10 @@ instead of assigning it, the 7 stays in the sum.` },
   },
   check: qrCheck,
   limits: { cyclesPerTest: 1e4 },
-  par: { cycles: 2015, size: 7, error: 0.0209 },
+  par: { cycles: 2015, size: 8, error: 0.0209 },
   reference: {
     squareup: `# Bureau standard routine: takes the earlier columns away twice over, then checks each length
+n = A.shape[1]
 for k in range(n):
     Q[:, k] = A[:, k]
     for i in range(k + 1):
@@ -425,16 +432,16 @@ for k in range(n):
     intended: { sources: { squareup: SRC.squareup }, expect: 'pass' },
     naive: {
       // lengths only: every column scaled to 1, nothing taken away
-      sources: { squareup: `for k in range(n):\n    for i in range(k):\n        R[i, k] = 0\n    R[k, k] = sqrt(dot(A[:, k], A[:, k]))\n    Q[:, k] = A[:, k] / R[k, k]\n` },
+      sources: { squareup: `n = A.shape[1]\nfor k in range(n):\n    for i in range(k):\n        R[i, k] = 0\n    R[k, k] = sqrt(dot(A[:, k], A[:, k]))\n    Q[:, k] = A[:, k] / R[k, k]\n` },
       expect: 'fail', failsOn: 'two columns',
     },
     'takes away only the last': {
-      sources: { squareup: `for k in range(n):\n    Q[:, k] = A[:, k]\n    for i in range(k):\n        R[i, k] = 0\n    if k > 0:\n        R[k - 1, k] = dot(Q[:, k - 1], A[:, k])\n        Q[:, k] -= R[k - 1, k] * Q[:, k - 1]\n    R[k, k] = sqrt(dot(Q[:, k], Q[:, k]))\n    Q[:, k] /= R[k, k]\n` },
+      sources: { squareup: `n = A.shape[1]\nfor k in range(n):\n    Q[:, k] = A[:, k]\n    for i in range(k):\n        R[i, k] = 0\n    if k > 0:\n        R[k - 1, k] = dot(Q[:, k - 1], A[:, k])\n        Q[:, k] -= R[k - 1, k] * Q[:, k - 1]\n    R[k, k] = sqrt(dot(Q[:, k], Q[:, k]))\n    Q[:, k] /= R[k, k]\n` },
       expect: 'fail', failsOn: 'three columns',
     },
     'measures against the old columns': {
       // takes away multiples of the original columns rather than of the new ones
-      sources: { squareup: `for k in range(n):\n    Q[:, k] = A[:, k]\n    for i in range(k):\n        R[i, k] = dot(A[:, i], A[:, k]) / dot(A[:, i], A[:, i])\n        Q[:, k] -= R[i, k] * A[:, i]\n    R[k, k] = sqrt(dot(Q[:, k], Q[:, k]))\n    Q[:, k] /= R[k, k]\n` },
+      sources: { squareup: `n = A.shape[1]\nfor k in range(n):\n    Q[:, k] = A[:, k]\n    for i in range(k):\n        R[i, k] = dot(A[:, i], A[:, k]) / dot(A[:, i], A[:, i])\n        Q[:, k] -= R[i, k] * A[:, i]\n    R[k, k] = sqrt(dot(Q[:, k], Q[:, k]))\n    Q[:, k] /= R[k, k]\n` },
       expect: 'fail', failsOn: 'three columns',
     },
     'measured on what is left': { sources: { squareup: SRC.orthonorm }, expect: 'pass' },
@@ -500,9 +507,10 @@ time also works, at twice the cost.</p>`,
   },
   check: qrCheck,
   limits: { cyclesPerTest: 5e4 },
-  par: { cycles: 6201, size: 7, error: 0.1 },
+  par: { cycles: 6201, size: 8, error: 0.1 },
   reference: {
     orthonorm: `# Bureau standard routine: the whole removal done twice, then each length checked again
+n = A.shape[1]
 for k in range(n):
     Q[:, k] = A[:, k]
     for i in range(k + 1):
@@ -635,9 +643,10 @@ PARALLEL.) Finally solve R&middot;c = z, either by working upward or with
   },
   check: curveCheck,
   limits: { cyclesPerTest: 2e4 },
-  par: { cycles: 17289, size: 14, error: 0.0863 },
+  par: { cycles: 17289, size: 15, error: 0.0863 },
   reference: {
     curve: `# Bureau standard routine: works out every power of t afresh
+m, n = A.shape
 for i in range(m):
     for j in range(n):
         p = 1
@@ -659,7 +668,7 @@ for i in range(n - 1, -1, -1):
   solutions: {
     intended: { sources: { curve: SRC.curve }, expect: 'pass' },
     naive: {
-      sources: { curve: `for i in range(m):\n    A[i, 0] = 1\n    for j in range(1, n):\n        A[i, j] = A[i, j - 1] * t[i]\nsurvey(A, y, c, G, z)\n` },
+      sources: { curve: `m, n = A.shape\nfor i in range(m):\n    A[i, 0] = 1\n    for j in range(1, n):\n        A[i, j] = A[i, j - 1] * t[i]\nsurvey(A, y, c, G, z)\n` },
       expect: 'fail', failsOn: 'degree 7, 12 readings',
     },
     'parts measured on the original': {
@@ -667,7 +676,7 @@ for i in range(n - 1, -1, -1):
       expect: 'fail', failsOn: 'degree 7, 12 readings',
     },
     'normal equations at double length': {
-      sources: { curve: `for i in range(m):\n    A[i, 0] = 1\n    for j in range(1, n):\n        A[i, j] = A[i, j - 1] * t[i]\nfor j in range(n):\n    for k in range(n):\n        acc = dot(A[:, j], A[:, k])\n        G[j, k] = acc\n    acc = dot(A[:, j], y)\n    z[j] = acc\ngsolve(G, z, c)\n` },
+      sources: { curve: `m, n = A.shape\nfor i in range(m):\n    A[i, 0] = 1\n    for j in range(1, n):\n        A[i, j] = A[i, j - 1] * t[i]\nfor j in range(n):\n    for k in range(n):\n        acc = dot(A[:, j], A[:, k])\n        G[j, k] = acc\n    acc = dot(A[:, j], y)\n    z[j] = acc\ngsolve(G, z, c)\n` },
       expect: 'fail', failsOn: 'degree 7, 12 readings',
     },
   },
@@ -771,6 +780,7 @@ x[0] is 0.` },
   par: { cycles: 452, size: 5, error: 0.402 },
   reference: {
     mirror: `# Bureau standard routine: divides every entry by the largest before taking the length
+n = len(x)
 g = abs(x[0])
 for i in range(1, n):
     g = max(g, abs(x[i]))
@@ -826,7 +836,8 @@ return alpha, beta
     // (the shared composition test pins each). They are why MIRROR's tolerance is 5e-5, not 1e-4.
     'beta a shade small': { sources: { mirror: SRC.mirror.replace('beta = 2 / dot(v, v)', 'beta = 1.99996 / dot(v, v)') }, expect: 'pass' },
     'length by halving': {
-      sources: { mirror: SRC.mirror.replace('s = sqrt(dot(x, x))', `g = dot(x, x)
+      sources: { mirror: SRC.mirror.replace('s = sqrt(dot(x, x))', `n = len(x)
+g = dot(x, x)
 l = abs(x[0])
 for i in range(1, n):
     l = max(l, abs(x[i]))
@@ -905,7 +916,8 @@ function mirrorsCheck(test, mem, info) {
   return worstOf(parts);
 }
 
-SRC.mirrors = `for j in range(n):
+SRC.mirrors = `n = A.shape[1]
+for j in range(n):
     alpha, bj = mirror(A[j:, j], v[j:])
     for k in range(j + 1, n):
         d = bj * dot(v[j:], A[j:, k])
@@ -1011,9 +1023,10 @@ called on a line of its own, with one variable on the left for each result, in o
   },
   check: mirrorsCheck,
   limits: { cyclesPerTest: 2e4 },
-  par: { cycles: 2624, size: 10, error: 0.131 },
+  par: { cycles: 2624, size: 11, error: 0.131 },
   reference: {
     mirrors: `# Bureau standard routine: works out 2 / (v·v) afresh for every column it turns
+m, n = A.shape
 for j in range(n):
     alpha, bj = mirror(A[j:, j], v[j:])
     for k in range(j + 1, n):
@@ -1044,7 +1057,8 @@ for j in range(n):
     },
     'b through the stored mirror, unscaled': {
       // a correct factorisation, but b sent through the rescaled vector with the unscaled beta
-      sources: { mirrors: `for j in range(n):
+      sources: { mirrors: `n = A.shape[1]
+for j in range(n):
     alpha, bj = mirror(A[j:, j], v[j:])
     for k in range(j + 1, n):
         d = bj * dot(v[j:], A[j:, k])
@@ -1059,7 +1073,8 @@ for j in range(n):
       expect: 'fail', failsOn: 'by hand, two columns',
     },
     'b through the stored mirror': {
-      sources: { mirrors: `for j in range(n):
+      sources: { mirrors: `n = A.shape[1]
+for j in range(n):
     alpha, bj = mirror(A[j:, j], v[j:])
     for k in range(j + 1, n):
         d = bj * dot(v[j:], A[j:, k])
@@ -1125,7 +1140,8 @@ else:
 rotate(x, y, c, s)
 return c, s
 `;
-SRC.rotate = `for j in range(n):
+SRC.rotate = `n = len(x)
+for j in range(n):
     t = x[j]
     x[j] = c * t + s * y[j]
     y[j] = c * y[j] - s * t
@@ -1222,7 +1238,7 @@ entries.` },
   },
   check: turnCheck,
   limits: { cyclesPerTest: 1e3 },
-  par: { cycles: 902, size: 17, error: 0.125 },
+  par: { cycles: 902, size: 18, error: 0.125 },
   reference: {
     turn: `# Bureau standard routine: scales by the sum of the two sizes, then divides by the length
 h = abs(x[k]) + abs(y[k])
@@ -1239,6 +1255,7 @@ rotate(x, y, c, s)
 return c, s
 `,
     rotate: `# Bureau standard routine: brings c and s back to length 1 before every use
+n = len(x)
 r = sqrt(c * c + s * s)
 cc = c / r
 ss = s / r
@@ -1271,7 +1288,7 @@ for j in range(n):
       expect: 'pass',
     },
     'vector unit with a spare figure each': {
-      sources: { turn: SRC.turn, rotate: `for j in range(n):\n    t = x[j]\n    x[j] = c * x[j] + s * y[j]\n    y[j] = c * y[j] - s * t\n` },
+      sources: { turn: SRC.turn, rotate: `n = len(x)\nfor j in range(n):\n    t = x[j]\n    x[j] = c * x[j] + s * y[j]\n    y[j] = c * y[j] - s * t\n` },
       expect: 'pass',
     },
   },
@@ -1293,7 +1310,8 @@ function staircaseCheck(test, mem, info) {
   ]);
 }
 
-SRC.staircase = `for i in range(n):
+SRC.staircase = `n = len(H)
+for i in range(n):
     Q[i, :] = 0
     Q[i, i] = 1
 for k in range(n - 1):
@@ -1307,7 +1325,8 @@ function stairDeck(rng, k, n) {
 }
 
 /** The control: a general triangularisation by turns, every entry below the diagonal, Q built as it goes. */
-const ALL_BELOW = `for i in range(n):
+const ALL_BELOW = `n = len(H)
+for i in range(n):
     Q[i, :] = 0
     Q[i, i] = 1
 for k in range(n - 1):
@@ -1375,9 +1394,10 @@ below the diagonal are not already 0, so one turn per column is enough.` },
   },
   check: staircaseCheck,
   limits: { cyclesPerTest: stairCap(12) },
-  par: { cycles: 3637, size: 6, error: 0.309 },
+  par: { cycles: 3637, size: 7, error: 0.309 },
   reference: {
     staircase: `# Bureau standard routine: turns the whole of each column of Q, zeros and all
+n = len(H)
 for i in range(n):
     Q[i, :] = 0
     Q[i, i] = 1

@@ -16,7 +16,7 @@ test('types: ints stay ints, / is real, mixed rounds the int, s = 0 becomes real
 b = 2 + 3 * 4
 c = 1234 + 0.0
 s = 0
-for i in range(n):
+for i in range(len(x)):
   s = s + x[i]
 d = s
 return a, b, c, d`, { params: [OUT('a'), OUT('b', 'int'), OUT('c'), OUT('d'), VEC('x', 'in')], dims: { n: 3 }, inputs: { x: [0.1, 0.2, 0.3] } });
@@ -106,7 +106,7 @@ test('faults report kind, routine and line', () => {
     ['y = 1.0\ny = x[0] / 0', 'divide-by-zero', 2],
     ['y = sqrt(x[1])', 'sqrt-negative', 1],
     ['y = x[2]', 'index', 1],
-    ['y = A[-1, 0]', 'index', 1],
+    ['y = A[-5, 0]', 'index', 1],
     ['y = x[0.0]', 'type', 1],
     ['q[0] = 0.5', 'type', 1],
     ['y = z\nz = 1', 'unassigned', 1],
@@ -162,7 +162,8 @@ return a, b, c, d, e`, { p: 2, params: [OUT('a'), OUT('b'), OUT('c'), OUT('d'), 
 });
 
 test('slices and aliasing: right side evaluated before storing', () => {
-  const r = machine(`x[1:n] = x[0:n - 1]
+  const r = machine(`n = len(x)
+x[1:n] = x[0:n - 1]
 A[0, :] = A[:, 0]
 A[1, :], A[2, :] = A[2, :], A[1, :]
 y[0:0] = 5.0
@@ -182,11 +183,11 @@ a = acc
 acc -= 5.6
 b = acc
 c = x[0] * x[1] - 5.6
-d = inner()
+d = helper()
 return a, b, c, d`, {
     p: 3, params: [VEC('x', 'in'), OUT('a'), OUT('b'), OUT('c'), OUT('d')], dims: { n: 2 }, inputs: { x: [1.23, 4.56] },
-    extraRoutines: [{ name: 'inner', params: [OUT('r')] }],
-    sources: { inner: 'r = acc\nreturn r' },
+    extraRoutines: [{ name: 'helper', params: [OUT('r')] }],
+    sources: { helper: 'r = acc\nreturn r' },
   });
   ok(r);
   assert.equal(text(r, 'a'), '5.61');    // 5.6088 rounded on read
@@ -205,7 +206,7 @@ return s, s2, h`, {
     params: [VEC('x'), OUT('s'), OUT('s2'), OUT('h', 'int')], dims: { n: 3 }, inputs: { x: [1, 2, 3] },
     extraRoutines: [{ name: 'scale', params: [VEC('v', 'inout', ['m']), IN('j', 'int'), IN('f'), OUT('total')] }],
     jobLibrary: [],
-    sources: { scale: `total = 0\nfor i in range(m):\n  v[i] = v[i] * f\n  total = total + v[i]\nj = 99\nreturn total` },
+    sources: { scale: `total = 0\nfor i in range(len(v)):\n  v[i] = v[i] * f\n  total = total + v[i]\nj = 99\nreturn total` },
   });
   ok(r);
   assert.deepEqual(r.mem.x, [1.5, 4.5, 6.75]);
@@ -292,8 +293,8 @@ test('vector feature: dot accumulates left to right in p digits', () => {
 test('natives: cost, values and shadows', () => {
   const natives = {
     twice: {
-      params: [VEC('u', 'in', ['n']), VEC('w', 'out', ['n'])], cost: (io) => 3 * io.dims.n,
-      run(io) { const { u, w } = io.args; for (let i = 0; i < u.length; i++) w.set(i, 2 * u.get(i), 2 * u.shadow(i)); },
+      params: [VEC('u', 'in', ['n']), VEC('w', 'out', ['n'])], cost: (io) => 3 * io.args.u.length,
+      run(io) { assert.equal(io.dims, undefined); const { u, w } = io.args; for (let i = 0; i < u.length; i++) w.set(i, 2 * u.get(i), 2 * u.shadow(i)); },
     },
   };
   const r = machine('twice(x, y)', { params: [VEC('x'), VEC('y')], dims: { n: 2 }, inputs: { x: [1.234, 2] }, natives, jobLibrary: [] });
@@ -403,7 +404,8 @@ test('breakpoints and time-sliced running', () => {
 });
 
 test('fast and traced runs are observably identical', () => {
-  const src = `for i in range(n):
+  const src = `n = len(x)
+for i in range(n):
   acc = 0
   for j in range(n):
     acc += A[i, j] * x[j]
@@ -434,7 +436,7 @@ test('acc at p = 7 uses 14 digits (BigInt path), checked against decimal.js', as
   const x = ['1.234567', '-7.654321', '3.141593', '2.718282', '1e-30'];
   const y = ['9.876543', '1.111111', '-2.222222', '0.5', '1'];
   const r = machine(`acc = 0
-for i in range(n):
+for i in range(len(x)):
   acc += x[i] * y[i]
 s = acc
 acc = 1.0 + x[4]
@@ -449,17 +451,17 @@ return s, t`, { p: 7, params: [VEC('x', 'in'), VEC('y', 'in'), OUT('s'), OUT('t'
   assert.equal(r.run.memory().scalars.find((v) => v.name === 't').text, '1.000000'); // 1 + 1e-30, no overflow of 2^53
 });
 
-test('regression: a built-in name is reserved, and an inner-product routine and dot work at the bench', () => {
+test('regression: a built-in name is reserved, and an helper-product routine and dot work at the bench', () => {
   assert.throws(() => machine('pass', {
     extraRoutines: [{ name: 'dot', params: [] }], sources: { dot: 'pass' },
   }), /routine dot.*reserved word or built-in name/);
-  const r = machine('s = inner(x, x)\nt = dot(x, x)\nreturn s, t', {
+  const r = machine('s = helper(x, x)\nt = dot(x, x)\nreturn s, t', {
     params: [VEC('x'), OUT('s'), OUT('t')], dims: { n: 2 }, inputs: { x: [1, 2] }, noRun: true,
-    extraRoutines: [{ name: 'inner', params: [VEC('u', 'in', ['m']), VEC('v', 'in', ['m']), OUT('r')] }],
-    sources: { inner: 'r = 0\nfor i in range(m):\n    r = r + u[i] * v[i]\nreturn r' },
+    extraRoutines: [{ name: 'helper', params: [VEC('u', 'in', ['m']), VEC('v', 'in', ['m']), OUT('r')] }],
+    sources: { helper: 'r = 0\nfor i in range(len(v)):\n    r = r + u[i] * v[i]\nreturn r' },
   });
   ok(r);
-  const res = r.run.execImmediate('q = inner(x, x)');
+  const res = r.run.execImmediate('q = helper(x, x)');
   assert.equal(res.ok, true, JSON.stringify(res.error || res.fault));
   assert.equal(r.run.execImmediate('q').value.text, '5.00');
   assert.equal(r.run.execImmediate('dot(x, x)').value.text, '5.00');
@@ -477,16 +479,19 @@ test('regression: dot is always real: int vectors are converted and cost cycles;
   assert.equal(sc.find((v) => v.name === 'e').type, 'real');
 });
 
-test('regression: the job\'s declared dims are names in its routines even without array shapes', () => {
-  const r = machine('y = n * 2\nz = help()\nreturn y, z', {
-    params: [OUT('y', 'int'), OUT('z', 'int')], dims: { n: 4 },
-    extraRoutines: [{ name: 'help', params: [OUT('w', 'int')] }], sources: { help: 'w = n + 1\nreturn w' },
-  });
-  ok(r);
-  assert.equal(text(r, 'y'), '8');
-  assert.equal(text(r, 'z'), '5');   // a called routine sees job dims too (bound from the deck)
-  const bad = machine('y = m\nreturn y', { params: [OUT('y', 'int')], dims: { n: 4 } });
-  assert.match(bad.errors[0].message, /unknown name 'm'/);
+test('shape symbols and deck dimensions are private at every call depth and in Try', () => {
+  const opts = { params: [VEC('x')], dims: { n: 4, m: 2 } };
+  for (const name of ['n', 'm']) {
+    const body = `y = ${name}`;
+    assert.match(machine(body, opts).errors[0].message, /unknown name/);
+    const called = machine('helper(x)', { ...opts, extraRoutines: [{ name: 'helper', params: [VEC('v')] }], sources: { helper: body } });
+    assert.match(called.errors[0].message, /unknown name/);
+    const { run } = machine('x[0] = len(x)', { ...opts, noRun: true });
+    assert.match(run.execImmediate(name).error.message, /unknown name/);
+    run.run();
+    assert.match(run.execImmediate(name).error.message, /unknown name/);
+    assert.equal(run.execImmediate(`${name} = len(x)`).ok, true);
+  }
 });
 
 test('regression: immediate-line compile errors come back as diagnostics and state is restored', () => {
@@ -581,19 +586,19 @@ test('UI: tracing can be switched on a running deck', () => {
 
 test('UI: after a fault the stack, frames and registers stay inspectable (fast runs too)', () => {
   for (const tracing of [false, true]) {
-    const r = machine('k = 3\nacc = 2.5\ninner(x, k)', {
+    const r = machine('k = 3\nacc = 2.5\nhelper(x, k)', {
       params: [VEC('x')], dims: { n: 3 }, inputs: { x: [1, 0, 2] }, tracing,
-      extraRoutines: [{ name: 'inner', params: [VEC('v', 'inout', ['m']), IN('j', 'int')] }],
-      sources: { inner: 't = 7\nacc = 1.25\nv[0] = v[0] / v[1]' },
+      extraRoutines: [{ name: 'helper', params: [VEC('v', 'inout', ['m']), IN('j', 'int')] }],
+      sources: { helper: 't = 7\nacc = 1.25\nv[0] = v[0] / v[1]' },
     });
     assert.equal(r.run.status, 'faulted');
     const st = r.run.state();
-    assert.deepEqual(st.position, { routine: 'inner', line: 3, depth: 1 });
-    assert.deepEqual(st.stack, [{ routine: 'main', line: 3 }, { routine: 'inner', line: 3 }]);
-    const inner = r.run.frame();
-    assert.equal(inner.routine, 'inner');
-    assert.equal(inner.scalars.find((s) => s.name === 't').text, '7');
-    assert.equal(inner.acc.text, '1.25000');
+    assert.deepEqual(st.position, { routine: 'helper', line: 3, depth: 1 });
+    assert.deepEqual(st.stack, [{ routine: 'main', line: 3 }, { routine: 'helper', line: 3 }]);
+    const helper = r.run.frame();
+    assert.equal(helper.routine, 'helper');
+    assert.equal(helper.scalars.find((s) => s.name === 't').text, '7');
+    assert.equal(helper.acc.text, '1.25000');
     assert.equal(r.run.frame(0).acc.text, '2.50000');
     assert.equal(r.run.frame(0).scalars.find((s) => s.name === 'k').text, '3');
     assert.equal(r.run.run(), 'faulted');               // nothing more runs
@@ -702,12 +707,12 @@ test('// and %: floored integer division, remainder has the sign of b, free, int
 
 test('fault messages say what went wrong and how to fix it', () => {
   const p = { params: [VEC('v'), MAT('A', 'inout', ['n', 'n'])], dims: { n: 4 }, inputs: { v: [1, 2, 3, 4] } };
-  let r = machine('y = v[-1]', p);
+  let r = machine('y = v[-5]', p);
   assert.equal(r.fault.kind, 'index');
-  assert.match(r.fault.message, /v\[-1\] is out of range: v has 4 entries, v\[0\] to v\[3\].*negative index does not count from the end/);
+  assert.match(r.fault.message, /v\[-5\] is out of range: v has 4 entries, v\[0\] to v\[3\]/);
   r = machine('y = v[4]', p);
   assert.match(r.fault.message, /v has 4 entries, v\[0\] to v\[3\]/);
-  r = machine('y = A[-1, 0]', p);
+  r = machine('y = A[-5, 0]', p);
   assert.match(r.fault.message, /4 rows \(0 to 3\) and 4 columns \(0 to 3\)/);
   r = machine('s = s + v[0]', p);
   assert.equal(r.fault.kind, 'unassigned');
@@ -841,7 +846,7 @@ return nv, ns, nm, nr, nc`, {
     assert.deepEqual(empty.mem.x, [1, 2, 3, 4]);
     assert.equal(empty.state.steps, 4);
     assert.equal(cyc(empty), 0);
-    for (const slice of ['x[5:0]', 'x[0:5]', 'x[-1:0]', 'x[0:-1]', 'A[2:0, 4:0]', 'A[4:0, 2:0]', 'A[2:0, -1:0]', 'A[-1:0, 2:0]']) {
+    for (const slice of ['x[5:0]', 'x[0:5]', 'x[-4:0]', 'x[0:-4]', 'A[2:0, 4:0]', 'A[4:0, 2:0]', 'A[2:0, -4:0]', 'A[-4:0, 2:0]']) {
       // A sub-matrix may only be used as a call argument. Check both axes even if the other is empty.
       const matrix = slice.startsWith('A');
       const r = machine(matrix ? `take(${slice})` : `${slice} = 9`, {
@@ -853,11 +858,10 @@ return nv, ns, nm, nr, nc`, {
       assert.equal(r.fault.kind, 'index', slice);
       assert.equal(cyc(r), 0);
       assert.equal(r.state.steps, 2);
-      if (slice.includes('-1')) assert.match(r.fault.message, /negative slice bound does not count from the end/);
     }
-    const bad = machine('s = x[-1]', { tracing, params: [VEC('x')], dims: { n: 5 } });
+    const bad = machine('s = x[-6]', { tracing, params: [VEC('x')], dims: { n: 5 } });
     assert.equal(bad.fault.kind, 'index');
-    assert.equal(bad.fault.message, 'x[-1] is out of range: x has 5 entries, x[0] to x[4]. A negative index does not count from the end here: the last entry is x[len(x) - 1]');
+    assert.equal(bad.fault.message, 'x[-6] is out of range: x has 5 entries, x[0] to x[4].');
     assert.equal(bad.state.steps, 2);
     assert.equal(cyc(bad), 0);
   });
@@ -1015,3 +1019,13 @@ return a, b, i`, {
     assert.equal(r.session.size, 2);
   });
 }
+
+test('Try displays vector and transposed matrix dimensions without reading an element', () => {
+  const { run } = machine('pass', { params: [MAT('A', 'in', [2, 3]), VEC('v', 'in', [4])] });
+  for (const [expr, expected] of [['A.shape', [2, 3]], ['A.T.shape', [3, 2]], ['v.shape', [4]]]) {
+    const result = run.execImmediate(expr);
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.value.items.map((n) => n.value), expected);
+    assert.deepEqual(result.access.reads, []);
+  }
+});

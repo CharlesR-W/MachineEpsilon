@@ -73,7 +73,7 @@ function namedSums(k, snake = false) {
     ? [`${ind}for ii in range(m):`, `${ind}    i = ii`, `${ind}    if g % 2 == 1:`, `${ind}        i = m - 1 - ii`]
     : [`${ind}for i in range(m):`]);
   return [
-    'j = 0', ...(snake ? ['g = 0'] : []),
+    'm, n = A.shape', 'j = 0', ...(snake ? ['g = 0'] : []),
     `while j + ${k} <= n:`,
     ...s.map((x) => `    ${x} = 0`),
     ...walk('    '),
@@ -88,17 +88,20 @@ function namedSums(k, snake = false) {
 }
 
 const SRC1 = {
-  intended: `c[:] = 0
+  intended: `m = len(A)
+c[:] = 0
 for i in range(m):
     c[:] += A[i, :]
 `,
-  naive: `for j in range(n):
+  naive: `m, n = A.shape
+for j in range(n):
     s = 0
     for i in range(m):
         s += A[i, j]
     c[j] = s
 `,
-  snake: `for j in range(n):
+  snake: `m, n = A.shape
+for j in range(n):
     s = 0
     if j % 2 == 0:
         for i in range(m):
@@ -108,13 +111,15 @@ for i in range(m):
             s += A[i, j]
     c[j] = s
 `,
-  scalarRows: `for j in range(n):
+  scalarRows: `m, n = A.shape
+for j in range(n):
     c[j] = 0
 for i in range(m):
     for j in range(n):
         c[j] += A[i, j]
 `,
-  noClear: `for i in range(m):
+  noClear: `m = len(A)
+for i in range(m):
     c[:] += A[i, :]
 `,
 };
@@ -190,7 +195,7 @@ s = s + A[0, 0]  # that line is still in the store: no fetch` },
   },
   check: totalsCheck,
   views: [storeView('The fast store, newest line first, and the fetches of each array.')],
-  par: { cycles: 82295, size: 3, error: 0.0093 },
+  par: { cycles: 82295, size: 4, error: 0.0093 },
   solutions: {
     intended: { sources: { totals: SRC1.intended }, expect: 'pass' },
     naive: { sources: { totals: SRC1.naive }, expect: 'fail', failsOn: 'long ledger' },
@@ -218,41 +223,49 @@ function copyCheck(test, mem, info) {
   return verdict(0, 1, label);
 }
 
-const bandsOf = (k) => `for i0 in range(0, m, ${k}):
+const bandsOf = (k) => `m, n = A.shape
+for i0 in range(0, m, ${k}):
     i1 = min(i0 + ${k}, m)
     for j in range(n):
         B[j, i0:i1] = A[i0:i1, j]
 `;
-const squaresOf = (k) => `for i0 in range(0, m, ${k}):
+const squaresOf = (k) => `m, n = A.shape
+for i0 in range(0, m, ${k}):
     for j0 in range(0, n, ${k}):
         for i in range(i0, min(i0 + ${k}, m)):
             for j in range(j0, min(j0 + ${k}, n)):
                 B[j, i] = A[i, j]
 `;
 const SRC2 = {
-  naive: `for i in range(m):
+  naive: `m, n = A.shape
+for i in range(m):
     for j in range(n):
         B[j, i] = A[i, j]
 `,
-  alongB: `for j in range(n):
+  alongB: `m, n = A.shape
+for j in range(n):
     for i in range(m):
         B[j, i] = A[i, j]
 `,
-  vectorRow: `for i in range(m):
+  vectorRow: `m = len(A)
+for i in range(m):
     B[:, i] = A[i, :]
 `,
-  snake: `for i in range(m):
+  snake: `m, n = A.shape
+for i in range(m):
     for jj in range(n):
         j = jj
         if i % 2 == 1:
             j = n - 1 - jj
         B[j, i] = A[i, j]
 `,
-  viaW: `for j in range(n):
+  viaW: `n = A.shape[1]
+for j in range(n):
     w[:] = A[:, j]
     B[j, :] = w[:]
 `,
-  eightNamed: `i0 = 0
+  eightNamed: `m, n = A.shape
+i0 = 0
 while i0 + 8 <= m:
     for j in range(n):
         s0 = A[i0, j]
@@ -276,7 +289,8 @@ for j in range(n):
     for i in range(i0, m):
         B[j, i] = A[i, j]
 `,
-  bandsAssumeEight: `for i0 in range(0, m, 8):
+  bandsAssumeEight: `m, n = A.shape
+for i0 in range(0, m, 8):
     for j in range(n):
         B[j, i0:i0 + 8] = A[i0:i0 + 8, j]
 `,
@@ -343,7 +357,7 @@ its lines and the lines of B no longer fit together.</p>`,
   },
   check: copyCheck,
   views: [storeView('The fast store, newest line first, and the fetches of each array.')],
-  par: { cycles: 552100, size: 4, error: 0 },
+  par: { cycles: 552100, size: 5, error: 0 },
   solutions: {
     intended: { sources: { crosscopy: bandsOf(8) }, expect: 'pass' },
     naive: { sources: { crosscopy: SRC2.naive }, expect: 'fail', failsOn: 'square, 64' },
@@ -379,7 +393,8 @@ function productCheck(A, X, Y) {
   return verdict(worst, TOL3, LABEL3, '', { percent: true });
 }
 
-const columnsAtATime = (s, snake = false) => `for t0 in range(0, k, ${s}):
+const columnsAtATime = (s, snake = false) => `n, k = X.shape
+for t0 in range(0, k, ${s}):
     t1 = min(t0 + ${s}, k)
     for ii in range(n):
         i = ii
@@ -388,50 +403,59 @@ ${snake ? `        if (t0 // ${s}) % 2 == 1:\n            i = n - 1 - ii\n` : ''
             Y[i, t0:t1] += A[i, j] * X[j, t0:t1]
 `;
 const SRC3 = {
-  intended: `for i in range(n):
+  intended: `n = len(A)
+for i in range(n):
     Y[i, :] = 0
     for j in range(n):
         Y[i, :] += A[i, j] * X[j, :]
 `,
-  naive: `for t in range(k):
+  naive: `n, k = X.shape
+for t in range(k):
     for i in range(n):
         s = 0
         for j in range(n):
             s += A[i, j] * X[j, t]
         Y[i, t] = s
 `,
-  naiveDot: `for t in range(k):
+  naiveDot: `n, k = X.shape
+for t in range(k):
     for i in range(n):
         Y[i, t] = dot(A[i, :], X[:, t])
 `,
-  snakeDot: `for t in range(k):
+  snakeDot: `n, k = X.shape
+for t in range(k):
     for ii in range(n):
         i = ii
         if t % 2 == 1:
             i = n - 1 - ii
         Y[i, t] = dot(A[i, :], X[:, t])
 `,
-  byColumnsOfA: `for t in range(k):
+  byColumnsOfA: `n, k = X.shape
+for t in range(k):
     Y[:, t] = 0
     for j in range(n):
         Y[:, t] += X[j, t] * A[:, j]
 `,
-  rankOne: `for i in range(n):
+  rankOne: `n = len(A)
+for i in range(n):
     Y[i, :] = 0
 for j in range(n):
     for i in range(n):
         Y[i, :] += A[i, j] * X[j, :]
 `,
-  viaW: `for t in range(k):
+  viaW: `n, k = X.shape
+for t in range(k):
     w[:] = X[:, t]
     for i in range(n):
         Y[i, t] = dot(A[i, :], w)
 `,
-  eightDots: `for i in range(n):
+  eightDots: `n, k = X.shape
+for i in range(n):
     for t in range(k):
         Y[i, t] = dot(A[i, :], X[:, t])
 `,
-  heldNumber: `for i in range(n):
+  heldNumber: `n, k = X.shape
+for i in range(n):
     for t in range(k):
         Y[i, t] = 0
     for j in range(n):
@@ -439,13 +463,15 @@ for j in range(n):
         for t in range(k):
             Y[i, t] += a * X[j, t]
 `,
-  noClear: `for i in range(n):
+  noClear: `n = len(A)
+for i in range(n):
     for j in range(n):
         Y[i, :] += A[i, j] * X[j, :]
 `,
 };
 /** Eight named sums for a row of Y (k = 8 only; fewer columns by the vector unit). */
-SRC3.eightNamed = `for i in range(n):
+SRC3.eightNamed = `n, k = X.shape
+for i in range(n):
     if k == 8:
         y0 = 0
         y1 = 0
@@ -479,6 +505,7 @@ SRC3.eightNamed = `for i in range(n):
             Y[i, :] += A[i, j] * X[j, :]
 `;
 const BUREAU_EIGHT = `# Bureau standard routine: takes the columns of X four at a time
+n, k = X.shape
 for t0 in range(0, k, 4):
     t1 = min(t0 + 4, k)
     for i in range(n):
@@ -549,7 +576,7 @@ row of A, and A comes from the drum once.</p>`,
   },
   check: (test, mem, info) => productCheck(info.loaded.A, info.loaded.X, mem.Y),
   views: [storeView('The fast store, newest line first, and the fetches of each array.')],
-  par: { cycles: 104812, size: 4, error: 0.0474 },
+  par: { cycles: 104812, size: 5, error: 0.0474 },
   reference: { eight: BUREAU_EIGHT },
   solutions: {
     intended: { sources: { eight: SRC3.intended }, expect: 'pass' },
@@ -561,7 +588,8 @@ row of A, and A comes from the drum once.</p>`,
     'a column of Y by columns of A': { sources: { eight: SRC3.byColumnsOfA }, expect: 'fail', failsOn: 'full size, 24' },
     'a column of A at a time': { sources: { eight: SRC3.rankOne }, expect: 'fail', failsOn: 'full size, 24' },
     'a column of X through w': { sources: { eight: SRC3.viaW }, expect: 'fail', failsOn: 'full size, 24' },
-    'assumes two terms': { sources: { eight: `for i in range(n):
+    'assumes two terms': { sources: { eight: `n = len(A)
+for i in range(n):
     Y[i, :] = A[i, 0] * X[0, :] + A[i, 1] * X[1, :]
     for j in range(2, n):
         Y[i, :] += A[i, j] * X[j, :]
@@ -576,14 +604,16 @@ row of A, and A comes from the drum once.</p>`,
 
 // ============================================================================ 10.4 PRODUCT OF TABLES
 
-const strips = (s) => `for j0 in range(0, n, ${s}):
+const strips = (s) => `n = len(A)
+for j0 in range(0, n, ${s}):
     j1 = min(j0 + ${s}, n)
     for i in range(n):
         C[i, j0:j1] = 0
         for k in range(n):
             C[i, j0:j1] += A[i, k] * B[k, j0:j1]
 `;
-const bandsOfRows = (r, snake = false) => `for i0 in range(0, n, ${r}):
+const bandsOfRows = (r, snake = false) => `n = len(A)
+for i0 in range(0, n, ${r}):
     i1 = min(i0 + ${r}, n)
     for i in range(i0, i1):
         C[i, :] = 0
@@ -592,7 +622,8 @@ const bandsOfRows = (r, snake = false) => `for i0 in range(0, n, ${r}):
 ${snake ? `        if (i0 // ${r}) % 2 == 1:\n            k = n - 1 - kk\n` : ''}        for i in range(i0, i1):
             C[i, :] += A[i, k] * B[k, :]
 `;
-const squares = (b) => `for i in range(n):
+const squares = (b) => `n = len(A)
+for i in range(n):
     C[i, :] = 0
 for i0 in range(0, n, ${b}):
     for j0 in range(0, n, ${b}):
@@ -603,18 +634,21 @@ for i0 in range(0, n, ${b}):
                     C[i, j0:j1] += A[i, k] * B[k, j0:j1]
 `;
 const SRC4 = {
-  intended: `for j0 in range(0, n, 8):
+  intended: `n = len(A)
+for j0 in range(0, n, 8):
     j1 = min(j0 + 8, n)
     eight(A, B[:, j0:j1], C[:, j0:j1], w)
 `,
-  naive: `for i in range(n):
+  naive: `n = len(A)
+for i in range(n):
     C[i, :] = 0
     for k in range(n):
         C[i, :] += A[i, k] * B[k, :]
 `,
   naiveCall: `eight(A, B, C, w)
 `,
-  snake: `for i in range(n):
+  snake: `n = len(A)
+for i in range(n):
     C[i, :] = 0
     for kk in range(n):
         k = kk
@@ -622,24 +656,28 @@ const SRC4 = {
             k = n - 1 - kk
         C[i, :] += A[i, k] * B[k, :]
 `,
-  dots: `for i in range(n):
+  dots: `n = len(A)
+for i in range(n):
     for j in range(n):
         C[i, j] = dot(A[i, :], B[:, j])
 `,
-  dotsSnake: `for i in range(n):
+  dotsSnake: `n = len(A)
+for i in range(n):
     for jj in range(n):
         j = jj
         if i % 2 == 1:
             j = n - 1 - jj
         C[i, j] = dot(A[i, :], B[:, j])
 `,
-  kij: `for i in range(n):
+  kij: `n = len(A)
+for i in range(n):
     C[i, :] = 0
 for k in range(n):
     for i in range(n):
         C[i, :] += A[i, k] * B[k, :]
 `,
-  kijSnake: `for i in range(n):
+  kijSnake: `n = len(A)
+for i in range(n):
     C[i, :] = 0
 for k in range(n):
     for ii in range(n):
@@ -648,26 +686,30 @@ for k in range(n):
             i = n - 1 - ii
         C[i, :] += A[i, k] * B[k, :]
 `,
-  jki: `for i in range(n):
+  jki: `n = len(A)
+for i in range(n):
     C[i, :] = 0
 for j in range(n):
     for k in range(n):
         C[:, j] += B[k, j] * A[:, k]
 `,
-  rowThroughW: `for i in range(n):
+  rowThroughW: `n = len(A)
+for i in range(n):
     w[:] = A[i, :]
     C[i, :] = 0
     for k in range(n):
         C[i, :] += w[k] * B[k, :]
 `,
-  columnThroughW: `for j in range(n):
+  columnThroughW: `n = len(A)
+for j in range(n):
     w[:] = B[:, j]
     for i in range(n):
         C[i, j] = dot(A[i, :], w)
 `,
   // review round 3: two rows of C per pass over B's columns, direction alternating by band, the
   // second dot's operands turned so that the two reads of B's column come next to each other
-  pairDots: `for i0 in range(0, n - 1, 2):
+  pairDots: `n = len(A)
+for i0 in range(0, n - 1, 2):
     for jj in range(n):
         j = jj
         if (i0 // 2) % 2 == 1:
@@ -678,7 +720,8 @@ if n % 2 == 1:
     for j in range(n):
         C[n - 1, j] = dot(A[n - 1, :], B[:, j])
 `,
-  eightNamed: `for j0 in range(0, n - 7, 8):
+  eightNamed: `n = len(A)
+for j0 in range(0, n - 7, 8):
     for i in range(n):
         c0 = 0
         c1 = 0
@@ -716,7 +759,7 @@ if j0 < n:
 };
 /** Fully unrolled register blocks of C (the pilot's, design §2.6): r rows by 8 columns of named sums. */
 function registerBlock(r) {
-  const L = ['for i0 in range(0, n - ' + (r - 1) + ', ' + r + '):', '    for j0 in range(0, n - 7, 8):'];
+  const L = ['n = len(A)', 'for i0 in range(0, n - ' + (r - 1) + ', ' + r + '):', '    for j0 in range(0, n - 7, 8):'];
   for (let a = 0; a < r; a++) for (let b = 0; b < 8; b++) L.push(`        c${a}${b} = 0`);
   L.push('        for k in range(n):');
   for (let a = 0; a < r; a++) L.push(`            a${a} = A[i0 + ${a}, k]`);
@@ -772,7 +815,8 @@ whose parameter is a matrix. The routine sees a matrix of b &minus; a rows and d
 and what it writes goes into that part. Here, when n is at least 3, the top-left 2 by 3 part of C is
 set to the top-left 2 by 2 part of A times the top-left 2 by 3 part of B; the scratch vector passed
 must have as many numbers as the part of A has rows.`,
-        code: `if n >= 3:
+        code: `n = len(A)
+if n >= 3:
     eight(A[0:2, 0:2], B[0:2, 0:3], C[0:2, 0:3], w[0:2])` },
     ],
   },
@@ -800,7 +844,7 @@ must have as many numbers as the part of A has rows.`,
   },
   check: (test, mem, info) => productCheck(info.loaded.A, info.loaded.B, mem.C),
   views: [storeView('The fast store, newest line first, and the fetches of each array.')],
-  par: { cycles: 235602, size: 3, error: 0.0404 },
+  par: { cycles: 235602, size: 4, error: 0.0404 },
   rejects: [1, 2, 4, 8].map((r) => ({ label: `registers: a ${r} by 8 block of C`, sources: { product: registerBlock(r) }, error: 'too many names' })),
   solutions: {
     intended: { sources: { product: SRC4.intended }, expect: 'pass' },
@@ -814,7 +858,8 @@ must have as many numbers as the part of A has rows.`,
     'by columns of C': { sources: { product: SRC4.jki }, expect: 'fail', failsOn: 'full size, 24' },
     'a row of A through w': { sources: { product: SRC4.rowThroughW }, expect: 'fail', failsOn: 'full size, 24' },
     'a column of B through w': { sources: { product: SRC4.columnThroughW }, expect: 'fail', failsOn: 'full size, 24' },
-    'assumes two terms': { sources: { product: `for j0 in range(0, n, 8):
+    'assumes two terms': { sources: { product: `n = len(A)
+for j0 in range(0, n, 8):
     j1 = min(j0 + 8, n)
     for i in range(n):
         C[i, j0:j1] = A[i, 0] * B[0, j0:j1] + A[i, 1] * B[1, j0:j1]
@@ -945,9 +990,10 @@ function luCheck(test, mem, info) {
   return verdict(backwardError(A0, F, p), TOL5, LABEL5, '', { percent: true });
 }
 
-const INIT5 = `for k in range(n):
+const PERM5 = `for k in range(n):
     p[k] = k
 `;
+const INIT5 = `n = len(p)\n` + PERM5;
 const PIVOT5 = (ind) => `${ind}q = k
 ${ind}for i in range(k + 1, n):
 ${ind}    if abs(A[i, k]) > abs(A[q, k]):
@@ -1056,7 +1102,8 @@ for k in range(n - 1):
 ${HOLD_U}    if k % 2 == 0:
 ${visit(true, false).replace(/^/gm, '    ').replace(/^ {4}$/gm, '')}    else:
 ${visit(false, false).replace(/^/gm, '    ').replace(/^ {4}$/gm, '')}`;
-SRC5.heldNear = `lo = 0
+SRC5.heldNear = `n = len(p)
+lo = 0
 hi = 0
 q = 0
 for i in range(1, min(n, 3)):
@@ -1106,7 +1153,7 @@ SRC5.heldSwitch = SRC5.heldNear
   .replace(/ {12}if k < n - 8:\n {16}A\[i, n - 8\] -= A\[i, k\] \* u7\n/g, '')
   .replace(/k < n - 9:\n(\s+)A\[i, k \+ 1:n - 8\] -= A\[i, k\] \* A\[k, k \+ 1:n - 8\]/g, 'k < n - 8:\n$1A[i, k + 1:n - 7] -= A[i, k] * A[k, k + 1:n - 7]')
   .replace('lo = 0\nhi = 0\nq = 0\nfor i in range(1, min(n, 3)):\n    if abs(A[i, 0]) > abs(A[q, 0]):\n        q = i\nbig = abs(A[q, 0])\n',
-    `${INIT5}lo = 0
+    `${PERM5}lo = 0
 hi = 0
 q = 0
 for i in range(1, min(n, 3)):
@@ -1194,7 +1241,7 @@ the same order, the steps give the same digits.</p>`,
   },
   check: luCheck,
   views: [storeView('The fast store, newest line first, and the fetches of each array.')],
-  par: { cycles: 281118, size: 25, error: 0.1533 },
+  par: { cycles: 281118, size: 26, error: 0.1533 },
   solutions: {
     // The design's plain panels of 8 come to 71.5 % on 'full size, 32', over the 70 % rule; the
     // design's fallback, the same with the row direction alternating inside the panel, is the
@@ -1324,7 +1371,8 @@ const MGS_COLS = (op) => `    for i in range(j):
         v[:] -= t * Q[:, i]
 `;
 const SRC6 = {
-  intended: `if j > 0:
+  intended: `n = len(v)
+if j > 0:
     for rep in range(2):
         h[:j] = 0
         for r in range(n):
@@ -1343,9 +1391,11 @@ const SRC6 = {
 ` + FIN6,
   mgsTwice: `if j > 0:
 ` + MGS_COLS('=') + MGS_COLS('+=') + FIN6,
-  cgsOnce: `if j > 0:
+  cgsOnce: `n = len(v)
+if j > 0:
 ` + CGS_PASS('=') + FIN6,
-  cgsFused: `if j > 0:
+  cgsFused: `n = len(v)
+if j > 0:
     h[:j] = 0
     for r in range(n):
         h[:j] += v[r] * Q[r, :j]
@@ -1358,13 +1408,15 @@ const SRC6 = {
         v[r] -= dot(Q[r, :j], w[:j])
     c[:j] += w[:j]
 ` + FIN6,
-  cgsIfNeeded: `if j > 0:
+  cgsIfNeeded: `n = len(v)
+if j > 0:
     before = sqrt(dot(v, v))
 ` + CGS_PASS('=') + `    if sqrt(dot(v, v)) < 0.7 * before:
 ` + CGS_PASS('+=', '        ') + FIN6,
 };
 /** Modified projections with the next projection's measurement taken during the current walk (passes 1 or 2, optionally alternating). */
-const mgsFused = (passes, snake) => `for rep in range(${passes}):
+const mgsFused = (passes, snake) => `n = len(v)
+for rep in range(${passes}):
     if j > 0:
         t = dot(Q[:, 0], v)
         for i in range(j):
@@ -1381,7 +1433,8 @@ ${snake ? '                if i % 2 == 0:\n                    r = n - 1 - rr\n'
             t = t2
 ` + FIN6;
 /** Block projections twice: the earlier columns in groups of g, each group measured and taken off in one walk. */
-const blockTwice = (g) => `for rep in range(2):
+const blockTwice = (g) => `n = len(v)
+for rep in range(2):
     for i0 in range(0, j, ${g}):
         i1 = min(i0 + ${g}, j)
         h[i0:i1] = 0
@@ -1508,7 +1561,7 @@ measurements into c. On these records, twice is enough.</p>`,
         return { cells: g.cells, log: true, floor: 1e-6, caption: `${g.calls === 1 ? 'one column' : `${g.calls} columns`} returned${stopped ? ', stopped' : ''}` };
       } },
   ],
-  par: { cycles: 6359773, size: 13, error: 0.2968 },
+  par: { cycles: 6359773, size: 14, error: 0.2968 },
   rejects: [
     { label: 'writes the earlier basis', sources: { extend: `Q[0, 0] = Q[0, 0]\n` + FIN6 }, error: 'read-only' },
   ],

@@ -71,9 +71,8 @@ test('campaign: every task line (ret) is an instruction', () => {
   }
 });
 
-test('campaign: check messages have no e-notation, and from 0.4 on say how ERROR is formed', () => {
+test('campaign: check messages have no e-notation, and after ADD say how ERROR is formed', () => {
   const eNotation = /\d(\.\d+)?e[-+]?\d/i;
-  const before04 = new Set(['add', 'total', 'product', 'table']);
   for (const job of jobs) {
     for (const [label, sol] of Object.entries(job.solutions)) {
       const r = runJob(job, sol.sources, { library: referenceLibrary });
@@ -83,8 +82,8 @@ test('campaign: check messages have no e-notation, and from 0.4 on say how ERROR
         assert.ok(!eNotation.test(text), `${job.id}/${label} deck '${d.name}': ${text}`);
         if (d.quantity == null || d.tolerance == null) continue;
         assert.ok(!/ \/ /.test(d.label), `${job.id}: label '${d.label}' is a formula, not the card's words`);
-        if (!before04.has(job.id)) assert.match(d.message, /ERROR for this deck/, `${job.id}/${label} deck '${d.name}': no ERROR clause`);
-        else assert.doesNotMatch(d.message, /ERROR/, `${job.id}: ERROR is not shown before 0.4`);
+        if (job.id !== 'add') assert.match(d.message, /ERROR for this deck/, `${job.id}/${label} deck '${d.name}': no ERROR clause`);
+        else assert.doesNotMatch(d.message, /ERROR/, `${job.id}: ADD does not show ERROR`);
       }
     }
   }

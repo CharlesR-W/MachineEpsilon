@@ -64,11 +64,13 @@ function randCond(rng, n, kmin, kmax, gen = () => randMat(rng, n, n)) {
 // ----------------------------------------------------------------------------- sources
 
 export const SRC = {
-  residual: `for i in range(m):
+  residual: `m = len(b)
+for i in range(m):
     acc = b[i] - dot(A[i, :], x)
     r[i] = acc
 `,
-  refine: `for i in range(n):
+  refine: `n = len(b)
+for i in range(n):
     F[i, :] = A[i, :]
 factor(F, p)
 solve(F, p, b, x, w)
@@ -86,7 +88,8 @@ for t in range(2):
     solve(F, p, r, d, w)
     x[:] = x + s * d
 `,
-  suspect: `anorm = 0
+  suspect: `n = len(p)
+anorm = 0
 for j in range(n):
     s = 0
     for i in range(n):
@@ -263,9 +266,10 @@ t = acc               # rounded to 4 digits once, here`,
     return verdict(worst, 1, 'the largest error in an r[i], as a multiple of its allowance,');
   },
   limits: { cyclesPerTest: 1e4 },
-  par: { cycles: 424, size: 3, error: 0.138 },
+  par: { cycles: 424, size: 4, error: 0.138 },
   reference: {
     residual: `# Bureau standard routine: works every row twice, once from each end, as a check on the machine
+m, n = A.shape
 for i in range(m):
     acc = b[i] - dot(A[i, :], x)
     r[i] = acc
@@ -280,26 +284,26 @@ for i in range(m):
   },
   solutions: {
     intended: { sources: { residual: SRC.residual }, expect: 'pass' },
-    naive: { sources: { residual: `for i in range(m):\n    r[i] = b[i] - dot(A[i, :], x)\n` }, expect: 'fail', failsOn: 'nearly balanced' },
+    naive: { sources: { residual: `m = len(b)\nfor i in range(m):\n    r[i] = b[i] - dot(A[i, :], x)\n` }, expect: 'fail', failsOn: 'nearly balanced' },
     'term by term in the accumulator': {
-      sources: { residual: `for i in range(m):\n    acc = b[i]\n    for j in range(n):\n        acc = acc - A[i, j] * x[j]\n    r[i] = acc\n` },
+      sources: { residual: `m, n = A.shape\nfor i in range(m):\n    acc = b[i]\n    for j in range(n):\n        acc = acc - A[i, j] * x[j]\n    r[i] = acc\n` },
       expect: 'pass',
     },
     'rounded products': {
-      sources: { residual: `for i in range(m):\n    acc = b[i]\n    for j in range(n):\n        t = A[i, j] * x[j]\n        acc = acc - t\n    r[i] = acc\n` },
+      sources: { residual: `m, n = A.shape\nfor i in range(m):\n    acc = b[i]\n    for j in range(n):\n        t = A[i, j] * x[j]\n        acc = acc - t\n    r[i] = acc\n` },
       expect: 'fail', failsOn: 'nearly balanced',
     },
     'b taken off too late': {
-      sources: { residual: `for i in range(m):\n    acc = dot(A[i, :], x)\n    r[i] = b[i] - acc\n` },
+      sources: { residual: `m = len(b)\nfor i in range(m):\n    acc = dot(A[i, :], x)\n    r[i] = b[i] - acc\n` },
       expect: 'fail', failsOn: 'nearly balanced',
     },
     'compensated sum of rounded products': {
       // LEDGER's carried correction: exact additions, but the products are still rounded
-      sources: { residual: `for i in range(m):\n    s = b[i]\n    c = 0\n    for j in range(n):\n        y = -(A[i, j] * x[j]) - c\n        t = s + y\n        c = (t - s) - y\n        s = t\n    r[i] = s\n` },
+      sources: { residual: `m, n = A.shape\nfor i in range(m):\n    s = b[i]\n    c = 0\n    for j in range(n):\n        y = -(A[i, j] * x[j]) - c\n        t = s + y\n        c = (t - s) - y\n        s = t\n    r[i] = s\n` },
       expect: 'fail', failsOn: 'nearly balanced',
     },
     'one accumulator for every row': {
-      sources: { residual: `for i in range(m):\n    acc = acc + b[i] - dot(A[i, :], x)\n    r[i] = acc\n` },
+      sources: { residual: `m = len(b)\nfor i in range(m):\n    acc = acc + b[i] - dot(A[i, :], x)\n    r[i] = acc\n` },
       expect: 'fail', failsOn: 'a rough answer',
     },
   },
@@ -363,7 +367,7 @@ converge on the exact solution.</p>`,
         html: `<code>break</code> leaves the innermost loop. Conditions can be joined with
 <code>and</code> and <code>or</code>, and reversed with <code>not</code>; write <code>elif</code>
 for a second test after an <code>if</code>.`,
-        code: `for k in range(n):
+        code: `for k in range(len(b)):
     if abs(r[k]) < 0.001 and k > 1:
         break
     d[k] = r[k]`,
@@ -406,9 +410,10 @@ for a second test after an <code>if</code>.`,
     return verdict(err / big, REF_TOL, REF_LABEL);
   },
   limits: { cyclesPerTest: 2e4 },
-  par: { cycles: 2284, size: 17, error: 0.336 },
+  par: { cycles: 2284, size: 18, error: 0.336 },
   reference: {
     refine: `# Bureau standard routine: makes four corrections, needed or not, stopping early only when the residual is exactly zero
+n = len(b)
 for i in range(n):
     F[i, :] = A[i, :]
 factor(F, p)
@@ -430,14 +435,14 @@ for t in range(4):
   },
   solutions: {
     intended: { sources: { refine: SRC.refine }, expect: 'pass' },
-    naive: { sources: { refine: `for i in range(n):\n    F[i, :] = A[i, :]\nfactor(F, p)\nsolve(F, p, b, x, w)\n` }, expect: 'fail', failsOn: 'sensitive, 2 by 2' },
+    naive: { sources: { refine: `n = len(b)\nfor i in range(n):\n    F[i, :] = A[i, :]\nfactor(F, p)\nsolve(F, p, b, x, w)\n` }, expect: 'fail', failsOn: 'sensitive, 2 by 2' },
     'four-figure residual': {
       sources: { refine: SRC.refine.replace('    residual(A, x, b, r)\n', '    for i in range(n):\n        r[i] = b[i] - dot(A[i, :], x)\n') },
       expect: 'fail', failsOn: 'sensitive, 2 by 2',
     },
     'substitutions in the accumulator': {
       // factor as usual, then both substitutions with eight-figure sums: the factors' rounding remains
-      sources: { refine: `for i in range(n):\n    F[i, :] = A[i, :]\nfactor(F, p)\nfor i in range(n):\n    acc = b[p[i]] - dot(F[i, :i], w[:i])\n    w[i] = acc\nfor i in range(n - 1, -1, -1):\n    acc = w[i] - dot(F[i, i + 1:n], x[i + 1:n])\n    x[i] = acc / F[i, i]\n` },
+      sources: { refine: `n = len(b)\nfor i in range(n):\n    F[i, :] = A[i, :]\nfactor(F, p)\nfor i in range(n):\n    acc = b[p[i]] - dot(F[i, :i], w[:i])\n    w[i] = acc\nfor i in range(n - 1, -1, -1):\n    acc = w[i] - dot(F[i, i + 1:n], x[i + 1:n])\n    x[i] = acc / F[i, i]\n` },
       expect: 'fail', failsOn: 'sensitive, 2 by 2',
     },
     'one correction': {
@@ -600,9 +605,10 @@ each column of A<sup>&minus;1</sup>.`,
     const k = ref.cond1(info.loaded.A);
     return verdict(Math.abs(Math.log10(mem.kappa / k)), Math.log10(SUS_FACTOR), `log10 of the factor between kappa and the exact κ (a factor of ${SUS_FACTOR} is ${Math.log10(SUS_FACTOR).toFixed(2)})`);
   },
-  par: { cycles: 25710, size: 49, error: 0.101 },
+  par: { cycles: 25710, size: 50, error: 0.101 },
   reference: {
     suspect: `# Bureau standard routine: divides through by the pivot term by term in the solve with U
+n = len(p)
 anorm = 0
 for j in range(n):
     s = 0

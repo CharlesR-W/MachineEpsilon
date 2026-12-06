@@ -429,12 +429,12 @@ when both are whole numbers); <code>abs(p)</code> is free. Each is used inside a
 // ------------------------------------------------------------------ 12.4 LENGTH
 
 const LEN_TOL = 0.006;
-const MAXV = `m = 0.0\nfor i in range(n):\n    m = max(m, abs(v[i]))\n`;
+const MAXV = `n = len(v)\nm = 0.0\nfor i in range(n):\n    m = max(m, abs(v[i]))\n`;
 const LEN_SCALE = `f = 1.0\ng = 1.0\nwhile m >= 10:\n    m = m * 0.1\n    f = f * 0.1\n    g = g * 10\nwhile m < 1:\n    m = m * 10\n    f = f * 10\n    g = g * 0.1\n`;
 const LEN_SUM = `t = 0.0\nfor i in range(n):\n    w = v[i] * f\n    t = t + w * w\ns = root(t)\ns = s * g\nreturn s\n`;
 const LEN_SRC = {
   intended: MAXV + `if m == 0:\n    return 0.0\n` + LEN_SCALE + LEN_SUM,
-  naive: `t = 0.0\nfor i in range(n):\n    t = t + v[i] * v[i]\ns = root(t)\nreturn s\n`,
+  naive: `n = len(v)\nt = 0.0\nfor i in range(n):\n    t = t + v[i] * v[i]\ns = root(t)\nreturn s\n`,
   byLargest: MAXV + `if m == 0:\n    return 0.0\nb = m\nh = 1.0\nwhile b >= 10:\n    b = b * 0.1\n    h = h * 0.1\nwhile b < 1:\n    b = b * 10\n    h = h * 10\nq = recip(b)\nq = q * h\nt = 0.0\nfor i in range(n):\n    w = v[i] * q\n    t = t + w * w\ns = root(t)\ns = s * m\nreturn s\n`,
   noZero: MAXV + LEN_SCALE + LEN_SUM,
 };
@@ -510,7 +510,7 @@ since it has no largest entry to scale by.</p>`,
     return verdict(Math.abs(mem.s - t) / t, LEN_TOL, label, `The exact length is ${fmtValue(t)}`, { percent: true });
   },
   limits: { size: 40 },
-  par: { cycles: 8075, size: 21, error: 0.3598 },
+  par: { cycles: 8075, size: 22, error: 0.3598 },
   solutions: {
     intended: { sources: { length: LEN_SRC.intended }, expect: 'pass' },
     naive: { sources: { length: LEN_SRC.naive }, expect: 'fail', failsOn: 'huge' },
@@ -886,15 +886,15 @@ size, alternating in sign (rounding blurs them a little). Edit, run, and watch t
 
 const TAKE_TOL = 0.008;
 const TAKE_SRC = {
-  intended: `top = -1\nfor i in range(n):\n    t = v[i]\n    c = i + 1\n    while c % 2 == 0:\n        t = w[top] + t\n        top -= 1\n        c = c // 2\n    top += 1\n    w[top] = t\ns = w[top]\nfor j in range(top - 1, -1, -1):\n    s = w[j] + s\nreturn s\n`,
-  naive: `s = 0.0\nfor i in range(n):\n    s = s + v[i]\nreturn s\n`,
-  ledger: `s = 0.0\nc = 0.0\nfor i in range(n):\n    y = v[i] - c\n    t = s + y\n    c = (t - s) - y\n    s = t\nreturn s\n`,
-  halve: `for i in range(n):\n    w[i] = v[i]\nm = n\nwhile m > 1:\n    h = m // 2\n    for i in range(h):\n        w[i] = w[2 * i] + w[2 * i + 1]\n    if m % 2 == 1:\n        w[h] = w[m - 1]\n        h += 1\n    m = h\ns = w[0]\nreturn s\n`,
-  two: `a = 0.0\nb = 0.0\nfor i in range(n):\n    if i % 2 == 0:\n        a = a + v[i]\n    else:\n        b = b + v[i]\ns = a + b\nreturn s\n`,
+  intended: `n = len(v)\ntop = -1\nfor i in range(n):\n    t = v[i]\n    c = i + 1\n    while c % 2 == 0:\n        t = w[top] + t\n        top -= 1\n        c = c // 2\n    top += 1\n    w[top] = t\ns = w[top]\nfor j in range(top - 1, -1, -1):\n    s = w[j] + s\nreturn s\n`,
+  naive: `n = len(v)\ns = 0.0\nfor i in range(n):\n    s = s + v[i]\nreturn s\n`,
+  ledger: `n = len(v)\ns = 0.0\nc = 0.0\nfor i in range(n):\n    y = v[i] - c\n    t = s + y\n    c = (t - s) - y\n    s = t\nreturn s\n`,
+  halve: `n = len(v)\nfor i in range(n):\n    w[i] = v[i]\nm = n\nwhile m > 1:\n    h = m // 2\n    for i in range(h):\n        w[i] = w[2 * i] + w[2 * i + 1]\n    if m % 2 == 1:\n        w[h] = w[m - 1]\n        h += 1\n    m = h\ns = w[0]\nreturn s\n`,
+  two: `n = len(v)\na = 0.0\nb = 0.0\nfor i in range(n):\n    if i % 2 == 0:\n        a = a + v[i]\n    else:\n        b = b + v[i]\ns = a + b\nreturn s\n`,
 };
-const fanout = (B, reversed = false) => `for i in range(n):\n    w[i] = v[${reversed ? 'n - 1 - i' : 'i'}]\nm = n\nwhile m > 1:\n    h = 0\n    i = 0\n    while i < m:\n        t = w[i]\n        for j in range(i + 1, min(i + ${B}, m)):\n            t = t + w[j]\n        w[h] = t\n        h += 1\n        i += ${B}\n    m = h\ns = w[0]\nreturn s\n`;
-const blocks = (B, backwards = false) => `s = 0.0\nnb = 0\ni = 0\nwhile i < n:\n    t = 0.0\n    for j in range(i, min(i + ${B}, n)):\n        t = t + v[${backwards ? 'n - 1 - j' : 'j'}]\n    w[nb] = t\n    nb += 1\n    i += ${B}\nfor j in range(nb):\n    s = s + w[j]\nreturn s\n`;
-const blocksThenPairs = (B) => `nb = 0\ni = 0\nwhile i < n:\n    t = v[i]\n    for j in range(i + 1, min(i + ${B}, n)):\n        t = t + v[j]\n    w[nb] = t\n    nb += 1\n    i += ${B}\nm = nb\nwhile m > 1:\n    h = m // 2\n    for i in range(h):\n        w[i] = w[2 * i] + w[2 * i + 1]\n    if m % 2 == 1:\n        w[h] = w[m - 1]\n        h += 1\n    m = h\ns = w[0]\nreturn s\n`;
+const fanout = (B, reversed = false) => `n = len(v)\nfor i in range(n):\n    w[i] = v[${reversed ? 'n - 1 - i' : 'i'}]\nm = n\nwhile m > 1:\n    h = 0\n    i = 0\n    while i < m:\n        t = w[i]\n        for j in range(i + 1, min(i + ${B}, m)):\n            t = t + w[j]\n        w[h] = t\n        h += 1\n        i += ${B}\n    m = h\ns = w[0]\nreturn s\n`;
+const blocks = (B, backwards = false) => `n = len(v)\ns = 0.0\nnb = 0\ni = 0\nwhile i < n:\n    t = 0.0\n    for j in range(i, min(i + ${B}, n)):\n        t = t + v[${backwards ? 'n - 1 - j' : 'j'}]\n    w[nb] = t\n    nb += 1\n    i += ${B}\nfor j in range(nb):\n    s = s + w[j]\nreturn s\n`;
+const blocksThenPairs = (B) => `n = len(v)\nnb = 0\ni = 0\nwhile i < n:\n    t = v[i]\n    for j in range(i + 1, min(i + ${B}, n)):\n        t = t + v[j]\n    w[nb] = t\n    nb += 1\n    i += ${B}\nm = nb\nwhile m > 1:\n    h = m // 2\n    for i in range(h):\n        w[i] = w[2 * i] + w[2 * i + 1]\n    if m % 2 == 1:\n        w[h] = w[m - 1]\n        h += 1\n    m = h\ns = w[0]\nreturn s\n`;
 /** One large value, 0.499 at the first index of each sibling group along index 0's path in a tree of fan-out B, 10⁻¹⁰ elsewhere. */
 export function advPairs(B, n = 1024) {
   return Array.from({ length: n }, (_, i) => {
@@ -981,7 +981,7 @@ divides i.</p>`,
     return verdict(Math.abs(mem.s - t) / t, TAKE_TOL, label, `The exact sum is ${fmtValue(t)}`, { percent: true });
   },
   limits: { size: 30 },
-  par: { cycles: 29817, size: 13, error: 0.4941 },
+  par: { cycles: 29817, size: 14, error: 0.4941 },
   solutions: {
     intended: { sources: { takings: TAKE_SRC.intended }, expect: 'pass' },
     naive: { sources: { takings: TAKE_SRC.naive }, expect: 'fail', failsOn: 'odd length' },

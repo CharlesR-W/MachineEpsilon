@@ -1,5 +1,5 @@
 // Chapters 0 and 1: card fields, deck names, the job `notes` (docs/rework/INTERFACES.md §1–2),
-// and the guided job 0.0 ADD (ONBOARDING §7.1–7.2).
+// and the guided job 0.1 ADD (ONBOARDING §7.1–7.2).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JobSession, runJob } from '../src/engine/index.js';
@@ -23,12 +23,12 @@ const FAULT_KINDS = ['unassigned', 'divide-by-zero', 'sqrt-negative', 'overflow'
   'type', 'read-only', 'call-depth', 'native', 'cycle-cap', 'step-cap'];
 // INTERFACES §2.6, for the jobs of chapters 0 and 1.
 const CANONICAL = {
-  add: [['statements', 'names']], total: [['for', 'control']], product: [['compound-assign', 'names']],
-  table: [['matrix-index', 'arrays']], 'small-difference': [['sqrt-divide', 'builtins']], triangle: [['downto', 'control']],
+  add: [['statements', 'names']],
+  'small-difference': [['sqrt-divide', 'builtins']], triangle: [['downto', 'control']],
   eliminate: [['calls', 'calls']], zero: [['if-while-swap', 'control']], 'small-pivot': [['abs-max-min', 'builtins']],
   'standing-order': [['int-scratch', 'arrays']],
 };
-const GUIDED = ['add', 'product', 'small-difference'];
+const GUIDED = ['add', 'small-difference'];
 const CONTROL_WORDS = ['run', 'return', 'step', 'for', 'if', 'while', 'fast', 'reset', 'verify'];
 
 function checkCondition(where, c, { tip = false } = {}) {
@@ -156,12 +156,11 @@ test('ch0–1: notes follow INTERFACES §2 (syntax compiles, conditions, points,
   }
 });
 
-test('0.0 ADD: first in Chapter 0, gates 0.1, and plays as ONBOARDING §7.2 describes', () => {
+test('0.1 ADD: first in Chapter 0, gates 0.2, and plays as ONBOARDING §7.2 describes', () => {
   const ch0 = jobs.filter((j) => j.chapter === 0);
-  assert.equal(ch0[0].id, 'add');
-  assert.equal(ch0[0].order, 0);
-  assert.ok(!ch0[0].optional, 'ADD must not be optional, so 0.1 opens only after it');
-  assert.equal(ch0[1].id, 'total');
+  assert.deepEqual(ch0.map((j) => j.id), ['add', 'small-difference', 'ledger']);
+  assert.deepEqual(ch0.map((j) => j.order), [1, 2, 3]);
+  assert.ok(ch0.every((j) => !j.optional), 'each Rounding job is required');
   const job = jobById.add;
   assert.deepEqual(job.exports, [], 'ADD files nothing in the library');
   assert.deepEqual(deckNames(job), ['four numbers']);
@@ -181,15 +180,7 @@ test('0.0 ADD: first in Chapter 0, gates 0.1, and plays as ONBOARDING §7.2 desc
   assert.match(job.notes.steps[2].variants[1].html, /gives 107\./);
 });
 
-test('0.2 PRODUCT: the first deck rounds as the tape step says', () => {
-  const job = jobById.product;
-  const s = new JobSession(job, job.solutions.intended.sources, { library: referenceLibrary });
-  assert.equal(s.decks[0].name, 'three items');
-  const r = s.startDeck(0, {}); r.run();
-  assert.equal(r.snapshot().s, 8.64);
-});
-
-test('0.4 SMALL DIFFERENCE: the card\'s formula fails first on x = 40, which the steps describe', () => {
+test('0.2 SMALL DIFFERENCE: the card\'s formula fails first on x = 40, which the steps describe', () => {
   const job = jobById['small-difference'];
   const r = runJob(job, job.solutions.naive.sources, { library: referenceLibrary });
   assert.equal(r.decks.find((d) => !d.ok).name, 'x = 40');

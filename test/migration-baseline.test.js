@@ -1,32 +1,17 @@
-// The order-code migration (API.md §6.15) changed the language, not the machine: every listed
-// solution and every Bureau source, converted, must give the figures and leave the state that it
-// gave on the old code, deck by deck. The baselines were frozen on the old code:
-//   test/fixtures/order-code-baseline.json  (scripts/baseline.mjs): par, TIME, SIZE, and per deck
-//     cycles, steps, acceptance, ERROR, fault kind
-//   test/fixtures/order-code-state.json     (scripts/baseline-state.mjs): per deck fingerprints of
-//     the real inputs and of the real memory and scalars left behind (values and shadows)
-// Decks are compared by position: their names may change (for example x[1] became x[0]).
-// Integer arrays and scalars are not compared: index-valued data moved to 0-based.
+// Freeze the converted programs and independently account for differences from 4813ec6.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runJob, jobReference, JobSession, DeckRun, memoryDecls } from '../src/engine/index.js';
-import { jobs } from '../src/jobs/index.js';
+import { removed } from '../src/jobs/save-migration-info.js';
 import { referenceLibrary, bureauLibrary } from '../src/jobs/library.js';
-import { figures } from '../scripts/baseline.mjs';
+import { figures, baselineJobs } from '../scripts/baseline.mjs';
 import { fingerprint } from '../scripts/baseline-state.mjs';
 
 const BASE = JSON.parse(readFileSync(new URL('./fixtures/order-code-baseline.json', import.meta.url)));
 const STATE = JSON.parse(readFileSync(new URL('./fixtures/order-code-state.json', import.meta.url)));
 
-// Memory names that changed in the migration, by job: old name -> new (the scalar result lambda
-// became lam; SPECTRUM's vector lam kept its name).
-const LAM = { lambda: 'lam' };
-const RENAME = { dominant: LAM, quotient: LAM, nearest: LAM, fast: LAM };
-
-// Deliberate differences, by `jobId/solution` (or `jobId/bureau`), each with its reason. Keep empty
-// unless a difference is a stated change of the language (API.md §6.15).
-const EXCEPTIONS = {};
+const BEFORE = JSON.parse(readFileSync(new URL('./fixtures/redesign-before.json', import.meta.url)));
 
 function states(job, sources, library) {
   const session = new JobSession(job, sources, { library });
@@ -34,15 +19,19 @@ function states(job, sources, library) {
   return session.decks.map((_, i) => {
     const run = new DeckRun(session, i, { tracing: false });
     run.run({ ms: Infinity });
-    // fingerprints were taken under the old names; map the new names back
-    const back = Object.fromEntries(Object.entries(RENAME[job.id] || {}).map(([o, n]) => [n, o]));
-    return fingerprint(run, memoryDecls(job), back);
+    return fingerprint(run, memoryDecls(job));
   });
 }
 
-function compare(label, job, sources, library, base, state) {
-  if (EXCEPTIONS[label]) return;
+function compare(label, job, sources, library, base, state, solution) {
   const now = figures(runJob(job, sources, { library }));
+  if (solution) {
+    assert.equal(now.passed, solution.expect === 'pass', `${label}: declared outcome`);
+    if (solution.failsOn) {
+      const deck = now.decks.find(([name]) => name === solution.failsOn);
+      assert.equal(deck?.[3], false, `${label}: must fail ${solution.failsOn}`);
+    }
+  }
   assert.equal(now.errors, base.errors, `${label}: compile errors`);
   assert.equal(now.passed, base.passed, `${label}: accepted`);
   assert.equal(now.size, base.size, `${label}: SIZE`);
@@ -55,20 +44,46 @@ function compare(label, job, sources, library, base, state) {
   });
   const st = states(job, sources, library);
   if (state === null) { assert.equal(st, null, `${label}: state`); return; }
-  st.forEach((s, k) => {
-    assert.equal(s.inputs, state[k].inputs, `${label}, deck ${k}: real inputs differ from the old deck`);
-    assert.equal(s.real, state[k].real, `${label}, deck ${k}: real memory or scalars left behind differ`);
-  });
+  assert.deepEqual(st, state, `${label}: loaded inputs and final memory (values and shadows)`);
 }
 
-for (const job of jobs) {
-  // a job written after the order-code change has nothing to be compared with
-  const skip = BASE[job.id] ? false : 'no frozen baseline: the job was added after the order-code change';
-  test(`migration baseline: ${job.id} ${job.title || ''}`, { skip }, () => {
+// Deck names may be edited. Compare decks by position, as runJob executes them.
+for (const job of baselineJobs) {
+  test(`migration baseline: ${job.id} ${job.title || ''}`, { skip: !BASE[job.id] && 'added after the baseline' }, () => {
     const base = BASE[job.id], state = STATE[job.id];
     assert.deepEqual(job.par, base.par, 'par');
     assert.deepEqual(Object.keys(job.solutions || {}).sort(), Object.keys(base.solutions).sort(), 'listed solutions');
-    for (const [name, sol] of Object.entries(job.solutions || {})) compare(`${job.id}/${name}`, job, sol.sources, referenceLibrary, base.solutions[name], state.solutions[name]);
+    for (const [name, sol] of Object.entries(job.solutions || {})) compare(`${job.id}/${name}`, job, sol.sources, referenceLibrary, base.solutions[name], state.solutions[name], sol);
     compare(`${job.id}/bureau`, job, jobReference(job), bureauLibrary, base.bureau, state.bureau);
   });
 }
+
+test('every numerical change from 4813ec6 appears in the per-deck exception report', () => {
+  const retained = Object.keys(BEFORE).filter((id) => !removed.includes(id)).sort();
+  assert.deepEqual(baselineJobs.map((j) => j.id).filter((id) => Object.hasOwn(BEFORE, id)).sort(), retained);
+  for (const id of retained) assert.ok(BASE[id], `missing converted figures for ${id}`);
+  const rows = ['job,solution,deck,old cycles,new cycles,old ERROR,new ERROR,old pass,new pass,old fault,new fault,cause'];
+  for (const job of baselineJobs) {
+    const old = BEFORE[job.id], now = BASE[job.id];
+    if (!old) continue;
+    assert.deepEqual(Object.keys(old.solutions).sort(), Object.keys(now.solutions).sort(), job.id);
+    for (const label of [...Object.keys(old.solutions), 'Bureau']) {
+      const a = label === 'Bureau' ? old.bureau : old.solutions[label];
+      const b = label === 'Bureau' ? now.bureau : now.solutions[label];
+      assert.deepEqual([b.passed, b.errors, b.decks.length], [a.passed, a.errors, a.decks.length], job.id + '/' + label);
+      b.decks.forEach((deck, i) => {
+        const [name, oldTime, , oldPass, oldError, oldFault] = a.decks[i];
+        const [, time, , pass, error, fault] = deck;
+        if (oldTime === time && oldPass === pass && oldError === error && oldFault === fault) return;
+        assert.ok(['dominant', 'quotient', 'nearest', 'fast', 'spectrum'].includes(job.id), job.id + '/' + label);
+        let cause = label === 'Bureau' ? 'Bureau column scan replaced by row dots' : 'row dot seeds its sum with the first product';
+        if (job.id === 'spectrum') cause += ' (through dominant)';
+        if (oldFault === 'cycle-cap' || fault === 'cycle-cap') cause += ' (cycle cap affected execution)';
+        const row = [job.id, label, name, oldTime, time, oldError, error, oldPass, pass, oldFault, fault, cause];
+        rows.push(row.map((v) => '"' + String(v ?? '').replaceAll('"', '""') + '"').join(','));
+      });
+    }
+  }
+  const report = readFileSync(new URL('./fixtures/redesign-exceptions.csv', import.meta.url), 'utf8');
+  assert.equal(report, rows.join('\n') + '\n');
+});

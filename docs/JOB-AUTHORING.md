@@ -41,7 +41,7 @@ export const span = {
   brief: card({ … }),                               // §2.1
   hints: [`<p>…</p>`, `<p>…</p>`, `<p>…</p>`],      // 2 or 3 memos, §2.3
   notes: { syntax: [ … ], tips: [ … ] },            // optional, §2.2
-  precision: P, features: ['vector', 'acc'], library: ['inner', 'matvec'], dims: ['n', 'k'],
+  precision: P, features: ['acc'], library: ['backsolve'], dims: ['n', 'k'],
   routines: [{ name: 'spanbasis', params: [matrix('A', 'in'), matrix('Q', 'out', ['n', 'k'])], starter: '' }],
   natives: { … },                                   // optional costed black boxes, API.md §2.6
   tests(rng) { return [ … ]; },                     // decks, §2.4
@@ -58,7 +58,7 @@ export const jobs = [span /* , … */];
   equals its chapter's. The manual says "7 from Chapter 5 (Mark IV)"; another precision needs a
   manual edit, so ask the owner first.
 - `order` starts at 1. Job ids, routine names and syntax ids are unique across the campaign:
-  grep `src/jobs/` first (taken library names include `inner matvec backsolve lowersolve gsolve
+  grep `src/jobs/` first (taken library names include `backsolve lowersolve gsolve
   factor solve mirror mirrors turn rotate tridiag conjugate precondition rankone`).
 - Helpers go in your own file. `util.js` has `card round roundVec roundMat digits rowError
   wellConditioned verdict sizedError fmtMeasure scalar vector matrix`; the engine's `ref` has
@@ -66,12 +66,15 @@ export const jobs = [span /* , … */];
   (ch02: `randTridiag`, `rowScaledError`; ch04: `singularValues`); do not edit them.
 - Declarations: `{ name, kind, type: 'real'|'int', shape, mode: 'in'|'out'|'inout'|'scratch',
   mask? }`. Programs cannot allocate, so declare every scratch array. Shapes take dimension
-  names and `'n+1'`. Integer arithmetic and indexing are free, so CSR storage costs only its real
+  names and `'n+1'`; the decks' `dims` give them values. They size memory and let the engine
+  check arguments against each other; drivers, `check`, `allowance` and views still read them
+  (`test.dims`, `ctx.dims`, `info.dims`), but they are not names in the order code. Integer arithmetic and indexing are free, so CSR storage costs only its real
   arithmetic. This runs today (`rowstart` int n+1, `col` int nnz, `val` real nnz, all index
   data 0-based: row i's entries are `val[rowstart[i]]` to `val[rowstart[i + 1] - 1]`, with
   `rowstart[0] = 0` and `rowstart[n] = nnz`; 6 cycles for nnz = 3):
 
   ```python
+  n = len(rowstart) - 1
   for i in range(n):
       s = 0
       for k in range(rowstart[i], rowstart[i + 1]):
@@ -86,14 +89,14 @@ export const jobs = [span /* , … */];
 - Write all order code (solutions, `reference`, `starter`, syntax `code`) in the language of
   API.md §6: the routine's body only, under the generated `def` line; results come back by
   `return s`. §6.14 lists where it differs from Python on purpose.
-- Dimensions are shown to the player in the signature line (`def solve(A, b, x):` with
-  `given: n = len(b); …`, from `signature(job, routine)`; the word `given:` marks the line as a
-  statement of what the routine already has, because a playtester typed `n = len(b)` as code). A
-  dimension fixed by an array length is described from it. A job dimension that no array shape
-  mentions (listed only in `dims`) shows as its bare name, `given: n = len(b), m`, unless the job
-  sets `dimText`, as ch06 does:
-  `dimText: { m: 'cells along a side of the plate' }` shows `m = cells along a side of the
-  plate`. Either way the card's `given` names every dimension and says what it is.
+- No size is predefined in the order code. The signature line is exactly the `def` line
+  (`def solve(A, b, x):`, from `signature(job, routine)`, which returns `{ def, params, results }`;
+  no annotations, no comment). A routine takes the sizes its arguments determine with `len(v)`,
+  `len(A)` or `A.shape`, so solutions, `reference` and syntax `code` start with lines like
+  `n = len(b)`. A size the arguments do not determine is an explicit `int` scalar parameter:
+  every Chapter 6 routine takes the grid side as `m` (`scalar('m', 'in', 'int')`), and callers
+  pass it. There is no `dimText`. The card's `given` says what each argument is, including any
+  size passed as a parameter (API.md §6.10).
 
 **Register** in `src/jobs/index.js` with two lines: `import * as ch8 from './ch08-krylov.js';`
 and `  ch8,` in the `modules` list (one per line; order there does not matter, chapters are
@@ -111,14 +114,14 @@ field. Every value is an HTML string except `reference`.
 | Field | Req. | What it holds |
 |---|---|---|
 | `ret` | yes | The task, one sentence with symbols. Starts with **Set, Solve, Find, Write, Overwrite or Return** (the only verbs the test accepts; **Return** for a routine's results, "Return `lam`, …"). Stands alone: the folded card keeps only title, `ret`, `budget` and the acceptance rule, so never "as above" or "as in BAND". |
-| `given` | yes | Every array: shape, size limits, magnitude range of every number, what may be overwritten, what arrives holding old numbers ("write every entry"). The input family, stated exactly. Names every dimension the routine uses and says what it is ("<code>n</code> is the length of <code>x</code>"), matching the signature line the player sees above the editor (API.md §6.10). |
+| `given` | yes | Every array: shape, size limits, magnitude range of every number, what may be overwritten, what arrives holding old numbers ("write every entry"). The input family, stated exactly. Says what every size is in terms of the arguments ("<code>x</code>, a vector of <code>n</code> numbers"), since no size is predefined; a size passed as an `int` parameter is described like any argument (API.md §6.10). |
 | `accept` | yes | The exact acceptance formula `check` computes. |
 | `acceptPlain` | yes (tests) | One plain sentence saying what `accept` means, in the words of the check's `label`. |
 | `budget` | when a limit is meant to be met | Every limit to meet: `limits.cycles`, `limits.size`, a per-deck `cycleCap` with its formula, a `cyclesPerTest` the text treats as a requirement. If a sensible intended solution could come within 3× of the cap, it is a budget; a pure runaway guard is not stated. |
 | `note` | with a library | "You may call `x` and `y`. Once accepted, this routine is filed in the library as `name(A, b, x)`." For a routine with results, write the call as the caller writes it: `lam = dominant(A, v, w)`. |
 | `from` | yes | Client line: "Bridge Office, continuous girders". |
 | `body` | yes | 2–4 sentences of story in `<p>`. Never adds a requirement. |
-| `acceptedNote` | no | One sentence for the Accepted panel: "Filed in the library as `bandsolve(A, b, x)`." (or `s = inner(x, y)`). |
+| `acceptedNote` | no | One sentence for the Accepted panel: "Filed in the library as `bandsolve(A, b, x)`." (or `lam = dominant(A, v, w)`). |
 | `reference` | no | Exact answers for hand-written decks only: `{ 'three items': { s: '8.634' } }`. Not the Bureau routine (that is `job.reference`). |
 
 The contract (DESIGN §7.6) is complete: what is returned, the input family with dimension and
@@ -259,6 +262,7 @@ routine names; `exports: []` for none), `test/curriculum-bureau.test.js` checks:
 - it costs at least 1.3× the intended TIME, made slower honestly (redundant divisions,
   recomputing instead of reusing), not by padding;
 - every consumer still passes: each calling job's intended solution passes on `bureauLibrary`.
+  FAST has a 1.26× floor after switching to built-in matrix products (13,497 versus 10,704 cycles).
   Size caps with that in mind. Lowering the 1.3 floor means editing the shared `FLOOR`
   table: ask the owner.
 
@@ -266,7 +270,7 @@ routine names; `exports: []` for none), `test/curriculum-bureau.test.js` checks:
 
 - The routine's name is its library name; `note` and `acceptedNote` give its call signature. A
   later job lists it in `library` and calls it as a statement of its own: `backsolve(U, b, x)`,
-  or `s = inner(x, y)` for a routine with results (one variable per result, in order). It runs at
+  or `lam = dominant(A, v, w)` for a routine with results (one variable per result, in order). It runs at
   the caller's precision with its own job's features.
 - Routines never allocate: scratch is a parameter. Design parameter lists for later callers.
 - The family on the card covers every later caller, and the owning job has decks at the
@@ -320,10 +324,10 @@ import { vector, scalar, verdict, drawNative, operatorNative, tableDriver } from
 
 // A sealed operator, a quota, random sign vectors, a series and a trace view.
 export const probe = {
-  id: 'probe-demo', precision: 4, features: ['vector'], dims: ['n'],
+  id: 'probe-demo', precision: 4, features: [], dims: ['n'],
   routines: [{ name: 'estimate', params: [vector('v', 'scratch'), vector('y', 'scratch'), scalar('s', 'out')] }],
   natives: {
-    apply: operatorNative({ matrix: (t) => t.A, cost: ({ n }) => 2 * n * n, x: 'v', y: 'y' }),
+    apply: operatorNative({ matrix: (t) => t.A, cost: ({ rows, cols }) => 2 * rows * cols, x: 'v', y: 'y' }),
     signs: drawNative({ kind: 'sign', shape: 'vector' }),
   },
   limits: { calls: { apply: 8 } },        // a 9th call faults: call quota: apply may be called 8 times on this deck; this was call 9
@@ -360,7 +364,7 @@ export const table = {
 
 // The drum, an allowance and a register limit.
 export const drum = {
-  id: 'drum-demo', precision: 4, features: ['vector'], dims: ['n'],
+  id: 'drum-demo', precision: 4, features: [], dims: ['n'],
   routines: [{ name: 'total', params: [vector('x', 'in'), scalar('s', 'out')] }],
   store: { lines: 4, words: 8, miss: 50 },
   limits: { registers: 3 },               // n, s and i; a fourth name is a compile error
@@ -369,7 +373,7 @@ export const drum = {
   check: (test, mem) => verdict(Math.abs(mem.s - 120), 0.5, 'error'),
   views: [{ kind: 'store', title: 'the drum' }],
 };
-// total: s = 0 / for i in range(n): s = s + x[i] / return s
+// total: n = len(x) / s = 0 / for i in range(n): s = s + x[i] / return s
 // DeckResult: cycles 116 (16 adds + 2 misses × 50), allowance 132, overAllowance false,
 // store { touches 16, hits 14, misses 2, … }
 ```
@@ -545,11 +549,15 @@ Routine names appear on the card, so none may match your `METHOD_NAMES`.
 The shared suites check much of §1–3 campaign-wide: `test/curriculum.test.js` (index, decks,
 families, solutions, par and margins, composition), `test/curriculum-bureau.test.js` (§3.3),
 `test/curriculum-text.test.js` (syntax compiles, deck names in text, `ret` verbs, check
-messages). `test/migration-baseline.test.js` is the gate for the change of order code (API.md
-§6.15): it holds every job's `par`, its list of solutions, and each solution's and Bureau
-routine's figures and final memory, deck by deck, to baselines frozen on the old code
-(`test/fixtures/order-code-*.json`). A job it has no baseline for (any job written after the
-change) is skipped; never edit the fixtures to make a job pass. The suites do not check that syntax ids are unique across the campaign or that tip
+messages). `test/migration-baseline.test.js` is the gate for changes of the order code: it
+holds every job's `par`, its list of solutions, and each solution's and Bureau routine's figures
+and final memory, deck by deck, to frozen baselines (`test/fixtures/order-code-*.json`). A job
+it has no baseline for (any job written after the change) is skipped; never edit the fixtures to
+make a job pass. For the December 2026 redesign the figures were frozen before any engine change,
+at commit `4813ec6`, with `scripts/baseline.mjs` and Bureau sources included
+(`test/fixtures/redesign-before.json`); the regenerated `order-code-baseline.json` is compared against it for TIME, ERROR,
+faults and acceptance. The companion `order-code-state.json` freezes the converted programs’
+final memory. Every per-deck numerical difference is listed with its reason in `test/fixtures/redesign-exceptions.csv`. The suites do not check that syntax ids are unique across the campaign or that tip
 conditions use real events and fields (INTERFACES §2.7); the Chapter 0–1 test does
 (`test/curriculum-ch00-ch01.test.js`, "notes follow INTERFACES §2"), so copy those checks for
 your jobs. When a test fails, read its assertion before changing anything.

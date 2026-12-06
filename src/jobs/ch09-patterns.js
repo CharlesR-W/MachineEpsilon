@@ -207,7 +207,8 @@ function crowdedLists(rng, n, row, column) {
   return A;
 }
 
-const LISTMUL = `for i in range(n):
+const LISTMUL = `n = len(x)
+for i in range(n):
     s = 0.0
     for k in range(rowstart[i], rowstart[i + 1]):
         s += val[k] * x[col[k]]
@@ -288,9 +289,10 @@ entry.</p>`,
   },
   check: productCheck(false),
   views: [spyOfA()],
-  par: { cycles: 7878, size: 5, error: 0.00685 },
+  par: { cycles: 7878, size: 6, error: 0.00685 },
   reference: {
     listmul: `# Bureau standard routine: tests each entry for zero before multiplying
+n = len(x)
 for i in range(n):
     s = 0.0
     for k in range(rowstart[i], rowstart[i + 1]):
@@ -302,27 +304,27 @@ for i in range(n):
   solutions: {
     intended: { sources: { listmul: LISTMUL }, expect: 'pass' },
     naive: {
-      sources: { listmul: `for i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[i] += val[k] * x[col[k]]\n` },
+      sources: { listmul: `n = len(x)\nfor i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[i] += val[k] * x[col[k]]\n` },
       expect: 'fail', failsOn: 'old numbers in y',
     },
     'skips empty rows': {
-      sources: { listmul: `for i in range(n):\n    if rowstart[i + 1] > rowstart[i]:\n        s = 0.0\n        for k in range(rowstart[i], rowstart[i + 1]):\n            s += val[k] * x[col[k]]\n        y[i] = s\n` },
+      sources: { listmul: `n = len(x)\nfor i in range(n):\n    if rowstart[i + 1] > rowstart[i]:\n        s = 0.0\n        for k in range(rowstart[i], rowstart[i + 1]):\n            s += val[k] * x[col[k]]\n        y[i] = s\n` },
       expect: 'fail', failsOn: 'old numbers in y',
     },
     'clears y first': {
-      sources: { listmul: `y[:] = 0\nfor i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[i] += val[k] * x[col[k]]\n` },
+      sources: { listmul: `n = len(x)\ny[:] = 0\nfor i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[i] += val[k] * x[col[k]]\n` },
       expect: 'pass',
     },
     'skips row i when x[i] is 0': {
-      sources: { listmul: `for i in range(n):\n    s = 0.0\n    if x[i] != 0:\n        for k in range(rowstart[i], rowstart[i + 1]):\n            s += val[k] * x[col[k]]\n    y[i] = s\n` },
+      sources: { listmul: `n = len(x)\nfor i in range(n):\n    s = 0.0\n    if x[i] != 0:\n        for k in range(rowstart[i], rowstart[i + 1]):\n            s += val[k] * x[col[k]]\n    y[i] = s\n` },
       expect: 'fail', failsOn: 'zeros in x',
     },
     'treats a tiny x as 0': {
-      sources: { listmul: `for i in range(n):\n    s = 0.0\n    for k in range(rowstart[i], rowstart[i + 1]):\n        if abs(x[col[k]]) >= 1e-6:\n            s += val[k] * x[col[k]]\n    y[i] = s\n` },
+      sources: { listmul: `n = len(x)\nfor i in range(n):\n    s = 0.0\n    for k in range(rowstart[i], rowstart[i + 1]):\n        if abs(x[col[k]]) >= 1e-6:\n            s += val[k] * x[col[k]]\n    y[i] = s\n` },
       expect: 'fail', failsOn: 'zeros in x',
     },
     'first eight entries of a row': {
-      sources: { listmul: `for i in range(n):\n    s = 0.0\n    for k in range(rowstart[i], min(rowstart[i + 1], rowstart[i] + 8)):\n        s += val[k] * x[col[k]]\n    y[i] = s\n` },
+      sources: { listmul: `n = len(x)\nfor i in range(n):\n    s = 0.0\n    for k in range(rowstart[i], min(rowstart[i + 1], rowstart[i] + 8)):\n        s += val[k] * x[col[k]]\n    y[i] = s\n` },
       expect: 'fail', failsOn: 'twenty in a row',
     },
   },
@@ -331,14 +333,15 @@ for i in range(n):
 // ============================================================================ 9.2 OTHER WAY
 
 const STEPS_PER = 20;
-const OTHERMUL = `y[:] = 0
+const OTHERMUL = `n = len(x)
+y[:] = 0
 for i in range(n):
     for k in range(rowstart[i], rowstart[i + 1]):
         y[col[k]] += val[k] * x[i]
 `;
-const GATHER_SEARCH = `for j in range(n):
+const GATHER_SEARCH = `for j in range(len(x)):
     s = 0.0
-    for i in range(n):
+    for i in range(len(x)):
         for k in range(rowstart[i], rowstart[i + 1]):
             if col[k] == j:
                 s += val[k] * x[i]
@@ -430,9 +433,10 @@ Here y[j] needs column j of A, which is spread over many rows.` },
   },
   check: productCheck(true),
   views: [spyOfA()],
-  par: { cycles: 7842, size: 4, error: 0.00742 },
+  par: { cycles: 7842, size: 5, error: 0.00742 },
   reference: {
     othermul: `# Bureau standard routine: tests each entry for zero before multiplying
+n = len(x)
 y[:] = 0
 for i in range(n):
     for k in range(rowstart[i], rowstart[i + 1]):
@@ -445,27 +449,27 @@ for i in range(n):
     naive: { sources: { othermul: GATHER_SEARCH }, expect: 'fail', failsOn: 'random, n = 20' },
     'the product with A': { sources: { othermul: LISTMUL }, expect: 'fail', failsOn: 'three by three' },
     'does not clear y': {
-      sources: { othermul: `for i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[col[k]] += val[k] * x[i]\n` },
+      sources: { othermul: `n = len(x)\nfor i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[col[k]] += val[k] * x[i]\n` },
       expect: 'fail', failsOn: 'old numbers in y',
     },
     'clears y in a loop': {
-      sources: { othermul: `for j in range(n):\n    y[j] = 0\nfor i in range(n):\n    xi = x[i]\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[col[k]] += val[k] * xi\n` },
+      sources: { othermul: `n = len(x)\nfor j in range(n):\n    y[j] = 0\nfor i in range(n):\n    xi = x[i]\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[col[k]] += val[k] * xi\n` },
       expect: 'pass',
     },
     'clears only the listed columns': {
-      sources: { othermul: `for k in range(nz):\n    y[col[k]] = 0\nfor i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[col[k]] += val[k] * x[i]\n` },
+      sources: { othermul: `n = len(x)\nnz = len(col)\nfor k in range(nz):\n    y[col[k]] = 0\nfor i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[col[k]] += val[k] * x[i]\n` },
       expect: 'fail', failsOn: 'an empty column',
     },
     'first eight entries of a row': {
-      sources: { othermul: `y[:] = 0\nfor i in range(n):\n    for k in range(rowstart[i], min(rowstart[i + 1], rowstart[i] + 8)):\n        y[col[k]] += val[k] * x[i]\n` },
+      sources: { othermul: `n = len(x)\ny[:] = 0\nfor i in range(n):\n    for k in range(rowstart[i], min(rowstart[i + 1], rowstart[i] + 8)):\n        y[col[k]] += val[k] * x[i]\n` },
       expect: 'fail', failsOn: 'twenty in a row',
     },
     'skips an entry when x[col[k]] is 0': {
-      sources: { othermul: `y[:] = 0\nfor i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        if x[col[k]] != 0:\n            y[col[k]] += val[k] * x[i]\n` },
+      sources: { othermul: `n = len(x)\ny[:] = 0\nfor i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        if x[col[k]] != 0:\n            y[col[k]] += val[k] * x[i]\n` },
       expect: 'fail', failsOn: 'a zero in x',
     },
     'skips row i when x[i] is 0': {
-      sources: { othermul: `y[:] = 0\nfor i in range(n):\n    if x[i] != 0:\n        for k in range(rowstart[i], rowstart[i + 1]):\n            y[col[k]] += val[k] * x[i]\n` },
+      sources: { othermul: `n = len(x)\ny[:] = 0\nfor i in range(n):\n    if x[i] != 0:\n        for k in range(rowstart[i], rowstart[i + 1]):\n            y[col[k]] += val[k] * x[i]\n` },
       expect: 'pass',
     },
   },
@@ -514,7 +518,8 @@ export function envFactorError(A, w, iw, jw) {
   return { error: worst };
 }
 
-const ENVFACTOR = `pos = 0
+const ENVFACTOR = `n = len(iw)
+pos = 0
 for i in range(n):
     f = i
     for k in range(rowstart[i], rowstart[i + 1]):
@@ -540,7 +545,8 @@ for i in range(n):
         s -= dot(w[jw[i]:jw[i] + i - fi], w[jw[i]:jw[i] + i - fi])
     w[jw[i] + i - fi] = sqrt(s)
 `;
-const ENVSOLVE = `for i in range(n):
+const ENVSOLVE = `n = len(b)
+for i in range(n):
     fi = iw[i]
     s = b[i]
     if fi < i:
@@ -553,7 +559,8 @@ for i in range(n - 1, -1, -1):
         x[fi:i] = x[fi:i] - x[i] * w[jw[i]:jw[i] + i - fi]
 `;
 /** The whole lower triangle, packed row after row: iw[i] = 0. Fits the small decks only. */
-const PACKFACTOR = `for i in range(n):
+const PACKFACTOR = `n = len(iw)
+for i in range(n):
     iw[i] = 0
     jw[i] = i * (i + 1) // 2
 w[0:n * (n + 1) // 2] = 0
@@ -579,7 +586,8 @@ const ENVFACTOR_NEAR25 = ENVFACTOR.replace('        if col[k] < f:', '        if
   .replace('        if col[k] <= i:', '        if col[k] <= i and col[k] >= i - 25:');
 /** Copy A's envelope into w and sweep (Gauss–Seidel) in envsolve: no factor. */
 const COPY_ONLY = ENVFACTOR.split('for i in range(n):\n    fi = iw[i]')[0];
-const GS_SOLVE = (stop) => `x[:] = 0
+const GS_SOLVE = (stop) => `n = len(b)
+x[:] = 0
 for sweep in range(500):
     e = 0.0
     big = 0.0
@@ -599,7 +607,8 @@ for sweep in range(500):
         return
 `;
 /** The solve with Lᵀ as a gather: for x[i], search the later rows for column i. Passes (it is a storage job). */
-const ENVSOLVE_GATHER = `for i in range(n):
+const ENVSOLVE_GATHER = `n = len(b)
+for i in range(n):
     fi = iw[i]
     s = b[i]
     if fi < i:
@@ -795,9 +804,10 @@ positive when the products are summed over the right range of k.` },
         return { cells, base: A.map((r, i) => r.map((v, j) => j <= i && v !== 0)), caption: `w has ${n0(mem.w.length)} places` };
       } },
   ],
-  par: { cycles: 119958, size: 36, error: 0.000267 },
+  par: { cycles: 119958, size: 38, error: 0.000267 },
   reference: {
     envfactor: `# Bureau standard routine: tests each product for zero before subtracting it
+n = len(iw)
 pos = 0
 for i in range(n):
     f = i
@@ -824,6 +834,7 @@ for i in range(n):
             w[jw[i] + i - fi] = sqrt(s)
 `,
     envsolve: `# Bureau standard routine: tests each entry of L for zero before using it
+n = len(b)
 for i in range(n):
     s = b[i]
     for k in range(iw[i], i):
@@ -844,7 +855,7 @@ for i in range(n - 1, -1, -1):
     'copy A, sweep in the solve': { sources: { envfactor: COPY_ONLY, envsolve: GS_SOLVE('0.03') }, expect: 'fail', failsOn: 'three by three' },
     'solve with Lt as a search': { sources: { envfactor: ENVFACTOR, envsolve: ENVSOLVE_GATHER }, expect: 'pass' },
     'drops entries far below the diagonal': { sources: { envfactor: ENVFACTOR_NEAR25, envsolve: ENVSOLVE }, expect: 'fail', failsOn: 'a ring, n = 30' },
-    'whole triangle when n ≤ 10': { sources: { envfactor: 'if n <= 10:\n' + PACKFACTOR.replace(/^/gm, '    ').trimEnd() + '\n    return\n' + ENVFACTOR, envsolve: ENVSOLVE }, expect: 'fail', failsOn: 'no room to spare' },
+    'whole triangle when n ≤ 10': { sources: { envfactor: 'if len(iw) <= 10:\n' + PACKFACTOR.replace(/^/gm, '    ').trimEnd() + '\n    return\n' + ENVFACTOR, envsolve: ENVSOLVE }, expect: 'fail', failsOn: 'no room to spare' },
     'rows started at even places': { sources: { envfactor: ENVFACTOR.replace('    jw[i] = pos\n', '    pos += pos % 2\n    jw[i] = pos\n'), envsolve: ENVSOLVE }, expect: 'fail', failsOn: 'no room to spare' },
     'x[i] = 0 where b[i] is 0': { sources: { envfactor: ENVFACTOR, envsolve: ENVSOLVE.replace(`    s = b[i]
     if fi < i:
@@ -1087,7 +1098,8 @@ const RN_STEPS = 5e7;         // the step limit, stated (50 M, as FEWEST; a runa
                               // centre leaf (notes-b/r4/rn_full.mjs; one that works out only the rows a swap touches, 2,802,825)
 
 /** The far start of the intended program, in order code. */
-const RN_FARSTART = `s0 = 0
+const RN_FARSTART = `n = len(p)
+s0 = 0
 depth = -1
 for rnd in range(n):
     kb[:] = 0
@@ -1116,7 +1128,8 @@ for rnd in range(n):
     s0 = c
 `;
 /** A start with fewest links (v1). */
-const RN_FEWESTSTART = `s0 = 0
+const RN_FEWESTSTART = `n = len(p)
+s0 = 0
 for i in range(n):
     if rowstart[i + 1] - rowstart[i] < rowstart[s0 + 1] - rowstart[s0]:
         s0 = i
@@ -1181,7 +1194,8 @@ for j in range(n):
     x[j] = v[kb[j]]
 `;
 const RSOLVE = RN_FARSTART + RN_BREADTH + RN_SOLVE();
-const RSOLVE_AS_GIVEN = `for r in range(n):
+const RSOLVE_AS_GIVEN = `n = len(p)
+for r in range(n):
     p[r] = r
 envfactor(rowstart, col, val, w, iw, jw)
 envsolve(w, iw, jw, b, x)
@@ -1326,13 +1340,13 @@ of A in the numbering you gave them. The picture "Your numbering" shows that env
         return { cells: s.cells, base: s.base, caption: `envelope ${n0(s.envelope)} places; w has ${n0(test.dims.ns)}` };
       } },
   ],
-  par: { cycles: 301290, size: 58, error: 0.000378 },
+  par: { cycles: 301290, size: 59, error: 0.000378 },
   solutions: {
     intended: { sources: { rsolve: RSOLVE }, expect: 'pass' },
     naive: { sources: { rsolve: RSOLVE_AS_GIVEN }, expect: 'fail', failsOn: 'a chain' },
     'forward from fewest links': { sources: { rsolve: RN_FEWESTSTART + RN_BREADTH + RN_SOLVE({ forward: true }) }, expect: 'fail', failsOn: 'the exchange again' },
     'reversed, from fewest links': { sources: { rsolve: RN_FEWESTSTART + RN_BREADTH + RN_SOLVE() }, expect: 'fail', failsOn: 'the centre leaf, n = 325' },
-    'reversed, from unknown 0': { sources: { rsolve: 's0 = 0\n' + RN_BREADTH + RN_SOLVE() }, expect: 'fail', failsOn: 'the centre leaf, n = 325' },
+    'reversed, from unknown 0': { sources: { rsolve: 'n = len(p)\ns0 = 0\n' + RN_BREADTH + RN_SOLVE() }, expect: 'fail', failsOn: 'the centre leaf, n = 325' },
     'hides its numbering': { sources: { rsolve: RN_FEWESTSTART + RN_BREADTH + RN_SOLVE({ hide: true }) }, expect: 'fail', failsOn: 'a chain' },
     'links taken fewest first': { sources: { rsolve: RN_FARSTART + RN_BREADTH_FEWEST + RN_SOLVE() }, expect: 'pass' },
     'copies each link as minus its size': { sources: { rsolve: RSOLVE.replace('        va[pos] = val[k]\n', '        if col[k] == i:\n            va[pos] = val[k]\n        else:\n            va[pos] = -abs(val[k])\n') }, expect: 'fail', failsOn: 'survey net, n = 36' },
@@ -1392,13 +1406,13 @@ function fwLeastDegree(nb) {
 const bureausolve = {
   params: [vector('p', 'in', ['n'], 'int'), vector('b', 'in'), vector('x', 'out')],
   cost(io) {
-    const n = io.dims.n, p = Array.from({ length: n }, (_, r) => io.args.p.get(r));
+    const n = io.args.p.length, p = Array.from({ length: n }, (_, r) => io.args.p.get(r));
     const bad = numberingProblem(p, n);
     if (bad) io.fault(`p is not a numbering: every unknown must appear once (${bad})`);
     return tariffOf(io.test.inputs, p);
   },
   run(io) {
-    const { rowstart, col, val } = io.test.inputs, n = io.dims.n;
+    const { rowstart, col, val } = io.test.inputs, n = io.args.b.length;
     let x;
     // the card's A is positive definite; a deck outside it must fault, not throw out of the run
     try { x = ref.solve(fromCSR(rowstart, col, val, n), Array.from({ length: n }, (_, i) => io.args.b.get(i))); } catch { io.fault('A is singular: bureausolve has no answer for it'); }
@@ -1406,7 +1420,8 @@ const bureausolve = {
   },
 };
 
-const ORDER = `for i in range(n):
+const ORDER = `n = len(p)
+for i in range(n):
     for k in range(rowstart[i], rowstart[i + 1]):
         if col[k] != i:
             g[i, col[k]] = 1
@@ -1436,7 +1451,8 @@ for t in range(n):
                 deg[nb[c]] += 1
 `;
 /** Least degree with every count worked out afresh from g at each step: about n³ steps (35,251,337 on the 18 × 18 net), within the step limit. */
-const ORDER_RECOUNT = `for i in range(n):
+const ORDER_RECOUNT = `n = len(p)
+for i in range(n):
     for k in range(rowstart[i], rowstart[i + 1]):
         if col[k] != i:
             g[i, col[k]] = 1
@@ -1607,11 +1623,11 @@ next, and changing only those an elimination touches, takes under 1 million.` },
         return { x, series, xlabel: 'step t', ylabel: 'new entries' };
       } },
   ],
-  par: { cycles: 139152, size: 28, error: 0.0053 },
+  par: { cycles: 139152, size: 29, error: 0.0053 },
   solutions: {
     intended: { sources: { order: ORDER }, expect: 'pass' },
     naive: { sources: { order: ORDER_FROM_RENUMBER(RN_FARSTART) }, expect: 'fail', failsOn: 'survey net 14 × 14' },
-    'as given': { sources: { order: 'for t in range(n):\n    p[t] = t\n' }, expect: 'fail', failsOn: 'wheel of 8' },
+    'as given': { sources: { order: 'n = len(p)\nfor t in range(n):\n    p[t] = t\n' }, expect: 'fail', failsOn: 'wheel of 8' },
     'reversed, from fewest links': { sources: { order: ORDER_FROM_RENUMBER(RN_FEWESTSTART) }, expect: 'fail', failsOn: 'survey net 14 × 14' },
     'counts afresh at every step': { sources: { order: ORDER_RECOUNT }, expect: 'pass' },
     'knows a link by its sign': {
@@ -1697,7 +1713,8 @@ export function weakLinksDeck(rng, n, ratio, { scale = 1, edgeLo = () => 0.5, la
 }
 
 /** The program for a pivot rule `swap` (a condition on row j); k[i] = 1 marks a row full to its right. */
-const weakLinksProgram = (swap) => `k[:] = 0
+const weakLinksProgram = (swap, first = '') => `n = len(b)
+${first}k[:] = 0
 k[n - 1] = 1
 for j in range(n - 1):
     if ${swap}:
@@ -1720,7 +1737,8 @@ for j in range(n - 2, -1, -1):
 `;
 const WL_LINKSOLVE = weakLinksProgram('abs(A[j, j]) < 0.1 * abs(A[n - 1, j])');
 /** ARROW's elimination with the exchange last: no row exchanges. */
-const WL_NO_EXCHANGES = `for j in range(n - 1):
+const WL_NO_EXCHANGES = `n = len(b)
+for j in range(n - 1):
     m = A[n - 1, j] / A[j, j]
     A[n - 1, n - 1] -= m * A[j, n - 1]
     b[n - 1] -= m * b[j]
@@ -1731,7 +1749,8 @@ for j in range(n - 1):
 /** Exchange whenever the entry below is larger (SMALL PIVOT's rule), keeping the arrow's cheap steps. */
 const WL_EXCHANGE_SMALLER = weakLinksProgram('abs(A[j, j]) < abs(A[n - 1, j])');
 /** SMALL PIVOT's rule with whole rows at every step: no use of the arrow's zeros. */
-const WL_WHOLE_ROWS = `for j in range(n - 1):
+const WL_WHOLE_ROWS = `n = len(b)
+for j in range(n - 1):
     if abs(A[j, j]) < abs(A[n - 1, j]):
         A[j, :], A[n - 1, :] = A[n - 1, :], A[j, :]
         b[j], b[n - 1] = b[n - 1], b[j]
@@ -1746,15 +1765,14 @@ for j in range(n - 2, -1, -1):
 const WL_FIRST_EXCHANGE_ONLY = WL_LINKSOLVE.replace('k[:] = 0\n', 'k[:] = 0\ne = 0\n')
   .replace('    if abs(A[j, j]) < 0.1 * abs(A[n - 1, j]):\n', '    if e == 0 and abs(A[j, j]) < 0.1 * abs(A[n - 1, j]):\n        e = 1\n');
 /** The review's passing alternative: move the weakest station to the front, then SMALL PIVOT's rule. */
-const WL_WEAKEST_FIRST = `q = 0
+const WL_WEAKEST_FIRST = weakLinksProgram('abs(A[j, j]) < abs(A[n - 1, j])', `q = 0
 for j in range(1, n - 1):
     if abs(A[j, j]) * abs(A[n - 1, q]) < abs(A[q, q]) * abs(A[n - 1, j]):
         q = j
 A[q, :], A[0, :] = A[0, :], A[q, :]
 A[:, q], A[:, 0] = A[:, 0], A[:, q]
 b[q], b[0] = b[0], b[q]
-${WL_EXCHANGE_SMALLER}x[q], x[0] = x[0], x[q]
-`;
+`) + 'x[q], x[0] = x[0], x[q]\n';
 
 export const weakLinks = {
   id: 'weak-links', chapter: 9, order: 6, title: 'WEAK LINKS',
@@ -1836,7 +1854,7 @@ place of 0.1 also passes.</p>`,
         html: `<code>A[j, :], A[i, :] = A[i, :], A[j, :]</code> exchanges rows j and i of A: both
 rows are copied before either is stored. A swap costs no cycles, and neither does work on the whole
 numbers in <code>k</code>.`,
-        code: `A[0, :], A[n - 1, :] = A[n - 1, :], A[0, :]\nb[0], b[n - 1] = b[n - 1], b[0]\nk[0] = 1` },
+        code: `n = len(b)\nA[0, :], A[n - 1, :] = A[n - 1, :], A[0, :]\nb[0], b[n - 1] = b[n - 1], b[0]\nk[0] = 1` },
     ],
     tips: [
       { id: 'over-limit', on: 'fault', kind: 'cycle-cap',
@@ -1878,7 +1896,7 @@ warning colour are entries that were zero when the deck was sent.` },
         return { cells: mem.A.map((row, i) => row.map((v, j) => (j < i && i < n - 1 ? 0 : v))), base: patternOf(info.loaded.A), threshold: 1e-9 };
       } },
   ],
-  par: { cycles: 7512, size: 18, error: 0.00242 },
+  par: { cycles: 7512, size: 19, error: 0.00242 },
   solutions: {
     intended: { sources: { linksolve: WL_LINKSOLVE }, expect: 'pass' },
     naive: { sources: { linksolve: WL_NO_EXCHANGES }, expect: 'fail', failsOn: 'two by two' },
@@ -1964,7 +1982,8 @@ export function patternErrorSecD(A, lstart, lcol, lval) {
  * machine's arithmetic and in exactly the order of HELPER_PROGRAM below, shadows alongside.
  * Cost 4·(nl − n) + 8·n. Built once here and installed in HELPER and BREAKDOWN.
  */
-export const HELPER_PROGRAM = `for i in range(n):
+export const HELPER_PROGRAM = `n = len(r)
+for i in range(n):
     s = r[i]
     for k in range(lstart[i], lstart[i + 1] - 1):
         s -= lval[k] * z[lcol[k]]
@@ -1989,7 +2008,7 @@ function makeHelperNative() {
           if (c < 0 || c >= n) io.fault(`${io.name}: lcol[${k}] is ${c}; a column must be from 0 to ${n - 1}`, 'index');
         }
       }
-      return helperCost(io.dims);
+      return helperCost({ n, nl });
     },
     run(io) {
       const { lstart, lcol, lval, r, z } = io.args, n = r.length, p = io.p, F = fpSecD;
@@ -2109,7 +2128,7 @@ for it in range(4000):
     x[:] = x + z
 `;
 /** Conjugate directions steered by the diagonal of A (each z[i] = r[i] / A[i, i]). */
-const DIAGONAL_CD_SECD = (stop = HELP_STOP) => HELPSOLVE_SECD.replace(`${HELP_STOP} * bb`, `${stop} * bb`).replaceAll('helper(lstart, lcol, lval, r, z)', 'XX')
+const DIAGONAL_CD_SECD = (stop = HELP_STOP) => 'n = len(b)\n' + HELPSOLVE_SECD.replace(`${HELP_STOP} * bb`, `${stop} * bb`).replaceAll('helper(lstart, lcol, lval, r, z)', 'XX')
   .replace('\nXX\n', `\nfor i in range(n):
     for k in range(rowstart[i], rowstart[i + 1]):
         if col[k] == i:
@@ -2296,7 +2315,8 @@ function surveyNetSecD(rng, m) {
 }
 
 /** The partial factor in order code (design §2.8, 0-based): each entry from the products of the two rows' common columns. */
-const PARTIAL_SRC_SECD = `for i in range(n):
+const PARTIAL_SRC_SECD = `n = len(rowstart) - 1
+for i in range(n):
     for t in range(lstart[i], lstart[i + 1]):
         j = lcol[t]
         s = 0.0
@@ -2333,7 +2353,8 @@ const FIRST_MATCH_SECD = PARTIAL_SRC_SECD.replace(`                s -= lval[u] 
 const MATCHED_RUN_SECD = PARTIAL_SRC_SECD.replace('        u = lstart[i]\n', '        matched = 0\n        u = lstart[i]\n')
   .replace('                v += 1\n            elif lcol[u] < lcol[v]:', '                v += 1\n                matched = 1\n            elif matched == 1:\n                break\n            elif lcol[u] < lcol[v]:');
 /** The lower half of A scaled: L[i, j] = A[i, j] / √A[j, j], L[i, i] = √A[i, i] (no products at all). */
-const SCALED_LOWER_SECD = `for i in range(n):
+const SCALED_LOWER_SECD = `n = len(rowstart) - 1
+for i in range(n):
     for t in range(lstart[i], lstart[i + 1]):
         j = lcol[t]
         s = 0.0
@@ -2482,9 +2503,10 @@ number, or an entry of row i to its left, was worked out wrongly.` },
         return { cells: M, log: true, caption: `largest on the pattern ${fmtMeasure(on)}; off it ${fmtMeasure(off)}` };
       } },
   ],
-  par: { cycles: 26964, size: 20, error: 0.0991 },
+  par: { cycles: 26964, size: 21, error: 0.0991 },
   reference: {
     partial: `# Bureau standard routine: multiplies across row i's whole span left of column j, zeros included
+n = len(rowstart) - 1
 for i in range(n):
     for t in range(lstart[i], lstart[i + 1]):
         j = lcol[t]
@@ -2582,7 +2604,8 @@ for it in range(3000):
     rz = rn
 `;
 /** PARTIAL FACTOR's program on A with its diagonal × (1 + c), stopping the attempt at a pivot ≤ 0 (ok = 0). */
-const SHIFTED_ATTEMPT = (onFail = '                        ok = 0\n                        break\n') => `ok = 0
+const SHIFTED_ATTEMPT = (onFail = '                        ok = 0\n                        break\n') => `n = len(b)
+ok = 0
 c = 0.0
 while ok == 0:
     ok = 1
@@ -2629,7 +2652,7 @@ const TINY_PIVOT = (stop) => SHIFTED_ATTEMPT('                        s = 0.0000
 /** Conjugate directions with no helper at all. */
 const PLAIN_LOOP = (stop) => HELPER_LOOP(stop).replace('helper(lstart, lcol, lval, r, z)\n', 'z[:] = r\n').replace('    helper(lstart, lcol, lval, r, z)\n', '    z[:] = r\n');
 /** The helper z[i] = r[i] / A[i, i]. */
-const DIAG_LOOP = (stop) => HELPER_LOOP(stop).replace('helper(lstart, lcol, lval, r, z)\n', `for i in range(n):
+const DIAG_LOOP = (stop) => 'n = len(b)\n' + HELPER_LOOP(stop).replace('helper(lstart, lcol, lval, r, z)\n', `for i in range(n):
     for k in range(rowstart[i], rowstart[i + 1]):
         if col[k] == i:
             z[i] = r[i] / val[k]
@@ -2768,7 +2791,7 @@ entry of A if yours is as fast as LISTS's par (the Bureau's costs 3), and one <c
   limits: { cyclesStated: true, stepsStated: true, stepsPerTest: 5e7 },
   tests: breakdownDecks,
   check: breakdownCheck,
-  par: { cycles: 1703162, size: 52, error: 0.0878 },
+  par: { cycles: 1703162, size: 53, error: 0.0878 },
   solutions: {
     intended: { sources: { trusssolve: TRUSSSOLVE('1e-8') }, expect: 'pass' },
     naive: { sources: { trusssolve: `partial(rowstart, col, val, lstart, lcol, lval)\n${HELPER_LOOP('1e-8')}` }, expect: 'fail', failsOn: 'check case 1' },
@@ -2820,7 +2843,8 @@ function tridiagDenseE(test) {
   return T;
 }
 
-const RECOVER = `for k in range(3):
+const RECOVER = `n = len(v)
+for k in range(3):
     v[:] = 0
     for j in range(k, n, 3):
         v[j] = 1
@@ -2844,7 +2868,8 @@ const RECOVER_UNIT = `for j in range(n):
 `;
 
 /** Unit vectors up to n = 3; above, columns 3 apart, but a last group of fewer than three columns gets only its first column (Codex, round 5). */
-const RECOVER_SHORT_TAIL_E = `if n <= 3:
+const RECOVER_SHORT_TAIL_E = `n = len(v)
+if n <= 3:
 ${RECOVER_UNIT.trimEnd().split('\n').map((l) => `    ${l}`).join('\n')}
 else:
     for k in range(3):
@@ -2926,7 +2951,7 @@ read more than one column of T.` },
   },
   precision: P, features: ['vector'], library: [], dims: [], exports: [],
   routines: [{ name: 'recover', params: [vector('lo', 'out'), vector('d', 'out'), vector('up', 'out'), vector('v', 'scratch'), vector('y', 'scratch')], starter: '' }],
-  natives: { apply: sealedOperatorE({ matrix: tridiagDenseE, cost: ({ n }) => 5 * n, x: 'v', y: 'y' }) },
+  natives: { apply: sealedOperatorE({ matrix: tridiagDenseE, cost: ({ cols }) => 5 * cols, x: 'v', y: 'y' }) },
   limits: { calls: { apply: 3 } },
   tests(rng) {
     const deck = (name, t, extra = {}) => ({ name, dims: { n: t.td.length }, inputs: { ...extra }, ...t });
@@ -2959,10 +2984,10 @@ read more than one column of T.` },
     }
     return verdict(worst, PROBE_TOL_E, PROBE_LABEL_E, worst > PROBE_TOL_E ? `The worst is ${where}` : '');
   },
-  par: { cycles: 2340, size: 11, error: 0 },
+  par: { cycles: 2340, size: 12, error: 0 },
   solutions: {
     intended: { sources: { recover: RECOVER }, expect: 'pass' },
-    naive: { sources: { recover: RECOVER_UNIT }, expect: 'fail', failsOn: 'four' },
+    naive: { sources: { recover: 'n = len(v)\n' + RECOVER_UNIT }, expect: 'fail', failsOn: 'four' },
     'every other column': {
       sources: { recover: RECOVER.replace('range(3)', 'range(2)').replaceAll('n, 3)', 'n, 2)') },
       expect: 'fail', failsOn: 'three',
@@ -3017,7 +3042,7 @@ export function greedyProbes(rows, order = rows.map((_, j) => j)) {
   return Math.max(...group) + 1;
 }
 
-const RECOVERALL = `work[:] = -1
+const FIRST_FIT_GROUPING = `work[:] = -1
 ng = 0
 for j in range(n):
     for i in range(n):
@@ -3035,7 +3060,8 @@ for j in range(n):
     group[j] = g
     if g == ng:
         ng += 1
-for g in range(ng):
+`;
+const GROUP_PROBES = `for g in range(ng):
     for j in range(n):
         if group[j] == g:
             v[j] = 1
@@ -3047,8 +3073,11 @@ for g in range(ng):
             if group[col[k]] == g:
                 val[k] = y[i]
 `;
+const RECOVERALL = 'n = len(v)\n' + FIRST_FIT_GROUPING + GROUP_PROBES;
+
 /** Columns s apart share a probe, with s = 2·(widest reach from the diagonal) + 1, or a fixed s. */
-const strideProbes = (s) => `${s === null ? `w = 0
+const strideProbes = (s) => `n = len(v)
+${s === null ? `w = 0
 for i in range(n):
     for k in range(rowstart[i], rowstart[i + 1]):
         if abs(col[k] - i) > w:
@@ -3071,7 +3100,8 @@ const orderedGreedy = (expr) => RECOVERALL.replace('for j in range(n):\n    for 
 /** First fit over the columns reached through shared rows from column 0, smallest reached column next, with no new
  * start when none is left (Codex, round 5): v marks the columns reached, y marks groups. On a connected pattern it
  * takes the columns in the same order as first fit, j = 0, 1, …. */
-const reachedFromZeroE = `v[:] = 0
+const reachedFromZeroE = `n = len(v)
+v[:] = 0
 y[:] = -1
 ng = 0
 v[0] = 1
@@ -3094,11 +3124,11 @@ while j < n:
         if v[c] == 1 and group[c] < 0 and c < nxt:
             nxt = c
     j = nxt
-for g in range(ng):${RECOVERALL.split('for g in range(ng):')[1]}`;
+${GROUP_PROBES}`;
 /** Columns j % 3 share a probe when no row lists more than 3 entries (THREE PROBES' rule), first fit otherwise. */
 const threeWhenNarrowE = (() => {
-  const [grouping, probing] = RECOVERALL.split('for g in range(ng):');
-  return `wide = 0
+  return `n = len(v)
+wide = 0
 for i in range(n):
     if rowstart[i + 1] - rowstart[i] > 3:
         wide = 1
@@ -3107,8 +3137,8 @@ if wide == 0:
         group[j] = j % 3
     ng = 3
 else:
-${grouping.trimEnd().split('\n').map((l) => `    ${l}`).join('\n')}
-for g in range(ng):${probing}`;
+${FIRST_FIT_GROUPING.trimEnd().split('\n').map((l) => `    ${l}`).join('\n')}
+${GROUP_PROBES}`;
 })();
 
 /** The step limit, stated (round 4): the intended takes at most 235,526 steps; first fit that tests each pair of
@@ -3195,7 +3225,7 @@ shared row by going through every row's list takes about 14 million steps on <em
   natives: {
     apply: sealedOperatorE({
       matrix: (test) => { const { rowstart, col } = test.inputs; return fromCSR(rowstart, col, test.sealed); },
-      cost: ({ n }) => 5 * n, x: 'v', y: 'y',
+      cost: ({ cols }) => 5 * cols, x: 'v', y: 'y',
     }),
   },
   tests(rng) {
@@ -3252,7 +3282,7 @@ shared row by going through every row's list takes about 14 million steps on <em
       return { cells, base, ...(ok ? { groups: g } : {}), caption: ok ? `columns in ${used} group${used === 1 ? '' : 's'}` : 'no colours until every group[j] is 0 or more' };
     },
   }],
-  par: { cycles: 20320, size: 28, error: 0 },
+  par: { cycles: 20320, size: 29, error: 0 },
   solutions: {
     intended: { sources: { recoverall: RECOVERALL }, expect: 'pass' },
     naive: { sources: { recoverall: strideProbes(null) }, expect: 'fail', failsOn: 'plate 10 × 10' },
@@ -3327,7 +3357,7 @@ const rankingTruthE = (test, rowstart, col) => {
   return rankingCacheE.get(test);
 };
 
-const SHARES = `s[:] = 1.0 / n
+const SHARE_ROUNDS = `s[:] = 1.0 / n
 for it in range(200):
     lost = 0.0
     for i in range(n):
@@ -3347,6 +3377,7 @@ for it in range(200):
     if e <= 0.0001:
         return
 `;
+const SHARES = 'n = len(s)\n' + SHARE_ROUNDS;
 /** Pass 0.85 along the citations and add 0.15/n: the share of papers that cite nothing is lost. */
 const SHARES_LEAKY = SHARES.replace(/    lost = 0\.0\n[\s\S]*?    t\[:\] = \(0\.15 \+ 0\.85 \* lost\) \/ n\n/, '    t[:] = 0.15 / n\n');
 /** The same, then every share divided by the total: a sound repair (the shares are right up to a common factor). */
@@ -3362,7 +3393,8 @@ const SHARES_FIXED = (rounds) => SHARES.replace('range(200)', `range(${rounds})`
   .replace('    e = 0.0\n    for j in range(n):\n        e = max(e, abs(t[j] - s[j]) / t[j])\n', '').replace('    if e <= 0.0001:\n        return\n', '');
 /** Hand each paper's unspent share along its citations, last paper first, for ten sweeps, then scale to 1. The random
  * decks cite only earlier papers, so one such sweep reaches every paper; the long chain's numbers are scrambled so it does not. */
-const SHARES_SWEEPS_E = `s[:] = 0
+const SHARES_SWEEPS_E = `n = len(s)
+s[:] = 0
 t[:] = 0.15 / n
 for sweep in range(10):
     for q in range(n):
@@ -3382,7 +3414,8 @@ s[:] = s / tot
 /** Papers that no remaining paper cites are taken out one by one, each handing 0.85·s[i]/c[i] on (exact when no
  * citations go round in a ring), then the shares are scaled to 1; the rounds run only when no paper could be taken
  * out at all (Codex, round 5): a ring left behind after some papers are taken out is treated as finished. */
-const SHARES_PEELED_E = `t[:] = 0
+const SHARES_PEELED_E = `n = len(s)
+t[:] = 0
 for i in range(n):
     for k in range(rowstart[i], rowstart[i + 1]):
         t[col[k]] += 1
@@ -3402,7 +3435,7 @@ while more == 1:
                 s[col[k]] += 0.85 * s[i] / c
                 t[col[k]] -= 1
 if removed == 0:
-${SHARES.trimEnd().split('\n').map((l) => `    ${l}`).join('\n')}
+${SHARE_ROUNDS.trimEnd().split('\n').map((l) => `    ${l}`).join('\n')}
 else:
     tot = 0.0
     for j in range(n):
@@ -3525,7 +3558,7 @@ list once a round, adding each citing paper's part to the paper it cites.` },
       };
     },
   }],
-  par: { cycles: 438583, size: 19, error: 0.0081 },
+  par: { cycles: 438583, size: 20, error: 0.0081 },
   solutions: {
     intended: { sources: { shares: SHARES }, expect: 'pass' },
     naive: { sources: { shares: SHARES_LEAKY }, expect: 'fail', failsOn: 'papers citing nothing' },

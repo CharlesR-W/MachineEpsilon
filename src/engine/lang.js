@@ -6,8 +6,8 @@ export const KEYWORDS = new Set(['if', 'elif', 'else', 'while', 'for', 'in', 'br
 export const REJECTED = Object.assign(Object.create(null), {
   def: 'the def line is given above the editor; write only the body of the routine here',
   class: 'there are no classes in the order code',
-  import: 'there is nothing to import: sqrt, abs, sign, min, max, len and dot are built in',
-  from: 'there is nothing to import: sqrt, abs, sign, min, max, len and dot are built in',
+  import: 'there is nothing to import: sqrt, abs, sign, min, max, sum, len and dot are built in',
+  from: 'there is nothing to import: sqrt, abs, sign, min, max, sum, len and dot are built in',
   as: "'as' is not in the order code",
   lambda: 'there are no lambdas in the order code: write the expression where it is needed',
   global: 'there are no global variables: every variable belongs to the routine that assigns it',
@@ -31,10 +31,12 @@ export const REJECTED = Object.assign(Object.create(null), {
 export const BUILTINS = Object.assign(Object.create(null), {
   sqrt: { args: 1 }, abs: { args: 1 }, sign: { args: 1 }, max: { args: 2 }, min: { args: 2 },
   len: { args: 1 },
-  dot: { args: 2, feature: 'vector' },
+  dot: { args: 2 }, sum: { args: 1 },
 });
 /** Names that cannot be variables, routines, natives or parameters. */
-export const RESERVED = new Set([...KEYWORDS, ...Object.keys(REJECTED), ...Object.keys(BUILTINS), 'acc', 'range']);
+export const RESERVED = new Set([...KEYWORDS, ...Object.keys(REJECTED), ...Object.keys(BUILTINS).filter((n) => n !== 'sum'), 'acc', 'range']);
+// Iterator calls have their own grammar after 'in'.
+export const ITERATORS = new Set(['range', 'enumerate', 'zip']);
 export const INT_LIMIT = 1e9;
 
 /** A compile-time error with a 1-based line and column. */
@@ -51,7 +53,7 @@ export class LangError extends Error {
 
 const NUM_RE = /(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+|\d+/y;
 const NAME_RE = /[A-Za-z_][A-Za-z0-9_]*/y;
-const OPS = ['//=', '**=', '+=', '-=', '*=', '/=', '%=', '==', '!=', '<=', '>=', '//', '**', '<', '>', '=', '+', '-', '*', '/', '%', '(', ')', '[', ']', ',', ':', '.'];
+const OPS = ['//=', '**=', '+=', '-=', '*=', '/=', '%=', '==', '!=', '<=', '>=', '//', '**', '@', '<', '>', '=', '+', '-', '*', '/', '%', '(', ')', '[', ']', ',', ':', '.'];
 const OPEN = { '(': ')', '[': ']' };
 
 /** Split source into logical lines: { line, indent, tokens: [{t, v, col}] }. */
@@ -115,7 +117,6 @@ export function tokenize(src) {
       }
       let msg = `unexpected character '${c}'`;
       if (c === '^') msg = `there is no power operator '^': multiply instead, like x * x for x squared`;
-      else if (c === '@') msg = `there is no matrix product operator '@': write the loop`;
       else if (c === ';') msg = `put one statement on each line, without ';'`;
       else if (c === '\\') msg = `a statement must fit on one line: there is no line continuation with '\\'`;
       else if (c === '{' || c === '}') msg = `there are no dicts or sets, and blocks are marked by ':' and indentation`;
@@ -162,7 +163,7 @@ class LineParser {
     if (x.t === 'op' && x.v === '=' && what === 'condition') this.err(`'=' assigns; to compare two numbers write '=='`);
     if (x.t === 'op' && x.v === '=' && what === 'assignment') this.err(`one assignment per line: a = b = 0 is not allowed; write each '=' on a line of its own`);
     if (x.t === 'kw' && x.v === 'if') this.err(`there are no conditional expressions (a if c else b): write an if statement`);
-    if (x.t === 'kw' && x.v === 'for') this.err(`there are no comprehensions: write a for loop`);
+    if (x.t === 'kw' && x.v === 'for') this.err(`put a comprehension in square brackets, as in x[:] = [v[i] for i in range(n)]`);
     this.err(`unexpected ${this.describe(x)} after the ${what}`);
   }
   /** The ':' that ends a block header, and nothing after it. */
@@ -216,7 +217,7 @@ class LineParser {
     let l = this.unary();
     for (;;) {
       const x = this.peek();
-      if (x && x.t === 'op' && (x.v === '*' || x.v === '/' || x.v === '//' || x.v === '%')) { this.next(); l = { type: 'bin', op: x.v, left: l, right: this.unary(), line: this.ln.line, col: x.col }; }
+      if (x && x.t === 'op' && (x.v === '@' || x.v === '*' || x.v === '/' || x.v === '//' || x.v === '%')) { this.next(); l = { type: 'bin', op: x.v, left: l, right: this.unary(), line: this.ln.line, col: x.col }; }
       else return l;
     }
   }
@@ -239,25 +240,30 @@ class LineParser {
     if (x.t === 'real') { this.next(); return { type: 'real', text: x.v, line, col: x.col }; }
     if (x.t === 'op' && x.v === '(') {
       this.next();
-      const e = this.expr();
+      let e = this.expr();
+      if (this.at('kw', 'for')) e = this.comprehension(e, 'generator');
       if (this.atOp(',')) this.err(`there are no tuples: a value is one number`);
       this.expectOp(')', 'to close the parenthesis');
       return e;
     }
-    if (x.t === 'op' && x.v === '[') this.err(`arrays cannot be created here: the arrays you may use are the ones in the def line, including its scratch arrays`, x.col);
+    if (x.t === 'op' && x.v === '[') {
+      this.next();
+      const value = this.atOp(']') ? null : this.expr();
+      if (!value || !this.at('kw', 'for')) this.err('arrays cannot be created from a list literal: use a declared workspace, or write [expression for i in range(n)]', x.col);
+      const e = this.comprehension(value, 'comp');
+      this.expectOp(']', 'to close the comprehension');
+      return e;
+    }
     if (x.t === 'name') {
       if (x.v in REJECTED) this.err(REJECTED[x.v], x.col);
       this.next();
-      if (this.atOp('.')) this.err(attributeMessage(x.v, this.peek(1)), x.col);
       if (this.atOp('(')) {
-        if (x.v === 'range') this.err(`range(…) is used only in a for line: for i in range(n):`, x.col);
+        if (x.v === 'range') this.err(`range(…) supplies a loop or comprehension: write for i in range(n): or sum(i for i in range(n))`, x.col);
         this.next();
         const args = this.args(x.v);
         return { type: 'func', name: x.v, args, line, col: x.col };
       }
-      if (this.atOp('[')) return this.indexTail(x);
-      if (x.v === 'acc') return { type: 'acc', line, col: x.col };
-      return { type: 'name', name: x.v, line, col: x.col };
+      return this.reference(x);
     }
     if (x.t === 'kw') this.err(`expected a value here, found the keyword '${x.v}'`, x.col);
     this.err(`expected a value, found ${this.describe(x)}`, x.col);
@@ -268,11 +274,75 @@ class LineParser {
     for (;;) {
       const a = this.peek(), b = this.peek(1);
       if (a && a.t === 'name' && b && b.t === 'op' && b.v === '=') this.err(`arguments have no names here: give them in the order of the def line, as in ${fname}(…, ${a.v === 'x' ? '1' : '…'}, …)`, a.col);
-      args.push(this.expr());
+      let value = this.expr();
+      if (this.at('kw', 'for')) value = this.comprehension(value, 'generator');
+      args.push(value);
       if (this.atOp(',')) { this.next(); continue; }
       this.expectOp(')', 'to close the argument list');
       return args;
     }
+  }
+  // The clause shared by a for statement and either spelling of a comprehension.
+  iteration() {
+    const vars = [], varCols = [];
+    do {
+      const v = this.peek();
+      if (!v || v.t !== 'name') this.err("expected a loop variable, as in for i in range(n):");
+      if (v.v in REJECTED) this.err(REJECTED[v.v], v.col);
+      this.next();
+      vars.push(v.v); varCols.push(v.col);
+      if (!this.atOp(',')) break;
+      this.next();
+    } while (true);
+    if (this.atOp('=')) this.err(`write for ${vars[0]} in range(n): — indices count from 0, so range(n) gives 0, 1, …, n - 1`);
+    if (!this.at('kw', 'in')) this.err(`expected 'in' after the loop variable, as in for ${vars[0]} in range(n):`);
+    this.next();
+    const it = this.peek();
+    let kind = 'vector', args;
+    if (it && ITERATORS.has(it.v) && this.peek(1)?.v === '(') {
+      kind = this.next().v;
+      this.next();
+      args = this.args(kind);
+      if (kind === 'range' && (args.length < 1 || args.length > 3)) this.err('range takes one, two or three numbers: range(stop), range(start, stop) or range(start, stop, step)', it.col);
+      if (kind === 'enumerate' && args.length !== 1) this.err('write enumerate(v) for one vector, with indices starting at 0', it.col);
+      if (kind === 'zip' && args.length !== 2) this.err('write zip(u, v) for two vectors of equal length', it.col);
+    } else args = [this.expr()];
+    const pair = kind === 'enumerate' || kind === 'zip';
+    if (vars.length !== (pair ? 2 : 1)) {
+      const example = kind === 'enumerate' ? 'i, x in enumerate(v)' : kind === 'zip' ? 'a, b in zip(u, v)' : kind === 'range' ? 'i in range(n)' : 'x in v';
+      this.err(`write for ${example}: with ${pair ? 'two names' : 'one name'}`, varCols[0]);
+    }
+    return { vars, varCols, iter: { kind, args } };
+  }
+  comprehension(value, type) {
+    const { col } = this.next(); // for
+    const clause = this.iteration();
+    let filter = null;
+    if (this.at('kw', 'if')) { this.next(); filter = this.expr(); }
+    if (this.at('kw', 'for') || this.at('kw', 'if')) this.err('use one for and at most one if per comprehension; use nested loops for more clauses');
+    return { type, value, ...clause, filter, line: this.ln.line, col };
+  }
+  reference(x) {
+    const field = (name) => this.atOp('.') && this.peek(1)?.v === name;
+    const transpose = field('T');
+    if (transpose) { this.next(); this.next(); }
+    let ref = this.atOp('[') ? this.indexTail(x)
+      : x.v === 'acc' ? { type: 'acc', line: this.ln.line, col: x.col }
+        : { type: 'name', name: x.v, line: this.ln.line, col: x.col };
+    if (transpose) {
+      if (x.v === 'acc') this.err('acc holds one number; use .T on a matrix', x.col);
+      ref.transposed = true;
+    }
+    if (field('shape')) {
+      this.next(); this.next();
+      let axis = null;
+      if (this.atOp('[')) {
+        this.next(); axis = this.expr(); this.expectOp(']', 'after a single shape axis');
+      }
+      ref = { type: 'shape', array: ref, axis, line: this.ln.line, col: x.col };
+    }
+    if (this.atOp('.')) this.err(attributeMessage(x.v, this.peek(1)), x.col);
+    return ref;
   }
   /** One position inside [...]: an index expression, or a slice with optional bounds. */
   indexPart() {
@@ -299,7 +369,6 @@ class LineParser {
     }
     if (parts.length > 2) this.err('at most two indices are allowed: v[i] for a vector, A[i, j] for a matrix', open.col);
     if (this.atOp('[')) this.err(`write a matrix entry as A[i, j] (one pair of brackets, with a comma), not A[i][j]`);
-    if (this.atOp('.')) this.err(attributeMessage(nameTok.v, this.peek(1)));
     return { type: 'index', name: nameTok.v, parts, line: this.ln.line, col: nameTok.col };
   }
   target() {
@@ -307,23 +376,23 @@ class LineParser {
     if (!x || x.t !== 'name') this.err(`expected a variable or array entry, found ${this.describe(x)}`);
     if (x.v in REJECTED) this.err(REJECTED[x.v], x.col);
     this.next();
-    if (this.atOp('.')) this.err(attributeMessage(x.v, this.peek(1)), x.col);
-    if (this.atOp('[')) return this.indexTail(x);
-    if (x.v === 'acc') return { type: 'acc', line: this.ln.line, col: x.col };
-    return { type: 'name', name: x.v, line: this.ln.line, col: x.col };
+    const ref = this.reference(x);
+    if (ref.type === 'shape' || (ref.type === 'name' && ref.transposed)) this.err('assign entries, as in A.T[i, j] = value; an array keeps its declared shape', x.col);
+    return ref;
   }
 }
 
 function attributeMessage(name, after) {
   const attr = after && after.t === 'name' ? after.v : '';
   if (['np', 'numpy', 'math', 'scipy', 'la', 'linalg'].includes(name)) {
-    if (['sqrt', 'abs', 'sign', 'dot', 'max', 'min'].includes(attr)) return `there are no modules: ${attr} is built in, so write ${attr}(…)`;
+    if (['sqrt', 'abs', 'sign', 'dot', 'max', 'min', 'sum'].includes(attr)) return `there are no modules: ${attr} is built in, so write ${attr}(…)`;
     if (['zeros', 'ones', 'empty', 'array', 'zeros_like', 'copy', 'eye', 'identity', 'arange'].includes(attr)) return `arrays cannot be created here: the arrays you may use are the ones in the def line, including its scratch arrays`;
-    return `there are no modules or imports: the built-in functions are sqrt, abs, sign, min, max, len and dot`;
+    return `there are no modules or imports: the built-in functions are sqrt, abs, sign, min, max, sum, len and dot`;
   }
-  if (attr === 'shape' || attr === 'size') return `arrays have no attributes: their sizes are the dimensions in the def line (such as n), and len(${name}) is a vector's length or a matrix's number of rows`;
-  if (attr === 'T') return `there is no transpose: read ${name}[j, i] for the entry of the transpose`;
-  return `there are no attributes or methods ('${name}.${attr || '…'}'): the order code has numbers and arrays only`;
+  if (['sum', 'max', 'min', 'dot'].includes(attr)) return `write ${attr}(${name}${attr === 'dot' ? ', v' : ''}) to call the built-in function`;
+  if (attr === 'size') return `use len(${name}) for its length or number of rows, or ${name}.shape[1] for its number of columns`;
+  if (attr === 'T') return `write the transpose on the matrix name, as in ${name}.T[i, j]`;
+  return `there are no attributes or methods ('${name}.${attr || '…'}'): use .T on a matrix or .shape[axis] on an array`;
 }
 
 /** Source text of a run of tokens, spaced the way the manual writes code. */
@@ -360,7 +429,7 @@ const ASSIGN_OPS = ['=', '+=', '-=', '*=', '/=', '//=', '%='];
 
 /**
  * Parse a routine body into an AST: an array of statements.
- * Statement nodes: assign, swap, call (with targets), for, while, if, break, continue, pass,
+ * Statement nodes: assign, swap, unpack, call (with targets), for, foreach, while, if, break, continue, pass,
  * return (and expr, only with opts.allowExpr, for the immediate line).
  */
 export function parse(src, opts = {}) {
@@ -400,26 +469,14 @@ export function parse(src, opts = {}) {
       switch (first.v) {
         case 'for': {
           p.next();
-          const v = p.peek();
-          if (!v || v.t !== 'name') p.err(`expected the loop variable after 'for', as in for i in range(n):`);
-          if (v.v in REJECTED) p.err(REJECTED[v.v], v.col);
-          p.next();
-          if (p.atOp(',')) p.err(`a for loop has one counter: for i in range(len(v)): and use v[i]`);
-          if (p.atOp('=')) p.err(`write for ${v.v} in range(n): — indices count from 0, so range(n) gives 0, 1, …, n - 1`);
-          if (!p.at('kw', 'in')) p.err(`expected 'in' after the loop variable, as in for ${v.v} in range(n):`);
-          p.next();
-          const r = p.peek();
-          if (!r || r.t !== 'name' || r.v !== 'range' || !(p.peek(1) && p.peek(1).t === 'op' && p.peek(1).v === '(')) {
-            p.err(`for loops count with range: write for ${v.v} in range(len(…)): and index the array with ${v.v}`);
-          }
-          p.next(); p.next();
-          const args = p.args('range');
-          if (args.length < 1 || args.length > 3) p.err(`range takes one, two or three numbers: range(stop), range(start, stop) or range(start, stop, step)`, r.col);
+          const clause = p.iteration();
           p.expectColon('for');
           const body = parseBody({ word: "'for'", line, col }, indent, depth);
           noLoopElse(indent, 'for');
+          if (clause.iter.kind !== 'range') return { type: 'foreach', ...clause, body, line, col };
+          const args = clause.iter.args;
           const [from, to, step] = args.length === 1 ? [null, args[0], null] : [args[0], args[1], args[2] ?? null];
-          return { type: 'for', var: v.v, varCol: v.col, from, to, step, body, line, col };
+          return { type: 'for', var: clause.vars[0], varCol: clause.varCols[0], from, to, step, body, line, col };
         }
         case 'while': {
           p.next();
@@ -501,7 +558,7 @@ export function parse(src, opts = {}) {
     if (at < 0) {
       // a call statement, or (immediate line) an expression
       const nm = toks[0], br = toks[1];
-      if (nm.t === 'name' && br && br.t === 'op' && br.v === '(' && !(nm.v in BUILTINS) && nm.v !== 'range') {
+      if (nm.t === 'name' && br && br.t === 'op' && br.v === '(' && (!(nm.v in BUILTINS) || (nm.v === 'sum' && !opts.allowExpr)) && nm.v !== 'range') {
         p.next(); p.next();
         const args = p.args(nm.v);
         if (!p.done() && !opts.allowExpr) {
@@ -536,9 +593,6 @@ export function parse(src, opts = {}) {
       targets.push(q.target());
       if (!q.done()) q.expectEnd('target');
     }
-    if (targets.length > 2) {
-      // only calls may have more targets: checked below once the right side is known
-    }
     p.i = at + 1;
     if (p.done()) p.err(`expected a value after '${opTok.v}'`);
     const rhsStart = p.i;
@@ -551,17 +605,18 @@ export function parse(src, opts = {}) {
     p.expectEnd('assignment');
     const single = exprs.length === 1 ? exprs[0] : null;
     // a call with results: the right side is exactly a call of a routine (not a built-in)
-    if (single && single.type === 'func' && !(single.name in BUILTINS)) {
+    if (single && single.type === 'func' && (!(single.name in BUILTINS) || (single.name === 'sum' && targets.length > 1))) {
       if (opTok.v !== '=') p.err(`a routine call stands alone on its line: write t = ${single.name}(…), then ${tokensText(toks.slice(0, at))} ${opTok.v} t`, single.col);
       return { type: 'call', name: single.name, args: single.args, targets, line, col, callCol: single.col };
     }
+    if (targets.length > 1 && opTok.v === '=' && single?.type === 'shape' && !single.axis) return { type: 'unpack', targets, expr: single, line, col };
     if (targets.length === 1 && exprs.length === 1) return { type: 'assign', target: targets[0], op: opTok.v, expr: single, line, col };
     if (targets.length === 2 && exprs.length === 2 && opTok.v === '=') {
       const rhs = splitTop(toks.slice(rhsStart));
       if (sameTokens(rhs[0], lhsParts[1]) && sameTokens(rhs[1], lhsParts[0])) return { type: 'swap', a: targets[0], b: targets[1], line, col };
     }
     if (targets.length === 1) p.err(`there are no tuples: a variable holds one number`, toks[rhsStart].col);
-    p.err(`write one assignment per line (a, b = b, a is the only two-target form, for a swap; c, s = f(…) takes a routine's results)`, col);
+    p.err(`write one assignment per line (use a, b = b, a to swap, rows, cols = A.shape, or c, s = f(…) for a routine's results)`, col);
   }
   const base = lines.length ? lines[0].indent : 0;
   const body = parseBlock(base, 0);
@@ -595,7 +650,7 @@ export function countStatements(stmts, top = true) {
   for (const s of stmts) {
     if (s.type === 'pass' || s === fin) continue;
     n += 1;
-    if (s.type === 'for' || s.type === 'while') n += countStatements(s.body, false);
+    if (s.type === 'for' || s.type === 'foreach' || s.type === 'while') n += countStatements(s.body, false);
     else if (s.type === 'if') {
       n += s.branches.length - 1;
       for (const b of s.branches) n += countStatements(b.body, false);
@@ -657,10 +712,10 @@ const list = (names) => names.join(', ');
  *   callables: Map name -> { params } (routines and natives this routine may call),
  *   extraArrays?: Map name -> {kind, type, mode}  (immediate line at memory level)
  *   extraScalars?: Set (names that exist as variables, immediate line)
- *   extraDims?: names, immediate?: bool
+ *   immediate?: bool
  * }
  * Annotates expression nodes with .shape ('s' scalar, 'v' vector, 'm' matrix, 'b' boolean) and
- * marks the final return (.final). Returns { errors: LangError[], locals, dims, calls }.
+ * marks the final return (.final). Returns { errors: LangError[], locals, calls }.
  */
 const DIVIDER_DISABLED = `'/' is disabled in this job: the machine has no divider (whole-number // and % still work)`;
 
@@ -670,60 +725,58 @@ export function analyze(body, env) {
   const E = (msg, node, col) => { errors.push(new LangError(msg, node.line, col ?? node.col, routine)); };
   const arrays = new Map();
   const inScalars = new Map();
-  const dims = new Set();
   const res = results(env.params);
   for (const p of env.params) {
     if (p.kind === 'scalar') { if (p.mode !== 'out') inScalars.set(p.name, p); }
     else arrays.set(p.name, p);
-    for (const s of (p.shape || [])) { const se = parseShapeEntry(s); if (se.sym) dims.add(se.sym); }
   }
   if (env.extraArrays) for (const [k, v] of env.extraArrays) arrays.set(k, v);
-  if (env.extraDims) for (const d of env.extraDims) dims.add(d);
   const features = env.features || new Set();
   const disabled = env.disabled || new Set();
-  const vectorUnit = features.has('vector');
+  let scoped = new Set(); // comprehension binders never become routine locals
   const assigned = new Set([...inScalars.keys()]);
   if (env.extraScalars) for (const s of env.extraScalars) assigned.add(s);
   const calls = new Set();
 
   // pass 1: collect assigned scalar names
-  const isVarName = (n) => !arrays.has(n) && !dims.has(n) && !RESERVED.has(n) && !env.callables.has(n);
+  const isVarName = (n) => !arrays.has(n) && !RESERVED.has(n) && !env.callables.has(n);
   function collect(stmts) {
     for (const s of stmts) {
+      // 'sum' was a legal routine name before the built-in existed. A declared routine
+      // still takes precedence on its own statement, including when called from Try.
+      if ((s.type === 'assign' && s.op === '=' || s.type === 'expr') && s.expr.type === 'func' &&
+          s.expr.name === 'sum' && (routine === 'sum' || env.callables.has('sum'))) {
+        Object.assign(s, { type: 'call', name: 'sum', targets: s.target ? [s.target] : [], args: s.expr.args, callCol: s.expr.col });
+      }
       if (s.type === 'assign' && s.target.type === 'name' && isVarName(s.target.name)) assigned.add(s.target.name);
       else if (s.type === 'for') { if (isVarName(s.var)) assigned.add(s.var); collect(s.body); }
+      else if (s.type === 'foreach') { for (const name of s.vars) if (isVarName(name)) assigned.add(name); collect(s.body); }
       else if (s.type === 'while') collect(s.body);
       else if (s.type === 'if') { for (const b of s.branches) collect(b.body); if (s.elseBody) collect(s.elseBody); }
       else if (s.type === 'swap') { for (const t of [s.a, s.b]) if (t.type === 'name' && isVarName(t.name)) assigned.add(t.name); }
-      else if (s.type === 'call') { for (const t of s.targets) if (t.type === 'name' && isVarName(t.name)) assigned.add(t.name); }
+      else if (s.type === 'call' || s.type === 'unpack') { for (const t of s.targets) if (t.type === 'name' && isVarName(t.name)) assigned.add(t.name); }
     }
   }
   collect(body);
 
-  const needVector = (node, what) => {
-    if (!vectorUnit) { E(`${what} needs the vector unit, which this job does not have; use a for loop over the entries instead`, node); return false; }
-    return true;
-  };
-
-  const known = () => [...arrays.keys(), ...dims, ...assigned];
+  const known = () => [...arrays.keys(), ...assigned];
   function didYouMean(n) {
     const m = closestName(n, known());
     return m ? `; did you mean '${m}'?` : '';
   }
-  const lastIndex = (a) => (a.kind === 'matrix' ? `${a.name}[len(${a.name}) - 1, j]` : `${a.name}[len(${a.name}) - 1]`);
 
   function nameKind(n, node) {
     if (arrays.has(n)) return arrays.get(n).kind === 'matrix' ? 'm' : 'v';
-    if (dims.has(n) || assigned.has(n)) return 's';
+    if (scoped.has(n) || assigned.has(n)) return 's';
     if (n in BUILTINS) { E(`'${n}' is a built-in function; call it like ${n}(x)`, node); return 's'; }
-    if (n === 'range') { E(`range(…) is used only in a for line: for i in range(n):`, node); return 's'; }
+    if (n === 'range') { E(`use range(…) in a loop or comprehension, as in for i in range(n):`, node); return 's'; }
     if (env.callables.has(n)) { E(`'${n}' is a routine; call it on a line of its own`, node); return 's'; }
     if (res.some((r) => r.name === n)) {
       E(`'${n}' has no value: nothing in this routine assigns to it. ${n} is the routine's result, so compute it in a variable, as in ${n} = 0, and hand it back with return ${n}`, node);
       return 's';
     }
     const hint = didYouMean(n);
-    E(`unknown name '${n}': it is not a parameter or a dimension, and no line of this routine assigns to it${hint || `. Assign it first, as in ${n} = 0`}`, node);
+    E(`unknown name '${n}': it is not a parameter, and no line of this routine assigns to it${hint || `. Assign it first, as in ${n} = 0`}`, node);
     return 's';
   }
 
@@ -731,16 +784,17 @@ export function analyze(body, env) {
   function indexShape(node, asArg) {
     const a = arrays.get(node.name);
     if (!a) {
-      if (dims.has(node.name) || assigned.has(node.name)) E(`'${node.name}' is a single number, not an array, so it takes no index`, node);
+      if (scoped.has(node.name) || assigned.has(node.name)) E(`'${node.name}' is a single number, not an array, so it takes no index`, node);
       else {
         const m = closestName(node.name, [...arrays.keys()]);
         E(`unknown array '${node.name}'${m ? `; did you mean '${m}'?` : '; your routine can use only the arrays in its def line'}`, node);
       }
       return 's';
     }
+    if (node.transposed && a.kind !== 'matrix') E(`only a matrix has a transpose; read the vector as ${node.name}[i]`, node);
     const want = a.kind === 'matrix' ? 2 : 1;
     if (node.parts.length !== want) {
-      if (a.kind === 'matrix') E(`'${node.name}' is a matrix: write ${node.name}[i, j] for one entry${vectorUnit ? `, or ${node.name}[i, :] for row i` : ''}`, node);
+      if (a.kind === 'matrix') E(`'${node.name}' is a matrix: write ${node.name}[i, j] for one entry, or ${node.name}[i, :] for row i`, node);
       else E(`'${node.name}' is a vector; index it like ${node.name}[i]`, node);
       return 's';
     }
@@ -753,7 +807,6 @@ export function analyze(body, env) {
         if (part.type === 'range') { if (part.lo) expect(part.lo, 's', 'a slice bound'); if (part.hi) expect(part.hi, 's', 'a slice bound'); }
       }
     }
-    if (ranges > 0) needVector(node, 'a slice');
     if (ranges === 0) return 's';
     if (ranges === 1) return 'v';
     if (!asArg) E(`a sub-matrix like ${node.name}[a:b, c:d] can only be passed to a routine`, node);
@@ -774,6 +827,35 @@ export function analyze(body, env) {
     return got;
   }
 
+  function checkBinder(n, node, col) {
+    if (arrays.has(n)) E(`'${n}' is an array and cannot be a loop variable`, node, col);
+    else if (n === 'acc') E(`'acc' cannot be a loop variable`, node, col);
+    else if (RESERVED.has(n)) E(`'${n}' is a built-in name and cannot be a loop variable`, node, col);
+    else if (env.callables.has(n)) E(`'${n}' is a routine and cannot be a loop variable`, node, col);
+  }
+
+  function checkIteratorEnabled(kind, node) {
+    if (ITERATORS.has(kind) && disabled.has(kind)) E(`'${kind}' is disabled in this job; use a while loop and index the vector directly`, node);
+  }
+  function checkIteration(node) {
+    const { vars, varCols, iter } = node;
+    checkIteratorEnabled(iter.kind, node);
+    vars.forEach((n, i) => checkBinder(n, node, varCols[i]));
+    if (new Set(vars).size !== vars.length) E('use a separate name for each loop variable, as in for a, b in zip(u, v):', node);
+    for (const a of iter.args) {
+      if (iter.kind === 'range') expect(a, 's', 'a range bound');
+      else {
+        const sh = expr(a, true);
+        if (sh !== 'v' || (a.type !== 'name' && a.type !== 'index')) E('iterate over a vector or a vector slice, as in for x in v: or for x in A[i, :]:', a);
+      }
+    }
+  }
+
+  function shapeRank(node) {
+    const sh = expr(node.array, true);
+    if (sh !== 'm' && sh !== 'v') E('read .shape on an array, as in rows, cols = A.shape or n = v.shape[0]', node);
+    return sh === 'm' ? 2 : 1;
+  }
   function expr(node, asArg = false) {
     let sh;
     switch (node.type) {
@@ -783,13 +865,22 @@ export function analyze(body, env) {
         sh = 's'; break;
       case 'name': {
         sh = nameKind(node.name, node);
-        if ((sh === 'v' || sh === 'm') && !asArg) {
-          if (sh === 'm') E(`'${node.name}' is a matrix; use one entry, like ${node.name}[i, j]`, node);
-          else if (!vectorUnit) E(`'${node.name}' is an array; use one entry at a time, like ${node.name}[i]`, node);
-        }
+        if (node.transposed && sh !== 'm') E(`only a matrix has a transpose; use ${node.name} without .T`, node);
+        if (sh === 'm' && !asArg) E(`'${node.name}' is a matrix; use one entry, like ${node.name}[i, j]`, node);
         break;
       }
       case 'index': sh = indexShape(node, asArg); break;
+      case 'shape':
+        shapeRank(node);
+        if (node.axis) expect(node.axis, 's', 'a shape axis');
+        else E('use one size, as in A.shape[0], or unpack the shape with rows, cols = A.shape', node);
+        sh = 's'; break;
+      case 'generator':
+        E('use a generator inside sum, max or min, as in sum(x for x in v)', node);
+        sh = 's'; break;
+      case 'comp':
+        comprehension(node);
+        sh = 'v'; break;
       case 'neg': case 'pos': {
         const s = expr(node.expr);
         if (s === 'b') E(`'${node.type === 'neg' ? '-' : '+'}' cannot be applied to a comparison`, node);
@@ -799,6 +890,13 @@ export function analyze(body, env) {
       }
       case 'bin': {
         if (node.op === '/' && disabled.has('/')) E(DIVIDER_DISABLED, node);
+        if (node.op === '@') {
+          const l = expr(node.left, true), r = expr(node.right, true);
+          if (disabled.has('dot')) E("'dot' is disabled in this job, including @; write the product loop", node);
+          if ((l !== 'm' && l !== 'v') || r !== 'v') E('write u @ v for a dot product or A @ v for a matrix times a vector; use a loop for other products', node);
+          sh = l === 'm' ? 'v' : 's';
+          break;
+        }
         const l = expr(node.left), r = expr(node.right);
         if (l === 'b' || r === 'b') { E(`a comparison cannot be used in arithmetic`, node); sh = 's'; break; }
         if (l === 'm' || r === 'm') { E(`a matrix cannot be used in arithmetic; pass it to a routine`, node); sh = 's'; break; }
@@ -824,23 +922,28 @@ export function analyze(body, env) {
         sh = 'b'; break;
       case 'not': expect(node.expr, 'b', 'a condition'); sh = 'b'; break;
       case 'func': {
-        const b = BUILTINS[node.name];
+        const b = env.callables.has(node.name) || (node.name === 'sum' && routine === 'sum') ? null : BUILTINS[node.name];
         if (!b) {
-          if (env.callables.has(node.name)) E(`call ${node.name} on a line of its own: write t = ${node.name}(…), then use t`, node);
+          if (node.name === routine) E('a routine cannot call itself; use a loop instead', node);
+          else if (env.callables.has(node.name)) E(`call ${node.name} on a line of its own: write t = ${node.name}(…), then use t`, node);
           else if (arrays.has(node.name)) E(`use square brackets to index an array: ${node.name}[${arrays.get(node.name).kind === 'matrix' ? 'i, j' : 'i'}]`, node);
           else E(unknownFunction(node), node);
           node.args.forEach((a) => expr(a, true));
           sh = 's'; break;
         }
         if (disabled.has(node.name)) E(`'${node.name}' is disabled in this job; compute it another way`, node);
-        if (b.feature && !features.has(b.feature)) E(`'${node.name}' needs the vector unit, which this job does not have; use a for loop instead`, node);
-        if (node.args.length !== b.args) {
-          if ((node.name === 'max' || node.name === 'min') && node.args.length === 1) E(`${node.name} takes two numbers, ${node.name}(a, b); for the ${node.name === 'max' ? 'largest' : 'smallest'} entry of a vector write a loop`, node);
+        const reducer = ['sum', 'max', 'min'].includes(node.name) && node.args.length === 1;
+        if (!reducer && node.args.length !== b.args) {
+          if (node.name === 'max' || node.name === 'min') E(`${node.name} takes 2 arguments for numbers, or 1 vector or generator`, node);
           else E(`${node.name} takes ${b.args} argument${b.args > 1 ? 's' : ''}, not ${node.args.length}`, node);
           node.args.forEach((a) => expr(a, true));
           sh = 's'; break;
         }
-        if (node.name === 'dot') {
+        if (reducer) {
+          const a = node.args[0];
+          if (a.type === 'generator') { comprehension(a); a.shape = 'v'; }
+          else if (expr(a, true) !== 'v') E(`give ${node.name} a vector or generator, as in ${node.name}(v) or ${node.name}(x for x in v)`, a);
+        } else if (node.name === 'dot') {
           for (const a of node.args) {
             const s = expr(a, true);
             if (s !== 'v') E(`dot takes two vectors, like dot(x, y) or dot(A[i, :], x)`, a);
@@ -862,6 +965,15 @@ export function analyze(body, env) {
     return sh;
   }
 
+  function comprehension(node) {
+    checkIteration(node);
+    const parent = scoped;
+    scoped = new Set([...scoped, ...node.vars]);
+    if (node.filter) expect(node.filter, 'b', 'a comprehension filter');
+    expect(node.value, 's', 'a comprehension entry');
+    scoped = parent;
+  }
+
   // targets: returns 's' (scalar variable or element), 'v' (slice or whole vector), 'acc', 'm'
   function target(t, how = '=') {
     if (t.type === 'acc') {
@@ -880,14 +992,12 @@ export function analyze(body, env) {
         }
         if (how === '=' || how === 'swap' || how === 'call') {
           if (how === 'call') E(`a routine's results go into variables, not arrays: write t = …, then ${n}[i] = t`, t);
-          else if (how === '=') E(vectorUnit ? `'${n}' is an array: to store into every entry write ${n}[:] = … (writing ${n} = … would not change the array)` : `'${n}' is an array: store into its entries one at a time, like ${n}[i] = …`, t);
-          else needVector(t, 'swapping whole vectors');
-        } else needVector(t, `changing a whole vector`);
+          else if (how === '=') E(`'${n}' is an array: to store into every entry write ${n}[:] = … (writing ${n} = … would not change the array)`, t);
+        }
         t.shape = 'v'; return 'v';
       }
-      if (dims.has(n)) E(`'${n}' is a dimension (an array size) and is already given: your routine can read it but cannot assign to it. Use another name for a variable of your own`, t);
-      else if (n in BUILTINS) E(`'${n}' is a built-in function and cannot be assigned`, t);
-      else if (n === 'range') E(`'range' is reserved for for lines; use another name`, t);
+      if (n in BUILTINS && RESERVED.has(n)) E(`'${n}' is a built-in function and cannot be assigned`, t);
+      else if (n === 'range') E(`'range' supplies the indices in a loop or comprehension; use another name`, t);
       else if (env.callables.has(n)) E(`'${n}' is a routine and cannot be assigned`, t);
       t.shape = 's';
       return 's';
@@ -917,21 +1027,27 @@ export function analyze(body, env) {
         else if (r === 'm') E(s.expr.type === 'index' ? `a sub-matrix like ${s.expr.name}[a:b, c:d] can only be passed to a routine; copy entries one at a time, or one row at a time with slices` : `a matrix cannot be assigned; copy its entries one at a time`, s.expr);
         else if (t === 's' && r === 'v') {
           if (s.target.type === 'name' && (s.expr.type === 'name' || s.expr.type === 'index')) E(`a variable holds one number, not an array; to copy into another array write z[:] = ${s.expr.type === 'name' ? s.expr.name : `${s.expr.name}[…]`}`, s.expr);
-          else E(`a vector cannot be stored in a single number${vectorUnit && !disabled.has('dot') ? '; for the sum of products use dot(u, v)' : ''}`, s.expr);
+          else if (s.expr.type === 'comp') E('a comprehension makes a temporary vector; store it in a declared slice with x[:] = […] or reduce it with sum(…)', s.expr);
+          else E(`a vector cannot be stored in a single number${!disabled.has('dot') ? '; for the sum of products use dot(u, v)' : ''}`, s.expr);
         }
         else if (t === 'v' && r === 'v' && (s.op === '*=' || s.op === '/=')) E(`vectors cannot be multiplied or divided element by element`, s);
         if (t === 'v') s.vector = true;
         break;
       }
       case 'for': {
-        const n = s.var;
-        if (arrays.has(n)) E(`'${n}' is an array and cannot be a loop variable`, s, s.varCol);
-        else if (dims.has(n)) E(`'${n}' is a dimension (an array size) and cannot be a loop variable; use another name, like i`, s, s.varCol);
-        else if (n === 'acc') E(`'acc' cannot be a loop variable`, s, s.varCol);
-        else if (n in BUILTINS || n === 'range') E(`'${n}' is a built-in name and cannot be a loop variable`, s, s.varCol);
-        else if (env.callables.has(n)) E(`'${n}' is a routine and cannot be a loop variable`, s, s.varCol);
+        checkIteratorEnabled('range', s);
+        checkBinder(s.var, s, s.varCol);
         for (const a of [s.from, s.to, s.step]) if (a) expect(a, 's', 'a range bound');
         stmts(s.body, true);
+        break;
+      }
+      case 'foreach': checkIteration(s); stmts(s.body, true); break;
+      case 'unpack': {
+        const rank = shapeRank(s.expr);
+        if (s.targets.length !== rank) E(`this shape has ${rank} size${rank === 1 ? '' : 's'}; ${rank === 1 ? 'use n = v.shape[0]' : 'write rows, cols = A.shape'}`, s);
+        for (const t of s.targets) {
+          if (t.type !== 'name' || target(t) !== 's') E('unpack the shape into scalar names, as in rows, cols = A.shape', t);
+        }
         break;
       }
       case 'while': expect(s.cond, 'b', 'a condition'); stmts(s.body, true); break;
@@ -993,7 +1109,7 @@ export function analyze(body, env) {
           params.forEach((p, k) => {
             const a = s.args[k];
             if (p.kind === 'scalar') { expect(a, 's', `argument '${p.name}'`); return; }
-            if (a.type !== 'name' && a.type !== 'index') { E(`argument '${p.name}' of ${s.name} must be an array${vectorUnit ? ' or a slice' : ''}`, a); expr(a); return; }
+            if (a.type !== 'name' && a.type !== 'index') { E(`argument '${p.name}' of ${s.name} must be an array or a slice; store a temporary vector in a declared workspace first`, a); expr(a); return; }
             const sh = expr(a, true);
             const want = p.kind === 'matrix' ? 'm' : 'v';
             if (sh !== want) { E(`argument '${p.name}' of ${s.name} must be a ${p.kind}`, a); return; }
@@ -1014,6 +1130,11 @@ export function analyze(body, env) {
         break;
       }
       case 'expr': {
+        if (s.expr.type === 'shape' && !s.expr.axis) {
+          shapeRank(s.expr);
+          s.expr.shape = 'tuple'; // a shape can be displayed directly in Try
+          break;
+        }
         const r = expr(s.expr, true);
         s.expr.shape = r;
         if (r === 'm') E(`a matrix cannot be shown whole; look at it in memory, or show one row, like A[0, :]`, s.expr);
@@ -1024,16 +1145,17 @@ export function analyze(body, env) {
   }
   function unknownFunction(node) {
     const n = node.name;
-    const avail = Object.keys(BUILTINS).filter((b) => (!BUILTINS[b].feature || features.has(BUILTINS[b].feature)) && !disabled.has(b));
+    const avail = Object.keys(BUILTINS).filter((b) => !disabled.has(b));
     const fl = avail.join(', ');
     if (n === 'div') return `there is no div(a, b): write a // b`;
     if (n === 'mod') return `there is no mod(a, b): write a % b`;
     if (n === 'pow') return `there is no power function: multiply instead, like x * x`;
     if (n === 'print') return `there is no print: memory shows every variable and array as the program runs`;
     if (n === 'int' || n === 'float' || n === 'round') return `there is no ${n}(): an integer becomes a real by itself when it meets a real, and a real never becomes an integer`;
-    if (n === 'sum') return `there is no sum(): add the entries in a loop`;
-    if (n === 'enumerate' || n === 'zip' || n === 'reversed' || n === 'sorted' || n === 'list') return `there is no ${n}(): loop with for i in range(…): and index the arrays with i`;
-    if (n === 'range') return `range(…) is used only in a for line: for i in range(n):`;
+    if (n === 'enumerate') return 'write for i, x in enumerate(v): or use enumerate(v) in a comprehension';
+    if (n === 'zip') return 'write for a, b in zip(u, v): or use zip(u, v) in a comprehension';
+    if (n === 'reversed' || n === 'sorted' || n === 'list') return `there is no ${n}(): loop with for i in range(…): and index the arrays with i`;
+    if (n === 'range') return `use range(…) in a loop or comprehension, as in for i in range(n):`;
     const m = closestName(n, avail);
     return `unknown function '${n}'${m ? `; did you mean '${m}'?` : ''}; the functions are ${fl}`;
   }
@@ -1047,6 +1169,6 @@ export function analyze(body, env) {
     E(`${routine} must hand back ${names}: end it with return ${names}`, last, 1);
   }
 
-  const locals = [...assigned].filter((n) => !inScalars.has(n) && !dims.has(n) && !(env.extraScalars && env.extraScalars.has(n)));
-  return { errors, locals, dims: [...dims], calls };
+  const locals = [...assigned].filter((n) => !inScalars.has(n) && !(env.extraScalars && env.extraScalars.has(n)));
+  return { errors, locals, calls };
 }

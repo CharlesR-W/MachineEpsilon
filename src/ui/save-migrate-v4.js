@@ -1,14 +1,23 @@
-// save-migrate-v4.js — STUB. Step B of the redesign (docs/redesign/PLAN.md §4.3) replaces this
-// file with the real migration: dimension lines prepended to saved programs, library pins
-// cleared, results marked stale, removed jobs dropped. Until then a version-3 save passes
-// through unchanged apart from its version number.
-// TODO(step B): replace with the real migrateV3toV4.
-
-/**
- * @param {object} save  a version-3 save (already checked for shape; a copy the caller owns)
- * @param {*} info       the campaign (progress.js saveInfo())
- * @returns {object}     the save as version 4
- */
-export function migrateV3toV4(save, info) {    // eslint-disable-line no-unused-vars
-  return { ...save, version: 4 };
+// Convert a normalized v3 save. Prefixes include their trailing newline.
+export function migrateV3toV4(save, { prefixes, removed }) {
+  const next = structuredClone(save);
+  next.version = 4;
+  next.library = {};
+  next.archivedLibrary = {};
+  for (const id of removed) {
+    delete next.jobs[id];
+    if (next.last === id) next.last = null;
+  }
+  for (const [id, job] of Object.entries(next.jobs)) {
+    const prefix = Object.hasOwn(prefixes, id) ? prefixes[id] : {};
+    for (const slot of job.slots) {
+      for (const [routine, text] of Object.entries(slot.sources ?? {})) {
+        if (text.trim() && Object.hasOwn(prefix, routine)) slot.sources[routine] = prefix[routine] + text;
+      }
+      if (slot.result) slot.result.stale = true;
+    }
+    if (job.accepted) job.accepted.stale = true;
+    job.view.checked = '';
+  }
+  return next;
 }

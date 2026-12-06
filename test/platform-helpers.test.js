@@ -47,7 +47,7 @@ test('drawNative: sign and uniform vectors, the same every run, different per de
 test('drawNative: index draws are in range, m < 1 faults, and the stream continues across calls', () => {
   const natives = { pick: drawNative({ kind: 'index', key: 'pick' }) };
   const j = drawJob(natives, [sca('m', 'in', 'int'), vec('v', 'inout', ['n'], 'int')], [{ name: 'a', dims: { n: 200 }, inputs: { m: 7 } }], { memory: [sca('m', 'in', 'int'), vec('v', 'inout', ['n'], 'int')] });
-  const run = drawn(j, 'for i in range(n):\n    t = pick(m)\n    v[i] = t\n');
+  const run = drawn(j, 'for i in range(len(v)):\n    t = pick(m)\n    v[i] = t\n');
   const v = run.memory().arrays[0].toPlain();
   assert.ok(v.every((x) => Number.isInteger(x) && x >= 0 && x < 7));
   assert.equal(new Set(v).size, 7);
@@ -135,15 +135,16 @@ test('operatorNative: y = A·x rounded once, shadows unrounded; Aᵀ; alias and 
   assert.equal(y.shadow(1), 1 / 3 + 3);
   assert.equal(run.vm.cycles, 7);
   // transpose: x has m entries, y n
-  const opT = operatorNative({ matrix: (t) => t.A, transpose: true, cost: 1, shape: ['m', 'n'] });
+  const opT = operatorNative({ matrix: (t) => t.A, transpose: true, cost: ({ rows, cols }) => 10 * rows + cols, shape: ['m', 'n'] });
   const jT = { ...opJob(opT, [1, 1, 3]), routines: [{ name: 'f', params: [vec('y', 'inout', ['m']), vec('x', 'inout', ['n'])] }] };
   const rT = new JobSession({ ...jT, tests: () => [{ name: 'd', dims: { n: 3, m: 2 }, inputs: { y: [1, 3] }, A }] }, { f: 'op(y, x)\n' }).startDeck(0);
   rT.run();
+  assert.equal(rT.vm.cycles, 23); // the original A has 2 rows and 3 columns
   assert.deepEqual(rT.memory().arrays.find((a) => a.name === 'x').toPlain(), [1, 3, 3]);
   // the player's x and y may not overlap
   const al = runJob({ ...opJob(op, [1, 1, 3]), dims: ['n', 'm'] }, { f: 'op(x, x[0:2])\n' }).decks[0];
   assert.deepEqual([al.fault.kind, al.fault.message], ['native', 'op: x and y must be different vectors']);
-  // a slice of the wrong length is a shape fault (the declared dims only bind inside the native)
+  // a slice of the wrong length is a shape fault (the engine checks the declared shapes)
   const sh = runJob(opJob(op, [1, 1, 3]), { f: 'op(x[0:2], y)\n' }).decks[0];
   assert.equal(sh.fault.kind, 'shape');
   // an apply(test, x) operator, and a quota on it
