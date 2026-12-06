@@ -49,16 +49,6 @@ export function fmtInt(x) {
   if (!Number.isFinite(x)) return '∞';
   return Math.round(x).toLocaleString('en-US').replace(/,/g, ' ');
 }
-/** a float64 for tooltips and quantities: 4 significant digits */
-export function fmtSci(x, d = 3) {
-  if (x === null || x === undefined) return '—';
-  if (Number.isNaN(x)) return 'NaN';
-  if (!Number.isFinite(x)) return x > 0 ? '+∞' : '−∞';
-  if (x === 0) return '0';
-  const a = Math.abs(x);
-  if (a >= 1e-3 && a < 1e5) return String(Number(x.toPrecision(d + 1)));
-  return x.toExponential(d).replace('e+', 'e');
-}
 export function fmtShadow(x) {
   if (x === null || x === undefined) return '—';
   if (!Number.isFinite(x)) return Number.isNaN(x) ? 'not a number' : (x > 0 ? '+∞' : '−∞');

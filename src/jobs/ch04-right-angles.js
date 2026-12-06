@@ -227,7 +227,7 @@ linear equations in x: &Sigma;<sub>k</sub> (A[:, j]&middot;A[:, k])&middot;x[k] 
     `<p>Set <code>G[j, k] = dot(A[:, j], A[:, k])</code> and <code>z[j] = dot(A[:, j], b)</code>, then
 call <code>gsolve(G, z, x)</code>. These are the normal equations.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: ['gsolve'], dims: ['m', 'n'],
+  precision: P, features: ['acc'], library: ['gsolve'], dims: ['m', 'n'],
   routines: [{ name: 'survey', params: [matrix('A', 'in', ['m', 'n']), vector('b', 'in', ['m']), vector('x', 'out'),
     matrix('G', 'scratch'), vector('z', 'scratch')], starter: '' }],
   tests(rng) {
@@ -339,7 +339,7 @@ R[1, 1] = 13 and Q[:, 1] = (4, &minus;3, 12) / 13.</p>`,
 subtract R[i, k]&middot;Q[:, i]; then R[k, k] is the length of what is left and Q[:, k] is what is
 left divided by R[k, k]. This is the Gram&ndash;Schmidt process.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: [], dims: ['m', 'n'],
+  precision: P, features: ['acc'], library: [], dims: ['m', 'n'],
   routines: [{ name: 'squareup', params: qrParams(), starter: '' }],
   tests(rng) {
     const decks = [
@@ -424,7 +424,7 @@ Q[:, 1] were exactly at right angles, and in 6 digits they are not.</p>`,
 k &minus; 1 set R[i, k] = Q[:, i]&middot;Q[:, k], then subtract R[i, k]&middot;Q[:, i] from Q[:, k].
 This is modified Gram&ndash;Schmidt; doing the whole removal twice also works, at twice the cost.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: [], dims: ['m', 'n'],
+  precision: P, features: ['acc'], library: [], dims: ['m', 'n'],
   routines: [{ name: 'orthonorm', params: qrParams(), starter: '' }],
   tests(rng) {
     const e = 0.0041;
@@ -537,7 +537,7 @@ and subtract z[j]&middot;Q[:, j] from w (z[j] = Q[:, j]&middot;y can fail, as in
 Then solve R&middot;c = z from the last row up, or with <code>backsolve(R, z, c)</code>: this is
 least squares by QR factorisation.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: ['survey', 'orthonorm', 'backsolve', 'gsolve'], dims: ['m', 'n'],
+  precision: P, features: ['acc'], library: ['survey', 'orthonorm', 'backsolve', 'gsolve'], dims: ['m', 'n'],
   routines: [{ name: 'curve', params: [vector('t', 'in', ['m']), vector('y', 'in', ['m']), vector('c', 'out'),
     matrix('A', 'scratch', ['m', 'n']), matrix('Q', 'scratch', ['m', 'n']), matrix('R', 'scratch'), matrix('G', 'scratch'),
     vector('w', 'scratch', ['m']), vector('z', 'scratch')], starter: '' }],
@@ -641,7 +641,7 @@ same sign and loses nothing.</p>`,
     `<p>Take alpha = &minus;sign(x[0])&middot;|x| (sign(0) is 1), so that v[0] = x[0] &minus; alpha never
 cancels, even with x on the axis; then v[1:] = x[1:] and beta = 2/(v&middot;v). This is Householder's choice.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: [], dims: ['n'],
+  precision: P, features: ['acc'], library: [], dims: ['n'],
   routines: [{ name: 'mirror', params: [vector('x', 'in'), vector('v', 'out'), scalar('alpha', 'out'), scalar('beta', 'out')], starter: '' }],
   tests(rng) {
     const decks = [
@@ -866,7 +866,7 @@ A[j:, k] -= bj&middot;(v[j:]&middot;A[j:, k])&middot;v[j:], and the same for b[j
 A[j + 1:, j] = v[j + 1:] / v[j] and beta[j] = bj&middot;v[j]<sup>2</sup>. This is the Householder QR
 factorisation.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: ['mirror'], dims: ['m', 'n'],
+  precision: P, features: ['acc'], library: ['mirror'], dims: ['m', 'n'],
   routines: [{ name: 'mirrors', params: [matrix('A', 'inout', ['m', 'n']), vector('beta', 'out'), vector('b', 'inout', ['m']), vector('v', 'scratch', ['m'])], starter: '' }],
   tests(rng) {
     const decks = [
@@ -1044,7 +1044,7 @@ ordinary number.</p>`,
 c = 1/&radic;(1 + t&middot;t), s = t&middot;c, and if not, t = x[k]/y[k], s = 1/&radic;(1 + t&middot;t),
 c = t&middot;s. These are Givens rotations.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: [], dims: ['n'],
+  precision: P, features: ['acc'], library: [], dims: ['n'],
   routines: [
     { name: 'turn', params: [vector('x', 'inout'), vector('y', 'inout'), scalar('k', 'in', 'int'), scalar('c', 'out'), scalar('s', 'out')], starter: '' },
     { name: 'rotate', params: [vector('x', 'inout'), vector('y', 'inout'), scalar('c', 'in'), scalar('s', 'in')], starter: '' },
@@ -1207,7 +1207,7 @@ and give its columns k and k + 1 the same turn with <code>rotate</code>.</p>`,
 <code>rotate(Q[:k + 2, k], Q[:k + 2, k + 1], c, s)</code> is enough and cheaper. These turns are
 Givens rotations.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: ['turn', 'rotate'], dims: ['n'],
+  precision: P, features: ['acc'], library: ['turn', 'rotate'], dims: ['n'],
   routines: [{ name: 'staircase', params: [matrix('H', 'inout'), matrix('Q', 'out')], starter: '' }],
   tests(rng) {
     const decks = [

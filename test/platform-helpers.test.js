@@ -10,7 +10,7 @@ const sca = (name, mode, type = 'real') => ({ name, kind: 'scalar', type, mode }
 
 function drawJob(natives, params, decks, over = {}) {
   return {
-    id: 'draws', precision: 4, features: ['vector'], dims: ['n'],
+    id: 'draws', precision: 4, features: [], dims: ['n'],
     natives, routines: [{ name: 'f', params }],
     tests: () => decks, check: () => true, ...over,
   };
@@ -121,7 +121,7 @@ test('a quantity equal to its tolerance up to float64 rounding passes with ERROR
 test('operatorNative: y = A·x rounded once, shadows unrounded; Aᵀ; alias and shape faults; quotas', () => {
   const A = [[1, 2, 0], [0, 1 / 3, 1]];
   const opJob = (op, x, over = {}) => ({
-    id: 'op', precision: 4, features: ['vector'], dims: ['n', 'm'],
+    id: 'op', precision: 4, features: [], dims: ['n', 'm'],
     natives: { op }, routines: [{ name: 'f', params: [vec('x', 'inout', ['n']), vec('y', 'inout', ['m'])] }],
     memory: [vec('x', 'inout', ['n']), vec('y', 'inout', ['m'])],
     tests: () => [{ name: 'd', dims: { n: 3, m: 2 }, inputs: { x }, A }],
@@ -157,7 +157,7 @@ test('operatorNative: y = A·x rounded once, shadows unrounded; Aᵀ; alias and 
 
 test('operatorNative with a matrix: the exact decimal product rounded once (cancellation, ties, transpose)', () => {
   const opJob = (A, x, p, transpose = false) => ({
-    id: 'opx', precision: p, features: ['vector'], dims: ['n'],
+    id: 'opx', precision: p, features: [], dims: ['n'],
     natives: { op: operatorNative({ matrix: (t) => t.A, cost: 1, transpose }) },
     routines: [{ name: 'f', params: [vec('x', 'inout', ['n']), vec('y', 'inout', ['n'])] }],
     memory: [vec('x', 'inout', ['n']), vec('y', 'inout', ['n'])],
@@ -282,7 +282,7 @@ test("review: operatorNative copies apply's result before computing shadows; dra
   const scratch = new Float64Array(1);
   const op = operatorNative({ apply: (t, x) => { scratch[0] = 3000 * x[0] - 999.9 * x[1]; return scratch; }, cost: 1, shape: ['m', 'n'] });
   const j = {
-    id: 'op2', precision: 4, features: ['vector'], dims: ['n', 'm'], natives: { op },
+    id: 'op2', precision: 4, features: [], dims: ['n', 'm'], natives: { op },
     routines: [{ name: 'f', params: [vec('x', 'inout', ['n']), vec('y', 'inout', ['m'])] }],
     memory: [vec('x', 'inout', ['n']), vec('y', 'inout', ['m'])],
     tests: () => [{ name: 'd', dims: { n: 2, m: 1 }, inputs: { x: [0, 0] } }], check: () => true,

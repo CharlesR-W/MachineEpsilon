@@ -159,13 +159,9 @@ nothing. Works whether tracing is on or off.
 
 ---
 
-## 3. Job card v2 (`src/jobs/card.js`) and `job.intro`
+## 3. Job card (`src/jobs/card.js`) and `job.intro`
 
 ### 3.1 `card(fields)`
-
-Step A makes `card()` accept **v2** alongside v1 until step F deletes v1. The version is
-inferred from the fields: a call with `summary` or `task` is v2, and then every v1 field is
-an error, except the shared `accept` and `reference`; otherwise v1 as today.
 
 | field | required | type | rule |
 |---|---|---|---|
@@ -175,17 +171,14 @@ an error, except the shared `accept` and `reference`; otherwise v1 as today.
 | `limit` | no | HTML string | one line |
 | `inputs` | no | HTML string | one line: facts the signature and memory panel do not show |
 | `detail` | no | HTML string | fine print behind a "details" disclosure |
-| `reference` | no | as v1 | unchanged |
+| `reference` | no | `{ test: { output: number \| string } }` | values shown with the reference |
 
 `card()` throws on an unknown field, a missing required field, a non-string, a `summary`
-over 60 characters or ending in `.`. The result is frozen, with the same throwing `toString`
-as v1. Exports:
+over 60 characters or ending in `.`. The result is frozen; its `toString` throws. Exports:
 
-- `isCard(x)`: true for any card (v1 or v2).
-- `isCardV2(x)`: true when `x` is a v2 card (`typeof x.summary === 'string' && typeof x.task === 'string'`).
-- `cardText(brief)`: for v2, the text fields in the order `summary, task, accept, limit,
-  inputs, detail`, joined by newlines with reference values appended as for v1. HTML is preserved.
-- `cardToHtml` preserves v1 output and renders v2 for callers that consume HTML; the new UI can render individual fields.
+- `isCard(x)`: true when `x` has string `summary` and `task`.
+- `cardText(brief)`: the text fields in the order `summary, task, accept, limit, inputs,
+  detail`, joined by newlines, then `test: output = value` for each reference value. HTML is preserved.
 
 ### 3.2 `job.intro` and `job.hints` (job fields, not card fields)
 
@@ -197,7 +190,7 @@ hints: ['…'],
 - `intro`: optional array; omitted when the job introduces nothing. Each item: `name`
   (required, plain text: the built-in, syntax form, feature or routine as the player writes it),
   `text` (required, HTML, one line), `code` (required, plain text: a short example, shown as
-  code). Replaces `notes.syntax` and unlock notes.
+  code).
 - `hints`: optional array of HTML strings (≤ 3, each ≤ 2 sentences; editorial limits).
 - These fields are consumed by the UI.
 

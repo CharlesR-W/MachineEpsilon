@@ -202,7 +202,7 @@ test('parse errors carry line, column and a message that says what to write', ()
 });
 
 const P = (name, kind, mode = 'inout', shape, type = 'real', mask) => ({ name, kind, mode, shape: shape || (kind === 'matrix' ? ['n', 'n'] : kind === 'vector' ? ['n'] : []), type, mask });
-function check(src, { params = [], features = ['vector', 'acc'], disabled = [], callables = new Map(), name = 'main' } = {}) {
+function check(src, { params = [], features = ['acc'], disabled = [], callables = new Map(), name = 'main' } = {}) {
   const ast = parse(src);
   return analyze(ast, { name, params, features: new Set(features), disabled: new Set(disabled), callables });
 }

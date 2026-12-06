@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { JobSession } from '../src/engine/index.js';
 import { referenceLibrary } from '../src/jobs/library.js';
-import { isCardV2, cardText } from '../src/jobs/card.js';
+import { isCard, cardText } from '../src/jobs/card.js';
 
 const plain = (html) => html.replace(/<[^>]+>/g, '').replace(/&[a-z]+;/g, ' ').replace(/\s+/g, ' ').trim();
 /** Sentences in a hint: a full stop, question or exclamation mark followed by a space or the end. */
@@ -19,7 +19,7 @@ export function checkV2Text(jobs, methodNames) {
     for (const n of names) assert.ok(n.length <= 24 && n === n.trim(), `${job.id}: deck name '${n}'`);
     for (const sol of Object.values(job.solutions)) if (sol.failsOn) assert.ok(names.includes(sol.failsOn), `${job.id}: failsOn '${sol.failsOn}'`);
 
-    assert.ok(isCardV2(job.brief), `${job.id}: the brief is not a v2 card`);
+    assert.ok(isCard(job.brief), `${job.id}: the brief is not a v2 card`);
     assert.equal(job.notes, undefined, `${job.id}: notes are replaced by intro`);
     for (const re of methodNames) assert.ok(!re.test(cardText(job.brief)), `${job.id}: card names ${re}`);
 

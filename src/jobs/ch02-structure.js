@@ -254,7 +254,7 @@ export const band = {
     `<p>Row i&minus;1 is zero to the right of A[i&minus;1, i], so removing A[i, i&minus;1] with a multiple of it changes only A[i, i] and b[i]. Working back up, x[i] needs only x[i+1].</p>`,
     `<p>For i = 1 to n&minus;1: m = A[i, i&minus;1] / A[i&minus;1, i&minus;1], A[i, i] &minus;= m&middot;A[i&minus;1, i], b[i] &minus;= m&middot;b[i&minus;1]. Then x[n&minus;1] = b[n&minus;1] / A[n&minus;1, n&minus;1], and for i = n&minus;2 down to 0, x[i] = (b[i] &minus; A[i, i+1]&middot;x[i+1]) / A[i, i]: about 14 cycles per row.</p>`,
   ],
-  precision: P, features: ['vector'], library: ['gsolve', 'backsolve'], dims: ['n'],
+  precision: P, features: [], library: ['gsolve', 'backsolve'], dims: ['n'],
   routines: [{ name: 'bandsolve', params: systemParams(), starter: '' }],
   tests(rng) {
     const deck = (name, A, b, extra = {}) => ({ name, dims: { n: A.length }, inputs: { A, b, ...extra }, cycleCap: PER_UNKNOWN * A.length });
@@ -324,7 +324,7 @@ export const arrow = {
     `<p>Row j &ge; 1 is zero except for A[j, 0] and A[j, j]. Using it to remove x[j] from row 0 changes only A[0, 0] and b[0].</p>`,
     `<p>For j = 1 to n&minus;1: m = A[0, j] / A[j, j], A[0, 0] &minus;= m&middot;A[j, 0], b[0] &minus;= m&middot;b[j]. Then x[0] = b[0] / A[0, 0], and x[i] = (b[i] &minus; A[i, 0]&middot;x[0]) / A[i, i] for each i &ge; 1.</p>`,
   ],
-  precision: P, features: ['vector'], library: ['gsolve', 'backsolve', 'bandsolve'], dims: ['n'],
+  precision: P, features: [], library: ['gsolve', 'backsolve', 'bandsolve'], dims: ['n'],
   routines: [{ name: 'arrowsolve', params: systemParams(), starter: '' }],
   tests(rng) {
     const deck = (name, A, b, extra = {}) => ({ name, dims: { n: A.length }, inputs: { A, b, ...extra }, cycleCap: PER_UNKNOWN * A.length });
@@ -457,7 +457,7 @@ export const half = {
     `<p>Look for a lower triangular L with L&middot;L&#7488; = A, stored over the lower half of A. For two rows: L[0, 0]&sup2; = A[0, 0], L[1, 0]&middot;L[0, 0] = A[1, 0], L[1, 0]&sup2; + L[1, 1]&sup2; = A[1, 1].</p>`,
     `<p>For each k: A[k, k] = &radic;A[k, k], divide A[k+1:n, k] by it, then subtract A[j, k]&middot;A[j:n, k] from A[j:n, j] for every j &gt; k. <code>symsolve</code> solves L&middot;y = b from the top down, then L&#7488;&middot;x = y from the bottom up, reading L&#7488;[i, j] as L[j, i]; y can be kept in x.</p>`,
   ],
-  precision: P, features: ['vector'], library: ['lowersolve', 'backsolve'], dims: ['n'],
+  precision: P, features: [], library: ['lowersolve', 'backsolve'], dims: ['n'],
   routines: symParams('symfactor', 'symsolve'),
   tests(rng) {
     const decks = [
@@ -538,7 +538,7 @@ export const noRoots = {
     `<p>Elimination divides by each pivot A[k, k] and never needs its square root. Keep each pivot whole on the diagonal and store the multipliers A[j, k] / A[k, k] below it.</p>`,
     `<p>For each k and each j &gt; k: m = A[j, k] / A[k, k], A[j:n, j] &minus;= m&middot;A[j:n, k], and only then A[j, k] = m. To solve, go down, <code>x[i] = b[i] - dot(A[i, :i], x[:i])</code>, then up, <code>x[i] = x[i] / A[i, i] - dot(A[i+1:n, i], x[i+1:n])</code>.</p>`,
   ],
-  precision: P, features: ['vector'], library: ['symfactor', 'symsolve', 'lowersolve', 'backsolve'], dims: ['n'],
+  precision: P, features: [], library: ['symfactor', 'symsolve', 'lowersolve', 'backsolve'], dims: ['n'],
   routines: symParams('signfactor', 'signsolve'),
   tests(rng) {
     const decks = [
@@ -607,7 +607,7 @@ export const inverse = {
     `<p>Eliminate once, keeping each multiplier in A[i, i&minus;1], then repeat only the right-hand side's part for each column, as <code>factor</code> and <code>solve</code> do. Those two treat A as full and go over the limit on <em>random, n = 40</em>.</p>`,
     `<p>For i = 1 to n&minus;1: A[i, i&minus;1] = A[i, i&minus;1] / A[i&minus;1, i&minus;1], A[i, i] &minus;= A[i, i&minus;1]&middot;A[i&minus;1, i]. For each column j: e = e<sub>j</sub>, e[i] = &minus;A[i, i&minus;1]&middot;e[i&minus;1] for i = j+1 to n&minus;1, X[n&minus;1, j] = e[n&minus;1] / A[n&minus;1, n&minus;1], and X[i, j] = (e[i] &minus; A[i, i+1]&middot;X[i+1, j]) / A[i, i] for i = n&minus;2 down to 0.</p>`,
   ],
-  precision: P, features: ['vector'], library: ['bandsolve', 'factor', 'solve', 'lowersolve', 'backsolve'], dims: ['n'],
+  precision: P, features: [], library: ['bandsolve', 'factor', 'solve', 'lowersolve', 'backsolve'], dims: ['n'],
   routines: [{
     name: 'invert',
     params: [matrix('A', 'inout'), matrix('X', 'out'), vector('p', 'scratch', ['n'], 'int'), vector('e', 'scratch'), vector('w', 'scratch')],

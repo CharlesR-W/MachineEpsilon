@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { JobSession, runJob } from '../src/engine/index.js';
 import { jobs, jobById } from '../src/jobs/index.js';
 import { referenceLibrary } from '../src/jobs/library.js';
-import { isCardV2 } from '../src/jobs/card.js';
+import { isCard } from '../src/jobs/card.js';
 
 const mine = jobs.filter((j) => j.chapter <= 1);
 const opts = { library: referenceLibrary };
@@ -26,7 +26,7 @@ function tapeOf(job, routine, src, deck = 0) {
 
 test('ch0–1: v2 cards, no notes, at most three short hints', () => {
   for (const job of mine) {
-    assert.ok(isCardV2(job.brief), `${job.id}: v2 card`);
+    assert.ok(isCard(job.brief), `${job.id}: v2 card`);
     assert.equal(job.notes, undefined, `${job.id}: notes are replaced by intro`);
     assert.ok(job.hints.length >= 1 && job.hints.length <= 3, `${job.id}: 1–3 hints`);
     job.hints.forEach((h, k) => assert.ok(sentences(h) <= 2, `${job.id} hint ${k + 1}: ${sentences(h)} sentences`));

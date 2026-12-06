@@ -57,16 +57,6 @@ test('card version 2: the fields as given; the board line is the summary', () =>
   assert.deepEqual(introOf({}), []);
 });
 
-test('card version 1 (until step F): its ret as the task, its accept, nothing else; the summary is the first sentence', () => {
-  const v1 = { brief: card({ from: 'Office', body: '<p>Story.</p>', given: 'A and b.', ret: '<code>x</code> with A&middot;x = b. Then more.', accept: 'Residual at most 0.02.', note: 'n' }) };
-  assert.deepEqual(briefOf(v1), { task: '<code>x</code> with A&middot;x = b. Then more.', accept: 'Residual at most 0.02.', limit: null, inputs: null, detail: null });
-  assert.equal(summaryOf(v1), 'x with A·x = b');
-  const html = { brief: '<p>Scale every entry of A by 1.01.</p><p class="acc">Accepted when…</p>' };
-  assert.equal(briefOf(html).task, html.brief);
-  assert.equal(summaryOf(html), 'Scale every entry of A by 1.01');
-});
-
-
 // ------------------------------------------------------------------ numbers
 test('player-facing numbers: no e-notation, ERROR never contradicts the verdict', () => {
   assert.equal(fmtNum(0.41), '0.41');

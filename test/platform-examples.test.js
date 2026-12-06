@@ -6,7 +6,7 @@ import { runJob, JobSession, validateJob } from '../src/engine/index.js';
 import { vector, scalar, verdict, drawNative, operatorNative, tableDriver } from '../src/jobs/util.js';
 
 const probe = {
-  id: 'probe-demo', precision: 4, features: ['vector'], dims: ['n'],
+  id: 'probe-demo', precision: 4, features: [], dims: ['n'],
   routines: [{ name: 'estimate', params: [vector('v', 'scratch'), vector('y', 'scratch'), scalar('s', 'out')] }],
   natives: {
     apply: operatorNative({ matrix: (t) => t.A, cost: ({ rows, cols }) => 2 * rows * cols, x: 'v', y: 'y' }),
@@ -41,7 +41,7 @@ const table = {
 };
 
 const drum = {
-  id: 'drum-demo', precision: 4, features: ['vector'], dims: ['n'],
+  id: 'drum-demo', precision: 4, features: [], dims: ['n'],
   routines: [{ name: 'total', params: [vector('x', 'in'), scalar('s', 'out')] }],
   store: { lines: 4, words: 8, miss: 50 },
   limits: { registers: 3 },

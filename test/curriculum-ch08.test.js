@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runJob, JobSession, ref } from '../src/engine/index.js';
 import { referenceLibrary } from '../src/jobs/library.js';
-import { cardText, isCardV2 } from '../src/jobs/card.js';
+import { cardText, isCard } from '../src/jobs/card.js';
 import { jobs as CH8, chapter as CH8_CHAPTER, operatorOf, plateOf, bestFamily, chainFamily } from '../src/jobs/ch08-subspaces.js';
 
 const job = Object.fromEntries(CH8.map((j) => [j.id, j]));
@@ -80,7 +80,7 @@ const ALL_TESTS = new Set(CH8.flatMap((j) => decksOf(j).map((d) => d.name)));
 test('chapter 8: card v2, intro items that compile, short hints that name real tests', () => {
   assert.ok(plain(CH8_CHAPTER.intro).split(/(?<=\.)\s+/).length <= 2, 'chapter intro is more than two sentences');
   for (const j of CH8) {
-    assert.ok(isCardV2(j.brief), `${j.id}: not a v2 card`);
+    assert.ok(isCard(j.brief), `${j.id}: not a v2 card`);
     assert.equal(j.notes, undefined, `${j.id}: notes are replaced by intro`);
     const names = decksOf(j).map((d) => d.name);
     assert.equal(new Set(names).size, names.length, `${j.id}: two tests share a name`);

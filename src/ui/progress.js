@@ -78,9 +78,6 @@ export function isStale(job) {
   return !!acc.stale || acc.oldCode === true || !versionsCurrent(acc.libVersions);
 }
 
-/** 'open' | 'solved' */
-export const jobState = (job) => (store.jobRec(job.id).solved ? 'solved' : 'open');
-
 /**
  * The routine behind a job in the library: the player's pinned version, or, while the player has
  * not solved that job, the Bureau's sealed reference routine (version 0; `from: 'bureau'`).

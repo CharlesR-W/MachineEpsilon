@@ -103,7 +103,7 @@ A job is a plain object. Fields the engine reads (others, such as `title`, `brie
 | `id` | string | required; default PRNG seed |
 | `seed` | any | optional PRNG seed (default `id`) |
 | `precision` | int 1..7 | significant digits p of the machine |
-| `features` | string[] | `'acc'` enables the 2p-digit accumulator. Vector operations are always available; legacy `'vector'` is accepted |
+| `features` | string[] | `'acc'` enables the 2p-digit accumulator. Vector operations are always available |
 | `disabled` | string[] | built-in functions disabled in this job, e.g. `['sqrt']`. Applies to library code called from this job too |
 | `library` | string[] | library routine names this job's routines may call |
 | `dims` | string[] | dimension names decks provide (`test.dims`), used by the engine to size memory and visible to JS (drivers, `check`, `allowance`, views as `ctx.dims`/`info.dims`). They are not names in the order code (§2.1) |

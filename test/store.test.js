@@ -32,7 +32,7 @@ const EXPECT = expected();
 
 function makeJob({ memory, routines, dims, inputs, driver, library }) {
   const j = {
-    id: 'drum-fixture', precision: 4, features: ['vector'], dims: Object.keys(dims), memory, routines,
+    id: 'drum-fixture', precision: 4, features: [], dims: Object.keys(dims), memory, routines,
     tests: () => [{ name: 'fx', dims, inputs }], check: () => true, store: STORE,
     limits: { cyclesPerTest: 1e9, stepsPerTest: 5e7 },
   };
@@ -292,7 +292,7 @@ test('drum: a driver-level native call has a record with no touches; a library c
   run.run();
   assert.deepEqual(run.store().calls.map((c) => [c.routine, c.touches, c.misses, c.state]), [['poke', 0, 0, 'done'], ['f', 1, 1, 'done']]);
   // library: g's touches count in f's record (F12 shows the same for a job routine)
-  const lib = { id: 'lib', precision: 4, features: ['vector'], dims: ['n'], routines: [{ name: 'g', params: [vec('v', 'in')] }], tests: () => [{ dims: { n: 1 }, inputs: {} }], check: () => true };
+  const lib = { id: 'lib', precision: 4, features: [], dims: ['n'], routines: [{ name: 'g', params: [vec('v', 'in')] }], tests: () => [{ dims: { n: 1 }, inputs: {} }], check: () => true };
   const job2 = { ...makeJob({ memory, routines: [{ name: 'f', params: memory }], dims: { n: 3 }, inputs: { x: [1, 2, 3] } }), library: ['g'] };
   const s2 = new JobSession(job2, { f: 'g(x)\n' }, { library: { g: { source: 's = v[2]\n', job: lib } } });
   const r2 = s2.startDeck(0, { tracing: false });

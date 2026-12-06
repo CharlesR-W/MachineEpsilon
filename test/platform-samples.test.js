@@ -10,7 +10,7 @@ const apply = { params: [vec('v', 'in'), vec('w', 'out')], cost: 5, run(io) { fo
 function sampled(samples, over = {}) {
   const count = { name: 'm', kind: 'scalar', type: 'int', mode: 'in' };
   return {
-    id: 'smp', precision: 4, features: ['vector'], dims: ['n', 'm'],
+    id: 'smp', precision: 4, features: [], dims: ['n', 'm'],
     natives: { apply },
     memory: [vec('x', 'inout'), vec('y', 'inout'), count],
     routines: [{ name: 'f', params: [vec('x', 'inout'), vec('y', 'inout'), count] }],

@@ -11,7 +11,7 @@ const sca = (name, mode, type = 'real') => ({ name, kind: 'scalar', type, mode }
 
 function job(over = {}) {
   return {
-    id: 'plat', precision: 4, features: ['vector'], dims: ['n'],
+    id: 'plat', precision: 4, features: [], dims: ['n'],
     routines: [{ name: 'f', params: [vec('x', 'inout')] }],
     tests: () => [{ name: 'd', dims: { n: 3 }, inputs: { x: [1, 2, 3] } }],
     check: () => true,
@@ -187,7 +187,7 @@ test('quotas and counts: validation, and the immediate line counts nothing', () 
 // -------------------------------------------------------------- disabling
 
 test("disabling '/': every form is a compile error, // and % stay, library and immediate line included", () => {
-  const j = job({ disabled: ['/', 'sqrt'], routines: [{ name: 'f', params: [vec('x', 'inout'), sca('k', 'in', 'int')] }], memory: [vec('x', 'inout'), sca('k', 'in', 'int')], features: ['vector', 'acc'] });
+  const j = job({ disabled: ['/', 'sqrt'], routines: [{ name: 'f', params: [vec('x', 'inout'), sca('k', 'in', 'int')] }], memory: [vec('x', 'inout'), sca('k', 'in', 'int')], features: ['acc'] });
   const msg = "'/' is disabled in this job: the machine has no divider (whole-number // and % still work)";
   for (const src of ['s = x[0] / 2\n', 'x[:] = x[:] / 2\n', 's = 1.0\ns /= 2\n', 'x[0] /= 2\n', 'x[:] /= 2\n', 'x[0:2] /= 2\n', 'acc = x[0] / 3\n', 'acc = x[0]\nacc /= 3\n', 's = 7 / 2\n']) {
     assert.deepEqual(errors(j, { f: src }), [msg], src);
@@ -195,7 +195,7 @@ test("disabling '/': every form is a compile error, // and % stay, library and i
   assert.deepEqual(errors(j, { f: 's = k // 2 + k % 2\n' }), []);
   assert.deepEqual(errors(j, { f: 's = sqrt(x[0])\n' }), ["'sqrt' is disabled in this job; compute it another way"]);
   // a library routine that divides makes the job fail to compile, even if nothing calls it
-  const lib = { id: 'lib', precision: 4, features: ['vector'], dims: ['n'], routines: [{ name: 'halve', params: [vec('v', 'inout')] }], tests: () => [{ dims: { n: 1 } }], check: () => true };
+  const lib = { id: 'lib', precision: 4, features: [], dims: ['n'], routines: [{ name: 'halve', params: [vec('v', 'inout')] }], tests: () => [{ dims: { n: 1 } }], check: () => true };
   const withLib = { ...j, library: ['halve'] };
   const e = new JobSession(withLib, { f: 'pass\n' }, { library: { halve: { source: 'v[:] = v[:] / 2\n', job: lib } } }).errors;
   assert.equal(e.length, 1);
@@ -232,7 +232,7 @@ test('unique names: duplicates and collisions are errors', () => {
   assert.match(validateJob(job({ natives: { f: nat } })).join(';'), /native f: a routine of this job has the same name/);
   assert.match(validateJob(job({ natives: { g: nat }, library: ['g'] })).join(';'), /job.library: 'g' is also a native/);
   // a library routine whose sibling has the name of this job's native
-  const lib = { id: 'three-probes', precision: 4, features: ['vector'], dims: ['n'], routines: [{ name: 'outer', params: [vec('v', 'inout')] }, { name: 'apply', params: [vec('v', 'inout')] }], tests: () => [{ dims: { n: 1 } }], check: () => true };
+  const lib = { id: 'three-probes', precision: 4, features: [], dims: ['n'], routines: [{ name: 'outer', params: [vec('v', 'inout')] }, { name: 'apply', params: [vec('v', 'inout')] }], tests: () => [{ dims: { n: 1 } }], check: () => true };
   const j = job({ natives: { apply: { params: [vec('v', 'inout')], cost: 0, run() {} } }, library: ['outer'] });
   const library = { outer: { source: 'apply(v)\n', job: lib }, apply: { source: 'pass\n', job: lib } };
   const e = new JobSession(j, { f: 'outer(x)\n' }, { library }).errors.map((x) => x.message);

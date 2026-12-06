@@ -158,7 +158,7 @@ export const residue = {
     `<p>The digits are lost when each product is rounded to 4 digits, so no order of the additions brings them back. Each product and the running sum have to be kept in 8 digits until r[i] is stored.</p>`,
     `<p>For each row: <code>acc = b[i] - dot(A[i, :], x)</code>, then <code>r[i] = acc</code>. Storing a product in a variable first, or computing the dot product in <code>acc</code> and subtracting it from b[i] outside, rounds it to 4 digits again.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: [], dims: ['m', 'n'],
+  precision: P, features: ['acc'], library: [], dims: ['m', 'n'],
   routines: [{
     name: 'residual',
     params: [matrix('A', 'in', ['m', 'n']), vector('x', 'in', ['n']), vector('b', 'in', ['m']), vector('r', 'out', ['m'])],
@@ -283,7 +283,7 @@ export const refine = {
     `<p>If the exact solution is x + d, then A&middot;d = r. With the factors of A already in F and p, d costs one more <code>solve</code>, and adding it to x removes most of the error.</p>`,
     `<p>Copy A into F, <code>factor(F, p)</code> and solve for x. Then 2 or 3 times: <code>residual(A, x, b, r)</code>; s = max |r[i]| (stop if s = 0); divide r by s, so that <code>solve</code> gets numbers of ordinary size, and set to 0 each r[i] with |r[i]| &lt; 10<sup>&minus;6</sup>; <code>solve(F, p, r, d, w)</code>; add s&middot;d to x.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: ['factor', 'solve', 'gsolve', 'residual'], dims: ['n'],
+  precision: P, features: ['acc'], library: ['factor', 'solve', 'gsolve', 'residual'], dims: ['n'],
   routines: [{
     name: 'refine',
     params: [matrix('A', 'in'), vector('b', 'in'), vector('x', 'out'), matrix('F', 'scratch'), vector('p', 'scratch', ['n'], 'int'),
@@ -409,7 +409,7 @@ export const suspect = {
     `<p>The best c is e<sub>j</sub> for the column j of A<sup>&minus;1</sup> with the largest sum of |entries|. The solution z of A&#7488;&middot;z = sign(y) is the gradient of &Vert;y&Vert; with respect to c: start from c[i] = 1/n, move to c = e<sub>j</sub> for the largest |z[j]|, and stop when |z[j]| &le; z&middot;c, when &Vert;y&Vert; does not grow, or after 5 rounds.</p>`,
     `<p>With the factors, A&middot;y = c is w[i] = c[p[i]], then L from the top down, then U from the bottom up; A&#7488;&middot;z = sign(y) is U&#7488; from the top down, L&#7488; from the bottom up, then z[p[i]] = w[i]. On <em>symmetric, 1 and 0.98</em> (&kappa; = 99) the search stops at its starting c with an estimate of 1, so finish with one solve for c[i] = &plusmn;(1 + i/(n&minus;1)), signs alternating (c = (1) when n = 1), keep 2&Vert;y&Vert;/(3n) if it is larger, and return &Vert;A&Vert; times the largest value.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: [], dims: ['n'],
+  precision: P, features: ['acc'], library: [], dims: ['n'],
   routines: [{
     name: 'suspect',
     params: [matrix('A', 'in'), matrix('F', 'in'), vector('p', 'in', ['n'], 'int'), scalar('kappa', 'out'),

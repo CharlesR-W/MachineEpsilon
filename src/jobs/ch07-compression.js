@@ -197,7 +197,7 @@ export const rankOne = {
     `<p>So alternate: v from u, then u from v, each time taking &sigma; as the new vector's length and scaling it to 1. Stop when |A&#7488;&middot;u &minus; &sigma;&middot;v| &le; 10<sup>&minus;5</sup>&middot;&sigma; for the v you have; &sigma; alone settles too early (on <em>two nearly equal layers</em>, &sigma; = 600 and 565, it settles long before u and v).</p>`,
     `<p>A start with no part of the strongest layer never gains one: on <em>checkerboard</em>, a u with equal entries settles on the weaker layer. Start from the longest column of A scaled to length 1, which always has a part of it, and rescale every round (this is the power method on A&#7488;A and AA&#7488;).</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: [], dims: ['m', 'n'],
+  precision: P, features: ['acc'], library: [], dims: ['m', 'n'],
   routines: [{ name: 'rankone', params: [matrix('A', 'in', ['m', 'n']), vector('u', 'out', ['m']), vector('v', 'out', ['n']), scalar('sigma', 'out')], starter: '' }],
   tests(rng) {
     const decks = [
@@ -327,7 +327,7 @@ export const rankK = {
     `<p>Subtracting each layer and calling <code>rankone</code> again still fails on <em>strong and faint layers</em> (first layer about 80 times the fourth): <code>dot(U[:, 0], U[:, 3])</code> is about 10<sup>&minus;5</sup>, more than the ${K_ORTH} allowed for the whole of U. Subtracting a layer in 7 digits leaves errors of about 10<sup>&minus;7</sup> of its strength, and a faint later layer picks them up.</p>`,
     `<p>After <code>rankone</code> writes column j, for each i &lt; j in turn subtract dot(U[:, i], U[:, j])&middot;U[:, i] from U[:, j], as in NEARLY PARALLEL; do the same for V, and scale both to length 1. Then set S[j] and subtract S[j]&middot;U[:, j]&middot;V[:, j]&#7488; from A before the next layer.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: ['rankone'], dims: ['m', 'n', 'k'],
+  precision: P, features: ['acc'], library: ['rankone'], dims: ['m', 'n', 'k'],
   routines: [{ name: 'rankk', params: [matrix('A', 'inout', ['m', 'n']), matrix('U', 'out', ['m', 'k']), vector('S', 'out', ['k']), matrix('V', 'out', ['n', 'k'])], starter: '' }],
   tests(rng) {
     const decks = [

@@ -185,7 +185,7 @@ has no part along the wanted eigenvector; start from (1, 2, &hellip;, n).</p>`,
 settle fails on <em>close second eigenvalue</em>; a fixed threshold fails on
 <em>random ×0.001, n = 5</em>.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: [], dims: ['n'],
+  precision: P, features: ['acc'], library: [], dims: ['n'],
   routines: [{
     name: 'dominant',
     params: [matrix('A', 'in'), vector('v', 'out'), scalar('lam', 'out'), vector('w', 'scratch')],
@@ -357,7 +357,7 @@ digits right, lam has 6.</p>`,
 10<sup>&minus;7</sup>&middot;|lam| between rounds, even though v is still rough;
 3&times;10<sup>&minus;5</sup>&middot;|lam| stops too early.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: ['dominant'], dims: ['n'],
+  precision: P, features: ['acc'], library: ['dominant'], dims: ['n'],
   routines: [{
     name: 'quotient',
     params: [matrix('A', 'in'), vector('v', 'out'), scalar('lam', 'out'), vector('w', 'scratch')],
@@ -543,7 +543,7 @@ lam&middot;v| &le; about 3&times;10<sup>&minus;6</sup>&middot;‖A‖ (inverse i
 for v to settle: when the eigenvalue is below mu, v flips sign every round (<em>mu = 6.8, nearest is
 6</em>).</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: ['dominant', 'factor', 'solve'], dims: ['n'],
+  precision: P, features: ['acc'], library: ['dominant', 'factor', 'solve'], dims: ['n'],
   routines: [{ name: 'nearest', params: nearestParams(), starter: '' }],
   tests(rng) {
     const bays = [[7, 1, -2], [1, 4, 1], [-2, 1, 7]];
@@ -817,7 +817,7 @@ lam&middot;v| &le; about 3&times;10<sup>&minus;6</sup>&middot;‖A‖, else
 <code>shifted(lam, v, w)</code> and v = w/|w| (Rayleigh quotient iteration). Check the residual
 before spending another ${DESK} cycles.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: [], dims: ['n'],
+  precision: P, features: ['acc'], library: [], dims: ['n'],
   natives: { shifted: shiftedNative },
   routines: [{
     name: 'polish',
@@ -925,7 +925,7 @@ shear is zero when t<sup>2</sup> &minus; 2&tau;t &minus; 1 = 0 with &tau; = (d &
 <code>sign(0)</code> is 1, not 0). Then
 c = 1/&radic;(1 + t<sup>2</sup>) and s = t&middot;c.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: [], dims: [],
+  precision: P, features: ['acc'], library: [], dims: [],
   routines: [{
     name: 'axes',
     params: [scalar('a', 'in'), scalar('b', 'in'), scalar('d', 'in'), scalar('c', 'out'), scalar('s', 'out')],
@@ -1096,7 +1096,7 @@ about 10<sup>&minus;10</sup> times that of all of A; then copy the diagonal into
 method). Skip pairs with |A[p, q]| below 10<sup>&minus;15</sup>&middot;‖A‖: <code>axes</code> is
 promised b = 0 or |b| &ge; 10<sup>&minus;30</sup>.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: ['dominant', 'axes'], dims: ['n'],
+  precision: P, features: ['acc'], library: ['dominant', 'axes'], dims: ['n'],
   routines: [{
     name: 'spectrum',
     params: [matrix('A', 'inout'), vector('lam', 'out'), vector('v', 'scratch'), vector('w', 'scratch')],
@@ -1248,7 +1248,7 @@ w = w &minus; g&middot;v; then H&middot;B&middot;H = B &minus; v&middot;w<sup>T<
 w&middot;v<sup>T</sup> (Householder's reduction). Set d[k] = A[k, k] and e[k] = alpha, and take
 d[n &minus; 2], d[n &minus; 1], e[n &minus; 2] from the last 2 by 2 block.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: ['mirror', 'axes', 'spectrum'], dims: ['n'],
+  precision: P, features: ['acc'], library: ['mirror', 'axes', 'spectrum'], dims: ['n'],
   routines: [{
     name: 'tridiag',
     params: [matrix('A', 'inout'), vector('d', 'out'), vector('e', 'out', ['n-1']), vector('v', 'scratch'), vector('w', 'scratch')],
@@ -1396,7 +1396,7 @@ first turn from x = d[lo] &minus; mu and z = e[lo], apply it on both sides, and 
 entry it creates down the band with turns of the next pairs. Taking mu = d[n &minus; 1] itself
 stalls on <em>two by two</em>.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: ['mirror', 'axes', 'spectrum', 'tridiag'], dims: ['n'],
+  precision: P, features: ['acc'], library: ['mirror', 'axes', 'spectrum', 'tridiag'], dims: ['n'],
   routines: [{
     name: 'fullspectrum',
     params: [matrix('A', 'inout'), vector('lam', 'out'), vector('d', 'scratch'), vector('e', 'scratch', ['n-1']), vector('v', 'scratch'), vector('w', 'scratch')],

@@ -5,8 +5,7 @@ import assert from 'node:assert/strict';
 import { JobSession, Real, fp } from '../src/engine/index.js';
 import { jobById } from '../src/jobs/index.js';
 import { referenceLibrary } from '../src/jobs/library.js';
-import { MANUAL_SECTION_IDS } from '../src/ui/manual-sections.js';
-import { isCardV2 } from '../src/jobs/card.js';
+import { isCard } from '../src/jobs/card.js';
 
 function cell(buf, k) {
   if (buf.type === 'int') return buf.iv[k];
@@ -74,8 +73,6 @@ export const METHOD_NAMES = [/gram/i, /schmidt/i, /householder/i, /givens/i, /no
   /l[aä]uchli/i, /bj[oö]rck/i, /power (method|iteration)/i, /deflation/i, /singular value/i, /\bSVD\b/, /rayleigh/i,
   /least.squares/i, /orthonormal/i, /orthogonali[sz]/i, /reflector/i, /rotation/i];
 
-const FAULT_KINDS = new Set(['unassigned', 'divide-by-zero', 'sqrt-negative', 'overflow', 'integer-overflow', 'index',
-  'shape', 'type', 'read-only', 'call-depth', 'native', 'cycle-cap', 'step-cap']);
 /** Words a hint may set in <em> that are not deck names. */
 const EMPHASIS = new Set(['normal', 'overflow']);
 const DECK_WORDS = new Set(['run', 'return', 'step', 'for', 'if', 'while', 'fast', 'reset', 'verify']);
@@ -102,12 +99,8 @@ export function checkPlayerText(jobs, methodNames) {
       assert.ok(!RETIRED_WORDS.test(n), `${job.id}: deck name '${n}' uses a retired word`);
     }
     for (const sol of Object.values(job.solutions)) if (sol.failsOn) assert.ok(names.includes(sol.failsOn), `${job.id}: failsOn '${sol.failsOn}'`);
-    if (isCardV2(job.brief)) {
-      checkV2Text(job, methodNames);
-    } else {
-      assert.ok(typeof job.brief.acceptPlain === 'string' && job.brief.acceptPlain.length > 0, `${job.id}: no acceptPlain`);
-      checkV1Notes(job, names, methodNames);
-    }
+    assert.ok(isCard(job.brief), `${job.id}: not a card`);
+    checkV2Text(job, methodNames);
     // every <em>…</em> in a hint is a deck name, or one of the few words emphasised for another reason
     for (const h of job.hints) {
       for (const [, em] of h.matchAll(/<em>([^<]*)<\/em>/g)) {
@@ -136,30 +129,5 @@ function checkV2Text(job, methodNames) {
     });
     assert.ok(compiles, `${job.id}: intro example '${item.name}' does not compile in any routine of the job`);
     for (const re of methodNames) assert.ok(!re.test(item.name) && !re.test(item.text) && !re.test(item.code), `${job.id}: intro '${item.name}' names ${re}`);
-  }
-}
-
-/** The v1 notes (syntax boxes and tips) of a job not yet converted. */
-function checkV1Notes(job, names, methodNames) {
-  const notes = job.notes || {};
-  assert.deepEqual(Object.keys(notes).filter((k) => !['syntax', 'steps', 'tips'].includes(k)), [], `${job.id}: unknown notes keys`);
-  assert.ok(!notes.steps, `${job.id}: steps are only for the guided jobs`);
-  for (const item of notes.syntax || []) {
-    assert.deepEqual(Object.keys(item).filter((k) => !['id', 'html', 'code', 'manual', 'routine'].includes(k)), [], `${job.id}: syntax keys`);
-    assert.ok(MANUAL_SECTION_IDS.includes(item.manual), `${job.id}: manual section '${item.manual}'`);
-    assert.ok(item.code.split('\n').length <= 4, `${job.id}: syntax example '${item.id}' is longer than 4 lines`);
-    const routine = item.routine || job.routines[0].name;
-    const session = new JobSession(job, { [routine]: item.code }, { library: referenceLibrary });
-    const errs = session.errors.filter((e) => e.routine === routine);
-    assert.deepEqual(errs.map((e) => e.message), [], `${job.id}: syntax example '${item.id}' does not compile`);
-    for (const re of methodNames) assert.ok(!re.test(item.html) && !re.test(item.code), `${job.id}: syntax '${item.id}' names ${re}`);
-  }
-  const tipIds = new Set();
-  for (const tip of notes.tips || []) {
-    assert.ok(!tipIds.has(tip.id), `${job.id}: tip id '${tip.id}' repeated`);
-    tipIds.add(tip.id);
-    if (tip.deck !== undefined) assert.ok(names.includes(tip.deck), `${job.id}: tip '${tip.id}' names deck '${tip.deck}'`);
-    if (tip.on === 'fault') assert.ok(FAULT_KINDS.has(tip.kind), `${job.id}: tip '${tip.id}' fault kind '${tip.kind}'`);
-    for (const re of methodNames) assert.ok(!re.test(tip.html), `${job.id}: tip '${tip.id}' names ${re}`);
   }
 }

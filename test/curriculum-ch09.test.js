@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { JobSession, runJob } from '../src/engine/index.js';
 import { jobs as allJobs } from '../src/jobs/index.js';
 import { referenceLibrary, bureauLibrary } from '../src/jobs/library.js';
-import { cardText, isCardV2 } from '../src/jobs/card.js';
+import { cardText, isCard } from '../src/jobs/card.js';
 import * as ch9 from '../src/jobs/ch09-patterns.js';
 
 const CH9 = ch9.jobs;
@@ -43,7 +43,7 @@ test('track 9: player text (card v2, intro, hints, deck names)', () => {
       assert.ok(!DECK_WORDS.has(n.split(/[ ,]/)[0]), `${job.id}: test name '${n}' starts with a control word`);
     }
     for (const sol of Object.values(job.solutions)) if (sol.failsOn) assert.ok(names.includes(sol.failsOn), `${job.id}: failsOn '${sol.failsOn}'`);
-    assert.ok(isCardV2(job.brief), `${job.id}: card v2`);
+    assert.ok(isCard(job.brief), `${job.id}: card v2`);
     assert.equal(job.notes, undefined, `${job.id}: notes are replaced by intro`);
     assert.ok(job.hints.length <= 3, `${job.id}: at most three hints`);
     job.hints.forEach((h, k) => assert.ok(sentences(h) <= 2, `${job.id}: hint ${k + 1} has ${sentences(h)} sentences`));

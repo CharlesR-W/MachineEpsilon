@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { JobSession } from '../src/engine/index.js';
 import { referenceLibrary } from '../src/jobs/library.js';
-import { cardText, isCardV2 } from '../src/jobs/card.js';
+import { cardText, isCard } from '../src/jobs/card.js';
 
 const plain = (html) => html.replace(/<[^>]+>/g, '').replace(/&[a-z]+;|&#\d+;/gi, ' ').replace(/\s+/g, ' ').trim();
 /** Sentences in a piece of player text: ends of sentence followed by a capital or the end. */
@@ -29,7 +29,7 @@ export function checkTrackText(jobs, methodNames) {
     }
     for (const sol of Object.values(job.solutions)) if (sol.failsOn) assert.ok(names.includes(sol.failsOn), `${job.id}: failsOn '${sol.failsOn}'`);
 
-    assert.ok(isCardV2(job.brief), `${job.id}: the card is not v2`);
+    assert.ok(isCard(job.brief), `${job.id}: the card is not v2`);
     assert.equal(job.notes, undefined, `${job.id}: notes are replaced by intro`);
     for (const k of ['task', 'accept', 'limit', 'inputs']) {
       if (job.brief[k]) assert.ok(sentences(job.brief[k]) <= 2, `${job.id}: card ${k} has more than two sentences`);

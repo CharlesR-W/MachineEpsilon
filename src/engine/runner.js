@@ -31,7 +31,7 @@ export function validateJob(job) {
   if (!Array.isArray(job.routines) || job.routines.length === 0) probs.push('job.routines must be a non-empty array');
   if (typeof job.tests !== 'function') probs.push('job.tests(rng) must be a function');
   if (typeof job.check !== 'function') probs.push('job.check(test, mem, info) must be a function');
-  for (const f of job.features || []) if (f !== 'vector' && f !== 'acc') probs.push(`unknown feature '${f}'`);
+  for (const f of job.features || []) if (f !== 'acc') probs.push(`unknown feature '${f}'`);
   const checkDecl = (d, where) => {
     if (!d.name || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(d.name)) probs.push(`${where}: bad name '${d.name}'`);
     if (!KINDS.has(d.kind)) probs.push(`${where} ${d.name}: kind must be matrix, vector or scalar`);

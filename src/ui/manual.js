@@ -2,13 +2,10 @@
 // in manual-text.js; the keyboard table comes from keys.js.
 import { h } from './format.js';
 import { MANUAL } from './manual-text.js';
-import { MANUAL_SECTION_IDS, partOf } from './manual-sections.js';
 import { keysTableHtml } from './keys.js';
 
-export { MANUAL_SECTION_IDS };
-
-/** Open the manual over the current screen, at part (or older section id) `at` if given. */
-export function showManual(app, at) {
+/** Open the manual over the current screen. */
+export function showManual(app) {
   const toc = h('nav', { class: 'toc', 'aria-label': 'Parts' });
   const doc = h('div', { class: 'doc' });
   const links = [];
@@ -30,7 +27,5 @@ export function showManual(app, at) {
     h('div', { class: 'sheet-head' }, h('h2', {}, 'Manual'), h('span', { class: 'sp' }), app.closeBtn()),
     h('div', { class: 'sheet-body' }, toc, doc));
   app.overlay(sheet);
-  const to = partOf(at);
-  if (to) { doc.style.scrollBehavior = 'auto'; doc.querySelector(`#m-${to}`)?.scrollIntoView({ block: 'start' }); doc.style.scrollBehavior = ''; }
   mark();
 }

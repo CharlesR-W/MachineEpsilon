@@ -533,7 +533,7 @@ part along each earlier column (<code>w[:] = w - dot(Q[:, i], w) * Q[:, i]</code
 |w| &le; 10<sup>&minus;3</sup>&middot;a, return j (on <em>no new direction</em>, A = 2I, at j = 1);
 else store w / |w| as Q[:, j]; this is the Arnoldi process.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: [], exports: [], dims: ['n', 'k'],
+  precision: P, features: ['acc'], library: [], exports: [], dims: ['n', 'k'],
   routines: [{ name: 'span', params: [vector('b', 'in'), matrix('Q', 'out', ['n', 'k']), vector('v', 'scratch'), vector('w', 'scratch'), scalar('m', 'out', 'int')], starter: '' }],
   natives: { apply: sealedApply },
   tests() {
@@ -753,7 +753,7 @@ clean w against columns 0 to j in two passes adding <code>S[i, j] += dot(Q[:, i]
 j + 1 &lt; k store w / |w| in Q[:, j + 1]. Then copy S[i, j] into S[j, i] for i &lt; j, run power steps
 on S and return the last quotient; this is the Rayleigh&ndash;Ritz method.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: [], exports: [], dims: ['n', 'k'],
+  precision: P, features: ['acc'], library: [], exports: [], dims: ['n', 'k'],
   routines: [{ name: 'best', params: [vector('b', 'in'), matrix('Q', 'scratch', ['n', 'k']), matrix('S', 'scratch', ['k', 'k']), vector('v', 'scratch'), vector('w', 'scratch'), scalar('lam', 'out')], starter: '' }],
   natives: { apply: sealedApply },
   tests() {
@@ -925,7 +925,7 @@ diagonal is d and the entries beside it are e.</p>`,
 if j &gt; 0, set d[j] = v&middot;w and subtract d[j]&middot;v; if j + 1 &lt; k, set e[j] = |w|,
 <code>u[:] = v</code> and <code>v[:] = w / e[j]</code>; this is the Lanczos process.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: [], exports: [], dims: ['n', 'k'],
+  precision: P, features: ['acc'], library: [], exports: [], dims: ['n', 'k'],
   routines: [{ name: 'chain3', params: [vector('b', 'in'), vector('d', 'out', ['k']), vector('e', 'out', ['k-1']), vector('u', 'scratch'), vector('v', 'scratch'), vector('w', 'scratch')], starter: '' }],
   natives: { apply: sealedApply },
   tests() {
@@ -1033,7 +1033,7 @@ about 0.7, three times.</p>`,
 along every stored column, the current one included, and only then set e[j] = |w| and the next column
 w / e[j]; this is the Lanczos process with full reorthogonalisation.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: [], exports: [], dims: ['n', 'k'],
+  precision: P, features: ['acc'], library: [], exports: [], dims: ['n', 'k'],
   routines: [{ name: 'chain4', params: [vector('b', 'in'), vector('d', 'out', ['k']), vector('e', 'out', ['k-1']), matrix('Q', 'scratch', ['n', 'k']), vector('w', 'scratch')], starter: '' }],
   natives: { apply: sealedApply },
   tests() {
@@ -1315,7 +1315,7 @@ rounding in u. Aiming r 100 times lower does not close the gap.</p>`,
 rr = r&middot;r) and carry on. Aim r a little below 10<sup>&minus;5</sup>&middot;|f|, as the measured r
 cannot go far below a floor set by rounding; this is residual replacement.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: [], exports: [], dims: ['n'],
+  precision: P, features: ['acc'], library: [], exports: [], dims: ['n'],
   routines: [{ name: 'settle', params: [vector('f', 'in'), vector('u', 'out'), vector('r', 'scratch'), vector('p', 'scratch'), vector('w', 'scratch')], starter: '' }],
   natives: { apply: plateApply },
   tests() {
@@ -1518,7 +1518,7 @@ residual |g &minus; H&middot;y| with g = (|f|, 0, &hellip;, 0). Turn H triangula
 as in STAIRCASE, applying each to g as well, stop when |g[j + 1]| is small enough, back-solve the
 triangle for y and add up u = &Sigma; y[i]&middot;Q[:, i]; this is GMRES.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: [], exports: [], dims: ['n'],
+  precision: P, features: ['acc'], library: [], exports: [], dims: ['n'],
   routines: [{ name: 'flow', params: [vector('f', 'in'), vector('u', 'out'), matrix('Q', 'scratch', ['n', 101]), matrix('H', 'scratch', [101, 100]), vector('y', 'scratch', [101]), vector('z', 'scratch', [101]), vector('t', 'scratch', [101])], starter: '' }],
   natives: { apply: plateApply },
   tests() {
@@ -1614,7 +1614,7 @@ r, and reuse the five columns for the next round.</p>`,
 staircase in H as in ONE-WAY FLOW, then add the best correction to u. As x&middot;A&middot;x &gt; 0,
 each restart reduces the residual in exact arithmetic; this is restarted GMRES.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: [], exports: [], dims: ['n'],
+  precision: P, features: ['acc'], library: [], exports: [], dims: ['n'],
   routines: [{ name: 'short', params: [vector('f', 'in'), vector('u', 'out'), matrix('F', 'scratch', ['n', 6]), matrix('H', 'scratch', [8, 8])], starter: '' }],
   natives: { apply: plateApply },
   tests() {
@@ -1741,7 +1741,7 @@ T; after column j, solve the tridiagonal system with d on the diagonal and e bes
 diagonal and set U[:, k] = &Sigma; y[i]&middot;Q[:, i] over columns 0 to j; this is the Lanczos method
 for shifted systems.</p>`,
   ],
-  precision: P, features: ['vector', 'acc'], library: [], exports: [], dims: ['n'],
+  precision: P, features: ['acc'], library: [], exports: [], dims: ['n'],
   routines: [{ name: 'shifts', params: [vector('f', 'in'), vector('s', 'in', [6]), matrix('U', 'out', ['n', 6]), matrix('Q', 'scratch', ['n', 66]), matrix('T', 'scratch', [66, 4])], starter: '' }],
   natives: { apply: plateApply },
   tests() {

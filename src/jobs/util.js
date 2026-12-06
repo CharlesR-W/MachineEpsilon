@@ -40,11 +40,8 @@ export function wellConditioned(rng, n, gen, kmax) {
   throw new Error('wellConditioned: no matrix found');
 }
 
-/**
- * Job cards are structured objects: see card.js and docs/rework/INTERFACES.md §1. The UI renders
- * them; cardToHtml() reproduces the old flattened markup, cardText() collects all card text.
- */
-export { card, cardToHtml, cardText, isCard } from './card.js';
+/** Job cards are structured objects (card.js, docs/redesign/INTERFACES.md §3). */
+export { card, cardText, isCard } from './card.js';
 
 export const scalar = (name, mode, type = 'real') => ({ name, kind: 'scalar', type, mode });
 export const vector = (name, mode, shape = ['n'], type = 'real') => ({ name, kind: 'vector', type, shape, mode });

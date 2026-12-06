@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { JobSession } from '../src/engine/index.js';
 import { referenceLibrary } from '../src/jobs/library.js';
-import { isCardV2 } from '../src/jobs/card.js';
+import { isCard } from '../src/jobs/card.js';
 
 /** Emphasised phrases in hints that are fault messages, not deck names. */
 const NOT_DECKS = new Set(['square root of a negative']);
@@ -13,7 +13,7 @@ export function checkV2Text(jobs) {
   for (const job of jobs) {
     const session = new JobSession(job, job.solutions.intended.sources, { library: referenceLibrary });
     const names = session.decks.map((d) => d.name);
-    assert.ok(isCardV2(job.brief), `${job.id}: brief is not a v2 card`);
+    assert.ok(isCard(job.brief), `${job.id}: brief is not a v2 card`);
     assert.equal(job.notes, undefined, `${job.id}: notes should be replaced by intro`);
     assert.ok(job.hints.length <= 3, `${job.id}: ${job.hints.length} hints`);
     for (const h of job.hints) {

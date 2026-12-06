@@ -1,11 +1,10 @@
-// Step 0 interfaces (docs/rework/INTERFACES.md): card objects and the manual's section ids.
+// Interfaces: signatures, card objects (docs/redesign/INTERFACES.md §3), the manual's parts, the expansion (docs/rework/INTERFACES.md §9).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { signature } from '../src/engine/index.js';
-import { card, cardToHtml, cardText, isCard } from '../src/jobs/card.js';
+import { card, cardText, isCard } from '../src/jobs/card.js';
 import { jobs } from '../src/jobs/index.js';
-import { MANUAL_SECTION_IDS, MANUAL_PARTS, LEGACY_PART, partOf } from '../src/ui/manual-sections.js';
 import { MANUAL } from '../src/ui/manual-text.js';
 import { IN, OUT, VEC, MAT, makeJob } from './helpers.js';
 
@@ -25,48 +24,30 @@ test('signature lists arguments, array modes and ordered scalar results', () => 
   });
 });
 
-// The flattened markup the pre-rework card() produced; cardToHtml must match it exactly.
-function legacyCard({ from, body, given, ret, accept, note }) {
-  return [
-    `<p class="card-from">${from}</p>`, body, '<dl class="card-contract">',
-    `<dt>Given</dt><dd>${given}</dd>`, `<dt>Return</dt><dd>${ret}</dd>`, `<dt>Accepted when</dt><dd>${accept}</dd>`,
-    '</dl>', note ? `<p class="card-note">${note}</p>` : '',
-  ].join('\n');
-}
-
 test('card: structured, frozen, validated', () => {
-  const c = card({ from: 'F', body: '<p>B</p>', given: 'G', ret: 'R', accept: 'A', acceptPlain: 'AP', budget: 'BU',
-    acceptedNote: 'AN', reference: { 'one deck': { s: '107.5' } } });
+  const c = card({ summary: 'Copy the vector', task: 'Copy <code>v</code>.', inputs: 'Four entries.',
+    limit: 'Eight cycles.', accept: 'All entries match.', detail: '<p>One test.</p>', reference: { 'one deck': { s: '107.5' } } });
   assert.ok(isCard(c) && Object.isFrozen(c) && Object.isFrozen(c.reference['one deck']));
-  assert.deepEqual(Object.keys(c), ['from', 'body', 'given', 'ret', 'accept', 'acceptPlain', 'budget', 'acceptedNote', 'reference']);
-  assert.throws(() => card({ from: 'F', body: '', given: 'G', ret: 'R', accept: 'A', task: 'T' }), /unknown field 'task'/);
-  assert.throws(() => card({ from: 'F', body: '', given: 'G', accept: 'A' }), /'ret' must be a string/);
-  assert.throws(() => card({ from: 'F', body: '', given: 'G', ret: 'R', accept: 'A', reference: { d: 3 } }), /reference/);
-  assert.throws(() => `${c}`, /cardToHtml/);
-  assert.equal(cardToHtml(c), legacyCard(c));
-  assert.match(cardText(c), /AP/); assert.match(cardText(c), /BU/); assert.match(cardText(c), /AN/); assert.match(cardText(c), /one deck: s = 107.5/);
-  assert.equal(cardToHtml('<p>x</p>'), '<p>x</p>');
-  assert.equal(cardToHtml(undefined), '');
-  assert.equal(isCard('<p>x</p>'), false);
-});
-
-test('card: every campaign brief renders exactly as before', () => {
-  for (const j of jobs) {
-    assert.ok(isCard(j.brief), j.id);
-    assert.equal(cardToHtml(j.brief), legacyCard(j.brief), j.id);
+  assert.deepEqual(cardText(c).split('\n'), [c.summary, c.task, c.accept, c.limit, c.inputs, c.detail, 'one deck: s = 107.5']);
+  assert.throws(() => `${c}`, /cardText/);
+  assert.throws(() => card({ summary: 'Copy.', task: 'OK' }), /summary/);
+  assert.throws(() => card({ summary: 'x'.repeat(61), task: 'OK' }), /summary/);
+  for (const old of ['from', 'body', 'given', 'ret', 'acceptPlain', 'budget', 'note', 'acceptedNote']) {
+    assert.throws(() => card({ summary: 'Copy', task: 'OK', [old]: 'x' }), /unknown field/, old);
   }
+  assert.throws(() => card({ summary: 'Copy' }), /task/);
+  assert.throws(() => card({ summary: 'Copy', task: 'T', reference: { d: 3 } }), /reference/);
+  assert.equal(isCard('<p>x</p>'), false);
+  for (const j of jobs) assert.ok(isCard(j.brief), j.id);
 });
 
-test('manual: three parts in manual-text.js; every id showManual accepts leads to one of them', () => {
-  assert.deepEqual(MANUAL.map((p) => p.id), [...MANUAL_PARTS]);
+test('manual: three parts in manual-text.js', () => {
+  assert.deepEqual(MANUAL.map((p) => p.id), ['machine', 'python', 'rules']);
   for (const p of MANUAL) {
     assert.equal(typeof p.title, 'string', p.id);
     assert.equal(typeof p.html, 'string', p.id);
     assert.ok(p.html.trim().length > 0, p.id);
   }
-  assert.deepEqual([...MANUAL_SECTION_IDS], [...MANUAL_PARTS, ...Object.keys(LEGACY_PART)]);
-  for (const id of MANUAL_SECTION_IDS) assert.ok(MANUAL_PARTS.includes(partOf(id)), id);
-  assert.equal(partOf('no-such-section'), null);
   const src = readFileSync(new URL('../src/ui/manual.js', import.meta.url), 'utf8');
   assert.match(src, /from '\.\/manual-text\.js'/);
 });

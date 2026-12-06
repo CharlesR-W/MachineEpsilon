@@ -206,7 +206,7 @@ const ELIMINATE = {
 // a field job with a native operator, to exercise the field view and heat map
 const N = 16;
 const RELAX = {
-  id: 'relax', chapter: 6, order: 1, title: 'RELAX', precision: 7, features: ['vector'], library: [], dims: ['n'],
+  id: 'relax', chapter: 6, order: 1, title: 'RELAX', precision: 7, features: [], library: [], dims: ['n'],
   brief: card({
     summary: 'Heat on a square plate with a source in the middle',
     task: 'Find <code>u</code> with A&middot;u = f on a 16 &times; 16 grid.',
@@ -253,7 +253,7 @@ const RELAX = {
 
 // a 256x256 matrix, to keep the heat map honest
 const BIG = {
-  id: 'big', chapter: 6, order: 2, title: 'BIG', precision: 4, features: ['vector'], library: [], dims: ['n'],
+  id: 'big', chapter: 6, order: 2, title: 'BIG', precision: 4, features: [], library: [], dims: ['n'],
   brief: card({ summary: 'Scale and shift a large matrix', task: 'Replace every A[i, j] by 1.01 &times; A[i, j] &minus; 0.5.' }),
   hints: [],
   routines: [{ name: 'big', params: [M('A', 'inout')] }],

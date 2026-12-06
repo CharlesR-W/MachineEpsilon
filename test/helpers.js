@@ -20,7 +20,7 @@ export function makeJob(opts = {}) {
     id: opts.id || 'test-job',
     precision: opts.p ?? 3,
     dims: Object.keys(opts.dims || {}),
-    features: opts.features ?? ['vector', 'acc'],
+    features: opts.features ?? ['acc'],
     disabled: opts.disabled || [],
     library: opts.jobLibrary || [],
     routines: [{ name: 'main', params: opts.params || [] }, ...(opts.extraRoutines || [])],

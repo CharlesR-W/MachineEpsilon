@@ -7,7 +7,7 @@ import { jobById } from '../src/jobs/index.js';
 import { referenceLibrary, libraryWith } from '../src/jobs/library.js';
 import { apartness, parallelism, leastSquares } from '../src/jobs/ch04-right-angles.js';
 import { calls, inRange, METHOD_NAMES, checkPlayerText } from './helpers-ch04.js';
-import { cardText, isCardV2 } from '../src/jobs/card.js';
+import { cardText, isCard } from '../src/jobs/card.js';
 import { chapter } from '../src/jobs/ch04-right-angles.js';
 
 const CH4 = ['survey', 'square-up', 'nearly-parallel', 'curve', 'mirror', 'mirrors', 'turn', 'staircase'];
@@ -112,7 +112,7 @@ test('chapter 4: a mirror whose v[0] is zero or vanishingly small is refused, be
 });
 
 test('chapter 4: every job has a v2 card, and the chapter intro is at most two sentences', () => {
-  for (const id of CH4) assert.ok(isCardV2(jobById[id].brief), `${id}: card is not v2`);
+  for (const id of CH4) assert.ok(isCard(jobById[id].brief), `${id}: card is not v2`);
   const sentences = chapter.intro.replace(/<[^>]+>/g, '').split(/[.!?](?:\s|$)/).filter((x) => x.trim());
   assert.ok(sentences.length <= 2, `chapter intro has ${sentences.length} sentences`);
 });
