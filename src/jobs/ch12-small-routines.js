@@ -21,8 +21,7 @@ const NO_UNITS = ['/', 'sqrt'];
 
 export const chapter = {
   id: 'ch12', number: 12, title: 'Small routines', machine: 'Mark II', precision: P, track: 'small-routines', after: [0],
-  intro: `<p>Reciprocals, square roots, exponentials and sines written with only +, &minus; and
-&times;. Mark II: 4 digits, with no <code>/</code> or <code>sqrt</code> until the last job.</p>`,
+  intro: `<p>Reciprocals, square roots, exponentials and sines from +, &minus; and &times; alone: <code>/</code> and <code>sqrt</code> are switched off until the last job.</p>`,
 };
 
 // ------------------------------------------------------------------ shared machinery

@@ -37,7 +37,7 @@ export function rowScaledError(A, x, b) {
 
 export const chapter = {
   id: 'ch2', number: 2, title: 'Structure', machine: 'Mark II', precision: P,
-  intro: `<p>Matrices with structure: most entries zero, or symmetric with only half stored. The machine now keeps 4 significant digits.</p>`,
+  intro: `<p>Systems whose matrix is mostly zeros, or symmetric with only half of it stored. From here the machine keeps 4 significant digits.</p>`,
 };
 
 // ----------------------------------------------------------------------------- deck helpers

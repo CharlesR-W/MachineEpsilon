@@ -7,8 +7,7 @@ const r6 = (x) => round(x, P);
 
 export const chapter = {
   id: 'ch4', number: 4, title: 'Right angles', machine: 'Mark III', precision: P,
-  intro: `<p>Fitting more equations than unknowns, and building columns of length 1 at right angles
-to each other. The machine now keeps 6 significant digits, and <code>acc</code> keeps 12.</p>`,
+  intro: `<p>More equations than unknowns, and columns of length 1 at right angles to each other. The machine now keeps 6 significant digits, and <code>acc</code> 12.</p>`,
 };
 
 /** Random-deck names: the number of the deck and its size (ONBOARDING §6.5). */

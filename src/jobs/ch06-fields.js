@@ -17,9 +17,7 @@ const STENCIL_COST = 5;
 
 export const chapter = {
   id: 'ch6', number: 6, title: 'Fields', machine: 'Mark IV', precision: P,
-  intro: `<p>Heat on a 12 &times; 12 plate: solve A&middot;u = f, where A (144 &times; 144) is never
-stored and you reach it only through Bureau routines such as <code>apply</code>. The machine is
-still the Mark IV, with 7 significant digits.</p>`,
+  intro: `<p>Heat on a 12 &times; 12 plate: solve A&middot;u = f, where A (144 &times; 144) is never stored. You reach it only through Bureau routines such as <code>apply</code>.</p>`,
 };
 
 // ----------------------------------------------------------------------------- the plate

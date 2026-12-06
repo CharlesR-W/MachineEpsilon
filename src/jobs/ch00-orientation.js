@@ -5,8 +5,7 @@ const P = 3;
 
 export const chapter = {
   id: 'ch0', number: 0, title: 'Rounding', machine: 'Mark I', precision: P,
-  intro: `<p>Every real number on this machine has 3 significant digits, and every result is
-rounded.</p>`,
+  intro: `<p>How rounding every result to 3 significant digits changes a sum or a difference, and how to keep the damage small.</p>`,
 };
 
 /**

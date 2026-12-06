@@ -7,9 +7,7 @@ const r7 = (x) => round(x, P);
 
 export const chapter = {
   id: 'ch5', number: 5, title: 'Resonance', machine: 'Mark IV', precision: P,
-  intro: `<p>Eigenvalues and eigenvectors of symmetric matrices: numbers &lambda; and vectors
-v &ne; 0 with A&middot;v = &lambda;&middot;v. The Mark IV keeps 7 significant digits, and
-<code>acc</code> keeps 14.</p>`,
+  intro: `<p>Eigenvalues and eigenvectors of symmetric matrices: numbers &lambda; and vectors v &ne; 0 with A&middot;v = &lambda;&middot;v. The machine now keeps 7 significant digits, and <code>acc</code> 14.</p>`,
 };
 
 // ----------------------------------------------------------------------------- shared measures

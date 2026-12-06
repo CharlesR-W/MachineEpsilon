@@ -10,7 +10,7 @@ const n0 = (x) => x.toLocaleString('en-US');
 
 export const chapter = {
   id: 'ch9', number: 9, title: 'Patterns', machine: 'Mark III', precision: P, track: 'patterns', after: [2],
-  intro: `<p>Sparse matrices, most of them sent as lists of their nonzero entries. The machine is the Mark III, with 6 significant digits, and some jobs also limit steps or calls.</p>`,
+  intro: `<p>Sparse matrices, most of them sent as lists of their nonzero entries. Some jobs also limit steps or calls.</p>`,
 };
 
 // ============================================================================ shared helpers
