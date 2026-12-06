@@ -254,11 +254,17 @@ arguments, no DOM, no storage, no campaign import.
   - `prefixes`: `{ [jobId]: { [routineName]: string } }`: the **full text** to put before each
     saved program of that routine, inserted verbatim (it carries its own line breaks, ending in
     `'\n'`). Jobs or routines with no entry get no prefix.
-  - `removed`: `string[]`: ids of jobs that no longer exist.
+  - `removed`: `string[]`: ids of jobs that no longer exist (`total`, `product`, `table`).
+
+  The UI does not build `info` itself: it imports it from `src/jobs/save-migration-info.js`,
+  either `saveMigrationInfo` (exactly `{ prefixes, removed }`) or the named exports `prefixes`
+  and `removed`. That table is fixed compatibility data: each prefix declares the sizes the old
+  program read as implicit dimensions (`'n = len(b)\n'`, `'m = len(A)\nn = len(R)\n'`,
+  `'n = len(rowstart) - 1\n'`, …). It is not updated when jobs or starters change.
 
 Returns a new **v4** save (`version: 4`):
-1. Jobs in `removed` are dropped from `jobs`, `library` and `archivedLibrary`; `last` becomes
-   `null` if it named one.
+1. Jobs in `removed` are dropped from `jobs`; `last` becomes `null` if it named one (`library`
+   and `archivedLibrary` are emptied anyway, step 3).
 2. In every remaining job, every slot's `sources[routine]` whose text has anything other than
    whitespace gets `prefixes[jobId][routine]` prepended. Best effort: no compiling; a program
    that then fails to compile shows its error. Blank programs are left as they are.

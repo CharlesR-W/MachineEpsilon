@@ -63,7 +63,8 @@ const TRIANGLE = {
 };
 
 // The routine's body only: the UI shows the generated line `def backsolve(U, b, x):` above it (§6.10).
-const source = `for i in range(n - 1, -1, -1):
+const source = `n = len(b)
+for i in range(n - 1, -1, -1):
     s = b[i]
     for j in range(i + 1, n):
         s -= U[i, j] * x[j]
@@ -72,7 +73,7 @@ const source = `for i in range(n - 1, -1, -1):
 
 // Synchronous: compile, run every deck, aggregate (what Verify produces).
 const result = runJob(TRIANGLE, { backsolve: source });
-// result.passed === true; result.time (cycles), result.size === 5, result.error (≤ 1 passes)
+// result.passed === true; result.time (cycles), result.size === 6, result.error (≤ 1 passes)
 
 // A later job that calls the player's backsolve from the library:
 const ELIMINATE = { /* … */ library: ['backsolve'], /* … */ };
@@ -105,8 +106,7 @@ A job is a plain object. Fields the engine reads (others, such as `title`, `brie
 | `features` | string[] | `'acc'` enables the 2p-digit accumulator. Vector operations are always available; legacy `'vector'` is accepted |
 | `disabled` | string[] | built-in functions disabled in this job, e.g. `['sqrt']`. Applies to library code called from this job too |
 | `library` | string[] | library routine names this job's routines may call |
-| `dims` | string[] | dimension names decks provide; usable as read-only ints in the job's routines even when no array shape mentions them |
-| `dimText` | `{name: string}` | optional; how the signature line describes a job dimension that no array shape fixes, e.g. `{ m: 'cells along a side of the plate' }` gives `m = cells along a side of the plate` (§6.10). Without it the line says `m given` |
+| `dims` | string[] | dimension names decks provide (`test.dims`), used by the engine to size memory and visible to JS (drivers, `check`, `allowance`, views as `ctx.dims`/`info.dims`). They are not names in the order code (§2.1) |
 | `routines` | Routine[] | the routines the player writes (one editor tab each); `routines[0]` is what the default driver calls |
 | `memory` | Decl[] | optional explicit job memory; default is the union of all routines' params by name |
 | `natives` | `{name: Native}` | JS black-box routines, callable from the player's code |
@@ -136,11 +136,11 @@ A job is a plain object. Fields the engine reads (others, such as `title`, `brie
 
 - **Arrays** bind by reference. `in` arrays are read-only inside the routine (static error to assign, runtime fault through any other path). Passing a read-only array to an `out`/`inout`/`scratch` parameter is an error.
 - **`in` scalars** are copied in. An `int` parameter given a real faults; a `real` parameter given an int converts it (rounded to p, free).
-- **`out` scalars** are the routine's **results** (§6.1, §6.9). In the order code they are not parameters or variables: the routine hands them back with `return s`, and a caller receives them as `s = inner(x, y)`. A real returned into an `int` result faults `type`; an int returned into a real one is converted. A routine with results that reaches the end of its body without `return` faults `unassigned`. A driver's `ctx.call` stores them in memory scalars (§2.5).
+- **`out` scalars** are the routine's **results** (§6.1, §6.9). In the order code they are not parameters or variables: the routine hands them back with `return s`, and a caller receives them as `s = length(v)`. A real returned into an `int` result faults `type`; an int returned into a real one is converted. A routine with results that reaches the end of its body without `return` faults `unassigned`. A driver's `ctx.call` stores them in memory scalars (§2.5).
 - **`inout` scalars** exist only in job memory (`job.memory`). A routine or native parameter cannot be an `inout` scalar (`validateJob` reports it): write an `in` scalar plus an `out` scalar of another name.
 - **`int` vectors** hold permutations and counters (integers within ±10⁹).
 - **Masks** on a job memory array mean the other triangle does not exist at all: touching it faults, `mem` shows it as 0. A mask on a routine parameter restricts that routine's view the same way, whatever was passed.
-- **Dimensions**: a routine's dimension names are the names used in its params' shapes plus its job's `dims`. Names in shapes are bound at each call from the actual argument shapes (`'n-1'` binds `n` to length+1); any others take the running deck's value (`test.dims`), and a call faults if the deck lacks it. They are read-only ints inside the routine. Inconsistent shapes fault ("shape mismatch").
+- **Dimensions** are the engine's, not the player's. Memory shapes take the running deck's values (`test.dims`). The names in a routine's param shapes are bound at each call from the actual argument shapes (`'n-1'` binds `n` to length+1) only to check the arguments against each other: inconsistent shapes fault ("shape mismatch"). No dimension name is defined inside the routine: the body reads sizes with `len(v)`, `len(A)` and `A.shape` (§6.10), and a size its arguments do not determine is passed as an explicit `int` scalar parameter (the grid side `m` of Chapter 6).
 - **Memory**: the arrays and scalars that exist during a deck. Programs cannot allocate arrays; every array (including scratch) must be declared. With no `job.memory`, memory is the union of the routines' params by name (two routines declaring the same name differently is an error). Memory arrays start at zero (except inputs); memory scalars start with no value.
 
 ### 2.2 Routines
@@ -242,7 +242,7 @@ natives: {
   apply: {
     params: [ { name: 'x', kind: 'vector', shape: ['n'], mode: 'in' },
               { name: 'y', kind: 'vector', shape: ['n'], mode: 'out' } ],
-    cost: (io) => 5 * io.dims.n,          // or a number; the stated cost for the card
+    cost: (io) => 5 * io.args.x.length,   // or a number; the stated cost for the card
     run(io) {
       const { x, y } = io.args;
       for (let i = 0; i < x.length; i++) {
@@ -260,7 +260,7 @@ A native is called like a routine, with the same binding, shape and read-only ch
 - `io.args[name]` for `in` scalars: `{ value, shadow }` (machine value as a double, and its shadow).
 - `io.args[name]` for results (`out` scalars): a handle `{ value, shadow, set(value, shadow = value) }`; `value` is `undefined` until set. `set` **stages** the result: `set` on an `int` result requires an integer within ±10⁹ (else a `type` fault); on a `real` one it rounds like inputs. The caller's targets are assigned only after `run` has returned, every result has a value, and the cost has been charged and the cycle and step caps checked (§6.9). A native that finishes without setting every result faults `native` ("native norm did not give a value for s"), an authoring bug. What `run` wrote into arrays stays written whatever happens after.
 - Native parameters cannot be `inout` scalars (`validateJob` reports it).
-- `io.dims` (bound dimensions), `io.p`, `io.test` (the deck), `io.fault(message)` raises a machine fault (kind `native`).
+- `io.p`, `io.test` (the deck; its `dims` are the deck's dimensions), `io.fault(message)` raises a machine fault (kind `native`).
 
 Natives are callable from the job's own routines and from library routines running inside the job (the running job's natives win).
 
@@ -466,7 +466,7 @@ Array names in `access` are **memory** array names (what the memory panel shows)
 }
 ```
 
-- `role`: `'dim'`, `'in'`, `'local'`, `'memory'`. A routine's results are not variables (§6.1), so they have no entry here while it runs; see `previews()` (§3.3).
+- `role`: `'in'`, `'local'`, `'memory'`. A routine's results are not variables (§6.1), so they have no entry here while it runs; see `previews()` (§3.3).
 - `type`: `'int'`, `'real'`, or `null` (no value yet; then `value`/`shadow` are null and `text` is `'—'`).
 - `value`: the machine value as a double; `text`: its exact decimal text with all p digits (`'1.20'`); `shadow`: the float64 shadow (may be NaN/±Infinity if it diverged).
 - `arrays[].array` is the memory array the view points into; `shape` is the view's shape (`[rows, cols]` or `[n]`); `view` is the `View` object.
@@ -515,7 +515,7 @@ Indices are 0-based everywhere in this API, as in the order code (§6.16): `valu
 
 ### 4.5 The immediate line: `run.execImmediate(text)`
 
-Runs one simple statement (an assignment, including augmented and slice assignment; a swap `a, b = b, a`; a call, with its results assigned as in `t = inner(x, y)`) or evaluates one expression against the paused state (§6.13): the innermost frame, or memory when nothing is running (before, between or after calls). New variable names are created in that frame. Cycles, steps and statements are **not** counted. The line runs synchronously, to completion, under a small step budget: a call, comprehension or generator in it is bounded by `opts.stepCap` (default `IMMEDIATE_STEP_CAP`, 200,000 steps); beyond that it fails with a `step-cap` fault ("machine stopped by operator … nothing was changed"). **A line that fails changes nothing**: memory, variables and `acc` are restored to how they were. A successful statement that changes state marks the run `tampered`.
+Runs one simple statement (an assignment, including augmented and slice assignment; a swap `a, b = b, a`; a call, with its results assigned as in `t = length(v)`) or evaluates one expression against the paused state (§6.13): the innermost frame, or memory when nothing is running (before, between or after calls). New variable names are created in that frame. Cycles, steps and statements are **not** counted. The line runs synchronously, to completion, under a small step budget: a call, comprehension or generator in it is bounded by `opts.stepCap` (default `IMMEDIATE_STEP_CAP`, 200,000 steps); beyond that it fails with a `step-cap` fault ("machine stopped by operator … nothing was changed"). **A line that fails changes nothing**: memory, variables and `acc` are restored to how they were. A successful statement that changes state marks the run `tampered`.
 
 ```js
 run.execImmediate('A[1, 1] * 3')
@@ -524,7 +524,7 @@ run.execImmediate('A[1, 1] * 3')
 run.execImmediate('t = sqrt(2.0)')   // { ok: true, tape, access }   (t now shows in frame())
 run.execImmediate('x[0:3]')          // value: { kind: 'vector', items: [ {type, value, text, shadow} ] }  (x[0], x[1], x[2])
 run.execImmediate('A[0, 0] < 0')     // value: { kind: 'boolean', value: false }
-run.execImmediate('s = inner(x, y)') // { ok: true, tape, access }   (a call with its result assigned)
+run.execImmediate('s = length(v)') // { ok: true, tape, access }   (a call with its result assigned)
 run.execImmediate('y = ')            // { ok: false, error: LangError }
 run.execImmediate('1e301')           // { ok: false, error: LangError 'number 1e301 is out of range' }
 run.execImmediate('z = x[9]')        // { ok: false, fault: Fault }   (the run itself continues)
@@ -597,18 +597,18 @@ Loading a deck's inputs can fault (`routine: '(load)'`). Faults raised while bin
 - `write elif instead of else if`
 - `write for i in range(n): — indices count from 0, so range(n) gives 0, 1, …, n - 1` (the old `for i = 1 to n`)
 - `write a swap as a, b = b, a` / `there is no div(a, b): write a // b`
-- `unknown name 'z': it is not a parameter or a dimension, and no line of this routine assigns to it. Assign it first, as in z = 0`
+- `unknown name 'z': it is not a parameter, and no line of this routine assigns to it. Assign it first, as in z = 0`
 - `unknown routine 'frobnicate'; this job does not let you call any routines`
 - `solve takes 3 arguments (A, b, x), not 2`
-- `inner returns t: keep it, as in t = inner(…)` / `call inner on a line of its own: write t = inner(…), then use t`
-- `inner must hand back s: end it with return s`
+- `length returns s: keep it, as in s = length(…)` / `call length on a line of its own: write t = length(…), then use t`
+- `length must hand back s: end it with return s`
 - `'sqrt' is disabled in this job; compute it another way`
 - `the accumulator 'acc' is not available in this job`
 - `'U' is read-only: it is an input (an 'in' parameter), so this routine cannot change it`
 - `recursion is not allowed: a → b → a`
 - `library routine 'backsolve' is not available`
 
-The static checks: syntax (§6.2–§6.8, including every rejection of §6.14); unknown names, routines and functions; argument counts and kinds (array vs scalar, vector vs matrix); a call's results go into plain variables, exactly one per result, and a call is a statement of its own; `return` values against the routine's results (§6.9); availability of `acc`; disabled built-ins; `break` and `continue` outside a loop; assignment to dimensions, built-ins, routines, reserved names, bare array names or `in` arrays; passing a read-only array to a writable parameter; arrays stored in variables; invalid uses of matrix operands; conditions that are not comparisons; comparisons used as numbers; real literals out of range; integer literals above 10⁹; recursion in the call graph.
+The static checks: syntax (§6.2–§6.8, including every rejection of §6.14); unknown names, routines and functions; argument counts and kinds (array vs scalar, vector vs matrix); a call's results go into plain variables, exactly one per result, and a call is a statement of its own; `return` values against the routine's results (§6.9); availability of `acc`; disabled built-ins; `break` and `continue` outside a loop; assignment to built-ins, routines, reserved names, bare array names or `in` arrays; passing a read-only array to a writable parameter; arrays stored in variables; invalid uses of matrix operands; conditions that are not comparisons; comparisons used as numbers; real literals out of range; integer literals above 10⁹; recursion in the call graph.
 
 ---
 
@@ -617,8 +617,7 @@ The static checks: syntax (§6.2–§6.8, including every rejection of §6.14); 
 The order code reads like Python with NumPy arrays, cut down to what the machine does. This
 section is its specification: the engine implements exactly this, and the in-game manual is
 written from it. The machine underneath (decimal arithmetic, costs, faults, shadows, steps,
-scoring) is the one of DESIGN §2 and §7; only the surface changed (DESIGN §7.14). §6.15 maps the
-old surface to the new one; §6.14 lists, in one place, every deliberate difference from Python.
+scoring) is the one of DESIGN §2 and §7; only the surface changed (DESIGN §7.14). §6.14 lists, in one place, every deliberate difference from Python.
 
 ### 6.1 Routines, parameters, results
 
@@ -626,7 +625,8 @@ The job declares each routine's signature (`routines[].params`, §2.1); the play
 body. The UI shows the signature as a read-only line above the editor (§6.10):
 
 ```python
-def backsolve(U, b, x):      # given: n = len(b); writes x
+def backsolve(U, b, x):
+    n = len(b)
     for i in range(n - 1, -1, -1):
         s = b[i]
         for j in range(i + 1, n):
@@ -642,7 +642,8 @@ def backsolve(U, b, x):      # given: n = len(b); writes x
   driver and `ctx.call` still bind it to the memory scalar of the same name or to the one named in
   `bindings`). In the order code results are not parameters and not variables: the routine hands
   them back with `return` (§6.9). Inside the body their names mean nothing special.
-- **Dimensions** (`n`, `m`, …) are read-only ints available by name (§6.10).
+- **Sizes** are not predefined: the body takes them from its arguments with `len` and `.shape`
+  (§6.10). A size the arguments do not determine is an `int` parameter like any other.
 - Routine and native parameters cannot be `inout` scalars (`validateJob` reports it): a value that
   goes in and comes back out is an `in` scalar plus an `out` scalar of another name. Memory
   scalars (`job.memory`) keep any mode, so a driver may still pass one call's result into another
@@ -692,8 +693,7 @@ else with another tab width is a compile error ("indent with spaces only"). A
   array.
 - **Names** are `[A-Za-z_][A-Za-z0-9_]*`. Not assignable: the keywords and rejected Python words
   of §6.8, the built-in names of §6.7 except `sum`, `zip` and `enumerate` (existing programs use
-  them as scalar variable names, which stays valid), `acc` (except as §6.11 allows), the routine's dimension
-  names, its array names (except as targets of element, slice or in-place assignment), and the
+  them as scalar variable names, which stays valid), `acc` (except as §6.11 allows), the routine's array names (except as targets of element, slice or in-place assignment), and the
   names of routines and natives it may call.
 
 Collections beyond the temporary vectors and array shapes described below are unavailable.
@@ -924,7 +924,7 @@ comparison: if x != 0:"). `else if` is a compile error ("write elif").
 - Each iteration assigns the next value to the loop variable. Assigning to the loop variable in
   the body does not change the iteration. After the loop the variable holds the last value it was
   given (unchanged if the body never ran).
-- The loop variable may not be an array, a dimension, `acc` or a reserved name.
+- The loop variable may not be an array, `acc` or a reserved name.
 
 **`for x in v`, `enumerate`, `zip`**: `for x in v:` with v a vector operand (bare name, slice,
 including slices of `A.T`); `for i, x in enumerate(v):` (i counts from 0); `for a, b in zip(u, v):`
@@ -950,7 +950,7 @@ A routine (or native) the job may call is called only as a statement:
 
 ```python
 backsolve(A, b, x)          # a routine without results
-s = inner(x, y)             # one result
+s = length(v)             # one result
 c, s = turn(x, y, k)        # two results, in the order of the signature line
 ```
 
@@ -958,15 +958,15 @@ c, s = turn(x, y, k)        # two results, in the order of the signature line
   compile errors. An array parameter takes a bare array name or a slice (a sub-matrix
   `A[a:b, c:d]` only here); an `in` scalar takes any scalar expression, including `acc` (read
   rounded to p). An `int` parameter faults `type` on a real; a `real` parameter converts an int.
-  Arrays bind by reference, dimensions are bound from the argument shapes, and the read-only rules
-  hold (§2.1). Arguments are evaluated left to right before the call.
+  Arrays bind by reference, the argument shapes are checked against each other, and the
+  read-only rules hold (§2.1). Arguments are evaluated left to right before the call.
 - **Targets**: a routine with k results must be called with exactly k targets on the left, each a
-  plain variable name (not an element, slice, array, dimension, reserved name or `acc`): "a
-  routine's results go into variables: write t = inner(x, y), then v[i] = t". Calling it without
+  plain variable name (not an element, slice, array, reserved name or `acc`): "a
+  routine's results go into variables: write t = length(v), then v[i] = t". Calling it without
   targets (discarding its results) is a compile error. A routine without results cannot have
   targets.
-- A call inside an expression (`y = 2 * inner(x, y)`, `if inner(x, y) > 0:`, `s += inner(x, y)`)
-  is a compile error: "call inner on a line of its own: t = inner(x, y), then use t". So a call
+- A call inside an expression (`y = 2 * length(v)`, `if length(v) > 0:`, `s += length(v)`)
+  is a compile error: "call length on a line of its own: t = length(v), then use t". So a call
   is always one statement, and stepping and cost are as before.
 - **`return`** ends the routine. In a routine with k results it must give exactly k values,
   `return e1, …, ek` (compile error otherwise). The values are evaluated left to right at the
@@ -975,12 +975,12 @@ c, s = turn(x, y, k)        # two results, in the order of the signature line
   the cycle and step caps are checked; only when all this passes does the routine end and are the
   caller's targets assigned, in order, with values and shadows. A fault in a `return` (including a
   cap reached by its own work) leaves the caller's variables as they were.
-  - `return` with no value in a routine that has results is a compile error ("inner returns s:
+  - `return` with no value in a routine that has results is a compile error ("length returns s:
     write return s").
-  - A routine with results whose body has no `return` with values is a compile error ("inner
+  - A routine with results whose body has no `return` with values is a compile error ("length
     must end with return s").
   - Reaching the end of the body without a `return` in a routine with results is the fault
-    `unassigned`: "inner ended without returning s: end it with return s".
+    `unassigned`: "length ended without returning s: end it with return s".
   - In a routine without results, `return` alone leaves early and `return e` is a compile error
     ("backsolve returns nothing: its results are written into x").
   - A result cannot be an array (`return x` with x an array is a compile error).
@@ -1012,36 +1012,28 @@ bound to (`bindings`), and it belongs to the call that is running: a driver's la
 with its results waiting again. A deck run gives these as
 `previews(): { memoryName: value | undefined }`. The value that counts is always the one returned.
 
-### 6.10 Dimensions and the signature line
+### 6.10 Sizes and the signature line
 
-A routine's dimension names (§2.1) are read-only ints inside it. They stay predefined for now
-(PLAN §2.1 removes them in a later step); `len(v)`, `len(A)` and `A.shape` give the same sizes. The signature line is generated
-from the routine's declaration and lives outside the body (§6.1): it is not saved, hashed,
-counted or numbered. `signature(job, routineName)` (exported by `runner.js`) returns what the UI
-shows above the editor, also for read-only library tabs (where `job` is the owning job):
+No size is predefined. A routine takes the sizes its arguments determine from the arguments:
+`len(v)` (entries of a vector), `len(A)` (rows of a matrix), `A.shape` (`m, n = A.shape`,
+`A.shape[1]`). A size they do not determine is an explicit `int` scalar parameter (the grid side
+`m` in Chapter 6: `relax(f, u, r, m)`). The engine still checks argument shapes against each other at
+each call (§2.1), and the console's variables show the values on the current deck.
+
+The signature line is generated from the routine's declaration and lives outside the body (§6.1):
+it is not saved, hashed, counted or numbered. `signature(job, routineName)` (exported by
+`runner.js`) returns what the UI shows above the editor, also for read-only library tabs (where
+`job` is the owning job):
 
 ```js
-{ def: 'def eliminate(A, b, x):', note: 'given: n = len(b); changes A, b; writes x',
-  params: [{ name, kind, type, mode }], results: [{ name, type }],
-  dims: [{ name, text: 'n = len(b)' }] }
+{ def: 'def eliminate(A, b, x):',
+  params: [{ name, kind, type, mode }], results: [{ name, type }] }
 ```
 
-- `def` lists the parameters (§6.1); an `int` parameter is written `p: int`.
-- `note` joins these parts with `; `:
-  1. **Dimensions**, as one part `given: m = len(w), n = len(B)` (the texts joined with `, `). The
-     word `given:` makes the line read as a statement of what the routine already has: without it
-     a playtester typed `m = len(w)` as the first line of the body. Each is described from the first `(parameter, axis, offset)` that binds it,
-     taking vectors before matrices and offset 0 before others: a vector axis gives
-     `n = len(x)`; a matrix row axis gives `m = len(A)`; a matrix column axis gives
-     `n = columns of A`; a shape entry `n-k` or `n+k` adds `+ k` or `- k` (`n = len(e) + 1`). A
-     job dimension that no shape mentions is described by `job.dimText[name]` (for example
-     `m = cells along a side of the plate`), else `m given` (in `note` just its name:
-     `given: n = len(b), m`). The values on the current deck are shown by the console's variables,
-     not in this line. Assigning to a dimension is a compile error that says it is already given.
-  2. `changes A, b` for `inout` arrays; `writes x` for `out` arrays; `scratch w` for `scratch`
-     arrays (`in` arrays are not listed: the routine only reads them).
-  3. `returns s` / `returns c, s` for results.
-- The card's `given` names every dimension the routine uses and says what it is.
+- `def` lists the parameter names (§6.1) and nothing else: no type annotations (an `int`
+  parameter is written by its bare name) and no comment after the colon. Modes and types are in
+  `params`; results are in `results`.
+- The card's `given` says what each argument is, including any size passed as a parameter.
 
 ### 6.11 The accumulator (feature `acc`)
 
@@ -1104,9 +1096,9 @@ as the old ones were:
 
 One simple statement or one expression, in the same syntax, run against the paused frame (§4.5):
 an assignment (including augmented and slice assignment), a swap, a call with its results assigned
-(`t = inner(x, y)`; new variable names are created), or an expression whose value is shown
+(`t = length(v)`; new variable names are created), or an expression whose value is shown
 (`A[0, 0] * 2`, `x[0:3]`, `dot(x, y)`, `A[1, 1] < 0`, `len(x)`, `x[-1]`, `A @ x`,
-`sum(x[i] * y[i] for i in range(len(x)))`). Dimension names stay available there for now. `return`, `break`, `continue`,
+`sum(x[i] * y[i] for i in range(len(x)))`). No dimension names are defined there either. `return`, `break`, `continue`,
 `pass` and block headers are rejected ("the immediate line takes one simple statement or
 expression").
 
@@ -1169,80 +1161,8 @@ which fault when they execute.
 | `y = 2 * f(x)` (a routine call in an expression); `f(x)` with its results dropped | see §6.9 |
 | `f(x=1)` | arguments are given in the order of the def line |
 
-### 6.15 From the old order code
-
-For authors converting sources:
-
-| old | new |
-|---|---|
-| `for i = 1 to n` | `for i in range(n):`, and every index made from i shifts down by one |
-| `for i = n downto 1` | `for i in range(n - 1, -1, -1):` |
-| `for j = i+1 to n` | `for j in range(i + 1, n):` (with i already 0-based) |
-| `while c` / `if c` / `else if c` / `else` | `while c:` / `if c:` / `elif c:` / `else:` |
-| `swap a, b` | `a, b = b, a` (`a[:], b[:] = b[:], a[:]` for whole vectors) |
-| `div(a, b)`, `mod(a, b)` | `a // b`, `a % b` |
-| `v[a:b]` (inclusive, 1-based) | `v[a-1:b]` (half-open, 0-based) |
-| `v = expr` (whole vector) | `v[:] = expr` |
-| `s = …` into an `out` scalar, then the end of the routine | the same assignment, then `return s` as the final return |
-| `return` in a routine with `out` scalars | `return s` (results by name) |
-| `f(x, y, s)` with s an `out` scalar | `s = f(x, y)` |
-| a result named `lambda` | `lam` |
-| permutation and index vectors holding 1 … n | holding 0 … n − 1 |
-
-Only **addresses** shift. A loop variable used as a number keeps its old value: `v[i] = i` over
-`for i = 1 to n` becomes `v[i] = i + 1` over `for i in range(n)` (the starting vector is still
-1, 2, …, n). An iteration counter whose value matters (`if mod(it, 4) == 0` over
-`for it = 1 to 400`) keeps its old range: `for it in range(1, 401):` with `if it % 4 == 0:`. Keep
-the old statements (a converted routine should have the same statements, so the same steps and
-SIZE): `c = 1`, `s = 0`, `return` becomes `c = 1`, `s = 0`, `return c, s`, not `return 1, 0`.
-
-**What is preserved, and the exceptions.** The machine did not change, so a faithful conversion of
-a program gives the same cycles, steps, acceptance, ERROR and fault kind on every deck, and leaves
-the same real values and shadows in memory. `test/migration-baseline.test.js` holds every listed
-solution and Bureau source to that, deck by deck (decks by position, since their names may now
-read `x[0]`), against figures frozen on the old code: `test/fixtures/order-code-baseline.json`
-(`scripts/baseline.mjs`) and `test/fixtures/order-code-state.json`
-(`scripts/baseline-state.mjs`, fingerprints of the real inputs and of the real memory and scalars
-left behind; int arrays are left out because index data moved to 0-based). Old programs in
-general can behave differently in these ways, all deliberate:
-
-- a slice with a bound out of range now faults even when it would be empty (old `x[9:3]` on three
-  entries was empty; `x[8:3]` faults);
-- a routine's results reach the caller together, at `return`, after all are checked: a fault part
-  way through no longer leaves some results assigned; a native's results likewise, after its cost
-  and the caps; a native that sets no value for a result faults `native`;
-- a routine with results that ends without `return` faults `unassigned`, where it used to leave
-  its unset `out` scalars as they were;
-- negative indices and slice bounds, which faulted, now count from the end (redesign step A);
-- an explicit `return` that was the old routine's last statement (`s = 1`, then `return`) cost a
-  step and a SIZE; its conversion, the final return `return s`, costs neither (no shipped source
-  ended that way);
-- a driver's `ctx.call` that takes the run over the step cap now faults before the routine
-  starts, where the old machine entered it and faulted after its first statement (one statement's
-  work less is done and counted);
-- the debugger now also stops on the final return (it takes no step: `statements` counts it,
-  `steps` does not), so STEP shows the routine about to return.
-
-**Saves** (`src/ui/save-format.js`, save version 3). The game converts no player program. When a
-version 1 or 2 save is loaded or imported:
-
-- every non-empty routine text in every slot becomes a comment block: one notice line ("# Written
-  in the old order code, which counted from 1. Kept as comments; write the routine below.") and
-  the old lines, each behind `# `, then an empty line. The routine body is otherwise empty: a
-  routine with results does not compile until rewritten, and one without does nothing (its slot's
-  figures are those of the old code until it is checked again). Comment lines never count as
-  typed code (tutorial steps, "has the player written anything");
-- each slot's recorded result and the job's accepted figures are kept and marked `oldCode: true`;
-  the UI shows them as figures of the old code. A job accepted before stays accepted (`solved`),
-  so no chapter locks again;
-- the player's library pins move out of `library` into `archivedLibrary`, which nothing resolves:
-  every library routine is the Bureau's again (version 0) until the player pins anew. A new pin
-  takes a version above the archived one, so no old record of library versions can look current;
-  accepted figures that used old pins are therefore stale as well as old;
-- `view.checked` (the hash of the checked program on screen) is cleared;
-- the migration is idempotent (a version 3 save passes through unchanged) and the save is written
-  under a new storage key (`machine-epsilon.save.v3`), so an old tab still open on version 2 code
-  cannot overwrite it; the version 2 key is read once for migration and never written.
+<!-- §6.15 (converting programs from the old order code) was removed in the December 2026
+redesign; the next section keeps its number. -->
 
 ### 6.16 Index conventions outside the order code
 
@@ -1324,7 +1244,7 @@ A real is `Real { m, e, s }`: value m × 10^e with m an integer normalised to P 
 
 ### 8.2 `lang`
 
-`tokenize(src)`, `parse(src, { allowExpr })` → statement AST of a routine body (nodes carry `line`, `col`; statements `assign`, `swap`, `call` with its result targets, `for` over `range`, `foreach` over vector views, `unpack` for matrix shape, `while`, `if` with its `elif` branches, `break`, `continue`, `pass`, `return`), `analyze(ast, env)` → `{ errors, locals, dims, calls }` (annotates expression nodes with `.shape`: `'s'`, `'v'`, `'m'`, `'b'`, and marks the final return `.final`), `finalReturn(ast)` (the final return of §6.9, or null), `countStatements(ast)` (SIZE, §6.12), `LangError`, `BUILTINS`, `KEYWORDS`, `RESERVED` (every name that cannot name a variable, routine or parameter, §6.8), `INT_LIMIT`.
+`tokenize(src)`, `parse(src, { allowExpr })` → statement AST of a routine body (nodes carry `line`, `col`; statements `assign`, `swap`, `call` with its result targets, `for` over `range`, `foreach` over vector views, `unpack` for matrix shape, `while`, `if` with its `elif` branches, `break`, `continue`, `pass`, `return`), `analyze(ast, env)` → `{ errors, locals, calls }` (annotates expression nodes with `.shape`: `'s'`, `'v'`, `'m'`, `'b'`, and marks the final return `.final`), `finalReturn(ast)` (the final return of §6.9, or null), `countStatements(ast)` (SIZE, §6.12), `LangError`, `BUILTINS`, `KEYWORDS`, `RESERVED` (every name that cannot name a variable, routine or parameter, §6.8), `INT_LIMIT`.
 
 ### 8.3 `vm`
 
@@ -1350,7 +1270,7 @@ Where DESIGN.md is silent or ambiguous, the engine does the following. These dec
 9. `sign` returns an int. `abs` and negation apply to the shadow. Real `max`/`min` cost 1 and pick by machine value; the shadow is max/min of the shadows (the unrounded program would compute that). Int-only `max`/`min` are free.
 10. A mixed int/real comparison is a real comparison (int rounded to p, 1 cycle).
 11. `dot` of length n costs 2n − 1 (no addition to an initial zero), accumulating left to right. It is always real (§2.4 says `dot(u, v) → real`): int elements are converted and cost like reals; `dot` of empty vectors is the real 0.
-12. Routines are called only as statements; built-ins only inside expressions; in statement position a declared routine resolves before a built-in. Hence a library routine named `dot` (job 0.2 exports one) and the vector built-in `dot()` coexist: `dot(x, y, s)` on its own line is the routine, `s = dot(x, y)` is the built-in. (On the immediate line, where a bare expression is also allowed, the argument count decides.) *(Superseded by §6.1 and §6.9: a routine or native may not be named like a built-in, and job 0.2 exports `inner`; a routine is still called only as a statement, its results received as `t = inner(x, y)`.)*
+12. Routines are called only as statements; built-ins only inside expressions; in statement position a declared routine resolves before a built-in. Hence a library routine named `dot` (job 0.2 exports one) and the vector built-in `dot()` coexist: `dot(x, y, s)` on its own line is the routine, `s = dot(x, y)` is the built-in. (On the immediate line, where a bare expression is also allowed, the argument count decides.) *(Superseded by §6.1 and §6.9: a routine or native may not be named like a built-in, and job 0.2 then exported `inner` (since removed); a routine is still called only as a statement, its results received as `t = inner(x, y)`.)*
 13. `for`: hidden counter; the loop variable keeps the last value assigned; assigning it in the body does not affect iteration. Loop bounds are ints (thus within ±10⁹). *(Kept by §6.8 for `for i in range(…)`, which adds a step argument and the fault for a step of 0.)*
 14. Slices with b < a are empty; bounds are checked only for non-empty slices. Bare array names: whole vector in vector contexts; passing bare array names to routines needs no feature (Chapter 1 calls `backsolve(A, b, x)` before the vector unit exists). *(Changed by §6.5: slices are half-open and 0-based, and bounds are checked whenever a slice is evaluated, empty or not. Bare array names are unchanged.)*
 15. `acc` is per routine activation (a callee cannot clobber the caller's), starts at 0, and is not allowed as a loop variable, swap operand or `out` argument. Acc statements cost the same as ordinary ones. *(Restated by §6.11: `acc` cannot receive a call's result, since there are no `out` arguments; it may be returned.)*
@@ -1361,7 +1281,7 @@ Where DESIGN.md is silent or ambiguous, the engine does the following. These dec
 **Arrays and calls**
 19. Param modes are `in`, `out`, `inout` and `scratch` (arrays; behaves as `inout`). Out arrays are not cleared on a call; memory starts at zero. `out` scalars start unassigned and must be assigned before returning; `inout` scalars copy in and out. *(Changed by §6.1 and §6.9: `out` scalars are results, given by `return`; routine and native parameters cannot be `inout` scalars.)*
 20. No scratch is allocated automatically: callers pass every array, so a job's declared storage is the whole truth (§7.8).
-21. A routine's dimension names are the names in its params' shapes (bound from argument shapes at each call) plus its job's `dims` (taken from the running deck when no argument fixes them). Shape entries may be `n`, `n+k`, `n-k` or an integer.
+21. A routine's dimension names are the names in its params' shapes (bound from argument shapes at each call) plus its job's `dims` (taken from the running deck when no argument fixes them). Shape entries may be `n`, `n+k`, `n-k` or an integer. *(Changed by the December 2026 redesign, §2.1 and §6.10: dimension names are no longer defined in the order code; shapes are only checked.)*
 22. Masks exist at two levels: memory arrays (cells that do not exist at all) and parameters (the routine may use only that triangle of what it was given; sub-matrices shift the diagonal accordingly).
 23. Read-only violations are caught statically when the routine writes its own `in` array or passes it to a writable parameter; run-time checks remain for everything else.
 24. Recursion is a static error over the whole call graph (including library routines); a run-time depth limit of 32 remains.
@@ -1843,7 +1763,7 @@ line: a vector of n entries takes ⌈n/words⌉ lines (entry t is in local line 
 r × c takes r·⌈c/words⌉ lines (cell (i, j) is in local line i·⌈c/words⌉ + ⌊j/words⌋). Masked slots
 keep their space. Int arrays are on the drum too. An array's **base** is the number of lines laid
 out before it; a line id is base + local line (ids are for display: the store is fully associative,
-so no cost depends on them). Scalars, loop counters, dimensions and `acc` are registers.
+so no cost depends on them). Scalars, loop counters and `acc` are registers.
 
 **The store.** It holds at most `lines` lines; the least recently used leaves first. Every read or
 write of an array cell is a **touch**, and makes its line the most recent. A touch of an absent line
@@ -1857,7 +1777,7 @@ array read and write made by order code, in the job's routines and in library ro
 `dot`, vector statements, swaps, index expressions, conditions, `range` arguments, call arguments
 and `return` values. Touches made by a callee through a view are touches of the caller's array.
 **What does not touch**: loading a deck's inputs; `ctx.read`, `ctx.array`, every inspector,
-`check`, diagnostics (including `samples.args` copies) and views; `len` and dimensions; building a
+`check`, diagnostics (including `samples.args` copies) and views; `len` and `.shape`; building a
 view (only the array elements its bounds read do); **natives** (accounting is suspended while
 `cost(io)` and `run(io)` run, including their `get`, `shadow` and `set`: a native costs only its
 stated cost); and the immediate line (suspended, §10.1). `ctx.load(name, …)` removes every line of
@@ -1910,13 +1830,13 @@ fixtures are tested through it with tracing on and off; Verify is compared with 
 runs by the totals in `DeckResult.store`. The UI does not use the sink.
 
 **The register limit** (`limits.registers: N`, Track 10 §2.6). A routine's **names** are its `in`
-scalar parameters, every dimension name available to it (those in its parameters' shapes and its
-job's `dims`, used or not), and every name it assigns (loop variables included). Results, array
+scalar parameters and every name it assigns (loop variables included, and a size it takes with
+`n = len(b)`). Results, array
 names, built-ins and expression temporaries (including comprehension-local binders) do not count. A routine with more than N names does
 not compile, with the error on its line 1: `too many names: the machine has 16 registers, and this
 routine uses 17 names (i, j, n, s, …); reuse a name, or keep values in an array`. It applies to
 every routine compiled for the job, library routines included (each counted on its own, with its
-own job's dims), and needs no `store`. Names the immediate line creates are not limited.
+own job's names), and needs no `store`. Names the immediate line creates are not limited.
 
 ### 10.8 Allowance and runaway ceiling
 
@@ -1954,7 +1874,7 @@ allowance: ({ m, n }, test) => m * n + 150 * (m * Math.ceil(n / 8) + Math.ceil(n
 - `limits.cyclesStated: true` (Track 9 P2): every `DeckResult` gains `cycleCap` (the deck's cap
   after §10.8), so the deck line can show `cycles 69032 / 53529`.
 - **A native's cost from its arguments** (Track 9 P4): `cost(io)` may read `io.args` (machine values
-  and shadows), `io.state`, `io.dims` and `io.test`. It runs at the invocation boundary, after the
+  and shadows), `io.state` and `io.test`. It runs at the invocation boundary, after the
   quota check and before `run`; its reads are free and never touch the store; it may call
   `io.fault(…)` (before anything is charged). It must return a finite number ≥ 0, else an `Error`
   is thrown (authoring bug). The cost is **charged after `run` returns**, then the caps are checked
@@ -2026,7 +1946,7 @@ representability, which needs the job's precision.
 player reaches A (Tracks 8 and 9):
 
 ```js
-natives: { apply: operatorNative({ matrix: (test) => test.T, cost: ({ n }) => 5 * n }) }
+natives: { apply: operatorNative({ matrix: (test) => test.T, cost: ({ cols }) => 5 * cols }) }
 // the player writes apply(v, y): v an in vector of n entries, y an out vector of n entries
 ```
 
@@ -2035,7 +1955,7 @@ natives: { apply: operatorNative({ matrix: (test) => test.T, cost: ({ n }) => 5 
 | `matrix(test)` | A as `number[][]` (float64), called once per deck object (cached in a `WeakMap`) | one of `matrix`, `apply` |
 | `apply(test, x)` | matrix-free: A·x as a float64 array of A's row count, given a float64 `x` | |
 | `transpose` | `true`: compute Aᵀ·x (with `matrix` only) | `false` |
-| `cost` | a number, or `(dims, test) → number` with the dims bound from the arguments | required |
+| `cost` | a number, or `({ rows, cols }, test) → number`: A's row and column counts in its original orientation (taken from the arguments; under `transpose`, `rows` is the length of `x`) | required |
 | `shape` | `[rows, cols]` of A as shape entries | `['n', 'n']` |
 | `x`, `y` | parameter names | `'x'`, `'y'` |
 

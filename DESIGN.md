@@ -70,8 +70,9 @@ blocks, `#` comments, 0-based indexing. The player writes a routine's body; the
 screen shows its generated signature line above it.
 
 ```python
-def eliminate(A, b, x):      # given: n = len(b); changes A, b; writes x   (shown, not typed)
+def eliminate(A, b, x):      # (shown, not typed)
     # elimination without pivoting
+    n = len(b)
     for k in range(n - 1):
         for i in range(k + 1, n):
             m = A[i, k] / A[k, k]
@@ -97,17 +98,24 @@ Expressions
 - `+ - * /`, `//` and `%` (ints only, floored), unary `-`, parentheses
 - `sqrt(x)`, `abs(x)`, `sign(x)` (±1, `sign(0) == 1`), `max(a, b)`, `min(a, b)`, `len(v)`
 - comparisons `< <= > >= == !=`; `and`, `or`, `not`
-- predefined ints: the dimensions named by the job (`n`, `m`, ...)
+- sizes: none is predefined. `len(v)`, `len(A)` (rows) and `A.shape`
+  (`m, n = A.shape`) read them from the arguments; a size the arguments do not
+  determine (the grid side in Chapter 6) is an explicit `int` parameter
 
 Types: int ∘ int → int for `+ - * // %`; `/` is always real; mixed → real (the
 int is rounded to p digits). Index and `range` arguments must be ints.
 Variables are created on first assignment and are local to the routine.
 
-### 2.4 Vector unit (feature `vector`, unlocked at Chapter 2)
+### 2.4 Vector operations (always available)
+
+There is no `vector` feature gate: every job has them (a legacy `'vector'` in
+`features` is accepted and changes nothing). The full list, including `A @ x`,
+`A.T`, `sum`/`max`/`min` over generators and comprehensions, is in API §6.
 
 - Slices, half-open and 0-based: `v[a:b]` is entries a … b−1; `A[i, a:b]`,
   `A[a:b, j]`; an omitted bound means the start or the end, so `:` alone is the
-  full range. A bound out of range faults (no clamping, no negative bounds).
+  full range. A negative index or bound counts from the end; a bound out of
+  range faults (no clamping).
   `A[a:b, c:d]` is allowed only as a call argument.
 - Vector expressions: `vec ± vec` (equal lengths or fault), `scalar * vec`,
   `vec * scalar`, `vec / scalar`, `-vec`.
@@ -132,8 +140,8 @@ it to p digits. This is what makes iterative refinement possible.
 - A routine has a declared parameter list (see §4). Array parameters bind by
   reference; `in` scalars by value; `out` scalars are the routine's results,
   handed back by `return s` and received by the caller as `s = name(...)`.
-  Dimension symbols are bound from the actual argument shapes; an inconsistent
-  shape is a fault. No recursion.
+  The engine checks argument shapes against each other at each call; an
+  inconsistent shape is a fault. No recursion.
 - `in` arrays are read-only inside the routine.
 - Faults: divide by zero, sqrt of a negative, non-finite value, index out of
   range, type error, shape mismatch, write to a read-only array, cycle cap
@@ -169,8 +177,8 @@ technical-drawing rules. Original look; no borrowed assets.
 - **Immediate line**: executes one statement against the paused state, for
   experiments by hand.
 - **Signature line**: above each routine's editor, a read-only line generated
-  from the job, such as `def eliminate(A, b, x):` with the note
-  `given: n = len(b); changes A, b; writes x` (§7.14).
+  from the job, exactly `def eliminate(A, b, x):`, with no comment after it
+  (§7.14).
 - **Job select**: a wall chart of chapters; solved jobs show their three figures;
   lines show which library routines feed which jobs.
 - **Manual**: an in-fiction reference for the order code (the only place syntax
@@ -191,9 +199,9 @@ export default {
   brief: `…html…`,                  // the what and the acceptance test
   hints: ['…', '…'],                // memos, progressively stronger, opt-in
   precision: 3,
-  features: [],                     // 'vector', 'acc'
-  library: ['dot'],                 // routines callable in this job
-  dims: ['n'],
+  features: [],                     // 'acc'; vector operations are always on
+  library: [],                      // library routines callable in this job
+  dims: ['n'],                      // deck sizes for memory shapes; not order-code names
   routines: [{
     name: 'backsolve',              // also the library name once solved
     params: [
@@ -231,13 +239,14 @@ tolerance).
 Each line: job — what is asked — what the tests force the player to find.
 (★ = optional hard job.)
 
-**Chapter 0 · Orientation (3 digits)**
-- 0.1 TOTAL — sum a vector — loops, the order code.
-- 0.2 PRODUCT — inner product of two vectors — exports `dot`.
-- 0.3 TABLE — y = A·x — exports `matvec`.
-- 0.4 SMALL DIFFERENCE — evaluate √(x²+1) − x for large x to 3 correct digits —
+**Chapter 0 · Rounding (3 digits)**
+(TOTAL, PRODUCT and TABLE were removed in the December 2026 redesign; their
+library routines `inner` and `matvec` went with them: callers write `dot(x, y)`
+or `x @ y`, and `y[:] = A @ x`.)
+- 0.1 ADD — sum four numbers, guided — the rounding rule, shown on the tape.
+- 0.2 SMALL DIFFERENCE — evaluate √(x²+1) − x for large x to 3 correct digits —
   cancellation, and what a red cell means; rewrite as 1/(√(x²+1)+x).
-- 0.5 ★ LEDGER — sum a long vector of mixed magnitudes to full accuracy; the
+- 0.3 LEDGER — sum a long vector of mixed magnitudes to full accuracy; the
   data may not be reordered — compensated (Kahan) summation.
 
 **Chapter 1 · Triangles (3 digits)**
@@ -255,7 +264,7 @@ Each line: job — what is asked — what the tests force the player to find.
 - 1.7 ★ SCALE — rows of wildly different scale defeat partial pivoting —
   scaled pivoting / equilibration.
 
-**Chapter 2 · Structure (4 digits, vector unit)**
+**Chapter 2 · Structure (4 digits)**
 - 2.1 BAND — tridiagonal system, n = 40, budget far below dense elimination —
   the Thomas algorithm.
 - 2.2 ARROW — matrix dense in its first row, first column and diagonal; budget
@@ -448,8 +457,8 @@ the slice is what the user is asked to try first.
 
 **7.13 Engine-build amendments.** Maximum precision is 7 digits: wherever
 Chapters 5–7 say 8 digits read 7 (Mark IV). Underflow below 10^-300 flushes to
-zero; overflow above 10^300 faults. Job 0.2 exports `inner` (not `dot`, which
-is the vector unit's built-in). Library routines never allocate: a routine that
+zero; overflow above 10^300 faults. Job 0.2 exported `inner` (not `dot`, which
+is the vector built-in); the job and `inner` were removed in December 2026. Library routines never allocate: a routine that
 needs scratch takes it as a parameter. `sign(x)` is a machine-only integer
 observation with no shadow.
 
@@ -461,23 +470,24 @@ is the one of §2 and §7.2–§7.13: decimal arithmetic and rounding, costs, fa
 shadows, steps, scoring and every job's `par` are as before, and a faithful
 conversion of a program gives the same figures deck by deck (the test suite
 holds every listed solution and Bureau routine to figures frozen on the old
-code; API §6.15 lists what old programs in general may do differently). The
+code). The
 specification is `src/engine/API.md` §6; §2.3–§2.6 above have been converted
 to it.
 
 The main decisions:
 - The player writes only the body. A generated, read-only line above the editor
-  shows the signature with its dimensions (`def eliminate(A, b, x):`,
-  `given: n = len(b); changes A, b; writes x`); it is not saved, counted or numbered.
-- Scalar results are returned (`return s`) and received as `s = inner(x, y)`;
+  shows the signature, `def eliminate(A, b, x):` and nothing after it; it is not
+  saved, counted or numbered. (Until December 2026 it also listed dimensions,
+  `given: n = len(b); …`, which were predefined names in the body; now the body
+  takes sizes with `len` and `.shape`.)
+- Scalar results are returned (`return s`) and received as `s = name(x, y)`;
   a call is still a statement of its own. The final `return s` of a body is free
   (no step, no SIZE), so a converted routine costs what it did.
 - Indices count from 0 everywhere: in the order code, and in the JavaScript a job
   author writes (natives, drivers, deck data, memory inspection). Only source line
   and column numbers count from 1; line 1 is the body's first line.
 - Slices are half-open, `v[a:b]` with omitted bounds; a bound out of range faults
-  instead of being clamped, and a negative index or bound faults instead of
-  counting from the end.
+  instead of being clamped. Negative indices and bounds count from the end.
 - `//` and `%` are integer-only and floored, as in Python, and replace `div` and
   `mod`.
 - Where the machine deliberately differs from Python (`sign(0) == 1`, slices swap
