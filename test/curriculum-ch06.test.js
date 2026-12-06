@@ -7,7 +7,7 @@ import { jobById } from '../src/jobs/index.js';
 import { referenceLibrary } from '../src/jobs/library.js';
 import { jobs as CH6, plate, SRC } from '../src/jobs/ch06-fields.js';
 import { cardText } from '../src/jobs/card.js';
-import { checkChapterText } from './helpers-text-ch06-07.js';
+import { checkV2Text } from './helpers-text-ch05-ch06.js';
 
 const NAMES = [/jacobi/i, /seidel/i, /gauss/i, /successive over/i, /\bSOR\b/, /richardson/i, /steepest/i,
   /conjugate gradient/i, /hestenes/i, /stiefel/i, /krylov/i, /preconditioner/i];
@@ -41,11 +41,11 @@ function positiveDefinite(A) {
   return true;
 }
 
-test('Chapter 6: no method named in a title, brief or early memo', () => {
+test('Chapter 6: no method named in a title, card or early hint', () => {
   for (const job of CH6) {
     for (const re of NAMES) {
       assert.ok(!re.test(job.title) && !re.test(cardText(job.brief)), `${job.id}: brief names ${re}`);
-      job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${job.id}: memo ${i + 1} names ${re}`));
+      job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${job.id}: hint ${i + 1} names ${re}`));
     }
   }
 });
@@ -141,4 +141,4 @@ test('Chapter 6: every plate is of the make-up its card states', () => {
   }
 });
 
-test('Chapter 6: deck names, deck references, plain acceptance and syntax examples', () => checkChapterText(CH6));
+test('Chapter 6: v2 cards, intro items that compile, hints and deck names', () => checkV2Text(CH6, NAMES));
