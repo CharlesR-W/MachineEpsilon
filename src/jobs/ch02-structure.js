@@ -248,6 +248,9 @@ export const band = {
     { name: 'Slices',
       text: `A slice such as <code>A[i, a:b]</code> can be read, written and combined with another of the same length in one statement. Each entry costs the same cycles as in a loop, zeros included.`,
       code: `A[1, :] -= 0.5 * A[0, :]   # 2 cycles per entry of row 1\nx[:] = 0                   # free` },
+    { name: 'gsolve(A, b, x)',
+      text: `The SMALL PIVOT routine: solves A&middot;x = b for a square A, exchanging rows as it goes. It can overwrite A and b.`,
+      code: `gsolve(A, b, x)` },
   ],
   hints: [
     `<p>On <em>random, n = 40</em> a call to <code>gsolve</code> goes over the 1,000-cycle limit. Only 118 of A's 1,600 entries are nonzero, and arithmetic on a zero costs as much as on any other number.</p>`,
