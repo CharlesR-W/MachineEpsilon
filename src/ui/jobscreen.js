@@ -112,7 +112,7 @@ export class JobScreen {
     this.tapeEl = h('div', { class: 'tape-scroll', 'data-empty': 'Step lists each real operation here: the exact result, the number stored, and its cycles.' }, h('table', { class: 'tape' },
       h('thead', {}, h('tr', {}, h('th', {}, 'Line'), h('th', { class: 'l' }, 'Operation'), h('th', {}, 'Exact'), h('th', {}, 'Stored'), h('th', {}, 'Cycles'))), this.tapeBody));
     this.libEl = h('div', { class: 'lib-list' });
-    this.tryLog = h('div', { class: 'try-log', 'data-empty': 'A statement or expression typed below runs in the paused test, at no cost. Changing memory this way does not count as a Run.' });
+    this.tryLog = h('div', { class: 'try-log', 'data-empty': 'Type a statement or expression below. It runs in the test on screen, at no cost; Run grades from fresh inputs.' });
     this.immInput = h('input', { type: 'text', spellcheck: 'false', 'aria-label': 'A statement or expression', placeholder: immExample(job), onkeydown: (e) => this.onImmKey(e) });
     this.tryEl = h('div', { class: 'try' }, this.tryLog, h('div', { class: 'immediate' }, h('span', { class: 'prompt' }, '›'), this.immInput));
     this.lowerBtns = {};
@@ -573,7 +573,7 @@ export class JobScreen {
   }
   /** The reason in a few words, for the outcome line (the tests list gives it in full). */
   shortReason(r) {
-    if (!r.fault && !r.overAllowance && r.driverFailure == null && Number.isFinite(r.error) && r.error > 1) return `error ${fmtErr(r.error)}, over 1`;
+    if (!r.fault && !r.overAllowance && r.driverFailure == null && Number.isFinite(r.error) && r.error > 1) { const e = fmtErr(r.error); return e === '> 1' ? 'error is just over the tolerance' : `error is ${e}${e.includes('×') ? ' times' : '×'} the tolerance`; }
     return this.reason(r);
   }
   /** Why a test failed, in a few words. */

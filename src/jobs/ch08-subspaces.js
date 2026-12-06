@@ -14,8 +14,7 @@ const PER_ENTRY = 9;                                   // apply: cycles per entr
 
 export const chapter = {
   id: 'ch8', number: 8, title: 'Subspaces', machine: 'Mark IV', precision: P, track: 'subspaces', after: [4, 5],
-  intro: `<p>In every job of this track A is sealed: you reach it only through <code>apply(x, y)</code>,
-which writes A&middot;x into y. The machine is the Mark IV, with 7 significant digits.</p>`,
+  intro: `<p>Eigenvalues of A and solutions of A&middot;u = f when A is sealed: you reach it only through <code>apply(x, y)</code>, which writes A&middot;x into y.</p>`,
 };
 
 // ============================================================================= float64 helpers

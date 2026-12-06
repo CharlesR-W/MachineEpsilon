@@ -259,7 +259,7 @@ for k in range(n - 1):\n  for i in range(k + 1, n):\n    m = A[i,k] / A[k,k]\n  
   // a driver-level binding error is a fault, not a crash
   const res3 = runJob({ ...STANDING, *driver(ctx) { yield* ctx.call('solve', { x: ctx.view('A', 0, [0, 3]), b: ctx.view('A', null, 1) }); } }, { factor, solve: 'x[0] = 1.0' });
   assert.equal(res3.decks[0].fault.kind, 'shape');
-  assert.match(res3.decks[0].fault.message, /n is 4 from 'A' but 3 from 'x'/);
+  assert.match(res3.decks[0].fault.message, /'A' gives n = 4, 'x' gives n = 3/);
 });
 
 test('check exceptions, non-numeric verdicts and budget limits', () => {

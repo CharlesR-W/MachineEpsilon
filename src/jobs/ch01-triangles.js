@@ -13,9 +13,7 @@ const LABEL = 'the worst equation\'s imbalance, in % of the size of its terms,';
 
 export const chapter = {
   id: 'ch1', number: 1, title: 'Triangles', machine: 'Mark I', precision: P,
-  intro: `<p>Solving A&middot;x = b, from triangular systems up to any system whose solution small
-changes in A and b do not upset; still 3 digits. Each accepted routine goes into your library, and
-later jobs that call it pay its cycles and inherit its errors.</p>`,
+  intro: `<p>Solving A&middot;x = b, starting with triangular A. Later jobs call the routines you write here, so their cycles and their errors carry over.</p>`,
 };
 
 // ----------------------------------------------------------------------------- deck helpers

@@ -531,7 +531,7 @@ run.execImmediate('1e301')           // { ok: false, error: LangError 'number 1e
 run.execImmediate('z = x[9]')        // { ok: false, fault: Fault }   (the run itself continues)
 ```
 
-Block headers (`for`, `while`, `if`, …), `return`, `break`, `continue` and `pass` are rejected ("the immediate line takes one simple statement or expression"). Errors are always returned, never thrown; afterwards the machine's tracing flag, caps, counters and `state().access`/`tape` (which still describe the last real statement) are restored. For compatibility, a declared routine called `sum` retains precedence in a standalone call or call assignment.
+Block headers (`for`, `while`, `if`, …), `return`, `break`, `continue` and `pass` are rejected ("Try takes one simple statement or expression"). Errors are always returned, never thrown; afterwards the machine's tracing flag, caps, counters and `state().access`/`tape` (which still describe the last real statement) are restored. For compatibility, a declared routine called `sum` retains precedence in a standalone call or call assignment.
 
 ### 4.6 Access preview: `run.accesses()`
 
@@ -605,7 +605,7 @@ Loading a deck's inputs can fault (`routine: '(load)'`). Faults raised while bin
 - `length must hand back s: end it with return s`
 - `'sqrt' is disabled in this job; compute it another way`
 - `the accumulator 'acc' is not available in this job`
-- `'U' is read-only: it is an input (an 'in' parameter), so this routine cannot change it`
+- `'U' is read-only: it is an input, so this routine cannot change it`
 - `recursion is not allowed: a → b → a`
 - `library routine 'backsolve' is not available`
 
@@ -702,8 +702,8 @@ Collections beyond the temporary vectors and array shapes described below are un
 ### 6.4 Arrays and indexing
 
 - The routine's arrays are its array parameters and nothing else. Arrays cannot be created:
-  `np.zeros(n)`, `[0] * n`, `[1, 2]` and the like are compile errors ("arrays cannot be created
-  here; the arrays you may use are the ones in the def line, including its scratch arrays").
+  `np.zeros(n)`, `[0] * n`, `[1, 2]` and the like are compile errors ("arrays cannot be created: use the arrays in the def line (scratch arrays
+  included)").
 - Indices are ints and count from 0: `v[i]` for 0 ≤ i < len(v); `A[i, j]` for 0 ≤ i < rows and
   0 ≤ j < columns.
 - **A negative index counts from the end**, as in Python: `v[-1]` is `v[len(v) - 1]`, and on each
@@ -1100,8 +1100,7 @@ an assignment (including augmented and slice assignment), a swap, a call with it
 (`t = length(v)`; new variable names are created), or an expression whose value is shown
 (`A[0, 0] * 2`, `x[0:3]`, `dot(x, y)`, `A[1, 1] < 0`, `len(x)`, `x[-1]`, `A @ x`,
 `sum(x[i] * y[i] for i in range(len(x)))`). No dimension names are defined there either. `return`, `break`, `continue`,
-`pass` and block headers are rejected ("the immediate line takes one simple statement or
-expression").
+`pass` and block headers are rejected ("Try takes one simple statement or expression").
 
 ### 6.14 Differences from Python, in one place
 
@@ -1434,7 +1433,7 @@ tests() { return [{ name: 'in the plane', calls: { apply: 2 }, … }]; }   // a 
 - **Enforcement point**: the invocation boundary (§10.1). The invocation count is incremented; if
   it now exceeds the quota the call is **denied**: the fault `call-quota` is raised before the
   callee does anything (no cost, no cycles, no writes, no steps beyond the calling statement's
-  own). Message: `call quota: apply may be called 3 times on this deck; this was call 4`. The
+  own). Message: `call quota: apply may be called 3 times on this test; this was call 4`. The
   denied attempt stays in `info.calls` (so the deck shows `apply: 4 of 3`) and is not in
   `info.returns`.
 - **Fault attribution**: the statement that made the call (the caller's routine and line), as for
@@ -1856,21 +1855,21 @@ allowance: ({ m, n }, test) => m * n + 150 * (m * Math.ceil(n / 8) + Math.ceil(n
 | how the deck ended | `ok` | `error` | `message` |
 |---|---|---|---|
 | finished, cycles ≤ allowance | the check's | the check's | the check's |
-| finished, cycles > allowance | `false` | the check's ERROR | `TIME 105024 is over this deck's allowance of 21524 cycles. ` + the check's message |
+| finished, cycles > allowance | `false` | the check's ERROR | `105024 cycles, over this test's allowance of 21524. ` + the check's message |
 | failed by `ctx.fail` | `false` | ∞ | the failure, as before |
 | any fault (index, …), or the cap | `false` | ∞ | the fault's, as before |
 
   Every deck with an allowance gains `allowance` and `overAllowance` (`cycles > allowance`) in all
   four cases. When the cap that stopped the deck is the derived runaway ceiling (no `test.cycleCap`),
-  the `cycle-cap` fault's message reads `stopped at the runaway ceiling: over 107620 cycles, five
-  times this deck's allowance of 21524`; with a deck's own `cycleCap` it is the usual message.
+  the `cycle-cap` fault's message reads `stopped: over 107620 cycles, five
+  times this test's allowance of 21524`; with a deck's own `cycleCap` it is the usual message.
 - For the curriculum suite an over-allowance deck fails its deck clearly (as a fault does) for
   `failsOn`, and the 70 % headroom rule reads the allowance, not the cap.
 
 ### 10.9 Stated limits; natives: cost from arguments, overlap, fault kinds
 
 - `limits.stepsStated: true` (Track 9 P1): the step cap is a rule of the job. Its fault (kind
-  `step-cap`) reads `over the step limit for this job: at most 1820 steps on this deck` instead of
+  `step-cap`) reads `over the step limit for this job: at most 1820 steps on this test` instead of
   the endless-loop text, and every `DeckResult` gains `stepCap`.
 - `limits.cyclesStated: true` (Track 9 P2): every `DeckResult` gains `cycleCap` (the deck's cap
   after §10.8), so the deck line can show `cycles 69032 / 53529`.

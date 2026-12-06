@@ -7,8 +7,7 @@ const r6 = (x) => round(x, P);
 
 export const chapter = {
   id: 'ch4', number: 4, title: 'Right angles', machine: 'Mark III', precision: P,
-  intro: `<p>Fitting more equations than unknowns, and building columns of length 1 at right angles
-to each other. The machine now keeps 6 significant digits, and <code>acc</code> keeps 12.</p>`,
+  intro: `<p>More equations than unknowns, and columns of length 1 at right angles to each other. The machine now keeps 6 significant digits, and <code>acc</code> 12.</p>`,
 };
 
 /** Random-deck names: the number of the deck and its size. */
@@ -217,6 +216,9 @@ combination of the others: |A&middot;y| &ge; |A|&middot;|y| / ${SURVEY_APART} fo
     { name: '6 significant digits',
       text: `Reals now keep 6 significant digits. A statement that assigns to <code>acc</code> works to 12.`,
       code: `t = 1 / 3      # 0.333333\nacc = 1 / 3    # 0.333333333333` },
+    { name: 'gsolve(A, b, x)',
+      text: `The SMALL PIVOT routine: solves A&middot;x = b for a square A, exchanging rows as it goes. It can overwrite A and b.`,
+      code: `gsolve(G, z, x)` },
   ],
   hints: [
     `<p>On <em>one length, 4 readings</em>, A is a column of four 1s and b = (10.24, 10.41, 10.33,

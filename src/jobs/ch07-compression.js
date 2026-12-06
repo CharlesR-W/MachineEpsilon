@@ -8,7 +8,7 @@ const r7 = (x) => round(x, P);
 
 export const chapter = {
   id: 'ch7', number: 7, title: 'Compression', machine: 'Mark IV', precision: P,
-  intro: `<p>A layer &sigma;&middot;u&middot;v&#7488; of an m &times; n matrix is described by m + n + 1 numbers instead of m&middot;n; this chapter finds the layers that come closest to a matrix. The machine is unchanged: 7 significant digits.</p>`,
+  intro: `<p>Finding the few layers &sigma;&middot;u&middot;v&#7488; that come closest to an m &times; n matrix. Each layer takes m + n + 1 numbers instead of m&middot;n.</p>`,
 };
 
 // ----------------------------------------------------------------------------- helpers

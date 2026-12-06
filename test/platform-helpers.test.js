@@ -98,7 +98,7 @@ test('a quantity equal to its tolerance up to float64 rounding passes with ERROR
   assert.equal(q / 0.003, 1.0000000000000009);           // the float64 quotient is 4 units in the last place over 1
   const v = verdict(q, 0.003, 'the error');
   assert.equal(v.error, 1);
-  assert.match(v.message, /is 1; the ERROR figure is the largest/);
+  assert.match(v.message, /^1× the tolerance$/);
   const job = (check) => ({ id: 'edge', precision: 4, routines: [{ name: 'f', params: [sca('r', 'out')] }], tests: () => [{ name: 'd' }], check });
   const run = (check) => runJob(job(check), { f: 'return 1\n' }).decks[0];
   for (const c of [() => verdict(q, 0.003, 'e'), () => ({ quantity: q, tolerance: 0.003 }), () => ({ error: 1 + 4 * Number.EPSILON })]) {

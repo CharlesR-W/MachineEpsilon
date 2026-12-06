@@ -37,7 +37,7 @@ export function rowScaledError(A, x, b) {
 
 export const chapter = {
   id: 'ch2', number: 2, title: 'Structure', machine: 'Mark II', precision: P,
-  intro: `<p>Matrices with structure: most entries zero, or symmetric with only half stored. The machine now keeps 4 significant digits.</p>`,
+  intro: `<p>Systems whose matrix is mostly zeros, or symmetric with only half of it stored. From here the machine keeps 4 significant digits.</p>`,
 };
 
 // ----------------------------------------------------------------------------- deck helpers
@@ -248,6 +248,9 @@ export const band = {
     { name: 'Slices',
       text: `A slice such as <code>A[i, a:b]</code> can be read, written and combined with another of the same length in one statement. Each entry costs the same cycles as in a loop, zeros included.`,
       code: `A[1, :] -= 0.5 * A[0, :]   # 2 cycles per entry of row 1\nx[:] = 0                   # free` },
+    { name: 'gsolve(A, b, x)',
+      text: `The SMALL PIVOT routine: solves A&middot;x = b for a square A, exchanging rows as it goes. It can overwrite A and b.`,
+      code: `gsolve(A, b, x)` },
   ],
   hints: [
     `<p>On <em>random, n = 40</em> a call to <code>gsolve</code> goes over the 1,000-cycle limit. Only 118 of A's 1,600 entries are nonzero, and arithmetic on a zero costs as much as on any other number.</p>`,

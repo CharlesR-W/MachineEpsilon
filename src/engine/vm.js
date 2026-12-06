@@ -21,8 +21,8 @@ export const IMMEDIATE_STEP_CAP = 200_000;
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 function fault(kind, msg) { throw new MachineFault(kind, msg); }
-const CYCLE_CAP = (cap) => `over the cycle limit: this deck allows at most ${cap} cycles`;
-const STEP_CAP = (cap) => `stopped after ${cap} steps, the step limit for this deck. The program may be in an endless loop: check that every while condition can become false`;
+const CYCLE_CAP = (cap) => `over the cycle limit: at most ${cap} cycles on this test`;
+const STEP_CAP = (cap) => `stopped after ${cap} steps, the step limit for a test: probably an endless loop. Check that every while condition can become false`;
 
 // ------------------------------------------------------------------ arrays
 
@@ -411,7 +411,7 @@ export class VM {
     return b.isReal ? new Real(b.m[k], b.e[k], b.s[k]) : b.iv[k];
   }
   store(V, k, val) {
-    if (V.readonly) fault('read-only', `${V.label} is read-only here: it is an 'in' array, so this routine cannot change it`);
+    if (V.readonly) fault('read-only', `${V.label} is read-only here: it is an input, so this routine cannot change it`);
     const b = V.buf;
     if (this.writeJournal) {
       this.checkCaps();
@@ -438,7 +438,7 @@ export class VM {
     return out;
   }
   writeVec(V, vals) {
-    if (V.readonly) fault('read-only', `${V.label} is read-only here: it is an 'in' array, so this routine cannot change it`);
+    if (V.readonly) fault('read-only', `${V.label} is read-only here: it is an input, so this routine cannot change it`);
     for (let t = 0; t < V.n0; t++) {
       const k = V.off + t * V.s0;
       if (V.buf.exists !== null && V.buf.exists[k] === 0) fault('index', `${V.label}[${t}] does not exist (only the ${V.buf.mask} triangle of ${V.buf.name} is stored)`);
@@ -484,17 +484,17 @@ export class VM {
         const se = parseShapeEntry(entry);
         const actual = shape[d];
         if (se.sym === null) {
-          if (actual !== se.off) fault('shape', `shape mismatch: ${name} needs '${p.name}' of size ${se.off} in dimension ${d + 1}, got ${actual}`);
+          if (actual !== se.off) fault('shape', `${name} needs '${p.name}' with ${se.off} ${p.kind === 'vector' ? 'entries' : d === 0 ? 'rows' : 'columns'}, got ${actual}`);
           return;
         }
         const val = actual - se.off;
         if (dims.has(se.sym)) {
-          if (dims.get(se.sym) !== val) fault('shape', `shape mismatch in call to ${name}: ${se.sym} is ${dims.get(se.sym)} from '${dimFrom.get(se.sym)}' but ${val} from '${p.name}'`);
+          if (dims.get(se.sym) !== val) fault('shape', `sizes do not match in the call to ${name}: '${dimFrom.get(se.sym)}' gives ${se.sym} = ${dims.get(se.sym)}, '${p.name}' gives ${se.sym} = ${val}`);
         } else { dims.set(se.sym, val); dimFrom.set(se.sym, p.name); }
       });
       bound[k] = a.derive({ readonly: a.readonly || p.mode === 'in', mask: p.mask || null, label: p.name });
     }
-    for (const [d, v] of dims) if (v < 0) fault('shape', `shape mismatch in call to ${name}: ${d} would be ${v}`);
+    for (const [d, v] of dims) if (v < 0) fault('shape', `sizes do not match in the call to ${name}: ${d} would be ${v}`);
     // scalars
     for (let k = 0; k < params.length; k++) {
       const p = params[k], a = args[k];
@@ -875,8 +875,8 @@ export class VM {
     } catch (e) { if (e instanceof LangError) return { ok: false, error: e }; throw e; }
     if (ast.length !== 1) return { ok: false, error: new LangError(ast.length ? 'type one statement at a time' : 'nothing to run', 1, 1) };
     const s = ast[0];
-    if (s.body || s.branches) return { ok: false, error: new LangError('the immediate line takes one simple statement or expression (no loops or ifs)', 1, s.col) };
-    if (['break', 'continue', 'return', 'pass'].includes(s.type)) return { ok: false, error: new LangError(`'${s.type}' cannot be used on the immediate line: it takes one simple statement or expression`, 1, s.col) };
+    if (s.body || s.branches) return { ok: false, error: new LangError('Try takes one simple statement or expression (no loops or ifs)', 1, s.col) };
+    if (['break', 'continue', 'return', 'pass'].includes(s.type)) return { ok: false, error: new LangError(`'${s.type}' cannot be used in Try: it takes one simple statement or expression`, 1, s.col) };
     const r = f.routine;
     const extraScalars = new Set([...r.varSlot.keys(), ...(f.extra ? f.extra.keys() : [])]);
     const info = r.info;
@@ -922,7 +922,7 @@ export class VM {
       this.cycleCap = Infinity;
       const cap = opts.stepCap ?? IMMEDIATE_STEP_CAP;
       this.immediateCap = cap;
-      this.stepMsg = () => `stopped: the immediate line ran more than ${cap} steps; nothing was changed`;
+      this.stepMsg = () => `stopped: Try ran more than ${cap} steps; nothing was changed`;
       this.stepCap = this.steps + cap;
       this.beginStep({ line: 0 });
       // Try may mention acc for the first time. Its compiler flags belong to this line,
@@ -998,7 +998,7 @@ export class VM {
       if (op.step) this.steps++;
       try {
         f.pc = this.executeOp(f, op);
-        if (this.steps > this.stepCap) fault('step-cap', `stopped: the immediate line ran more than ${this.immediateCap} steps; nothing was changed`);
+        if (this.steps > this.stepCap) fault('step-cap', `stopped: Try ran more than ${this.immediateCap} steps; nothing was changed`);
       } catch (e) {
         if (e instanceof MachineFault) {
           const fl = { kind: e.kind, message: e.message, routine: f.routine.name, line: op.line };
@@ -1450,7 +1450,7 @@ class Compiler {
       const P = this.p;
       op.exec = (f) => {
         const V = TV(f);
-        if (V.readonly) fault('read-only', `${V.label} is read-only here: it is an 'in' array, so this routine cannot change it`);
+        if (V.readonly) fault('read-only', `${V.label} is read-only here: it is an input, so this routine cannot change it`);
         const n = V.n0;
         let vals;
         if (vecRhs) {
@@ -1802,7 +1802,7 @@ class Compiler {
           return traversalValue(vm, function* (f) {
             const A = yield* evaluate(vm, () => matrix(f));
             const x = yield* evaluate(vm, () => rhs(f));
-            if (A.n1 !== (view ? x.n0 : x.length)) fault('shape', 'matrix columns and vector length must agree for @');
+            if (A.n1 !== (view ? x.n0 : x.length)) fault('shape', 'A @ x needs as many entries in x as A has columns');
             const out = [];
             for (let i = 0; i < A.n0; i++) {
               const row = [], vector = view ? [] : x;

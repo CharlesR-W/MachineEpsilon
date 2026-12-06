@@ -15,9 +15,7 @@ const n0 = (x) => x.toLocaleString('en-GB');
 
 export const chapter = {
   id: 'ch10', number: 10, title: 'The drum', machine: 'Mark II', precision: P, track: 'drum', after: [1],
-  intro: `<p>Every array is kept on a drum, and a fetch from it costs far more than arithmetic, so
-the order in which a program touches memory sets its time. Mark II: 4 digits, a fast store of 32
-lines, and at most 16 names per routine.</p>`,
+  intro: `<p>Every array is kept on a drum, and a fetch from it costs far more than arithmetic, so the order in which a program touches memory sets its time. The fast store holds 32 lines, and a routine may use at most 16 names.</p>`,
 };
 
 const r4 = (x) => round(x, P);

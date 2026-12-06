@@ -440,7 +440,7 @@ export class ViewPanel {
       fig('Lines fetched', fmtInt(m.misses)),
       fig(`Drum cycles (${fmtInt(m.miss)} a line)`, fmtInt(m.drum)),
       m.arithmetic != null ? fig('Arithmetic cycles', fmtInt(m.arithmetic)) : null,
-      m.cycles != null ? fig(m.allowance != null ? 'Cycles of allowance' : 'Cycles', m.allowance != null ? `${fmtInt(m.cycles)} of ${fmtInt(m.allowance)}` : fmtInt(m.cycles), m.over ? 'over' : '') : null));
+      m.cycles != null ? fig('Cycles', m.allowance != null ? `${fmtInt(m.cycles)} of ${fmtInt(m.allowance)} allowed` : fmtInt(m.cycles), m.over ? 'over' : '') : null));
     // the lines in the fast store, most recent first; or each array's lines by how often they were fetched
     const left = h('div', { class: 'store-left' });
     const head = h('div', { class: 'store-h' }, this.fetchView ? `Fetches of each line (1 to ${fmtInt(Math.max(1, m.top))})` : `Fast store: ${m.lines} lines of ${m.words} cells, newest first`,

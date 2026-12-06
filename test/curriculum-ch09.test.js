@@ -156,7 +156,8 @@ test('LISTS: the empty row and old numbers in y catch both half-repairs', () => 
 });
 
 test('chapter introduction: the Mark III\'s digits, and not every matrix comes as lists', () => {
-  assert.match(ch9.chapter.intro, /6 significant digits/); assert.match(ch9.chapter.intro, /most of them sent as lists/);
+  assert.equal(ch9.chapter.precision, 6);   // the board's meta line shows the digits; the intro need not
+  assert.match(ch9.chapter.intro, /most of them sent as lists/);
   if (byId['three-probes']) assert.ok(!('rowstart' in decksOf(byId['three-probes'])[0].inputs), 'THREE PROBES sends no lists');
 });
 
@@ -925,7 +926,7 @@ test('PROBES BY PATTERN: the memos give the engine\'s figures', () => {
   const naive = runJob(job, job.solutions.naive.sources, { library: referenceLibrary });
   assert.ok(naive.decks[0].ok && naive.decks[1].ok, 'the stride passes the first two decks');
   const f = naive.decks.find((d) => d.name === 'plate 10 × 10').fault;
-  assert.equal(f?.kind, 'call-quota'); assert.match(f.message, /apply may be called 7 times on this deck; this was call 8/);
+  assert.equal(f?.kind, 'call-quota'); assert.match(f.message, /apply may be called 7 times on this test; this was call 8/);
   // memo 2: column 0 shares a row with columns 1, 2, 10, 11 and 20 only
   const partners = new Set(rows.filter((cols) => cols.includes(0)).flat()); partners.delete(0);
   assert.deepEqual([...partners].sort((a, b) => a - b), [1, 2, 10, 11, 20]);

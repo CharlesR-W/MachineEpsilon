@@ -66,13 +66,13 @@ export function fmtMeasure(x, sig = 2) {
 }
 
 /**
- * The clause that ties a deck's measure to the ERROR figure (ERROR = measure ÷ allowed; the
- * figure on the result panel is the largest over all decks).
+ * The clause that ties a test's measure to the ERROR figure (ERROR = measure ÷ allowed; the
+ * figure in the top bar is the largest over all tests): "2.7× the tolerance".
  */
 function errorClause(error) {
-  const ratio = error > 1 && Number(error.toPrecision(2)) <= 1 ? 'more than 1' : fmtMeasure(error);
-  const what = `ERROR for this deck (the measure ÷ the allowed amount) is ${ratio}`;
-  return error <= 1 ? `${what}; the ERROR figure is the largest over all decks` : `${what}; 1 or less passes`;
+  if (error > 1 && Number(error.toPrecision(2)) <= 1) return 'just over the tolerance';
+  const t = fmtMeasure(error);
+  return t.includes('×') ? `${t} times the tolerance` : `${t}× the tolerance`;
 }
 
 /**

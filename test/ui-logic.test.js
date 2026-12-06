@@ -190,7 +190,7 @@ test('trace and plot: samples and channels, zeros and negatives on a log axis, g
   const prev = [{ label: 'error', x: [1, 2], y: [0.9, 0.8] }, { label: 'gone', x: [1], y: [1] }];
   const c = modelFor('trace', data, { previous: prev });
   assert.deepEqual(c.series.map((s) => `${s.role}:${s.label}`), ['previous:error', 'now:error', 'now:other']);
-  assert.match(c.summary, /dashed: the previous program on this deck/);
+  assert.match(c.summary, /dashed: the previous program on this test/);
   // nothing yet, and nonsense
   assert.equal(modelFor('trace', { series: [{ label: 'a', from: 'samples', x: [], y: [] }] }, {}).state, 'empty');
   assert.equal(modelFor('trace', { series: [] }, {}).state, 'bad');
@@ -442,13 +442,13 @@ test('limit rows: steps against a stated step limit, cycles against an allowance
   assert.deepEqual(fmt(limitRows(quota, {}, {})), ['calls:apply — of 40', 'calls:dot — of 5']);
   // the reasons these limits add
   const inner = (r) => `the sums are wrong${r.message ? ` (${r.message})` : ''}`;
-  assert.equal(limitReason({ limits: { stepsStated: true } }, { stepCap: 82 }, { fault: { kind: 'step-cap' }, stepCap: 82 }, inner), 'it went over the step limit: at most 82 steps on this deck');
+  assert.equal(limitReason({ limits: { stepsStated: true } }, { stepCap: 82 }, { fault: { kind: 'step-cap' }, stepCap: 82 }, inner), 'over the step limit: at most 82 steps on this test');
   assert.equal(limitReason({ limits: {} }, { stepCap: 82 }, { fault: { kind: 'step-cap' } }, inner), null);
   assert.equal(limitReason(drum, {}, { ok: true }, inner), null);
-  assert.equal(limitReason(drum, {}, { fault: { kind: 'cycle-cap' }, allowance: 384, overAllowance: true }, inner), "it was stopped at 1 920 cycles, five times this deck's allowance of 384");
+  assert.equal(limitReason(drum, {}, { fault: { kind: 'cycle-cap' }, allowance: 384, overAllowance: true }, inner), "stopped: over 1 920 cycles, five times this test's allowance of 384");
   assert.equal(limitReason(drum, { cycleCap: 700 }, { fault: { kind: 'cycle-cap' }, allowance: 384, overAllowance: true }, inner), null, "a deck's own cap keeps the usual wording");
   assert.equal(limitReason(drum, {}, { overAllowance: true, allowance: 384, cycles: 500, error: Infinity, driverFailure: 'value 3 took too long' }, inner), null);
-  assert.match(limitReason(drum, {}, { overAllowance: true, allowance: 384, cycles: 500, error: 7, message: "TIME 500 is over this deck's allowance of 384 cycles. column 2 is off" }, inner), /^it took 500 cycles, over this deck's allowance of 384\. The answer did not pass either: the sums are wrong \(column 2 is off\)$/);
+  assert.match(limitReason(drum, {}, { overAllowance: true, allowance: 384, cycles: 500, error: 7, message: "500 cycles, over this test's allowance of 384. column 2 is off" }, inner), /^500 cycles, over this test's allowance of 384; the answer fails too: the sums are wrong \(column 2 is off\)$/);
   assert.notEqual(identity('a', { x: 1 }), identity('a', { x: 2 }));
 
   // the demonstration jobs carry each kind of limit, and the engine's own results give these reasons
@@ -456,7 +456,7 @@ test('limit rows: steps against a stated step limit, cycles against an allowance
   assert.deepEqual(limitRows(wide, s.decks[0], {}).map((r) => r.id), ['cycles', 'steps']);
   const bad = runJob(wide, wide.solutions.everyEntry.sources);
   assert.equal(bad.decks[0].fault.kind, 'step-cap');
-  assert.equal(limitReason(wide, s.decks[0], bad.decks[0], inner), 'it went over the step limit: at most 82 steps on this deck');
+  assert.equal(limitReason(wide, s.decks[0], bad.decks[0], inner), 'over the step limit: at most 82 steps on this test');
   // a quota: calls so far from the run, the denied call in the result
   const power = demoJob('demo-power'), deck = new JobSession(power, power.solutions.intended.sources).decks[0];
   const pr = finished(power);
@@ -465,13 +465,13 @@ test('limit rows: steps against a stated step limit, cycles against an allowance
   const denied = runJob(power, power.solutions.tooManyCalls.sources).decks[0];
   assert.equal(denied.fault.kind, 'call-quota');
   assert.deepEqual(fmt(limitRows(power, deck, { calls: denied.calls })), ['cycles — of 200 000', 'calls:apply 41 of 40 over']);
-  assert.equal(limitReason(power, deck, denied, inner), 'it called <code>apply</code> more than the 40 times this deck allows');
+  assert.equal(limitReason(power, deck, denied, inner), 'called <code>apply</code> more than the 40 times this test allows');
   assert.deepEqual(runCalls(null), {});
   // an allowance: the answer passes and the time does not
   const col = demoJob('demo-colsums'), cdeck = new JobSession(col, col.solutions.intended.sources).decks[0];
   const slow = runJob(col, col.solutions.downTheColumns.sources).decks[0];
   assert.deepEqual(fmt(limitRows(col, cdeck, { cycles: slow.cycles })), ['cycles 2 728 of 908 over']);
-  assert.match(limitReason(col, cdeck, slow, inner), /^it took 2 728 cycles, over this deck's allowance of 908\. The answer itself passed: error [\d.]+ of the 1 allowed$/);
+  assert.match(limitReason(col, cdeck, slow, inner), /^2 728 cycles, over this test's allowance of 908; the answer itself is within tolerance \(error [\d.]+\)$/);
   // a cycle limit stated deck by deck
   const fill = demoJob('demo-fill'), fr = runJob(fill, fill.solutions.intended.sources);
   assert.deepEqual(fr.decks.map((d) => d.cycleCap), [2600, 400, 12000]);
