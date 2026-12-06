@@ -349,7 +349,7 @@ export const triangle = {
   intro: [
     { name: 'output arrays',
       text: `A result that is an array is written into the array passed in, here <code>x</code>; the routine returns nothing. A routine cannot create arrays.`,
-      code: `x[0] = b[0] / U[0, 0]` },
+      code: `x[-1] = b[-1] / U[-1, -1]` },
     { name: 'len, .shape',
       text: `Sizes come from the arguments. Free.`,
       code: `n = len(b)          # entries of b\nm, n = U.shape      # rows, columns` },
@@ -408,8 +408,8 @@ export const lower = {
   brief: card({
     summary: 'Solve L·x = b with L lower triangular, 1s on its diagonal',
     task: `Solve L&middot;x = b for <code>x</code>, taking every diagonal entry of L as 1.`,
-    accept: `${ACCEPT.slice(0, -1)}, with each L[i, i] taken as 1.`,
-    inputs: `The numbers stored at L[i, i] are not part of the system. <code>x</code> may hold old numbers at the start.`,
+    accept: ACCEPT,
+    inputs: `<code>x</code> may hold old numbers at the start.`,
     detail: balanceDetail('L', ', with each L[i, i] taken as 1'),
   }),
   hints: [
@@ -512,7 +512,7 @@ export const zero = {
     summary: 'Solve A·x = b when a diagonal entry can be 0',
     task: `Solve A&middot;x = b for <code>x</code>. A diagonal entry can be 0, at the start or after some elimination steps.`,
     accept: ACCEPT,
-    detail: `${balanceDetail('A')}<p>A holds whole numbers and elimination leaves exact zeros, so <code>A[k, k] == 0</code> is a safe test.</p>`,
+    detail: `${balanceDetail('A')}<p>On these tests a zero pivot is always an exact 0, never a rounded near-zero, so <code>A[k, k] == 0</code> is a safe test.</p>`,
   }),
   intro: [
     { name: 'a, b = b, a',
@@ -623,7 +623,7 @@ export const standingOrder = {
   id: 'standing-order', chapter: 1, order: 6, title: 'STANDING ORDER',
   brief: card({
     summary: `Solve A·x = b for one A and ${RHS} vectors b`,
-    task: `Solve A&middot;x = b for ${RHS} vectors b and the same A: <code>factor(A, p)</code> runs once on A, then <code>solve(A, p, b, x, w)</code> runs once for each b.`,
+    task: `Solve A&middot;x = b for ${RHS} vectors b and the same A: <code>factor(A, p)</code> runs once on A, then <code>solve(A, p, b, x, w)</code> runs once for each b, with A and p as <code>factor</code> left them.`,
     accept: `${ACCEPT.slice(0, -1)}, for every b.`,
     limit: `${WEEK.toLocaleString('en-GB')} cycles per test, for <code>factor</code> and all ${RHS} calls of <code>solve</code>.`,
     inputs: `A is of the kind in SMALL PIVOT.`,
@@ -641,9 +641,9 @@ export const standingOrder = {
       code: `lowersolve(A, x, w)` },
   ],
   hints: [
-    `<p>Eliminating afresh for each b costs far more than ${WEEK.toLocaleString('en-GB')} cycles on <em>random, n = 7</em>. The subtractions on A are the same for every b; only b's share changes.</p>`,
+    `<p>On <em>random, n = 7</em>, eliminating afresh for each b takes 3,192 cycles; the limit is ${WEEK.toLocaleString('en-GB')}. The subtractions on A are the same for every b; only b's share changes.</p>`,
     `<p><code>solve</code> needs every multiplier and every row exchange. Store each multiplier m = A[i, k] / A[k, k] in A[i, k], the entry it makes zero, and record the exchanges in p: start with p[k] = k and swap p[k] with p[q] when you swap rows.</p>`,
-    `<p>Swap whole rows of A, stored multipliers included; A then holds L below the diagonal and U on and above it, and L&middot;U is A's rows in the order p lists them. In <code>solve</code>: <code>x[i] = b[p[i]]</code> for each i, then <code>lowersolve(A, x, w)</code> and <code>backsolve(A, w, x)</code>.</p>`,
+    `<p>Swap whole rows of A, stored multipliers included; A then holds L below the diagonal and U on and above it, and L&middot;U equals, up to rounding, A's rows in the order p lists them. In <code>solve</code>: <code>x[i] = b[p[i]]</code> for each i, then <code>lowersolve(A, x, w)</code> and <code>backsolve(A, w, x)</code>.</p>`,
   ],
   precision: P, features: [], library: ['backsolve', 'lowersolve'], dims: ['n'],
   routines: [
@@ -725,8 +725,8 @@ export const scale = {
       code: `gsolve(A, b, x)` },
   ],
   hints: [
-    `<p>On <em>different units</em> (A = [[2, 20000], [1, 1]], b = [20000, 2]) the largest entry of column 0 is the 2 in row 0, but it is tiny next to the 20000 in its own row. The 1 in row 1 is the largest entry of its row.</p>`,
-    `<p>Multiplying an equation by 10,000 does not change x but makes its entries look large. Comparing sizes down a column works only when the rows are on similar scales.</p>`,
+    `<p>On <em>different units</em> (A = [[2, 20000], [1, 1]], b = [20000, 2]) the largest entry of column 0 is the 2 in row 0, and using it gives x = [0, 1], so the second equation sums to 1 instead of 2. Next to the 20000 in its own row, that 2 is tiny.</p>`,
+    `<p>Multiplying an equation by 10,000 does not change x but makes its entries look large. Measured against its own row, the 2 is 2 / 20000 = 0.0001 and the 1 is 1 / 1 = 1.</p>`,
     `<p>Divide each row of A, and b[i], by the largest |A[i, j]| in that row, then call <code>gsolve</code>. Or pick each pivot by its size relative to the largest entry of its own row.</p>`,
   ],
   precision: P, features: [], library: ['backsolve', 'gsolve'], dims: ['n'],

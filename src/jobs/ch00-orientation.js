@@ -6,7 +6,7 @@ const P = 3;
 export const chapter = {
   id: 'ch0', number: 0, title: 'Rounding', machine: 'Mark I', precision: P,
   intro: `<p>Every real number on this machine has 3 significant digits, and every result is
-rounded. These three jobs show what that does to sums and differences.</p>`,
+rounded.</p>`,
 };
 
 /**
@@ -36,14 +36,14 @@ export const add = {
   }),
   intro: [
     { name: '3 significant digits',
-      text: `Every real result is rounded to 3 significant digits before anything else uses it. A tie (exactly halfway) goes to the even digit.`,
+      text: `Every real result is rounded to 3 significant digits before anything else uses it. A tie (exactly halfway) keeps the last digit even.`,
       code: `s = 7.50 + 100      # 107.5   → 108\ns = 104 + 2.50      # 106.5   → 106\ns = 1000 + 4.56     # 1004.56 → 1000\ns = 0.01 + 0.00456  # 0.01456 → 0.0146` },
     { name: 'Tape',
       text: `Lists each real operation as exact result → stored result. Press Step to run one line at a time.`,
       code: `s = v[3] + v[2]     # Tape: 100 + 3.75 = 103.75 → 104` },
   ],
   hints: [
-    `<p>Line 1 leaves out <code>v[3]</code>, which is 100.</p>`,
+    `<p>Line 1 adds only v[0] to v[2], giving 7.50; it leaves out <code>v[3]</code>, which is 100. With it, the Tape shows 7.50 + 100 = 107.5 &rarr; 108.</p>`,
   ],
   precision: P, features: [], library: [], dims: ['n'],
   // Practice only: nothing is filed in the library.
@@ -89,12 +89,12 @@ export const smallDifference = {
   intro: [
     { name: 'sqrt(x)',
       text: `Square root, built in. There is no <code>**</code>: write <code>x * x</code>.`,
-      code: `e = sqrt(x * x + 2.5)` },
+      code: `e = sqrt(x * x + 1)` },
   ],
   hints: [
     `<p>On <em>x = 40</em> the Tape shows 1600 + 1.00 = 1601 &rarr; 1600, then &radic;1600 = 40 and 40.0 &minus; 40.0 = 0. The 1 is rounded away before the subtraction, so e = 0 instead of 0.0125.</p>`,
-    `<p>Splitting the formula into more lines rounds in the same places. You need a form of e that does not subtract two nearly equal numbers.</p>`,
-    `<p>(&radic;(x&sup2; + 1) &minus; x)&middot;(&radic;(x&sup2; + 1) + x) = (x&sup2; + 1) &minus; x&sup2; = 1, so e = 1 / (&radic;(x&sup2; + 1) + x). That form only adds positive numbers.</p>`,
+    `<p>Splitting the formula into more lines rounds in the same places, so you need a form of e that does not subtract two nearly equal numbers. Try multiplying e by (&radic;(x&sup2; + 1) + x) / (&radic;(x&sup2; + 1) + x).</p>`,
+    `<p>(&radic;(x&sup2; + 1) &minus; x)&middot;(&radic;(x&sup2; + 1) + x) = (x&sup2; + 1) &minus; x&sup2; = 1, so e = 1 / (&radic;(x&sup2; + 1) + x), which has no subtraction.</p>`,
   ],
   precision: P, features: [], library: [], dims: [],
   routines: [{
@@ -157,7 +157,7 @@ export const ledger = {
   id: 'ledger', chapter: 0, order: 3, title: 'LEDGER',
   brief: card({
     summary: 'Sum a long list without losing the small entries',
-    task: `Return the sum of <code>v</code>, correct to its 3rd significant digit.`,
+    task: `Return the sum of <code>v</code>.`,
     accept: `Within 2 units in the 3rd digit: for a sum of 1.48, within 0.02.`,
     limit: `6 cycles per entry of <code>v</code>.`,
     detail: `<p>The unit is the 3rd digit of T = max(|exact sum|, &Sigma;|v[i]| / 10), so when the entries cancel the result is measured against a tenth of their total size.</p>`,
@@ -171,8 +171,8 @@ export const ledger = {
       code: `s = 0           # int\ns = s + v[0]    # now real` },
   ],
   hints: [
-    `<p>On <em>pence after pounds</em> (1, then 120 entries of 0.004; exact sum 1.48) each addition is 1.00 + 0.004 = 1.004 &rarr; 1.00, so a plain loop returns 1.00. Adding in another order fails on <em>pence either side</em>.</p>`,
-    `<p>After <code>t = s + y</code>, the quantity <code>(t - s) - y</code> is the rounding error of that addition: here (1.00 &minus; 1.00) &minus; 0.004 = &minus;0.004.</p>`,
+    `<p>On <em>pence after pounds</em> (1, then 120 entries of 0.004; exact sum 1.48) each addition is 1.00 + 0.004 = 1.004 &rarr; 1.00, so a plain loop returns 1.00. Adding in reverse order fails on <em>pence either side</em>.</p>`,
+    `<p>After <code>t = s + y</code>, <code>(t - s) - y</code> recovers the rounding error of that addition: here (1.00 &minus; 1.00) &minus; 0.004 = &minus;0.004.</p>`,
     `<p>Keep a correction <code>c = 0</code> beside <code>s</code>. For each entry <code>a</code>: <code>y = a - c</code>, <code>t = s + y</code>, <code>c = (t - s) - y</code>, <code>s = t</code>; that is 4 cycles per entry.</p>`,
   ],
   precision: P, features: [], library: [], dims: ['n'],

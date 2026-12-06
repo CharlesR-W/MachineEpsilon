@@ -173,3 +173,15 @@ test('1.5 SMALL PIVOT: hint 1\'s numbers (tiny corner gives x = [0, 1] without e
     assert.ok(Math.max(...big) <= 10 * Math.min(...big), `'${deck.name}': row sizes ${big}`);
   }
 });
+
+test('1.6 STANDING ORDER and 1.7 SCALE: the numbers hint 1 quotes', () => {
+  const so = jobById['standing-order'];
+  const uncapped = { ...so, limits: { cyclesPerTest: 1e6 } };
+  const r = runJob(uncapped, so.solutions['eliminates afresh every time'].sources, opts);
+  assert.equal(r.decks.find((d) => d.name === 'random, n = 7').cycles, 3192);
+  assert.match(so.hints[0], /takes 3,192 cycles; the limit is 1,800/);
+  const sc = jobById.scale;
+  const s = new JobSession(sc, sc.solutions.naive.sources, opts);
+  const d = s.startDeck(s.decks.findIndex((k) => k.name === 'different units'), {}); d.run();
+  assert.deepEqual(d.snapshot().x, [0, 1]);
+});
