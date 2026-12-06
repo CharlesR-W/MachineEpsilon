@@ -21,10 +21,9 @@ const NO_UNITS = ['/', 'sqrt'];
 
 export const chapter = {
   id: 'ch12', number: 12, title: 'Small routines', machine: 'Mark II', precision: P, track: 'small-routines', after: [0],
-  intro: `<p>The Mark II has no divider and no square-root unit. Division, square roots and everything
-built on them are routines in the Tables Division's library, and every client calls them with
-numbers of any size. In this track you write those routines with <code>+</code>, <code>&minus;</code>
-and <code>&times;</code>, and find out why the ones in real libraries look the way they do.</p>`,
+  intro: `<p>Reciprocals, square roots, exponentials and sines written with only +, &minus; and
+&times;, the way library routines are. Mark II: 4 digits, with no <code>/</code> or <code>sqrt</code>
+until the last job.</p>`,
 };
 
 // ------------------------------------------------------------------ shared machinery
@@ -103,7 +102,7 @@ function sweep({ routine, input = 'a', args = (v) => [v], exact, err, tol, label
     },
     views: [
       { kind: 'plot', title: `error at each ${input}`,
-        about: `One point for each value of ${input} on the deck: the error of the routine's answer, in % of ${unit}. The dashed lines are the error allowed. An error beyond ${pct(clip)} % is drawn on the edge.`,
+        about: `The error at each ${input} on the test, in % of ${unit}. Dashed: the error allowed. Beyond ${pct(clip)} % it is drawn on the edge.`,
         data(test, mem, info) {
           const rows = info.table;
           if (!rows.length) return null;
@@ -119,7 +118,7 @@ function sweep({ routine, input = 'a', args = (v) => [v], exact, err, tol, label
             caption: `${rows.length} values` + (off ? ` · ${off} off the scale, drawn on the edge` : ''), ...plot };
         } },
       { kind: 'plot', title: `cycles at each ${input}`,
-        about: `One point for each value of ${input} on the deck: the cycles that call took. The dashed line is the ${perCycles} allowed for one value.`,
+        about: `The cycles of the call at each ${input} on the test. Dashed: the ${perCycles} allowed.`,
         data(test, mem, info) {
           const rows = info.table;
           if (!rows.length) return null;
@@ -154,48 +153,27 @@ const NEAR_SRC = {
 export const nearOne = {
   id: 'near-one', chapter: 12, order: 1, title: 'NEAR ONE',
   brief: card({
-    ret: `Return <code>x</code> = 1/a.`,
-    budget: `At most ${NEAR_C} cycles and ${NEAR_S} steps for each value of <code>a</code>, and SIZE at most 20.`,
-    given: `<code>a</code>, one number with 0.9 &le; a &le; 1.1. A deck is a list of values of
-<code>a</code>, and your routine is called once for each. The machine has no divider:
-<code>/</code> and <code>sqrt</code> are not available.`,
-    accept: `|x &minus; 1/a| &le; ${NEAR_TOL} &times; (1/a) for every value of a on the deck.`,
-    acceptPlain: `For every value of a, <code>x</code> must be within 0.3 % of 1/a.`,
-    note: `Once accepted, this routine is filed in the library as <code>x = near(a)</code>, for
-0.9 &le; a &le; 1.1.`,
-    from: 'Tables Division, subroutine library',
-    body: `<p>Every division a client's program needs goes through a library routine. This first one
-is for numbers that are already close to 1, such as the ratio of two readings of one gauge.</p>`,
-    acceptedNote: `Filed in the library as <code>x = near(a)</code>. 1/(1 &minus; t) = 1 + t + t&sup2; + &hellip;
-is the geometric series; in NO DIVIDER it becomes the step that machines without a divider used, from
-EDSAC to the Cray-1.`,
+    summary: 'Reciprocal of a number near 1, without dividing',
+    task: `Return <code>x</code> = 1/a, for 0.9 &le; a &le; 1.1.`,
+    accept: `Within ${NEAR_TOL * 100}% of 1/a, for every a on the test.`,
+    limit: `${NEAR_C} cycles and ${NEAR_S} steps per value of a; SIZE 20.`,
+    inputs: `Each test calls your routine once for each of its values of a.`,
   }),
-  hints: [
-    `<p>On the deck <em>a = 1.1</em> the routine returns 0.9, and 1/1.1 = 0.9091. In the picture of
-<em>every a</em> the error is near 0 around a = 1 and grows on both sides, faster the further a is
-from 1; rounding in the last digit scatters the points a little around that curve.</p>`,
-    `<p>2 &minus; a is the straight line that touches 1/a at a = 1. It is exact there, and its error
-grows like the square of the distance from 1: (2 &minus; a)&middot;a = 1 &minus; (a &minus; 1)&sup2;.
-You need a formula that also follows the curve of 1/a.</p>`,
-    `<p>Put t = 1 &minus; a. Then 1/a = 1/(1 &minus; t) = 1 + t + t&sup2; + t&sup3; + &hellip;, and
-for |t| &le; 0.1 each term is at most a tenth of the one before. Three or four terms are enough at
-four digits. Evaluate them nested, 1 + t&middot;(1 + t&middot;(1 + t)), so each term costs one
-multiplication and one addition.</p>`,
+  intro: [
+    { name: 'No / or sqrt',
+      text: `In this chapter <code>/</code> and <code>sqrt</code> are compile errors. Whole-number <code>//</code> and <code>%</code> still work.`,
+      code: `t = 1.0 - a     # + - * work as usual\nx = 1.0 + t     # 1 / a would not compile\nreturn x` },
   ],
-  notes: {
-    syntax: [
-      { id: 'near-one:no-divider', manual: 'builtins',
-        html: `In this track <code>/</code> and <code>sqrt</code> are compile errors: the machine has no
-divider and no root unit. Whole-number <code>//</code> and <code>%</code> still work. Your routine
-gets one number, returns one number, and is called once for every value on the deck.`,
-        code: `h = a * a - 1.0\nreturn h` },
-    ],
-  },
+  hints: [
+    `<p>On <em>a = 1.1</em>, x = 2 &minus; a gives 0.9; 1/a = 0.9091. In the picture for <em>every a</em> the error is 0 at a = 1 and grows on both sides.</p>`,
+    `<p>2 &minus; a touches 1/a at a = 1 and bends away from it: (2 &minus; a)&middot;a = 1 &minus; (a &minus; 1)&sup2;. You need terms that follow the curve.</p>`,
+    `<p>With t = 1 &minus; a, 1/a = 1/(1 &minus; t) = 1 + t + t&sup2; + t&sup3; + &hellip;, and for |t| &le; 0.1 each term is at most a tenth of the one before. Four terms are enough, nested: <code>1.0 + t * (1.0 + t * (1.0 + t))</code>.</p>`,
+  ],
   precision: P, features: [], disabled: NO_UNITS, library: [], dims: [],
   routines: [{ name: 'near', params: [scalar('a', 'in'), scalar('x', 'out')], starter: '' }],
   ...sweep({ routine: 'near', exact: (a) => 1 / a, tol: NEAR_TOL, perCycles: NEAR_C, perSteps: NEAR_S, unit: '1/a',
-    label: 'the largest error over the deck, in % of 1/a,',
-    explain: (r) => `It is at a = ${fmtValue(r.at)}, where x = ${fmtValue(r.value)} and 1/a = ${fmtValue(1 / r.at)}` }),
+    label: 'the worst error, in % of 1/a,',
+    explain: (r) => `Worst at a = ${fmtValue(r.at)}: x = ${fmtValue(r.value)}, 1/a = ${fmtValue(1 / r.at)}` }),
   tests() {
     const d = (name, values) => tdeck(name, values, NEAR_C, NEAR_S);
     return [d('a = 1', [1]), d('a = 0.95', [0.95]), d('a = 1.1', [1.1]), d('a = 0.9', [0.9]), d('every a', [...grid(0.9, 1.1), 1.1])];
@@ -240,55 +218,26 @@ const RECIP_SRC = {
 export const noDivider = {
   id: 'no-divider', chapter: 12, order: 2, title: 'NO DIVIDER',
   brief: card({
-    ret: `Return <code>x</code> = 1/a.`,
-    budget: `At most ${RECIP_C} cycles and ${RECIP_S} steps for each value of <code>a</code>, and SIZE at most 30.`,
-    given: `<code>a</code>, one number with 1 &le; a &le; 10. A deck is a list of values of
-<code>a</code>, and your routine is called once for each. No <code>/</code>, no <code>sqrt</code>.`,
-    accept: `|x &minus; 1/a| &le; ${RECIP_TOL} &times; (1/a) for every value of a on the deck.`,
-    acceptPlain: `For every value of a, <code>x</code> must be within 0.3 % of 1/a.`,
-    note: `You may call <code>y = near(b)</code>, the routine from NEAR ONE (within 0.3 % of 1/b for
-0.9 &le; b &le; 1.1). Once accepted, this routine is filed in the library as <code>x = recip(a)</code>,
-for 1 &le; a &le; 10.`,
-    from: 'Tables Division, subroutine library',
-    body: `<p>The general reciprocal. Clients scale their numbers into 1 to 10 before they call it, so
-the routine must cover that whole range.</p>`,
-    acceptedNote: `Filed in the library as <code>x = recip(a)</code>. This is Newton's method for 1/x &minus; a = 0.
-EDSAC's library divided this way, and so did the Cray-1; IEEE division on many chips today is the
-correction form x + x&middot;(1 &minus; a&middot;x) done with a fused multiply&ndash;add.`,
+    summary: 'Reciprocal of any number from 1 to 10',
+    task: `Return <code>x</code> = 1/a, for 1 &le; a &le; 10.`,
+    accept: `Within ${RECIP_TOL * 100}% of 1/a, for every a on the test.`,
+    limit: `${RECIP_C} cycles and ${RECIP_S} steps per value of a; SIZE 30.`,
   }),
-  hints: [
-    `<p>On the deck <em>a = 2</em>, NEAR ONE's series 1 + t + t&sup2; + t&sup3; returns 0. With t = 1 &minus; a = &minus;1, the
-terms 1, t, t&sup2;, t&sup3; are 1, &minus;1, 1, &minus;1: they do not get smaller, and the sum is
-no answer at all.</p>`,
-    `<p>The series works when its argument is near 1. If x is a fair guess at 1/a, then a&middot;x is
-near 1, and 1/a = x &middot; 1/(a&middot;x). So the same series can improve a guess, wherever a
-is.</p>`,
-    `<p>Take two terms of the series for 1/(a&middot;x): the better guess is x&middot;(1 + (1 &minus;
-a&middot;x)) = x&middot;(2 &minus; a&middot;x). If x is off by a fraction e, the new guess is off by
-about e&sup2;, so each step doubles the number of correct digits. Start from a guess that is right to
-within about 50 % everywhere on 1 to 10 (a straight line through two points of 1/a will do), and take
-a fixed number of steps: count how many your worst guess needs. Do not stop when x stops changing:
-at four digits the last digit can alternate for ever (step through <em>a = 2.699</em>).</p>`,
+  intro: [
+    { name: 'y = near(u)',
+      text: `Your routine from NEAR ONE: 1/u within 0.3% for 0.9 &le; u &le; 1.1. A call goes on a line of its own, not inside an expression.`,
+      code: `y = near(a)     # 1/a, for a near 1\nreturn y` },
   ],
-  notes: {
-    syntax: [
-      { id: 'no-divider:if-while', manual: 'control',
-        html: `<code>if</code>, <code>elif</code>, <code>else</code> and <code>while</code> lines end with a
-colon and control the indented lines under them. A condition is a comparison: <code>&lt;</code>,
-<code>&lt;=</code>, <code>==</code>, <code>!=</code>, joined if you like by <code>and</code>,
-<code>or</code>, <code>not</code>.`,
-        code: `h = a\nwhile h > 2:\n    h = h - 1.5\nreturn h` },
-      { id: 'no-divider:calls', manual: 'calls',
-        html: `A library routine is called on a line of its own, with the variable that receives its
-result on the left: <code>y = near(u)</code>. It cannot be part of a longer expression.`,
-        code: `u = a * 0.1\ny = near(u)\nreturn y` },
-    ],
-  },
+  hints: [
+    `<p>On <em>a = 2</em>, NEAR ONE's series returns 0: with t = 1 &minus; a = &minus;1 its terms are 1, &minus;1, 1, &minus;1. It only works for a near 1.</p>`,
+    `<p>If x is a fair guess at 1/a, then a&middot;x is near 1 and 1/a = x &middot; 1/(a&middot;x). Two terms of the series for 1/(a&middot;x) give the better guess x&middot;(2 &minus; a&middot;x), with about twice as many correct digits.</p>`,
+    `<p>Start from a guess within about 50% everywhere on [1, 10] (a straight line through two points of 1/a will do), then repeat <code>x = x * (2.0 - a * x)</code> a fixed number of times, enough for the worst a. Do not stop when x stops changing: on <em>a = 2.699</em> the last digit alternates for ever.</p>`,
+  ],
   precision: P, features: [], disabled: NO_UNITS, library: ['near'], dims: [],
   routines: [{ name: 'recip', params: [scalar('a', 'in'), scalar('x', 'out')], starter: '' }],
   ...sweep({ routine: 'recip', exact: (a) => 1 / a, tol: RECIP_TOL, perCycles: RECIP_C, perSteps: RECIP_S, unit: '1/a',
-    label: 'the largest error over the deck, in % of 1/a,',
-    explain: (r) => `It is at a = ${fmtValue(r.at)}, where x = ${fmtValue(r.value)} and 1/a = ${fmtValue(1 / r.at)}` }),
+    label: 'the worst error, in % of 1/a,',
+    explain: (r) => `Worst at a = ${fmtValue(r.at)}: x = ${fmtValue(r.value)}, 1/a = ${fmtValue(1 / r.at)}` }),
   tests() {
     const d = (name, values) => tdeck(name, values, RECIP_C, RECIP_S);
     return [d('a = 1', [1]), d('a = 2', [2]), d('a = 3', [3]), d('a = 9.999', [9.999]), d('a = 2.699', [2.699]), d('a = 10', [10]),
@@ -352,50 +301,29 @@ function decades(rng) {
 export const root = {
   id: 'root', chapter: 12, order: 3, title: 'ROOT',
   brief: card({
-    ret: `Return <code>r</code> = &radic;a.`,
-    budget: `At most ${ROOT_C} cycles and ${ROOT_S} steps for each value of <code>a</code>, and SIZE at most 40.`,
-    given: `<code>a</code>, one number: a = 0, or 10<sup>&minus;300</sup> &le; a &le; 9.999 &times;
-10<sup>300</sup> (every non-negative number the machine holds). A deck is a list of values of
-<code>a</code>, and your routine is called once for each. No <code>/</code>, no <code>sqrt</code>.`,
-    accept: `|r &minus; &radic;a| &le; ${ROOT_TOL} &times; &radic;a for every value of a on the deck (so for
-a = 0, r must be 0).`,
-    acceptPlain: `For every value of a, <code>r</code> must be within 0.3 % of &radic;a.`,
-    note: `You may call <code>w = recip(y)</code>, the routine from NO DIVIDER (within 0.3 % of 1/y
-for 1 &le; y &le; 10; outside that range the result is not guaranteed). Once accepted, this routine is filed in
-the library as <code>r = root(a)</code>, for any a &ge; 0.`,
-    from: 'Tables Division, subroutine library',
-    body: `<p>The square root for every client. It must take any number the machine can hold: a
-surveyor's area in square links, a laboratory's count of 10<sup>&minus;200</sup> of something.</p>`,
-    acceptedNote: `Filed in the library as <code>r = root(a)</code>. Heron's step, after scaling by an even
-power of the radix: C's <code>frexp</code> and <code>ldexp</code> do the scaling, and software square
-roots work on a range like [1, 4) or [1, 100) the same way.`,
+    summary: 'Square root of any number the machine holds',
+    task: `Return <code>r</code> = &radic;a, for a = 0 or 10<sup>&minus;300</sup> &le; a &le; 9.999 &times; 10<sup>300</sup>.`,
+    accept: `Within ${ROOT_TOL * 100}% of &radic;a, for every a on the test; r = 0 for a = 0.`,
+    limit: `1,000 cycles and 3,000 steps per value of a; SIZE 40.`,
   }),
-  hints: [
-    `<p>On the deck <em>a = 3e111</em> (a = 3 &times; 10<sup>111</sup>), a routine built for numbers between 1 and
-100 either stops with an <em>overflow</em> or runs out of cycles. Look at the picture of
-<em>large a</em> (one value for each power of ten up to 10<sup>300</sup>): where does the error, or
-the number of cycles, leave the band?</p>`,
-    `<p>Your guess and your steps were built for numbers between 1 and 100. But &radic;(100&middot;b) =
-10&middot;&radic;b, and multiplying by 100 or 10 (or 0.01 or 0.1) changes no digit on this machine,
-so it costs no accuracy.</p>`,
-    `<p>Multiply a by 0.01 (or by 100) until it lies in [1, 100), and count a factor of 10 (or of 0.1)
-for each multiplication. Take the root of the scaled number, then multiply the factors back. Test for zero first, since it cannot be scaled. For the root itself, if x is too large then b/x is too
-small by the same factor, so ½(x + b/x) is better (Heron's step): start above &radic;b, take a fixed
-number of steps, and keep what you pass to <code>recip</code> between 1 and 10.</p>`,
+  intro: [
+    { name: 'w = recip(y)',
+      text: `Your routine from NO DIVIDER: 1/y within 0.3% for 1 &le; y &le; 10. Outside that range it promises nothing.`,
+      code: `w = recip(4.0)    # about 0.25\nreturn w` },
+    { name: 'Range',
+      text: `Reals run from 10<sup>&minus;300</sup> to 9.999 &times; 10<sup>300</sup> in size. A larger result is an overflow fault; a smaller one becomes 0.`,
+      code: `r = a * 1e200     # a = 3e111: overflow\nreturn r` },
   ],
-  notes: {
-    syntax: [
-      { id: 'root:min-max', manual: 'builtins',
-        html: `<code>min(p, q)</code> and <code>max(p, q)</code> take two numbers and cost 1 cycle (nothing
-when both are whole numbers); <code>abs(p)</code> is free. Each is used inside an expression.`,
-        code: `y = min(max(a, 1.0), 10.0)\nw = recip(y)\nreturn w` },
-    ],
-  },
+  hints: [
+    `<p>On <em>a = 3e111</em> a routine built for 1 to 100 overflows or runs out of cycles. The picture for <em>large a</em> (one a per power of ten up to 10<sup>300</sup>) shows where the error or the cycles leave the band.</p>`,
+    `<p>&radic;(100&middot;b) = 10&middot;&radic;b, and multiplying by 100 or 0.01 changes no digit on this machine. So any a can be brought into [1, 100) without losing accuracy.</p>`,
+    `<p>Test for 0 first; then multiply a by 0.01 (or 100) until it lies in [1, 100), counting a factor 10 (or 0.1) each time, and multiply the root by those factors at the end. For &radic;b, start above it and repeat x &larr; &frac12;(x + b&middot;recip(x)) a fixed number of times, keeping what you pass to <code>recip</code> between 1 and 10.</p>`,
+  ],
   precision: P, features: [], disabled: NO_UNITS, library: ['recip'], dims: [],
   routines: [{ name: 'root', params: [scalar('a', 'in'), scalar('r', 'out')], starter: '' }],
   ...sweep({ routine: 'root', exact: Math.sqrt, tol: ROOT_TOL, perCycles: ROOT_C, perSteps: ROOT_S, unit: '√a', plot: { logx: true },
-    label: 'the largest error over the deck, in % of √a,',
-    explain: (r) => `It is at a = ${fmtValue(r.at)}, where r = ${fmtValue(r.value)} and √a = ${fmtValue(Math.sqrt(r.at))}` }),
+    label: 'the worst error, in % of √a,',
+    explain: (r) => `Worst at a = ${fmtValue(r.at)}: r = ${fmtValue(r.value)}, √a = ${fmtValue(Math.sqrt(r.at))}` }),
   tests(rng) {
     const d = (name, values) => tdeck(name, values, ROOT_C, ROOT_S);
     const { big, small } = decades(rng);
@@ -450,36 +378,20 @@ export function lengthExact(v) {
 export const length = {
   id: 'length', chapter: 12, order: 4, title: 'LENGTH',
   brief: card({
-    ret: `Return <code>s</code> = &radic;(v[0]&sup2; + v[1]&sup2; + &hellip; + v[n &minus; 1]&sup2;).`,
-    budget: `At most 5000 cycles on each deck, and SIZE at most 40.`,
-    given: `<code>v</code>, a vector of <code>n</code> numbers, 1 &le; n &le; 10 (<code>n</code> is the
-length of <code>v</code>). Each entry is 0 or has a size between 10<sup>&minus;200</sup> and
-10<sup>200</sup>, with any sign. No <code>/</code>, no <code>sqrt</code>.`,
-    accept: `|s &minus; &radic;(v[0]&sup2; + &hellip; + v[n &minus; 1]&sup2;)| &le; ${LEN_TOL} &times;
-&radic;(v[0]&sup2; + &hellip; + v[n &minus; 1]&sup2;) (so s = 0 when every entry is 0).`,
-    acceptPlain: `<code>s</code> must be within 0.6 % of the exact length.`,
-    note: `You may call <code>r = root(a)</code> (ROOT's routine: within 0.3 % of &radic;a for any a &ge;
-0) and <code>x = recip(a)</code> (NO DIVIDER's: within 0.3 % of 1/a for 1 &le; a &le; 10).`,
-    from: `County Surveyor's Office`,
-    body: `<p>Lengths of offsets. Each surveyor measures in units of his own choosing, so the entries
-may be anywhere in the range above, and the answer is always a number the machine can hold.</p>`,
-    acceptedNote: `The BLAS routine <code>nrm2</code> and C's <code>hypot</code> scale like this before they
-square (Blue's 1978 version splits the entries into three ranges to avoid a pass to find the largest).`,
+    summary: 'Length of a vector whose entries can be huge or tiny',
+    task: `Return <code>s</code> = &radic;(v[0]&sup2; + &hellip; + v[n&minus;1]&sup2;).`,
+    accept: `Within ${LEN_TOL * 100}% of the exact length; s = 0 when every entry is 0.`,
+    inputs: `n is 1 to 10; each entry is 0 or between 10<sup>&minus;200</sup> and 10<sup>200</sup> in size.`,
   }),
+  intro: [
+    { name: 'r = root(a)',
+      text: `Your routine from ROOT: &radic;a within 0.3% for any a &ge; 0.`,
+      code: `r = root(2.0)     # about 1.414\nreturn r` },
+  ],
   hints: [
-    `<p>On the deck <em>huge</em> (v = [3 &times; 10<sup>199</sup>, 4 &times; 10<sup>199</sup>]) the first
-square, 9 &times; 10<sup>398</sup>, is beyond the machine's range and stops it with an <em>overflow</em>. On
-<em>tiny</em> (v = [3 &times; 10<sup>&minus;199</sup>, &minus;4 &times; 10<sup>&minus;199</sup>]) every square
-flushes to 0, and the length comes out 0. The answers, 5 &times; 10<sup>199</sup> and 5 &times;
-10<sup>&minus;199</sup>, are numbers the machine holds.</p>`,
-    `<p>The length is at most &radic;n times the largest |v[i]|, so it is never out of range. Only the
-squares are. Multiplying an entry by a power of ten changes no digit (as long as the result stays in
-the machine's range), and the length scales by the same power.</p>`,
-    `<p>Scale first. Find the largest |v[i]|, and the power of ten that brings it between 1 and 10.
-Multiply every entry by that power as you square and add. That scaling is exact, except that an entry
-far smaller than the largest may flush to 0, which moves the length by far less than 0.6 %. Then take <code>root</code> of the sum (at most
-10 &times; 100), and multiply the result back by the inverse power. Test for the zero vector first,
-since it has no largest entry to scale by.</p>`,
+    `<p>On <em>huge</em> (v = [3 &times; 10<sup>199</sup>, 4 &times; 10<sup>199</sup>]) the first square, 9 &times; 10<sup>398</sup>, overflows. On <em>tiny</em> every square becomes 0, though the answers, 5 &times; 10<sup>199</sup> and 5 &times; 10<sup>&minus;199</sup>, are in range.</p>`,
+    `<p>The length is at most &radic;n times the largest |v[i]|, so only the squares leave the range. Multiplying every entry by a power of ten changes no digit and scales the length by the same power.</p>`,
+    `<p>Test for the zero vector first. Find the largest |v[i]| and the power of ten that brings it into [1, 10); scale each entry by it as you square and add, take <code>root</code> of the sum, and scale back.</p>`,
   ],
   precision: P, features: [], disabled: NO_UNITS, library: ['root', 'recip'], dims: ['n'], exports: [],
   routines: [{ name: 'length', params: [vector('v', 'in'), scalar('s', 'out')], starter: '' }],
@@ -545,49 +457,22 @@ GROW_SRC.line = `if abs(x) <= 0.1058:\n    return 1.0 + x\n` + GROW_SRC.intended
 export const growth = {
   id: 'growth', chapter: 12, order: 5, title: 'GROWTH',
   brief: card({
-    ret: `Return <code>y</code> = e<sup>x</sup>.`,
-    budget: `At most ${GROW_C} cycles and ${GROW_S} steps for each value of <code>x</code>, and SIZE at most 30.`,
-    given: `<code>x</code>, one number with &minus;10 &le; x &le; 10; <code>c</code>, a vector of 41
-numbers: c[k] is 1/k! rounded to four digits (c[0] = 1, c[1] = 1, c[2] = 0.5, c[3] = 0.1667, &hellip;,
-c[40] = 1.226 &times; 10<sup>&minus;48</sup>). The series is e<sup>x</sup> = 1 + x + x&sup2;/2! + x&sup3;/3! + &hellip;, so c holds
-its first 41 coefficients. A deck is a list of values of <code>x</code>; your routine is called once
-for each. No <code>/</code>, no <code>sqrt</code>.`,
-    accept: `|y &minus; e<sup>x</sup>| &le; ${GROW_TOL} &times; e<sup>x</sup> for every value of x on the deck.`,
-    acceptPlain: `For every value of x, <code>y</code> must be within 0.6 % of e<sup>x</sup>.`,
-    note: `You may call <code>w = recip(a)</code>, the routine from NO DIVIDER (within 0.3 % of 1/a for
-1 &le; a &le; 10).`,
-    from: 'Radiochemistry Laboratory',
-    body: `<p>Decay and growth factors for our counting tables, which run from e<sup>&minus;10</sup> to
-e<sup>10</sup>. The 0.6 % allows for the 0.3 % that <code>recip</code> may add.</p>`,
-    acceptedNote: `e<sup>&minus;x</sup> = 1/e<sup>x</sup> turns an alternating series, whose terms cancel, into one
-whose terms are all positive. Library exponentials avoid the alternating series for the same reason.`,
+    summary: 'The exponential eˣ for −10 ≤ x ≤ 10',
+    task: `Return <code>y</code> = e<sup>x</sup>, for &minus;10 &le; x &le; 10.`,
+    accept: `Within ${GROW_TOL * 100}% of e<sup>x</sup>, for every x on the test.`,
+    limit: `${GROW_C} cycles and ${GROW_S} steps per value of x; SIZE 30.`,
+    inputs: `<code>c[k]</code> is 1/k! to 4 digits, k = 0 to 40, so e<sup>x</sup> = &Sigma; c[k]&middot;x<sup>k</sup>.`,
   }),
   hints: [
-    `<p>On the deck <em>x = -5</em> the series gives a negative number, and e<sup>&minus;5</sup> =
-0.006738. Look at the terms: 5&#8308;/4! and 5&#8309;/5! are both 26.04, with opposite signs. The
-picture of <em>x from -10 to 10</em> shows where the trouble starts.</p>`,
-    `<p>The terms for x = &minus;5 alternate in sign and are as large as 26, and they cancel down to
-0.0067. A term near 26 held to four digits is off by up to 0.005 (more after the roundings that
-made it), which is as large as the answer. For positive x every term is positive and nothing cancels.</p>`,
-    `<p>For negative x, sum the series for &minus;x, where every term is positive, and take the
-reciprocal: e<sup>x</sup> = 1/e<sup>&minus;x</sup>. <code>recip</code> takes numbers from 1 to 10,
-so multiply the sum by 0.1 until it is below 10, call <code>recip</code>, and multiply the result
-by 0.1 as many times.</p>`,
+    `<p>On <em>x = -5</em> the series summed term by term gives &minus;0.002135; e<sup>&minus;5</sup> = 0.006738. Its terms 5&#8308;/4! and 5&#8309;/5! are both 26.04, with opposite signs.</p>`,
+    `<p>Terms near 26 held to 4 digits are each off by up to 0.005, as much as the answer they cancel down to. For positive x no term cancels.</p>`,
+    `<p>For x &lt; 0, sum the series for &minus;x and take the reciprocal: e<sup>x</sup> = 1/e<sup>&minus;x</sup>. <code>recip</code> takes 1 to 10, so multiply the sum by 0.1 until it is below 10, call <code>recip</code>, and multiply the result by 0.1 as many times.</p>`,
   ],
-  notes: {
-    syntax: [
-      { id: 'growth:count-down', manual: 'control',
-        html: `<code>range(start, stop, step)</code> counts from start in steps of step and stops before
-stop. <code>range(39, -1, -1)</code> gives 39, 38, &hellip;, 0. A vector given to the routine, such as
-<code>c</code>, is read with <code>c[k]</code>.`,
-        code: `y = 0.0\nfor k in range(5, -1, -1):\n    y = y + c[k]\nreturn y` },
-    ],
-  },
   precision: P, features: [], disabled: NO_UNITS, library: ['recip'], dims: [], exports: [],
   routines: [{ name: 'grow', params: [scalar('x', 'in'), vector('c', 'in', [41]), scalar('y', 'out')], starter: '' }],
   ...sweep({ routine: 'grow', input: 'x', args: (x) => [x, 'c'], exact: Math.exp, tol: GROW_TOL, perCycles: GROW_C, perSteps: GROW_S, unit: 'eˣ',
-    label: 'the largest error over the deck, in % of eˣ,',
-    explain: (r) => `It is at x = ${fmtValue(r.at)}, where y = ${fmtValue(r.value)} and eˣ = ${fmtValue(Math.exp(r.at))}` }),
+    label: 'the worst error, in % of eˣ,',
+    explain: (r) => `Worst at x = ${fmtValue(r.at)}: y = ${fmtValue(r.value)}, eˣ = ${fmtValue(Math.exp(r.at))}` }),
   tests() {
     const d = (name, values) => tdeck(name, values, GROW_C, GROW_S, { inputs: { c: FACT } });
     return [d('x = 1', [1]), d('x = 5', [5]), d('x = -1', [-1]), d('x = -5', [-5]), d('x = -10', [-10]),
@@ -633,38 +518,22 @@ TENK_SRC.line = `if abs(x) <= 0.07347:\n    return 1.0 + x\n` + TENK_SRC.intende
 export const tenToTheK = {
   id: 'ten-to-the-k', chapter: 12, order: 6, title: 'TEN TO THE K',
   brief: card({
-    ret: `Return <code>y</code> = e<sup>x</sup>.`,
-    budget: `At most ${TENK_C} cycles and ${TENK_S} steps for each value of <code>x</code>, and SIZE at most 40.`,
-    given: `<code>x</code>, one number with &minus;100 &le; x &le; 100; <code>c</code>, a vector of 41
-numbers: c[k] is 1/k! rounded to four digits (c[0] = 1, c[1] = 1, c[2] = 0.5, c[3] = 0.1667, &hellip;).
-The series is e<sup>x</sup> = 1 + x + x&sup2;/2! + x&sup3;/3! + &hellip;, so c holds its first 41 coefficients. A deck is a list of values of <code>x</code>; your routine is called once
-for each. No <code>/</code>, no <code>sqrt</code>.`,
-    accept: `|y &minus; e<sup>x</sup>| &le; ${TENK_TOL} &times; e<sup>x</sup> for every value of x on the deck.`,
-    acceptPlain: `For every value of x, <code>y</code> must be within 0.3 % of e<sup>x</sup>.`,
-    note: `You may call <code>w = recip(a)</code>, the routine from NO DIVIDER (within 0.3 % of 1/a for
-1 &le; a &le; 10).`,
-    from: 'Tables Division, subroutine library',
-    body: `<p>The general exponential, for clients whose results run from 10<sup>&minus;44</sup> to
-10<sup>43</sup>.</p>`,
-    acceptedNote: `Cody and Waite (1980) reduce the argument by ln 2 stored in two parts, the first with
-enough trailing zeros that multiplying it by k is exact. Every library <code>exp</code> does this.`,
+    summary: 'The exponential eˣ for −100 ≤ x ≤ 100',
+    task: `Return <code>y</code> = e<sup>x</sup>, for &minus;100 &le; x &le; 100.`,
+    accept: `Within ${TENK_TOL * 100}% of e<sup>x</sup>, for every x on the test.`,
+    limit: `${TENK_C} cycles and 1,000 steps per value of x; SIZE 40.`,
+    inputs: `<code>c[k]</code> is 1/k! to 4 digits, k = 0 to 40.`,
   }),
   hints: [
-    `<p>On the deck <em>x = 100</em> GROWTH's routine returns about 2 &times; 10<sup>32</sup>;
-e<sup>100</sup> = 2.688 &times; 10<sup>43</sup>, eleven powers of ten more.</p>`,
-    `<p>The terms of the series for e<sup>100</sup> grow until about the hundredth term; c has 41.
-You need to reduce large x to small x. Multiplying by 10 changes no digit on this machine, and
-e<sup>x</sup> = 10<sup>k</sup> &middot; e<sup>x &minus; k&middot;ln 10</sup>.</p>`,
-    `<p>Write x = k&middot;ln 10 + r with |r| at most about 1.3. Then e<sup>x</sup> = 10<sup>k</sup>&middot;e<sup>r</sup>,
-and only e<sup>r</sup> needs the series (nine terms). ln 10 = 2.302585&hellip; must be known to more
-than four digits, because k multiplies its error: hold it as 2.3 + 0.002585. Subtract 2.3 in the
-loop that counts k (that subtraction is exact), then subtract k &times; 0.002585 once.</p>`,
+    `<p>On <em>x = 100</em> the GROWTH routine returns 2.021 &times; 10<sup>32</sup>; e<sup>100</sup> = 2.688 &times; 10<sup>43</sup>.</p>`,
+    `<p>The series for e<sup>100</sup> needs about a hundred terms, and c has 41. But e<sup>x</sup> = 10<sup>k</sup>&middot;e<sup>x &minus; k&middot;ln 10</sup>, and multiplying by 10 changes no digit.</p>`,
+    `<p>Write x = k&middot;ln 10 + r with |r| &le; 1.151, and sum nine terms for e<sup>r</sup>. ln 10 = 2.302585&hellip; needs more than 4 digits, since k multiplies its error: subtract 2.3 in the loop that counts k (exact), then subtract k &times; 0.002585 once.</p>`,
   ],
   precision: P, features: [], disabled: NO_UNITS, library: ['recip'], dims: [], exports: [],
   routines: [{ name: 'expo', params: [scalar('x', 'in'), vector('c', 'in', [41]), scalar('y', 'out')], starter: '' }],
   ...sweep({ routine: 'expo', input: 'x', args: (x) => [x, 'c'], exact: Math.exp, tol: TENK_TOL, perCycles: TENK_C, perSteps: TENK_S, unit: 'eˣ',
-    label: 'the largest error over the deck, in % of eˣ,',
-    explain: (r) => `It is at x = ${fmtValue(r.at)}, where y = ${fmtValue(r.value)} and eˣ = ${fmtValue(Math.exp(r.at))}` }),
+    label: 'the worst error, in % of eˣ,',
+    explain: (r) => `Worst at x = ${fmtValue(r.at)}: y = ${fmtValue(r.value)}, eˣ = ${fmtValue(Math.exp(r.at))}` }),
   tests() {
     const d = (name, values) => tdeck(name, values, TENK_C, TENK_S, { inputs: { c: FACT } });
     return [d('x = 1', [1]), d('x = 20', [20]), d('x = -20', [-20]), d('x = 100', [100]), d('x = -100', [-100]),
@@ -720,52 +589,28 @@ export function nearZeros() {
 export const angle = {
   id: 'angle', chapter: 12, order: 7, title: 'ANGLE',
   brief: card({
-    ret: `Return <code>s</code> = sin x (x in radians).`,
-    budget: `At most ${ANGLE_C} cycles and ${ANGLE_S} steps for each value of <code>x</code>, and SIZE at most 40.`,
-    given: `<code>x</code>, one number with |x| &le; 100; <code>c</code>, a vector of 41 numbers: c[k] is 1/k!
-rounded to four digits. sin x = x &minus; x&sup3;/3! + x&#8309;/5! &minus; x&#8311;/7! + &hellip;, so its terms are
-&plusmn;c[k]&middot;x<sup>k</sup> for odd k. Also sin(x + &pi;) = &minus;sin x, sin(&minus;x) = &minus;sin x, and
-&pi; = 3.14159265&hellip;. A deck is a list of values of <code>x</code>; your routine is called once
-for each. No <code>/</code>, no <code>sqrt</code>.`,
-    accept: `|s &minus; sin x| &le; ${ANGLE_TOL} &times; max(|sin x|, 0.01) for every value of x on the deck.`,
-    acceptPlain: `For every value of x, <code>s</code> must be within 0.3 % of sin x; where |sin x| is below 0.01,
-within 0.00003.`,
-    from: 'Admiralty, tide tables',
-    body: `<p>A tide is a sum of waves. For each one we need the sine of its angle after many hours,
-and the angle has by then run up to 100 radians.</p>`,
-    acceptedNote: `Cody&ndash;Waite reduction with &pi; held in parts is how every <code>sin</code> handles moderate
-arguments. For huge ones (10<sup>200</sup>) libraries use Payne&ndash;Hanek reduction, which stores
-2/&pi; to over a thousand bits.`,
+    summary: 'Sine of an angle of up to 100 radians',
+    task: `Return <code>s</code> = sin x, for |x| &le; 100 (radians).`,
+    accept: `Within ${ANGLE_TOL * 100}% of sin x, or within 0.00003 where |sin x| &lt; 0.01.`,
+    limit: `${ANGLE_C} cycles and 1,000 steps per value of x; SIZE 40.`,
+    inputs: `<code>c[k]</code> is 1/k! to 4 digits, so sin x = x &minus; c[3]&middot;x&sup3; + c[5]&middot;x&#8309; &minus; &hellip;, and &pi; = 3.14159265&hellip;`,
   }),
-  hints: [
-    `<p>On the deck <em>x = 10</em> the series returns 0.4551, and sin 10 = &minus;0.544: its terms
-grow to 2756 (10&#8313;/9!) before they shrink, and they cancel to less than 1. The identity sin(x + &pi;) = &minus;sin x on the card lets you bring x near 0 first. Once you do, watch <em>x = 81.68</em>
-and <em>near the zeros</em>, where sin x is close to 0; in the picture of <em>x from -100 to 100</em>
-a reduction that is slightly off shows as spikes at the multiples of &pi;.</p>`,
-    `<p>81.68 is 26&pi; &minus; 0.0014, so the reduced angle is about &minus;0.0014, and sin 81.68 is
-about that angle itself. Every rounding error made while subtracting 26&pi; lands in that small number.
-With &pi; held as 3.142 (0.0004 too large), subtracted 26 times and rounded each time, the routine
-returns 0.032. With &pi; held as 3.1 + 0.04159, the product 26 &times; 0.04159 = 1.08134 is stored
-as 1.081, an error of 0.0003, a fifth of the answer: the routine returns &minus;0.001.</p>`,
-    `<p>Split &pi; so that the only rounded step is tiny. Subtract 3.14 inside the loop that counts k:
-for a 4-digit x that subtraction is exact. Then subtract k &times; 0.001593 once, at the end. That
-product is rounded only in its fourth digit, about 10<sup>&minus;6</sup>.</p>`,
+  intro: [
+    { name: 'k // 2, k % 2',
+      text: `Whole-number quotient and remainder, as in Python, and free. On a real they fault.`,
+      code: `k = 7\nh = k % 2       # 1, and k // 2 is 3\ns = x * h\nreturn s` },
   ],
-  notes: {
-    syntax: [
-      { id: 'angle:whole-division', manual: 'builtins',
-        html: `Whole numbers have their own division: <code>k // 2</code> is the quotient rounded down and
-<code>k % 2</code> the remainder (0 or 1 for k &ge; 0). Both are free. On a real number they stop the
-machine.`,
-        code: `k = 7\nh = k % 2\ns = x * h\nreturn s` },
-    ],
-  },
+  hints: [
+    `<p>On <em>x = 10</em> the series returns 0.4551; sin 10 = &minus;0.544. Its terms grow to 2,756 (10&#8313;/9!) before they shrink.</p>`,
+    `<p>sin(x &minus; k&pi;) = &plusmn;sin x brings x near 0 first, but watch <em>x = 81.68</em> = 26&pi; &minus; 0.0014. With &pi; held as 3.142 and subtracted 26 times the routine returns 0.03199, against sin x = &minus;0.001409.</p>`,
+    `<p>Split &pi; so that the only rounded step is tiny: subtract 3.14 in the loop that counts k (exact for a 4-digit x), then subtract k &times; 0.001593 once. That product is rounded only in its 4th digit, about 10<sup>&minus;6</sup>.</p>`,
+  ],
   precision: P, features: [], disabled: NO_UNITS, library: [], dims: [], exports: [],
   routines: [{ name: 'sine', params: [scalar('x', 'in'), vector('c', 'in', [41]), scalar('s', 'out')], starter: '' }],
   ...sweep({ routine: 'sine', input: 'x', args: (x) => [x, 'c'], exact: Math.sin, err: sineErr, tol: ANGLE_TOL, perCycles: ANGLE_C, perSteps: ANGLE_S,
     unit: 'max(|sin x|, 0.01)',
-    label: 'the largest error over the deck, in % of max(|sin x|, 0.01),',
-    explain: (r) => `It is at x = ${fmtValue(r.at)}, where s = ${fmtValue(r.value)} and sin x = ${fmtValue(Math.sin(r.at))}` }),
+    label: 'the worst error, in % of max(|sin x|, 0.01),',
+    explain: (r) => `Worst at x = ${fmtValue(r.at)}: s = ${fmtValue(r.value)}, sin x = ${fmtValue(Math.sin(r.at))}` }),
   tests() {
     const d = (name, values) => tdeck(name, values, ANGLE_C, ANGLE_S, { inputs: { c: FACT } });
     return [d('x = 0.5', [0.5]), d('x = 10', [10]), d('x = 3', [3]), d('x = -50', [-50]), d('x = 0', [0]),
@@ -807,31 +652,15 @@ const EVEN_SRC = {
 export const evenError = {
   id: 'even-error', chapter: 12, order: 8, title: 'EVEN ERROR',
   brief: card({
-    ret: `Set <code>k[0]</code>, <code>k[1]</code> and <code>k[2]</code> so that p(x) =
-x&middot;(k[0] + x&sup2;&middot;(k[1] + x&sup2;&middot;k[2])) is within 0.15 % of sin x for 0.001 &le; x &le; 1.571.`,
-    given: `<code>k</code>, a vector of 3 numbers that arrives holding old numbers: write all three.
-After your routine finishes, the Bureau evaluates p(x) on the machine (four digits, each operation rounded,
-in the order of the formula) for every value of x on the deck. sin x = x &minus; x&sup3;/3! +
-x&#8309;/5! &minus; &hellip;.`,
-    accept: `|p(x) &minus; sin x| &le; ${EVEN_TOL} &times; sin x for every value of x on the deck.`,
-    acceptPlain: `For every value of x, p(x) must be within 0.15 % of sin x.`,
-    from: 'Admiralty, tide tables',
-    body: `<p>A routine for ANGLE can sum as many terms of the series as it needs. The tide machine's
-routine has room for three coefficients, and the 0.15 % must hold over the whole quarter turn, up to x = 1.571.</p>`,
-    acceptedNote: `Coefficients chosen so the error peaks evenly are a minimax approximation (Chebyshev;
-Remez, 1934). Hastings's <i>Approximations for Digital Computers</i> (1955) gives tables of such
-coefficients, and the polynomial kernels of library sines and exponentials today are tuned the same way.`,
+    summary: 'Three coefficients for the sine of a quarter turn',
+    task: `Set <code>k[0]</code>, <code>k[1]</code>, <code>k[2]</code> so that p(x) = x&middot;(k[0] + x&sup2;&middot;(k[1] + x&sup2;&middot;k[2])) is within ${EVEN_TOL * 100}% of sin x for 0.001 &le; x &le; 1.571.`,
+    accept: `At every x on the test, p(x) worked out at 4 digits (x&middot;x, then the brackets from the inside out, each step rounded) is within ${EVEN_TOL * 100}% of sin x.`,
+    inputs: `<code>k</code> starts with old numbers in it. sin x = x &minus; x&sup3;/3! + x&#8309;/5! &minus; &hellip;`,
   }),
   hints: [
-    `<p>With the first three coefficients of the series (1, &minus;0.1667, 0.008333), the deck
-<em>x = 1.571</em> gives p = 1.004. In the picture of <em>x from 0.001 to 1.571</em> the error stays
-within the scatter of rounding (about 0.05 %) until about x = 1, and then climbs.</p>`,
-    `<p>The series' coefficients are right for x near 0, where every term after the first is tiny.
-The card limits the worst error over the whole interval, and that error sits at the far end, where
-the terms left out still add up to about 0.4 %.</p>`,
-    `<p>Change the coefficients so that the error is spread out. Lower k[2] a little: the error at the
-end drops, and a dip appears in the middle. The best set makes the peaks of the error about the same
-size, alternating in sign (rounding blurs them a little). Edit, run, and watch the picture move.</p>`,
+    `<p>With the series' coefficients (1, &minus;0.1667, 0.008333), p(1.571) = 1.004. In the picture for <em>x from 0.001 to 1.571</em> the error stays within rounding (about 0.05%) up to x &asymp; 1, then climbs.</p>`,
+    `<p>The series' coefficients are right near x = 0. The terms it leaves out add up to about 0.4% at x = 1.571, and the test takes the worst x.</p>`,
+    `<p>Spread the error: lower k[2] a little and the error at the end drops while a dip appears in the middle. The best set makes the peaks about equal in size and alternating in sign; edit, run, and watch the picture.</p>`,
   ],
   precision: P, features: [], disabled: NO_UNITS, library: [], dims: [], exports: [],
   routines: [{ name: 'coeffs', params: [vector('k', 'out', [3])], starter: '' }],
@@ -850,15 +679,15 @@ size, alternating in sign (rounding blurs them a little). Edit, run, and watch t
   },
   table: { by: 'error', limit: 2000 },
   check(test, mem, info) {
-    const label = 'the largest error of p over the deck, in % of sin x,';
+    const label = 'the worst error of p, in % of sin x,';
     let worst = -1, at = null;
     for (const r of info.table) { const e = Number.isNaN(r.error) ? Infinity : Math.abs(r.error); if (e > worst) { worst = e; at = r; } }
-    if (!Number.isFinite(worst)) return { ok: false, label, message: `At x = ${fmtValue(at.at)} the machine could not evaluate p (a result overflowed)` };
-    return verdict(worst, EVEN_TOL, label, `It is at x = ${fmtValue(at.at)}, where p = ${fmtValue(at.value)} and sin x = ${fmtValue(Math.sin(at.at))}`, { percent: true });
+    if (!Number.isFinite(worst)) return { ok: false, label, message: `At x = ${fmtValue(at.at)} p overflowed` };
+    return verdict(worst, EVEN_TOL, label, `Worst at x = ${fmtValue(at.at)}: p = ${fmtValue(at.value)}, sin x = ${fmtValue(Math.sin(at.at))}`, { percent: true });
   },
   views: [
     { kind: 'plot', title: 'error at each x',
-      about: 'One point for each value of x on the deck: the error of p(x), in % of sin x. The dashed lines are the 0.15 % allowed.',
+      about: 'The error of p at each x on the test, in % of sin x. Dashed: the 0.15 % allowed.',
       data(test, mem, info) {
         const rows = info.table;
         if (!rows.length) return null;
@@ -921,33 +750,16 @@ export function exactSum(v) {
 export const takings = {
   id: 'takings', chapter: 12, order: 9, title: 'TAKINGS',
   brief: card({
-    ret: `Return <code>s</code>, the sum v[0] + v[1] + &hellip; + v[n &minus; 1].`,
-    budget: `At most 1.6n + 4 cycles on a deck of <code>n</code> numbers (rounded down), and SIZE at most 30.`,
-    given: `<code>v</code>, a vector of <code>n</code> numbers, 1 &le; n &le; 1024 (<code>n</code> is the
-length of <code>v</code>), each with 0 &lt; v[i] &le; 1000; <code>w</code>, a scratch vector of n
-entries that arrives holding old numbers. No <code>/</code>, no <code>sqrt</code>.`,
-    accept: `|s &minus; exact sum| &le; ${TAKE_TOL} &times; exact sum.`,
-    acceptPlain: `<code>s</code> must be within 0.8 % of the exact sum.`,
-    from: 'Gas Board, accounts',
-    body: `<p>Quarterly takings: up to 1024 meter readings for a district, from a few pence to a large
-works. Machine time is charged to us at 1.6 cycles a reading, and the total must be right to 0.8 %.</p>`,
-    acceptedNote: `Adding in pairs is pairwise summation. NumPy's <code>sum</code> does it above blocks of 128
-numbers, each added with eight running totals.`,
+    summary: 'Sum up to 1024 readings to within 0.8%',
+    task: `Return <code>s</code> = v[0] + &hellip; + v[n&minus;1].`,
+    accept: `Within ${TAKE_TOL * 100}% of the exact sum.`,
+    limit: `1.6&middot;n + 4 cycles per test, rounded down; SIZE 30.`,
+    inputs: `n is up to 1024; 0 &lt; v[i] &le; 1000. <code>w</code> (n entries) starts with old numbers in it.`,
   }),
   hints: [
-    `<p>On the deck <em>one large, then pence</em> (999.9, then 1000 readings of 0.04999; the exact sum
-is 1049.89) a plain loop returns 999.9: after the first reading, 999.9 + 0.04999 rounds back to 999.9
-every time. On <em>steady takings</em> (1024 readings of 0.7777) it returns 816.6 instead of
-796.4.</p>`,
-    `<p>Each addition is rounded to the last digit of the total, and late in a long loop the total is
-far larger than the reading being added. Small readings vanish, and equal readings make the same
-rounding error in the same direction a thousand times. LEDGER's correction would fix it, but costs 4
-cycles a reading.</p>`,
-    `<p>Add in pairs, then add the pair sums in pairs, and so on: a tree. Each reading then passes
-through about ten additions (2<sup>10</sup> = 1024) instead of up to a thousand, and each addition
-is between partial sums of similar length. You can do it in one pass: keep one partial sum for each
-level in <code>w</code>, and after reading number i (counting from 1) merge as many times as 2
-divides i.</p>`,
+    `<p>On <em>steady takings</em> (1024 readings of 0.7777) a plain loop returns 816.6 instead of 796.4. On <em>one large, then pence</em> (999.9, then 1000 readings of 0.04999) it returns 999.9: each 999.9 + 0.04999 rounds back to 999.9.</p>`,
+    `<p>Late in a long loop the total is far larger than each reading, so small readings vanish and equal readings round the same way a thousand times. LEDGER's correction fixes that but costs 4 cycles a reading.</p>`,
+    `<p>Add in pairs, then the pair sums in pairs, and so on: each reading then passes through about 10 additions, each between partial sums of similar size. In one pass, keep one partial sum per level in <code>w</code>, and after reading number i (counting from 1) merge once for each time 2 divides i.</p>`,
   ],
   precision: P, features: [], disabled: NO_UNITS, library: [], dims: ['n'], exports: [],
   routines: [{ name: 'takings', params: [vector('v', 'in'), vector('w', 'scratch'), scalar('s', 'out')], starter: '' }],
@@ -1024,43 +836,24 @@ export function quadRoots(a, b, c) {
 export const twoRoots = {
   id: 'two-roots', chapter: 12, order: 10, title: 'TWO ROOTS', optional: true, after: [3],
   brief: card({
-    ret: `Return <code>x1</code> and <code>x2</code>, the two real roots of a&middot;x&sup2; + b&middot;x + c = 0,
-with x1 &le; x2 (a double root twice).`,
-    given: `<code>a</code>, <code>b</code>, <code>c</code>, three numbers with a &ne; 0 and b&sup2; &ge;
-4ac; each of |a|, |b|, |c| is 0 or between 10<sup>&minus;50</sup> and 10<sup>50</sup>. This job runs on the
-Bureau's main Mark II, which has <code>/</code>, <code>sqrt</code> and <code>acc</code>.`,
-    accept: `x1 &le; x2, and |x1 &minus; r1| &le; ${QUAD_TOL} &times; |r1| and |x2 &minus; r2| &le; ${QUAD_TOL} &times; |r2|,
-where r1 &le; r2 are the exact roots (so a root that is exactly 0 must be 0).`,
-    acceptPlain: `The roots must come smaller first, and each must be within 0.3 % of the exact root.`,
-    from: 'Ballistics Section',
-    body: `<p>Times of flight from a quadratic, and the client wants both roots, the short one as well
-as the long one.</p>`,
-    acceptedNote: `The formula with q = &minus;(b + sign(b)&middot;&radic;D)/2 is in every numerical
-library; computing D = b&sup2; &minus; 4ac in extra precision is the second repair, made today with a fused
-multiply&ndash;add.`,
+    summary: 'Both roots of a quadratic, each to 0.3%',
+    task: `Return <code>x1</code> &le; <code>x2</code>, the two real roots of a&middot;x&sup2; + b&middot;x + c = 0 (a double root twice).`,
+    accept: `Each within ${QUAD_TOL * 100}% of the exact root; a root that is exactly 0 must be 0.`,
+    inputs: `a &ne; 0 and b&sup2; &ge; 4ac; each of |a|, |b|, |c| is 0 or between 10<sup>&minus;50</sup> and 10<sup>50</sup>.`,
   }),
-  hints: [
-    `<p>On the deck <em>one large, one small</em> (x&sup2; &minus; 1000x + 1, roots 0.001 and 999.999)
-the small root comes out 0. If the larger root is right, the textbook formula is not wrong: look at
-which of its two subtractions loses the digits.</p>`,
-    `<p>&minus;b &minus; &radic;D or &minus;b + &radic;D: one of them subtracts two numbers that agree in
-every digit, as in SMALL DIFFERENCE. The product of the roots is c/a, so the root that cancels can be
-had from the other. On <em>nearly equal roots</em> (b&sup2; and 4ac agree in three digits) D itself
-has no correct digit, and both roots move.</p>`,
-    `<p>Compute q = &minus;(b + sign(b)&middot;&radic;D)/2, which adds two numbers of the same sign, and
-take the roots q/a and c/q (if q is 0, both roots are 0). Form D = b&sup2; &minus; 4ac in
-<code>acc</code>, which works to eight digits, so the subtraction cancels digits the four-digit
-answer does not need (Kahan's repair). Only when b&sup2; and 4ac agree in nearly all eight digits
-does D still round to 0.</p>`,
+  intro: [
+    { name: '/ and sqrt',
+      text: `This job runs on the main Mark II, where <code>/</code> and <code>sqrt</code> work.`,
+      code: `u = sqrt(abs(c)) / a\nreturn u, u` },
+    { name: 'acc',
+      text: `A register of 8 digits. In a statement that assigns to <code>acc</code> products are exact and sums keep 8 digits; reading acc anywhere else rounds it to 4.`,
+      code: `acc = a * b\nacc += c * c      # to 8 digits\nu = acc           # rounded to 4\nreturn u, u` },
   ],
-  notes: {
-    syntax: [
-      { id: 'two-roots:two-results', manual: 'control',
-        html: `A routine with two results returns both on one line, in the order of the signature:
-<code>return x1, x2</code>.`,
-        code: `u = -b\nw = -c\nreturn u, w` },
-    ],
-  },
+  hints: [
+    `<p>On <em>one large, one small</em> (x&sup2; &minus; 1000x + 1, roots 0.001 and 999.999), (&minus;b &plusmn; &radic;(b&sup2; &minus; 4ac))/2a gives 0 and 1000. The large root is right; one of the two subtractions has lost every digit of the small one.</p>`,
+    `<p>With D = b&sup2; &minus; 4ac, &minus;b + &radic;D subtracts two numbers that agree in every digit, and the product of the roots is c/a, so the small root can come from the large one. On <em>nearly equal roots</em>, D itself has no correct digit.</p>`,
+    `<p>Take q = &minus;(b + sign(b)&middot;&radic;D)/2, which adds numbers of the same sign, and the roots q/a and c/q (both 0 if q is 0). Form D in <code>acc</code>, which keeps 8 digits, so the cancellation in b&sup2; &minus; 4ac loses only digits the answer does not need.</p>`,
+  ],
   precision: P, features: ['acc'], library: [], dims: [], exports: [],
   routines: [{ name: 'roots', params: [scalar('a', 'in'), scalar('b', 'in'), scalar('c', 'in'), scalar('x1', 'out'), scalar('x2', 'out')], starter: '' }],
   tests(rng) {
