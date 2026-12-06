@@ -3,9 +3,6 @@
 // Bureau source to them: the whole Verify result (every deck result field, messages and fault
 // records included, and the set of fields present), the result of each deck run separately with
 // tracing on, and the real memory each deck leaves behind.
-//
-// Regenerate (only for a stated, deliberate change):
-//   node test/platform-fingerprint.js > test/fixtures/platform-baseline.json
 import { createHash } from 'node:crypto';
 import { runJob, jobReference, JobSession, DeckRun, memoryDecls } from '../src/engine/index.js';
 import { jobs } from '../src/jobs/index.js';
