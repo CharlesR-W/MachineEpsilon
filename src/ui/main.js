@@ -170,7 +170,7 @@ class App {
     const themeSeg = h('div', { class: 'seg' });
     const drawTheme = () => {
       themeSeg.innerHTML = '';
-      for (const [v, label] of [['auto', 'As the system'], ['light', 'Light'], ['dark', 'Dark']]) {
+      for (const [v, label] of [['auto', 'System'], ['light', 'Light'], ['dark', 'Dark']]) {
         themeSeg.append(h('button', { class: (s.theme || 'auto') === v ? 'on' : '', 'data-theme-choice': v, onclick: () => { store.setSetting('theme', v); this.applyTheme(); drawTheme(); } }, label));
       }
     };

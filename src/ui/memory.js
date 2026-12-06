@@ -501,7 +501,7 @@ export function cellRows(text, type, shadow, drift, p) {
   if (type === null) return '<div class="tt-note">No value yet.</div>';
   if (type !== 'real') return row('stored', text) + row('', 'whole number: never rounded');
   return row('stored', text.replace('-', '−'))
-    + row('unrounded run of your program', fmtShadow(shadow).replace('-', '−'))
+    + row('in double precision', fmtShadow(shadow).replace('-', '−'))
     + row('drift', Number.isNaN(drift) ? 'cannot be measured' : drift === 0 ? 'none' : fmtNum(drift, 2))
     + row('digits that agree', digitsOk(drift, p))
     + (Number.isNaN(drift) ? '<div class="tt-note">The unrounded run did not produce a number here, so there is nothing to compare with. The machine itself carried on.</div>' : '');

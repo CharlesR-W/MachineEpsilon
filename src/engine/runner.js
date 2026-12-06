@@ -185,17 +185,17 @@ export function libraryEntries(job, sources = null) {
 
 // Library-tab metadata. Signatures and costs are independent of the player's saved programs.
 const BUILTIN_LISTING = [
-  ['sqrt', 'sqrt(x)', 'Square root.', '8 cycles'],
+  ['sqrt', 'sqrt(x)', 'Square root; a negative x faults.', '8 cycles'],
   ['abs', 'abs(x)', 'Absolute value.', 'free'],
-  ['sign', 'sign(x)', '−1 for negative x, otherwise 1.', 'free'],
-  ['min', 'min(a, b) or min(values)', 'Smallest value.', '1 cycle per real comparison, free for ints'],
-  ['max', 'max(a, b) or max(values)', 'Largest value.', '1 cycle per real comparison, free for ints'],
-  ['sum', 'sum(values)', 'Add from left to right.', '1 cycle per real addition, free for ints'],
-  ['len', 'len(a)', 'Number of entries or matrix rows.', 'free'],
-  ['dot', 'dot(u, v)', 'Sum of products.', '2n − 1 cycles (0 if empty)'],
-  ['range', 'range(stop) or range(start, stop[, step])', 'Integer loop bounds.', 'free'],
-  ['enumerate', 'enumerate(v)', 'Visit each index and value.', 'free'],
-  ['zip', 'zip(u, v)', 'Visit corresponding entries.', 'free'],
+  ['sign', 'sign(x)', '1 if x ≥ 0, else −1.', 'free'],
+  ['min', 'min(a, b), min(v)', 'The smaller of two numbers, or the smallest entry.', '1 cycle per real comparison'],
+  ['max', 'max(a, b), max(v)', 'The larger of two numbers, or the largest entry.', '1 cycle per real comparison'],
+  ['sum', 'sum(v)', 'The entries added left to right, each sum rounded.', '1 cycle per real addition'],
+  ['len', 'len(a)', 'Entries of a vector, rows of a matrix.', 'free'],
+  ['dot', 'dot(u, v)', 'Sum of products, left to right. u @ v is the same; A @ x does it for each row.', '2n − 1 cycles'],
+  ['range', 'range(start, stop, step)', 'start, start + step, … up to but not including stop.', 'free'],
+  ['enumerate', 'enumerate(v)', 'Pairs i, v[i].', 'free'],
+  ['zip', 'zip(u, v)', 'Pairs u[i], v[i]; the lengths must be equal.', 'free'],
 ];
 
 /** Directly callable entries, with source visibility resolved before handing them to the UI. */
