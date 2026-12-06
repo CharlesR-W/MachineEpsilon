@@ -77,7 +77,7 @@ function errorClause(error) {
 
 /**
  * A numeric verdict. The UI writes it as "<label> is <quantity>; allowed <tolerance>. <message>",
- * so `label` names the measure in the words of the card's acceptPlain ("the error in s, in % of
+ * so `label` names the measure in the words of the card's accept line ("the error in s, in % of
  * the exact sum,"). Options:
  *   percent: show quantity and tolerance in % (for cards that state the limit in %); ERROR is unchanged.
  *   explain: add the clause linking the measure to ERROR (default true; false for jobs before

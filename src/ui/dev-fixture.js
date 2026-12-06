@@ -67,7 +67,7 @@ const TOTAL = {
   solutions: { intended: { sources: { total: 's = 0\nfor i in range(len(x)):\n  s += x[i]\nreturn s\n' }, expect: 'pass' } },
 };
 
-// the worked example of INTERFACES.md §6
+// a fixture job modelled on the removed 0.2 PRODUCT
 const PRODUCT = {
   id: 'product', chapter: 0, order: 2, title: 'PRODUCT', precision: 3, features: [], library: [], dims: ['n'],
   brief: card({

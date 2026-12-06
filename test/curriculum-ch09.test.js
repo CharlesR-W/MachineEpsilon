@@ -1,5 +1,5 @@
 // Track 9 · Patterns: the claims its cards and memos make, every deck inside the family its card
-// states, and the player-facing text rules (docs/JOB-AUTHORING.md §6.2, INTERFACES §2).
+// states, and the player-facing text rules (docs/JOB-AUTHORING.md §2).
 import { methodNames } from './helpers-method-names.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

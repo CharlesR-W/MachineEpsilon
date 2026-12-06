@@ -96,7 +96,7 @@ The full example (with ELIMINATE, nested libraries, a custom driver, natives) is
 
 ## 2. Job definitions
 
-A job is a plain object. Fields the engine reads (others, such as `title`, `brief`, `hints`, `chapter`, `order`, `par`, `solutions`, are for the UI and the curriculum suite and are ignored here):
+A job is a plain object. Fields the engine reads (others, such as `title`, `brief`, `intro`, `hints`, `chapter`, `order`, `par`, `solutions`, are for the UI and the curriculum suite and are ignored here):
 
 | field | type | meaning |
 |---|---|---|
@@ -1034,7 +1034,7 @@ it is not saved, hashed, counted or numbered. `signature(job, routineName)` (exp
 - `def` lists the parameter names (§6.1) and nothing else: no type annotations (an `int`
   parameter is written by its bare name) and no comment after the colon. Modes and types are in
   `params`; results are in `results`.
-- The card's `given` says what each argument is, including any size passed as a parameter.
+- The card (`inputs` or `detail`) says what any size passed as a parameter means.
 
 ### 6.11 The accumulator (feature `acc`)
 
@@ -1783,7 +1783,7 @@ view (only the array elements its bounds read do); **natives** (accounting is su
 `cost(io)` and `run(io)` run, including their `get`, `shadow` and `set`: a native costs only its
 stated cost); and the immediate line (suspended, §10.1). `ctx.load(name, …)` removes every line of
 that array from the store, free, and leaves the recency of the others unchanged. Accounting does
-not depend on tracing: Step, Run, Fast and Verify give identical touches, misses and cycles.
+not depend on tracing: Step, Run and Verify give identical touches, misses and cycles.
 
 Touches made in a statement before a fault inside it stay counted. The cycle cap is checked after
 the statement, as always, so a fault inside the statement wins over `cycle-cap`.

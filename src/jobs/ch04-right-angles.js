@@ -11,7 +11,7 @@ export const chapter = {
 to each other. The machine now keeps 6 significant digits, and <code>acc</code> keeps 12.</p>`,
 };
 
-/** Random-deck names: the number of the deck and its size (ONBOARDING §6.5). */
+/** Random-deck names: the number of the deck and its size. */
 const randName = (k, dims) => (dims.m !== undefined ? `random ${k}, ${dims.m} by ${dims.n}` : `random ${k}, n = ${dims.n}`);
 
 /** Shared card wording: what |·| means in a detail line. */

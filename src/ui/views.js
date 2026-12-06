@@ -173,7 +173,7 @@ export class ViewPanel {
 
   /**
    * The machine or the screen changed. Recomputes the picture on show when the run moved on,
-   * unless the machine is running flat out (FAST, a check) or the data function is slow.
+   * unless a Run is under way or the data function is slow.
    */
   refresh(force = false) {
     if (!this.count) return;

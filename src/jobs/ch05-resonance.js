@@ -151,7 +151,7 @@ lam&middot;v| &le; ${sci(tol)}&middot;‖A‖ and |lam &minus; &lambda;| &le; ${
 where &lambda; is ${which}. ${NORMS}</p>`;
 const SPECTRUM_DETAIL = `<p>‖A‖ is the square root of the sum of the squares of all entries of A.</p>`;
 
-/** Random-deck names: the number of the deck and its size (ONBOARDING §6.5). */
+/** Random-deck names: the number of the deck and its size. */
 const randName = (k, n) => `random ${k}, n = ${n}`;
 
 export const dominant = {

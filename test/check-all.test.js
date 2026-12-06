@@ -1,4 +1,4 @@
-// Engine additions for RUN-checks-every-deck and the paused check (ONBOARDING §7.3, §6.2).
+// Engine additions for RUN-checks-every-deck and the paused check.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JobSession, runJob } from '../src/engine/index.js';

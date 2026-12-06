@@ -85,7 +85,8 @@ def eliminate(A, b, x):      # (shown, not typed)
 Statements
 - assignment `lhs = expr`, and `+= -= *= /=`; lhs is a variable, `v[i]`, `A[i, j]`, or a slice
 - `for i in range(stop)` / `range(start, stop)` / `range(start, stop, step)`
-  (empty range runs zero times; arguments evaluated once)
+  (empty range runs zero times; arguments evaluated once); `for x in v`,
+  `for i, x in enumerate(v)`, `for a, b in zip(u, v)`
 - `while cond:`
 - `if cond:` / `elif cond:` / `else:`
 - swap `a, b = b, a`
@@ -108,8 +109,8 @@ Variables are created on first assignment and are local to the routine.
 
 ### 2.4 Vector operations (always available)
 
-There is no `vector` feature gate: every job has them (a legacy `'vector'` in
-`features` is accepted and changes nothing). The full list, including `A @ x`,
+There is no `vector` feature gate: every job has them (`'acc'` is the only
+feature). The full list, including `A @ x`,
 `A.T`, `sum`/`max`/`min` over generators and comprehensions, is in API §6.
 
 - Slices, half-open and 0-based: `v[a:b]` is entries a … b−1; `A[i, a:b]`,
@@ -126,7 +127,7 @@ There is no `vector` feature gate: every job has them (a legacy `'vector'` in
 - Cost is identical per element to the scalar loop. The unit buys SIZE and
   legibility, not TIME.
 
-### 2.5 Double-length accumulator (feature `acc`, unlocked at Chapter 4)
+### 2.5 Double-length accumulator (feature `acc`, from Chapter 3)
 
 The reserved register `acc` holds 2p digits. Any statement that assigns to `acc`
 (including `acc += ...`) is evaluated in 2p-digit arithmetic; products of two
@@ -150,42 +151,21 @@ it to p digits. This is what makes iterative refinement possible.
 
 ## 3. Screen
 
-One screen, dark, monospace, amber-and-teal phosphor on near-black, thin
-technical-drawing rules. Original look; no borrowed assets.
+The screens are specified in `docs/redesign/PLAN.md` §2.3–§2.5; in short:
 
-```
-+-----------------+--------------------------+------------------------------+
-| JOB CARD        | ORDER CODE               | MEMORY                       |
-| brief           |  editor, one tab per     |  each array as a cell grid;  |
-| acceptance test |  routine; active line    |  numbers when cells are big, |
-| memos (hints,   |  highlighted when        |  heat map when small         |
-|  click to open) |  stepping                |  view: VALUE | ERROR | LOG   |
-| library in use  |                          |  read cells flash teal,      |
-|                 |  immediate line: run one |  written cells flash amber   |
-|                 |  statement now           |  registers, acc              |
-+-----------------+--------------------------+------------------------------+
-| ⏮ step ▶ run ⏩ fast  speed ━━━  | decks: ● ● ● ○ ✗ ○ | cycles  size  error  |
-+---------------------------------------------------------------------------+
-```
-
-- **Step / Run / Fast** on the selected test deck; **Verify** runs every deck
-  without animation and produces the score card (your value, the pass limit, and
-  the bureau's reference figures for each of TIME, SIZE, ERROR; personal bests).
-- A failed deck is selected automatically so the player can watch it fail.
-- **ERROR view** is the signature feature: cells shade from dark (exact) through
-  amber to red (no correct digits), log scale from 10^-p to 1.
-- **Immediate line**: executes one statement against the paused state, for
-  experiments by hand.
-- **Signature line**: above each routine's editor, a read-only line generated
-  from the job, exactly `def eliminate(A, b, x):`, with no comment after it
-  (§7.14).
-- **Job select**: a wall chart of chapters; solved jobs show their three figures;
-  lines show which library routines feed which jobs.
-- **Manual**: an in-fiction reference for the order code (the only place syntax
-  is taught), plus memos that accumulate as chapters open.
+- **Job screen**, three columns: the brief (task, acceptance, `intro` items, hints, tests as
+  dots that expand to names, cycle limits and results); the editor with one tab per routine,
+  the read-only signature line `def eliminate(A, b, x):` (§7.14), gutter breakpoints and
+  Run / Step / Reset; memory (VALUE / DRIFT, `int`/`real` on each variable, read and write
+  colours for the next statement) above the tabs Tape, Library, Try (the immediate line) and
+  any pictures.
+- **Run** runs every test at full speed and ends at a breakpoint, a fault, a rejected test,
+  an aggregate limit, or acceptance with the three figures. **Step** executes one statement
+  of the selected test. Nothing is unlocked gradually; everything is visible from the first job.
+- **Board**: the chapter list, then the selected chapter's jobs, one row each.
+- **Manual**: one sheet in three parts (machine, Python on this machine, rules).
 - Three save slots per job; everything in localStorage, with export/import of
   the whole save as JSON.
-- Small WebAudio ticks for step/fault/accept, off by default toggle.
 
 ## 4. Jobs
 
@@ -196,8 +176,9 @@ export default {
   id: 'back-substitution',
   chapter: 1, order: 1,
   title: 'TRIANGLE',
-  brief: `…html…`,                  // the what and the acceptance test
-  hints: ['…', '…'],                // memos, progressively stronger, opt-in
+  brief: card({ summary, task, accept }),   // src/jobs/card.js; docs/redesign/INTERFACES.md §3
+  intro: [{ name, text, code }],    // what this job first needs; optional
+  hints: ['…', '…'],                // at most 3 memos, progressively stronger, opt-in
   precision: 3,
   features: [],                     // 'acc'; vector operations are always on
   library: [],                      // library routines callable in this job
@@ -243,7 +224,7 @@ Each line: job — what is asked — what the tests force the player to find.
 (TOTAL, PRODUCT and TABLE were removed in the December 2026 redesign; their
 library routines `inner` and `matvec` went with them: callers write `dot(x, y)`
 or `x @ y`, and `y[:] = A @ x`.)
-- 0.1 ADD — sum four numbers, guided — the rounding rule, shown on the tape.
+- 0.1 ADD — sum four numbers — the rounding rule, shown on the tape.
 - 0.2 SMALL DIFFERENCE — evaluate √(x²+1) − x for large x to 3 correct digits —
   cancellation, and what a red cell means; rewrite as 1/(√(x²+1)+x).
 - 0.3 LEDGER — sum a long vector of mixed magnitudes to full accuracy; the
@@ -332,12 +313,11 @@ relax.
   ‖A − σuvᵀ‖ against optimum — alternating power iteration.
 - 7.2 RANK K — best rank-k — deflation or block iteration with own QR.
 
-Jobs unlock chapter by chapter; within a chapter any job can be attempted once
-the previous non-★ job is solved. ★ jobs never gate.
+Every job is open from the start (§7.10). ★ jobs are optional.
 
 ### 4.3 Hints
 
-Each job has two or three memos from the senior analyst, closed by default,
+Each job has up to three memos, closed by default,
 progressively stronger. The first restates what the failing deck shows; the
 last names the idea in a sentence. None contains code. Opening a memo is
 recorded on the score card (no penalty).
@@ -381,7 +361,7 @@ Mark I–IV = 3, 4, 6, 7 digits.
 
 **7.3 Execution bounds.** Besides scored TIME there is an unscored step counter
 (every statement, loop iteration, call, and vector element) with a per-deck cap;
-exceeding it is the fault "machine stopped by operator". Run and Verify execute
+exceeding it is the fault "machine stopped by operator". Run executes
 in time-sliced chunks (≤ 8 ms per frame) and can always be stopped; editing the
 program stops the run. Loop counters are bounded to ±10^9.
 
@@ -394,9 +374,9 @@ NaN or infinite (for example sqrt of a negative shadow) is drawn hatched as
 the job's own acceptance quantity (residual, reconstruction error, ...) for the
 current deck, recomputed live when paused.
 
-**7.5 The tape.** A scrolling log of the last real operations with operands,
-exact result and stored result (`1.23 × 4.56 = 5.6088 → 5.61`), shown while
-stepping. With the immediate line this is the bench for small experiments by
+**7.5 The tape.** A log of the test's real operations with operands, exact
+result and stored result (`1.23 × 4.56 = 5.6088 → 5.61`), kept through Run and
+Step. With the immediate line this is the bench for small experiments by
 hand. Decks are deterministic and any deck can be re-run at will.
 
 **7.6 Complete contracts.** Every job states and checks a full numerical
@@ -430,13 +410,12 @@ routines. SIZE = statements in this job's own routines. ERROR = max over decks
 of (acceptance quantity / tolerance); ≤ 1 passes. The score card shows these
 for the current program and for each saved slot side by side; no synthetic
 "best of each". A library routine is a pinned accepted source. Re-pinning an
-improved routine marks downstream results "stale" until re-verified, and the
-wall chart shows it.
+improved routine marks downstream results "stale" until run again, and the
+board shows it.
 
-**7.10 No dead ends.** Any job may be *requisitioned*: marked skipped, the
-bureau reference routine issued to the library, the next job opened. The last
-memo of a job may give the derivation in words. Chapters open when the previous
-chapter's non-★ jobs are each solved or requisitioned.
+**7.10 No dead ends.** No job is locked. A library routine whose job is unsolved
+is the Bureau's sealed stand-in. The last memo of a job may give the derivation
+in words.
 
 **7.11 Build order.** First a vertical slice — engine, full UI, Chapters 0–1
 and job 4.5 MIRROR — played end to end in a browser before the remaining
@@ -494,6 +473,6 @@ The main decisions:
   by value, no truth values, ints bounded to ±10⁹, …) the difference is listed in
   API §6.14 and in the manual, and every rejected Python habit has a message that
   says what to write.
-- Old saves are not converted: each old routine is kept as comments above an
-  empty body, its recorded figures marked as from the old code, and library pins
-  are set aside until the player pins again.
+- Saves are version 4 (`src/ui/save-migrate-v4.js`): a v3 save gets dimension
+  lines prepended to its programs, its pins cleared and its results marked stale;
+  older saves are discarded.

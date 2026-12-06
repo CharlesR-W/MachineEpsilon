@@ -20,7 +20,7 @@ export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '
 const SUP = { '-': '⁻', 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹' };
 /**
  * A measured quantity for the player, to `sig` significant digits, never in e-notation:
- * numbers below 0.001 or above 99 999 are written as 3.1 × 10⁻⁴ (ONBOARDING §6.2).
+ * numbers below 0.001 or above 99 999 are written as 3.1 × 10⁻⁴.
  */
 export function fmtNum(x, sig = 2) {
   if (x === null || x === undefined || Number.isNaN(x)) return '—';
