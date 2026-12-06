@@ -340,7 +340,7 @@ export class MemoryPanel {
     const A = B.A;
     const lab = this.opts.labels ? this.opts.labels() : { types: true, fields: true };
     const shape = A.kind === 'matrix' ? `${A.rows} × ${A.cols}` : B.field ? `${B.rows} × ${B.cols} plate` : `${A.rows}`;
-    const extra = [shape, lab.types && A.type === 'int' ? 'whole numbers' : null, lab.types && A.mode === 'scratch' ? 'scratch' : A.mode === 'out' ? 'out' : null,
+    const extra = [shape, lab.types && A.type === 'int' ? 'whole numbers' : null, lab.types && A.mode === 'scratch' ? 'scratch' : A.mode === 'out' ? 'out' : A.mode === 'in' ? 'read-only' : null,
       A.mask ? `${A.mask} triangle only` : null].filter(Boolean).join(' · ');
     const al = this.alias.get(A.name);
     return [A.name, extra, al ? `as ${al}` : ''];

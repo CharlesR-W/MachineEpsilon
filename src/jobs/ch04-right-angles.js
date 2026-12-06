@@ -216,9 +216,6 @@ combination of the others: |A&middot;y| &ge; |A|&middot;|y| / ${SURVEY_APART} fo
     { name: '6 significant digits',
       text: `Reals now keep 6 significant digits. A statement that assigns to <code>acc</code> works to 12.`,
       code: `t = 1 / 3      # 0.333333\nacc = 1 / 3    # 0.333333333333` },
-    { name: 'gsolve(A, b, x)',
-      text: `The SMALL PIVOT routine: solves A&middot;x = b for a square A, exchanging rows as it goes. It can overwrite A and b.`,
-      code: `gsolve(G, z, x)` },
   ],
   hints: [
     `<p>On <em>one length, 4 readings</em>, A is a column of four 1s and b = (10.24, 10.41, 10.33,
