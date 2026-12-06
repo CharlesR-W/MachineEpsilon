@@ -278,13 +278,13 @@ export class VM {
   rsqrt(a, P) {
     const x = typeof a === 'number' ? this.conv(a, P) : a;
     if (x.m < 0) {
-      // The shadow (the same steps at about 16 digits) says which case this is. It rounds too, so
-      // a shadow that is negative but much nearer zero settles nothing about the exact number.
-      const mv = fp.toNumber(x);
+      // What the shadow (the same steps at about 16 digits) gives, and where to look. Two runs
+      // that both round cannot settle the sign of the exact number, so the message claims no cause.
+      const mv = fp.toNumber(x), at16 = `. Carried to about 16 digits instead of ${P}, the same steps give `;
       const why = Number.isNaN(x.s) ? ''
-        : x.s >= 0 ? '. The same steps carried to about 16 digits give a number that is not negative, so rounding took this one below zero'
-          : x.s <= mv / 2 ? '. The same steps carried to about 16 digits give nearly the same negative number, so rounding did not make it negative'
-            : '. The same steps carried to about 16 digits give a negative number much nearer zero. Rounding has made this one more negative, and the exact number may be zero or positive';
+        : x.s >= 0 ? `${at16}a number that is not negative: look at the rounding in the steps before this one`
+          : x.s <= mv / 2 ? `${at16}nearly the same negative number: look at the formula and the numbers that went into it`
+            : `${at16}a negative number much nearer zero: look at the rounding in the steps before this one`;
       fault('sqrt-negative', `square root of a negative number: sqrt(${fp.toText(x)})${why}`);
     }
     const r = fp.sqrt(x, P);

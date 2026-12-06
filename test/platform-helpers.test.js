@@ -164,8 +164,9 @@ test('operatorNative with a matrix: the exact decimal product rounded once (canc
     check: () => true,
   });
   const yOf = (A, x, p = 6, transpose = false) => {
-    const run = new JobSession(opJob(A, x, p, transpose), { f: 'op(x, y)\n' }).startDeck(0);
+    const run = new JobSession(opJob(A, x, p, transpose), { f: 'y[:] = 7.0\nop(x, y)\n' }).startDeck(0);
     run.run();
+    assert.equal(run.fault, null, run.fault && run.fault.message);
     return run.memory().arrays.find((a) => a.name === 'y').toPlain();
   };
   // THREE PROBES, deck four: 2.1 − 2·2.2 + 2.3 is 0 in decimals; the float64 sum is −4.44e−16
@@ -183,6 +184,7 @@ test('operatorNative with a matrix: the exact decimal product rounded once (canc
   // near the top of the range: the product rounds to 9.99999e300, which the machine holds; one more unit overflows
   assert.deepEqual(yOf([[9.999994999999998]], [1e300]), [9.99999e300]);
   assert.deepEqual(yOf([[1e9, -1e9], [0, 0]], [1e300, 1e300]), [0, 0], 'terms that overflow a double but cancel exactly');
+  assert.deepEqual(yOf([[1e9, -1e9, 2.5], [0, 0, 0], [0, 0, 0]], [1e300, 1e300, 3]), [7.5, 0, 0], 'and leave a remainder');
   const over = runJob(opJob([[9.999996]], [1e300], 6), { f: 'op(x, y)\n' }).decks[0].fault;
   assert.deepEqual([over.kind, over.message], ['overflow', 'op: entry 0 of the product is too large for the machine']);
   const inf = runJob(opJob([[Infinity]], [1], 6), { f: 'op(x, y)\n' }).decks[0].fault;
