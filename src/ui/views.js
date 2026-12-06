@@ -62,7 +62,7 @@ export class ViewPanel {
     this.legendEl = h('div', { class: 'view-legend' });
     this.sumEl = h('div', { class: 'view-sum' });
     this.footEl = h('div', { class: 'view-foot' }, this.legendEl, this.sumEl);
-    this.el = h('section', { class: 'panel view-panel', 'data-ui': 'views', 'data-ui-custom': '' },
+    this.el = h('section', { class: 'panel view-panel' },
       h('header', {}, this.tabsEl, h('span', { class: 'sp' }), this.sizeBtn, this.foldBtn), this.aboutEl, this.bodyEl, this.footEl);
     // shown again after changes it did not draw (it was folded, or behind memory): catch up; else repaint what there is
     this.ro = new ResizeObserver(() => { if (this.pending && this.shown()) this.refresh(true); else this.paint(); });

@@ -64,7 +64,7 @@ export class JobScreen {
   /** No routine has any code (only blank or comment lines). */
   get blank() { return !/\S/.test(this.source.split('\n').map(stripComment).join('\n')); }
   /** Paused inside a routine (a breakpoint, or Step): the next statement is known. */
-  get paused() { const r = this.run; return this.mode === 'idle' && !!r && !this.display && !r.finished && !!r.vm.active; }
+  get paused() { const r = this.run; return this.mode === 'idle' && !!r && !this.display && !r.finished && !!r.vm.active && (r !== this.fresh || r === this.stepRun); }
 
   // ================================================================= DOM
   build() {
@@ -103,15 +103,16 @@ export class JobScreen {
         `${job.precision} digits${(job.features || []).includes('acc') ? ` · acc ${2 * job.precision}` : ''}`),
       this.legendEl, h('span', { class: 'sp' }), this.indicesBtn,
       h('div', { class: 'seg' }, vb('value', 'Value', `The numbers as stored (${keyList('view-value')})`), vb('drift', 'Drift', `How far rounding has moved each number (${keyList('view-drift')})`))),
-      this.callEl, this.memWrap, this.varsEl);
+      this.callEl, this.varsEl, this.memWrap);
     // the tabs under memory: Tape, Library, Try, and the job's pictures
     this.views = Array.isArray(job.views) && job.views.length ? new ViewPanel(this, document.getElementById('tooltip')) : null;
     if (this.views && !this.views.count) this.views = null;
+    if (this.views && this.views.count === 1) this.views.el.classList.add('single');
     this.tapeBody = h('tbody');
-    this.tapeEl = h('div', { class: 'tape-scroll' }, h('table', { class: 'tape' },
+    this.tapeEl = h('div', { class: 'tape-scroll', 'data-empty': 'Step lists each real operation here: the exact result, the number stored, and its cycles.' }, h('table', { class: 'tape' },
       h('thead', {}, h('tr', {}, h('th', {}, 'Line'), h('th', { class: 'l' }, 'Operation'), h('th', {}, 'Exact'), h('th', {}, 'Stored'), h('th', {}, 'Cycles'))), this.tapeBody));
     this.libEl = h('div', { class: 'lib-list' });
-    this.tryLog = h('div', { class: 'try-log' });
+    this.tryLog = h('div', { class: 'try-log', 'data-empty': 'A statement or expression typed below runs in the paused test, at no cost. Changing memory this way does not count as a Run.' });
     this.immInput = h('input', { type: 'text', spellcheck: 'false', 'aria-label': 'A statement or expression', placeholder: immExample(job), onkeydown: (e) => this.onImmKey(e) });
     this.tryEl = h('div', { class: 'try' }, this.tryLog, h('div', { class: 'immediate' }, h('span', { class: 'prompt' }, '›'), this.immInput));
     this.lowerBtns = {};
@@ -165,7 +166,7 @@ export class JobScreen {
     const intro = introOf(job);
     if (intro.length) {
       const box = h('section', { class: 'intro' }, h('h3', {}, 'New'));
-      for (const it of intro) box.append(h('div', { class: 'item' }, h('div', {}, h('code', {}, it.name), ' ', h('span', { html: it.text })), it.code ? h('pre', {}, it.code) : null));
+      for (const it of intro) box.append(h('div', { class: 'item' }, h('div', {}, h(isCodeName(it.name) ? 'code' : 'b', { class: 'nm' }, it.name), ' ', h('span', { html: it.text })), it.code ? h('pre', {}, it.code) : null));
       el.append(box);
     }
     this.renderHints();
@@ -466,7 +467,9 @@ export class JobScreen {
       if (this.ctl && this.ctl.status === 'breakpoint') { this.ctl.stop(); this.outcome = null; }
       this.stepRun = run; this.fresh = null; this.ctlShown = false;
       this.clearTape();
-      run.run({ breakpoints: ENTER });            // stop before the first statement: Step shows where it starts
+      // stop before the first statement: Step shows where it starts. A new test usually stands there already;
+      // a job whose driver works before its first call runs up to that call's first statement.
+      if (!run.vm.active) run.run({ breakpoints: ENTER });
       if (!run.finished) { this.setOutcome('paused', this.pausedText()); this.afterPause(); return; }
     } else this.execOne(run);
     if (run.finished) this.testDone(run, true);
@@ -553,7 +556,7 @@ export class JobScreen {
     el.innerHTML = '';
     el.className = `outcome${o ? ` ${o.kind}` : ''}`;
     if (!o) return;
-    const mark = { fail: '✕', ok: '✓', over: '✕', paused: '⏸', note: '' }[o.kind];
+    const mark = { fail: '✕', ok: '✓', over: '✕', paused: '‖', note: '' }[o.kind];
     if (mark) el.append(h('i', {}, mark));
     el.append(h('span', { class: 'msg', html: o.html, title: plainText(o.html) }));
     for (const [label, fn, opt = {}] of o.acts || []) el.append(h('button', { class: `btn sm${opt.primary ? ' primary' : ''}`, ...(opt.attrs || {}), onclick: fn }, label));
@@ -568,7 +571,12 @@ export class JobScreen {
   /** "test 2 (zero pivot) · division by zero · line 10" */
   failText(r) {
     const d = this.session.decks[r.index], head = `test ${r.index + 1} <span class="tn">(${esc(d ? d.name : '')})</span>`;
-    return `${head} · ${this.reason(r)}`;
+    return `${head} · ${this.shortReason(r)}`;
+  }
+  /** The reason in a few words, for the outcome line (the tests list gives it in full). */
+  shortReason(r) {
+    if (!r.fault && !r.overAllowance && r.driverFailure == null && Number.isFinite(r.error) && r.error > 1) return `error ${fmtErr(r.error)}, over 1`;
+    return this.reason(r);
   }
   /** Why a test failed, in a few words. */
   reason(r) {
@@ -936,6 +944,9 @@ function isRounded(e) {
 }
 
 /** The read-only def line above a routine's editor: exactly `def name(args):` (PLAN §2.1). */
+/** An intro item's name in code type when it is code (`sqrt(x)`, `a, b = b, a`), else in words (`Tape`). */
+const isCodeName = (n) => /[()[\]=_.,+*\/@:]/.test(n) || /^[a-z_][a-z0-9_]*$/.test(n);
+
 export function sigHTML(job, name) {
   let s = null;
   try { s = job ? signature(job, name) : null; } catch (e) { console.warn(e); }

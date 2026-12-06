@@ -134,6 +134,9 @@ class RunStandIn {
         if (this.i >= n) return this.final(this.result = aggregate(this.session, this.decks), true);
         this.current = this.session.startDeck(this.i, { tracing: false });
         this.pass = null;
+        // a new test already stands before its first statement, where DeckRun.run does not check breakpoints
+        const k0 = this.current.vm.active ? posKey(this.current.vm.position()) : null;
+        if (k0 && this.bps.has(k0)) { this.pass = k0; this.current.setTracing(true); this.status = 'breakpoint'; return this.status; }
       }
       const run = this.current;
       if (!run.finished) {

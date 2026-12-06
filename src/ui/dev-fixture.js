@@ -1,13 +1,12 @@
 // dev-fixture.js — a small stand-in campaign, loaded only with ?fixture in the URL or when
-// src/jobs/index.js fails to load. It exists to exercise the UI: structured cards, a full notes
-// block (steps, tips, syntax), unlocks by job id, plain-HTML briefs, a field job and a large
-// array. Job ids match the campaign's where the unlock schedule (unlocks.js) names them.
+// src/jobs/index.js fails to load. It exists to exercise the UI: version-2 cards with intro items
+// and hints, a job that calls the library, a field job with a native and a large array.
 // Every job is open from the start.
 import { ref } from '../engine/index.js';
 import { card } from '../jobs/card.js';
 
 export const chapters = [
-  { id: 'ch0', number: 0, title: 'Orientation', machine: 'Mark I', precision: 3,
+  { id: 'ch0', number: 0, title: 'Rounding', machine: 'Mark I', precision: 3,
     intro: '<p>Test chapter. The campaign is in <code>src/jobs/</code>.</p>' },
   { id: 'ch1', number: 1, title: 'Triangles', machine: 'Mark I', precision: 3,
     intro: '<p>Test chapter 1: triangular systems and elimination.</p>' },
@@ -22,25 +21,16 @@ const S = (name, mode, type = 'real') => ({ name, kind: 'scalar', mode, type });
 const ADD = {
   id: 'add', chapter: 0, order: 0, title: 'ADD', precision: 3, features: [], library: [], dims: [],
   brief: card({
-    ret: '<code>c</code> = a + b.',
-    given: '<code>a</code> and <code>b</code>, two numbers.',
-    accept: '|c &minus; (a + b)| &le; 0.01 &times; (|a| + |b|).',
-    acceptPlain: '<code>c</code> must be within 1 % of the exact sum.',
-    from: 'Stores Department',
-    body: '<p>Two figures to add, please.</p>',
-    acceptedNote: 'The exact sum has four digits. EPSILON kept three.',
+    summary: 'Add two numbers and see how the sum is rounded',
+    task: 'Return <code>c = a + b</code>.',
+    accept: 'Within 1% of the exact sum.',
     reference: { 'two prices': { c: '3.755' } },
   }),
+  intro: [
+    { name: '3 significant digits', text: 'Every operation on reals is rounded to 3 significant digits. A tie goes to the even digit.', code: '7.50 + 100   # 107.5 → 108' },
+    { name: 'Tape', text: 'Lists each operation as exact result → stored result. Press Step to go one line at a time.', code: '1.25 + 2.50 = 3.75 → 3.75' },
+  ],
   hints: [],
-  notes: {
-    syntax: [{ id: 'assign', manual: 'names', html: 'A statement gives a variable a value. Return the sum to store it in memory.', code: 'c = a + b\nreturn c' }],
-    steps: [
-      { html: 'Type <code>c = a + b</code>, then <code>return c</code> on the next line.', point: 'editor', done: { on: 'edit', source: 'c\\s*=\\s*a\\s*\\+\\s*b\\s+return\\s+c\\b' } },
-      { html: 'Press RUN.', point: 'run', done: { on: 'checked', accepted: true } },
-      { html: 'Memory shows <code>c</code> = {c}. The exact sum is 3.755; EPSILON keeps 3 significant digits.', done: { on: 'next' }, button: { label: 'Next job', goto: 'next-job' } },
-    ],
-    tips: [{ id: 'wrong-sum', on: 'checked', accepted: false, html: 'The result is not a + b. Check the statement.' }],
-  },
   routines: [{ name: 'add', params: [S('a', 'in'), S('b', 'in'), S('c', 'out')], starter: '' }],
   tests() { return [{ name: 'two prices', dims: {}, inputs: { a: 1.25, b: 2.505 } }, { name: 'a debit', dims: {}, inputs: { a: 40.5, b: -3.25 } }]; },
   check(t, mem, info) {
@@ -56,19 +46,11 @@ const ADD = {
 const TOTAL = {
   id: 'total', chapter: 0, order: 1, title: 'TOTAL', precision: 3, features: [], library: [], dims: ['n'],
   brief: card({
-    ret: '<code>s</code> = x[0] + x[1] + &hellip; + x[n - 1].',
-    given: '<code>x</code>, a column of <code>n</code> numbers.',
-    accept: '|s &minus; exact sum| &le; 0.05 &times; (|x[0]| + &hellip; + |x[n - 1]|).',
-    acceptPlain: '<code>s</code> must be within 5 % of the exact sum, measured against the sum of the sizes of the numbers.',
-    from: 'Stores Department, monthly returns',
-    body: '<p>Please add up the column on the attached card.</p>',
+    summary: 'Sum a column of numbers',
+    task: 'Return <code>s</code>, the sum of <code>x</code>.',
+    accept: 'Within 5% of the exact sum, measured against the sum of |x[i]|.',
   }),
   hints: ['<p>Set <code>s</code> to 0, then add the numbers to it one at a time with a <code>for</code> loop.</p>', '<p><code>for i in range(n):</code>, then an indented line <code>s = s + x[i]</code>. After the loop, write <code>return s</code>.</p>'],
-  notes: {
-    syntax: [{ id: 'for', manual: 'control', html: 'A <code>for</code> loop repeats the indented lines under it.', code: 's = 0\nfor i in range(n):\n  s = s + x[i]\nreturn s' }],
-    steps: [],
-    tips: [{ id: 'unset-s', on: 'fault', kind: 'unassigned', html: '<code>s</code> has no value until you assign one. Set it to 0 before the loop.' }],
-  },
   routines: [{ name: 'total', params: [V('x', 'in'), S('s', 'out')], starter: '# s = x[0] + x[1] + ... + x[n - 1]\n' }],
   tests(rng) {
     const d = [{ name: 'by hand', dims: { n: 4 }, inputs: { x: [1, 2, 3, 4] } }];
@@ -89,27 +71,16 @@ const TOTAL = {
 const PRODUCT = {
   id: 'product', chapter: 0, order: 2, title: 'PRODUCT', precision: 3, features: [], library: [], dims: ['n'],
   brief: card({
-    ret: '<code>s</code> = x[0]&middot;y[0] + x[1]&middot;y[1] + &hellip; + x[n - 1]&middot;y[n - 1].',
-    given: '<code>x</code> and <code>y</code>, two vectors of <code>n</code> numbers each.',
-    accept: '|s &minus; exact value| &le; 0.02 &times; (|x[0]&middot;y[0]| + &hellip; + |x[n - 1]&middot;y[n - 1]|).',
-    acceptPlain: '<code>s</code> must be within 2 % of the exact value, measured against the sum of the sizes of the products.',
-    from: 'Stores Department, valuation',
-    body: '<p>Two columns: quantities held, and the price of each item. We need the value of the stock.</p>',
-    acceptedNote: 'Later jobs can call this as <code>s = inner(x, y)</code>.',
+    summary: 'The value of a stock: quantities times prices',
+    task: 'Return <code>s</code> = x[0]&middot;y[0] + &hellip; + x[n &minus; 1]&middot;y[n &minus; 1].',
+    accept: 'Within 2% of the exact value, measured against the sum of |x[i]&middot;y[i]|.',
+    inputs: '<code>x</code> and <code>y</code> have the same length.',
     reference: { 'three items': { s: '8.634' } },
   }),
+  intro: [
+    { name: 's += a', text: 'Shorthand for <code>s = s + a</code>; also <code>-=</code>, <code>*=</code>, <code>/=</code>.', code: 's += x[i] * y[i]   # 2 cycles' },
+  ],
   hints: ['<p>Like TOTAL, with a product inside the loop.</p>'],
-  notes: {
-    syntax: [{ id: 'compound-assign', manual: 'names',
-      html: '<code>+=</code>, <code>-=</code>, <code>*=</code> and <code>/=</code> are shorthand: <code>t += a</code> means <code>t = t + a</code>.',
-      code: 't += 2 * x[i]        # the same as  t = t + 2 * x[i]' }],
-    steps: [
-      { html: 'Write the routine, then press STEP instead of RUN.', point: 'step', done: { on: 'step', source: '\\S' } },
-      { html: 'Keep pressing STEP and watch the tape. Each multiplication and addition shows its exact result, then the 3-digit number stored.', point: 'tape', done: { on: 'step', rounded: true } },
-      { html: 'Press RUN to finish this deck and check the others.', point: 'run', done: { on: 'checked', accepted: true } },
-    ],
-    tips: [{ id: 'unset-s', on: 'fault', kind: 'unassigned', html: '<code>s</code> has no value until you assign one. Set it to 0 before the loop.' }],
-  },
   routines: [{ name: 'inner', params: [V('x', 'in'), V('y', 'in'), S('s', 'out')], starter: '' }],
   tests(rng) {
     const d = [{ name: 'three items', dims: { n: 3 }, inputs: { x: [2.5, 1.2, 3], y: [1.11, 4.05, 0.333] } }];
@@ -130,11 +101,9 @@ const PRODUCT = {
 const TABLE = {
   id: 'table', chapter: 0, order: 3, title: 'TABLE', precision: 3, features: [], library: [], dims: ['n'],
   brief: card({
-    ret: '<code>y[i]</code> = 1.1 &times; x[i] for every i.',
-    given: '<code>x</code>, a column of <code>n</code> prices.',
-    accept: 'Every |y[i] &minus; 1.1 &times; x[i]| &le; 0.01 &times; |x[i]|.',
-    acceptPlain: 'Every <code>y[i]</code> must be within 1 % of the exact value.',
-    from: 'Accounts', body: '<p>Add ten per cent to each price.</p>',
+    summary: 'Add ten per cent to each price',
+    task: 'Set <code>y[i]</code> = 1.1 &times; x[i] for every i.',
+    accept: 'Every y[i] within 1% of the exact value.',
   }),
   hints: ['<p>A loop over i, with one assignment to <code>y[i]</code>.</p>'],
   routines: [{ name: 'table', params: [V('x', 'in'), V('y', 'out')], starter: '' }],
@@ -152,11 +121,15 @@ const TABLE = {
 const SMALLDIFF = {
   id: 'small-difference', chapter: 0, order: 4, title: 'SMALL DIFFERENCE', precision: 3, features: [], library: [], dims: [],
   brief: card({
-    ret: '<code>e</code> = &radic;(x&sup2; + 1) &minus; x.',
-    given: '<code>x</code>, a positive number.',
-    accept: '|e &minus; exact value| &le; 0.03 &times; |exact value|.',
-    from: 'Survey Office', body: '<p>The excess of the hypotenuse over the long side.</p>',
+    summary: 'The excess of a hypotenuse over its long side',
+    task: 'Return <code>e</code> = &radic;(x&sup2; + 1) &minus; x.',
+    accept: 'Within 3% of the exact value.',
+    inputs: '<code>x</code> &gt; 0.',
+    detail: '<p>The starter program computes the formula as written. It fails on <i>x = 40</i>.</p>',
   }),
+  intro: [
+    { name: 'sqrt(x)', text: 'The square root, rounded like any other result. 8 cycles.', code: 'r = sqrt(x * x + 1)' },
+  ],
   hints: ['<p>Subtracting two nearly equal numbers loses digits. Multiply and divide by &radic;(x&sup2; + 1) + x.</p>'],
   routines: [{ name: 'excess', params: [S('x', 'in'), S('e', 'out')], starter: 'e = sqrt(x * x + 1) - x\nreturn e\n' }],
   tests() { return [{ name: 'x = 2', dims: {}, inputs: { x: 2 } }, { name: 'x = 40', dims: {}, inputs: { x: 40 } }]; },
@@ -179,7 +152,15 @@ function upper(rng, n) {
 
 const TRIANGLE = {
   id: 'triangle', chapter: 1, order: 1, title: 'TRIANGLE', precision: 3, features: [], library: [], dims: ['n'],
-  brief: '<p>Solve <b>Ux = b</b>, U upper triangular.</p><p class="acc">Accepted when the scaled residual is below 1e-2.</p>',
+  brief: card({
+    summary: 'Solve an upper triangular system',
+    task: 'Solve U&middot;x = b for <code>x</code>. U is upper triangular.',
+    accept: 'Scaled residual at most 0.01.',
+    detail: '<p>The scaled residual is max<sub>i</sub> |b[i] &minus; U[i, :]&middot;x| / (|b[i]| + &Sigma;<sub>j</sub> |U[i, j]&middot;x[j]|).</p>',
+  }),
+  intro: [
+    { name: 'range(a, b, -1)', text: 'Counts down from a to b + 1.', code: 'for i in range(n - 1, -1, -1):' },
+  ],
   hints: ['<p>The last equation has one unknown.</p>', '<p>Work upwards.</p>', '<p>Back substitution.</p>'],
   routines: [{ name: 'backsolve', params: [M('U', 'in'), V('b', 'in'), V('x', 'out')] }],
   tests(rng) {
@@ -197,11 +178,13 @@ const TRIANGLE = {
 const ELIMINATE = {
   id: 'eliminate', chapter: 1, order: 3, title: 'ELIMINATE', precision: 3, features: [], library: ['backsolve'], dims: ['n'],
   brief: card({
-    ret: '<code>x</code> with A&middot;x = b.',
-    given: '<code>A</code>, <code>n</code> by <code>n</code>, and <code>b</code>, a column of <code>n</code> numbers.',
-    accept: 'The scaled residual is at most 0.02.',
-    from: 'Structures Office', body: '<p>A set of equations to solve.</p>',
+    summary: 'Solve A·x = b when a pivot can be 0 or tiny',
+    task: 'Solve A&middot;x = b for <code>x</code>.',
+    accept: 'Scaled residual at most 0.02.',
   }),
+  intro: [
+    { name: 'backsolve(U, b, x)', text: 'Your routine from TRIANGLE: solves U&middot;x = b for upper triangular U.', code: 'backsolve(A, b, x)' },
+  ],
   hints: ['<p>Make A upper triangular, then call backsolve.</p>'],
   routines: [{ name: 'gauss', params: [M('A', 'inout'), V('b', 'inout'), V('x', 'out')] }],
   tests(rng) {
@@ -225,12 +208,14 @@ const N = 16;
 const RELAX = {
   id: 'relax', chapter: 6, order: 1, title: 'RELAX', precision: 7, features: ['vector'], library: [], dims: ['n'],
   brief: card({
-    ret: '<code>u</code> with A&middot;u = f on a 16 &times; 16 grid, to a residual of 0.01.',
-    given: '<code>f</code>, the source. <code>apply(x, y)</code> sets y = A&middot;x.',
+    summary: 'Heat on a square plate with a source in the middle',
+    task: 'Find <code>u</code> with A&middot;u = f on a 16 &times; 16 grid.',
     accept: 'Every |f &minus; A&middot;u| &le; 0.01.',
-    budget: 'At most 50 000 000 cycles a deck.',
-    from: 'Heat Laboratory', body: '<p>A plate with a square source in the middle.</p>',
+    limit: '50 000 000 cycles per test.',
   }),
+  intro: [
+    { name: 'apply(x, y)', text: 'Sets y = A&middot;x for the grid operator A. 5 cycles per entry.', code: 'apply(u, r)' },
+  ],
   hints: ['<p>Jacobi: u += (f − Au) / 4.</p>'],
   memory: [V('f', 'in', ['n']), V('u', 'inout', ['n'], { display: { field: [N, N] } }), V('r', 'scratch', ['n'], { display: { field: [N, N] } }), M('G', 'scratch', [64, 64])],
   routines: [{ name: 'relax', params: [V('f', 'in'), V('u', 'inout'), V('r', 'scratch')] }],
@@ -269,7 +254,7 @@ const RELAX = {
 // a 256x256 matrix, to keep the heat map honest
 const BIG = {
   id: 'big', chapter: 6, order: 2, title: 'BIG', precision: 4, features: ['vector'], library: [], dims: ['n'],
-  brief: '<p>Scale every entry of A by 1.01, then subtract 0.5 from each.</p>',
+  brief: card({ summary: 'Scale and shift a large matrix', task: 'Replace every A[i, j] by 1.01 &times; A[i, j] &minus; 0.5.' }),
   hints: [],
   routines: [{ name: 'big', params: [M('A', 'inout')] }],
   tests(rng) { return [{ name: '256 square', dims: { n: 256 }, inputs: { A: rng.matrix(256, 256, -1, 1) } }]; },

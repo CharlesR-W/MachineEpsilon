@@ -1,184 +1,29 @@
-// The UI's pure logic: tutorial conditions and controller (INTERFACES §2), keyboard table
-// (ONBOARDING §6.6), save migration (ONBOARDING §3.5, PLAN), and player-facing number formats.
+// The UI's pure logic: the keyboard table, what the screens read from a card, the run controller
+// and library listing as the job screen sees them (docs/redesign/INTERFACES.md §1, §3, §4),
+// player-facing number formats, the pictures, limits, and navigation between jobs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { matchCondition, fillPlaceholders, stepHtml, Tutorial, EVENT_FIELDS } from '../src/ui/tutorial.js';
-import { KEYS, matchKey, keyHint, keyRows } from '../src/ui/keys.js';
-import { normalize, blank, VERSION } from '../src/ui/save-format.js';
+import { KEYS, matchKey, keyList, keyRows, keysTableHtml } from '../src/ui/keys.js';
 import { fmtNum, fmtErr } from '../src/ui/format.js';
-import { UI_IDS, unlocksThrough } from '../src/ui/unlocks.js';
+import { briefOf, summaryOf, introOf } from '../src/ui/brief.js';
+import { card } from '../src/jobs/card.js';
 
-const ctx = (over = {}) => ({ source: 's = 0\nfor i = 1 to n\n  s += x[i] * y[i]\n', view: 'value', loadedDeck: 'three items', ...over });
-const ev = (name, fields = {}) => ({ name, ...fields });
-
-// ------------------------------------------------------------------ conditions
-test('matchCondition: event name and strict equality on fields', () => {
-  assert.equal(matchCondition({ on: 'checked' }, ev('checked', { accepted: false, failedDeck: 'x = 40' }), ctx()), true);
-  assert.equal(matchCondition({ on: 'checked', accepted: true }, ev('checked', { accepted: false, failedDeck: 'x = 40' }), ctx()), false);
-  assert.equal(matchCondition({ on: 'checked', failedDeck: null }, ev('checked', { accepted: true, failedDeck: null }), ctx()), true);
-  assert.equal(matchCondition({ on: 'run', deck: 'old numbers in y', passed: false }, ev('run', { deck: 'old numbers in y', passed: false, fault: null }), ctx()), true);
-  assert.equal(matchCondition({ on: 'run', deck: 'old numbers in y', passed: false }, ev('run', { deck: 'two by two', passed: false, fault: null }), ctx()), false);
-  assert.equal(matchCondition({ on: 'fault', kind: 'unassigned' }, ev('fault', { kind: 'unassigned', line: 2 }), ctx()), true);
-  assert.equal(matchCondition({ on: 'fault', kind: 'unassigned' }, ev('step', { line: 2 }), ctx()), false);
-  assert.equal(matchCondition({ on: 'hint', k: 2 }, ev('hint', { k: '2' }), ctx()), false);
-});
-
-test('matchCondition: source is a regex on all routines, count means at least', () => {
-  assert.equal(matchCondition({ on: 'step', source: '\\S' }, ev('step', { line: 1, count: 1, rounded: false }), ctx()), true);
-  assert.equal(matchCondition({ on: 'step', source: '\\S' }, ev('step', { line: 1, count: 1, rounded: false }), ctx({ source: '  \n' })), false);
-  const noFor = { on: 'checked', accepted: false, source: '^(?![\\s\\S]*\\bfor\\b)' };
-  assert.equal(matchCondition(noFor, ev('checked', { accepted: false, failedDeck: 'a' }), ctx({ source: 's = v[1] + v[2]' })), true);
-  assert.equal(matchCondition(noFor, ev('checked', { accepted: false, failedDeck: 'a' }), ctx()), false);
-  assert.equal(matchCondition({ on: 'step', count: 3 }, ev('step', { count: 2 }), ctx()), false);
-  assert.equal(matchCondition({ on: 'step', count: 3 }, ev('step', { count: 5 }), ctx()), true);
-  assert.equal(matchCondition({ on: 'deck', source: 'for' }, ev('deck', { deck: 'a', index: 0 }), ctx()), true);    // source with any event
-});
-
-test('matchCondition: state conditions need no event', () => {
-  assert.equal(matchCondition({ state: 'view', is: 'drift' }, null, ctx({ view: 'drift' })), true);
-  assert.equal(matchCondition({ state: 'view', is: 'drift' }, ev('step'), ctx()), false);
-  assert.equal(matchCondition({ on: 'next' }, null, ctx()), false);
-});
-
-test('placeholders are filled and escaped; variants pick on exact machine values', () => {
-  assert.equal(fillPlaceholders('s is {s}; failed on <em>{failedDeck}</em>; {other}', { outs: { s: '108' }, failedDeck: 'a<b' }), 's is 108; failed on <em>a&lt;b</em>; {other}');
-  assert.equal(fillPlaceholders('{s} {failedDeck}', { outs: { s: null }, failedDeck: null }), '— —');
-  const step = { variants: [{ when: { out: { s: 108 } }, html: 'tie' }, { html: 'other' }], done: { on: 'next' } };
-  assert.equal(stepHtml(step, { s: 108 }), 'tie');
-  assert.equal(stepHtml(step, { s: 107 }), 'other');
-  assert.equal(stepHtml({ html: 'plain' }), 'plain');
-});
-
-// ------------------------------------------------------------------ controller
-const PRODUCT = {    // INTERFACES §6
-  steps: [
-    { html: 'Write the routine, then press STEP instead of RUN.', point: 'step', done: { on: 'step', source: '\\S' } },
-    { html: 'Keep pressing STEP and watch the tape.', point: 'tape', done: { on: 'step', rounded: true } },
-    { html: 'Press RUN to finish this deck and check the others.', point: 'run', done: { on: 'checked', accepted: true } },
-  ],
-  tips: [{ id: 'unset-s', on: 'fault', kind: 'unassigned', html: 's has no value until you assign one.' }],
-};
-
-test('0.2 PRODUCT: one STEP can tick two steps; the tip shows once', () => {
-  const t = new Tutorial(PRODUCT, null);
-  assert.equal(t.point, 'step');
-  let r = t.handle(ev('step', { line: 1, count: 1, rounded: false }), ctx());
-  assert.equal(t.step, 1); assert.equal(r.moved, true);
-  r = t.handle(ev('step', { line: 3, count: 3, rounded: true }), ctx());
-  assert.equal(t.step, 2); assert.equal(t.point, 'run');
-  r = t.handle(ev('fault', { kind: 'unassigned', line: 3 }), ctx());
-  assert.deepEqual(r.tips.map((x) => x.id), ['unset-s']);
-  r = t.handle(ev('fault', { kind: 'unassigned', line: 3 }), ctx());
-  assert.deepEqual(r.tips, []);
-  t.handle(ev('checked', { accepted: true, failedDeck: null }), ctx());
-  assert.equal(t.done, true);
-  assert.deepEqual(t.saved(), { step: 3, tips: ['unset-s'] });
-  // a rounded first statement ticks steps 1 and 2 with the same event
-  const u = new Tutorial(PRODUCT, null);
-  u.handle(ev('step', { line: 1, count: 1, rounded: true }), ctx());
-  assert.equal(u.step, 2);
-});
-
-test('acceptance ends the steps; an already accepted job opens with its steps done', () => {
-  const t = new Tutorial(PRODUCT, null);
-  const r = t.handle(ev('checked', { accepted: true, failedDeck: null }), ctx());
-  assert.equal(t.done, true); assert.deepEqual(r.tips, []);
-  assert.equal(new Tutorial(PRODUCT, { step: 1, tips: [] }, { accepted: true }).done, true);
-  assert.equal(new Tutorial(PRODUCT, { step: 1, tips: [] }).step, 1);
-  assert.equal(new Tutorial(undefined, null).done, true);          // a job without notes
-});
-
-const ADD = {    // ONBOARDING §7.2
-  steps: [
-    { html: 'Press RUN.', point: 'run', done: { on: 'checked' } },
-    { html: 'Not accepted: s is {s}.', point: 'editor', done: { on: 'checked', accepted: true } },
-    { variants: [{ when: { out: { s: 108 } }, html: 'Accepted. s holds 108.' }, { html: 'Accepted. s holds {s}.' }], done: { on: 'next' }, button: { label: 'Next job ▸', goto: 'next-job' } },
-  ],
-};
-
-test('0.0 ADD: a failed check, an accepted check, then the Next button', () => {
-  const t = new Tutorial(ADD, null);
-  t.handle(ev('checked', { accepted: false, failedDeck: 'four numbers' }), ctx());
-  assert.equal(t.step, 1); assert.equal(t.failedDeck, 'four numbers');
-  t.handle(ev('checked', { accepted: true, failedDeck: null }), ctx());
-  assert.equal(t.step, 2);                                          // the `next` step is still shown
-  assert.equal(t.handle(ev('edit'), ctx()).moved, false);
-  const r = t.handle(ev('next'), ctx());
-  assert.equal(t.done, true); assert.equal(r.goto, 'next-job');
-  // accepted on the first RUN: step 1 by its condition, step 2 by the same event
-  const u = new Tutorial(ADD, null);
-  u.handle(ev('checked', { accepted: true, failedDeck: null }), ctx());
-  assert.equal(u.step, 2);
-});
-
-const SMALL = {    // ONBOARDING §7.2, 0.4
-  steps: [
-    { html: 'Write e and press RUN.', point: 'run', done: { on: 'checked' } },
-    { html: 'It failed on {failedDeck}. Switch to DRIFT.', point: 'drift', needs: 'failed-run', done: { state: 'view', is: 'drift' } },
-    { html: 'Restart the deck and STEP through it.', point: 'step', done: { on: 'checked', accepted: true } },
-  ],
-  tips: [{ id: 'why', on: 'after-accept', html: 'Accepted. To see why the card\'s formula fails…' }],
-};
-
-test('0.4: needs a failed run; rewinds when the run is gone; after-accept only when steps were skipped', () => {
-  const t = new Tutorial(SMALL, null);
-  t.handle(ev('checked', { accepted: false, failedDeck: 'x = 40' }), ctx());
-  assert.equal(t.step, 1);
-  t.handle(ev('restart', { deck: 'x = 40' }), ctx());                // the failed run is gone
-  assert.equal(t.step, 0);
-  t.handle(ev('checked', { accepted: false, failedDeck: 'x = 40' }), ctx());
-  assert.equal(t.settle(ctx({ view: 'drift' })), true);             // the view changed
-  assert.equal(t.step, 2);
-  const r = t.handle(ev('checked', { accepted: true, failedDeck: null }), ctx({ view: 'drift' }));
-  assert.equal(t.done, true); assert.deepEqual(r.tips, []);         // followed the steps: no tip
-  // already in DRIFT when the check fails: steps 1 and 2 tick together
-  const u = new Tutorial(SMALL, null);
-  u.handle(ev('checked', { accepted: false, failedDeck: 'x = 40' }), ctx({ view: 'drift' }));
-  assert.equal(u.step, 2);
-  // accepted on the first RUN: step 2 cannot be tested, acceptance marks 2 and 3 done, the tip shows
-  const v = new Tutorial(SMALL, null);
-  const rv = v.handle(ev('checked', { accepted: true, failedDeck: null }), ctx());
-  assert.equal(v.done, true); assert.deepEqual(rv.tips.map((x) => x.id), ['why']);
-  // reopening at step 2 with no run on screen goes back to step 1
-  assert.equal(new Tutorial(SMALL, { step: 1, tips: [] }).step, 0);
-  // a whole-run rejection (failedDeck null) is a run but not a failed run
-  const w = new Tutorial(SMALL, null);
-  w.handle(ev('checked', { accepted: false, failedDeck: null }), ctx({ view: 'drift' }));
-  assert.equal(w.step, 1);
-});
-
-test('guidedSteps off: tips are neither shown nor marked shown, steps are still tracked', () => {
-  const t = new Tutorial(PRODUCT, null, { guided: false });
-  assert.equal(t.point, null);
-  const r = t.handle(ev('fault', { kind: 'unassigned', line: 3 }), ctx());
-  assert.deepEqual(r.tips, []); assert.deepEqual(t.saved().tips, []);
-  t.handle(ev('step', { line: 1, count: 1, rounded: false }), ctx());
-  assert.equal(t.step, 1);
-  t.hide();
-  assert.equal(t.done, true);
-});
-
-test('every event in the table has its fields listed', () => {
-  for (const name of ['edit', 'step', 'run', 'checked', 'fault', 'compile-error', 'deck', 'restart', 'view', 'pause', 'immediate', 'hint', 'next', 'after-accept']) assert.ok(Array.isArray(EVENT_FIELDS[name]), name);
-});
-
-// ------------------------------------------------------------------ keys
 const key = (key, mods = {}) => ({ key, code: /^[a-zA-Z]$/.test(key) ? `Key${key.toUpperCase()}` : key, ...mods });
 
-test('keys: the chords of ONBOARDING §6.6', () => {
+test('keys: Run, Step, Reset, Stop, tests, views and the manual', () => {
   assert.equal(matchKey(key('Enter', { ctrlKey: true })), 'run');
   assert.equal(matchKey(key('F5')), 'run');
   assert.equal(matchKey(key('Enter', { ctrlKey: true, shiftKey: true })), 'step');
   assert.equal(matchKey(key('F10')), 'step');
-  assert.equal(matchKey(key('F6')), 'fast');
-  assert.equal(matchKey(key('F9')), 'fast');
+  assert.equal(matchKey(key('Backspace', { ctrlKey: true, shiftKey: true })), 'reset');
   assert.equal(matchKey(key('Escape')), 'stop');
-  assert.equal(matchKey(key('ArrowUp', { altKey: true })), 'deck-prev');
-  assert.equal(matchKey(key('ArrowDown', { altKey: true })), 'deck-next');
+  assert.equal(matchKey(key('ArrowUp', { altKey: true })), 'test-prev');
+  assert.equal(matchKey(key('ArrowDown', { altKey: true })), 'test-next');
   assert.equal(matchKey(key('v', { altKey: true })), 'view-value');
   assert.equal(matchKey(key('d', { altKey: true })), 'view-drift');
-  assert.equal(matchKey(key('l', { altKey: true })), 'view-log');
   assert.equal(matchKey(key('F1')), 'manual');
+  for (const gone of [key('F6'), key('F9'), key('l', { altKey: true })]) assert.equal(matchKey(gone), null, 'no FAST, no LOG view');
+  assert.deepEqual(KEYS.map((k) => k.id), ['run', 'step', 'reset', 'stop', 'test-prev', 'test-next', 'view-value', 'view-drift', 'manual']);
 });
 
 test('keys: no bare letter or digit is a shortcut, so none can type into the editor', () => {
@@ -189,111 +34,38 @@ test('keys: no bare letter or digit is a shortcut, so none can type into the edi
   assert.equal(matchKey(key('Enter')), null);
   assert.equal(matchKey(key('ArrowUp')), null);
   assert.equal(matchKey(key('v', { altKey: true, ctrlKey: true })), null);
+  assert.equal(matchKey(key('Enter', { ctrlKey: true, metaKey: true })), null);
   for (const k of KEYS) for (const chord of k.keys) assert.match(chord, /^(F\d+|Esc|(Ctrl|Alt)\+)/, chord);
-  for (const k of KEYS) if (k.ui) assert.ok(UI_IDS.includes(k.ui), k.ui);
 });
 
-test('keys: button hints and the Keyboard list', () => {
-  assert.equal(keyHint('run'), 'F5');
-  assert.equal(keyHint('step'), 'F10');
-  assert.equal(keyHint('deck-next'), 'Alt+↓');
-  assert.equal(keyRows(() => false).some(([label]) => /STEP/.test(label)), false);     // hidden controls are not listed
+test('keys: tooltips and the manual\'s table come from the one list', () => {
+  assert.equal(keyList('run'), 'Ctrl+Enter or F5');
+  assert.equal(keyList('test-next'), 'Alt+↓');
+  assert.equal(keyList('nothing'), '');
   assert.equal(keyRows().length, KEYS.length);
+  const html = keysTableHtml();
+  for (const k of KEYS) assert.ok(html.includes(k.label), k.id);
 });
 
-// ------------------------------------------------------------------ save migration
-const ORDER = ['add', 'total', 'product', 'table', 'small-difference', 'ledger', 'triangle', 'lower', 'eliminate', 'zero'];
-const INFO = { order: ORDER, syntax: { add: ['statements'], total: ['for'], product: ['compound-assign'], table: ['matrix-index'], 'small-difference': ['sqrt-divide'], triangle: ['downto'], eliminate: ['calls'] } };
-const slot = (sources = null, result = null) => ({ sources, result });
-const oldNotice = '# Written in the old order code, which counted from 1. Kept as comments; write the routine below.';
-const v1job = (o = {}) => ({ slot: 0, slots: [slot(o.sources, o.result), slot(), slot()], memos: o.memos || [], solved: !!o.solved, skipped: !!o.skipped, ...(o.accepted ? { accepted: o.accepted } : {}) });
-
-function v1save() {    // paused in Chapter 1: ch0 done (ledger skipped over), TRIANGLE accepted, LOWER in progress
-  const res = { passed: true, time: 61, size: 3, error: 0.1, hash: 'h', libVersions: {}, memos: 0, at: 1 };
-  const acc = { slot: 0, time: 61, size: 3, error: 0.1, libVersions: {}, at: 1 };
-  return {
-    version: 1, settings: { sound: true, speed: 9, view: 'drift' }, seen: { chapters: [0, 1] }, last: 'lower',
-    library: { product: { sources: { inner: 's = 0\n' }, slot: 0, version: 1, from: 'player', at: 1, figures: null } },
-    jobs: {
-      total: v1job({ solved: true, sources: { total: 's = 0\n' }, result: res, accepted: acc, memos: [0, 1] }),
-      product: v1job({ solved: true, sources: { inner: 's = 0\n' }, result: res, accepted: acc }),
-      table: v1job({ solved: true }), 'small-difference': v1job({ skipped: true }),
-      triangle: v1job({ solved: true, sources: { backsolve: 'x[1] = 0\n' } }),
-      lower: v1job({ sources: { forsolve: '# draft\nx[1] = b[1]\n' }, memos: [0] }),
-      zero: v1job(),                                    // a record the old chart created; never opened
-    },
-  };
-}
-
-test('migration: a version-1 save paused in Chapter 1 keeps its place and has no notes pending', () => {
-  const s = normalize(v1save(), INFO);
-  assert.equal(s.version, VERSION);
-  assert.equal(s.jobs.add.solved, true);                           // 0.0 ADD counts as done: Chapter 1 stays open
-  assert.equal(s.ui.reached, ORDER.indexOf('lower'));
-  assert.deepEqual([...s.ui.unlocked].sort(), [...new Set([...unlocksThrough('lower', ORDER), 'zoom', 'pin', 'natives'])].sort());
-  assert.deepEqual([...s.ui.introduced].sort(), [...s.ui.unlocked].sort());
-  assert.deepEqual(s.ui.syntaxSeen, ['statements', 'for', 'compound-assign', 'matrix-index', 'sqrt-divide', 'downto']);
-  assert.equal(s.jobs.total.notes.hints, 2);                        // opened memos become opened hints
-  assert.equal(s.jobs.lower.notes.hints, 1);
-  assert.equal(s.jobs.lower.slots[0].sources.forsolve, oldNotice + '\n# # draft\n# x[1] = b[1]\n#\n\n');     // drafts are kept as comments
-  assert.equal(s.jobs.total.accepted.oldCode, true);
-  assert.equal(s.jobs.total.slots[0].result.oldCode, true);
-  assert.equal(s.jobs.product.slots[0].result.stale, true);         // PRODUCT's decks changed
-  assert.equal(s.jobs.product.accepted.stale, true);
-  assert.equal(s.jobs.total.accepted.stale, undefined);
-  assert.deepEqual(s.library, {});
-  assert.equal(s.archivedLibrary.product.version, 1);
-  assert.equal(s.last, 'lower');
-  assert.deepEqual(s.settings, { sound: true, speed: blank().settings.speed, view: 'drift', showAllControls: false, guidedSteps: true, theme: 'auto' });
-  assert.equal(s.jobs.total.ran, true);
-  assert.equal(s.jobs.zero.ran, false);
+// ------------------------------------------------------------------ cards (INTERFACES §3)
+test('card version 2: the fields as given; the board line is the summary', () => {
+  const job = { brief: card({ summary: 'Solve A·x = b when a diagonal entry can be 0', task: 'Solve A&middot;x = b.', accept: 'Within 3%.', detail: '<p>More.</p>' }),
+    intro: [{ name: 'a, b = b, a', text: 'Swaps.', code: 'b[k], b[q] = b[q], b[k]' }, { bad: true }] };
+  assert.deepEqual(briefOf(job), { task: 'Solve A&middot;x = b.', accept: 'Within 3%.', limit: null, inputs: null, detail: '<p>More.</p>' });
+  assert.equal(summaryOf(job), 'Solve A·x = b when a diagonal entry can be 0');
+  assert.deepEqual(introOf(job).map((x) => x.name), ['a, b = b, a']);
+  assert.deepEqual(introOf({}), []);
 });
 
-test('migration: an untouched version-1 save stays a fresh profile; a draft alone counts as work', () => {
-  const empty = normalize({ version: 1, settings: {}, jobs: { total: v1job(), product: v1job() }, library: {}, seen: {}, last: null }, INFO);
-  assert.equal(empty.ui.reached, -1);
-  assert.equal(empty.jobs.add, undefined);
-  assert.deepEqual(empty.ui.unlocked, []);
-  const draft = normalize({ version: 1, jobs: { total: v1job({ sources: { total: 's = 0\n' } }) } }, INFO);
-  assert.equal(draft.jobs.add.solved, true);
-  assert.equal(draft.ui.reached, ORDER.indexOf('total'));
-  assert.ok(draft.ui.unlocked.includes('decks'));
-  assert.ok(!draft.ui.unlocked.includes('step'));
+test('card version 1 (until step F): its ret as the task, its accept, nothing else; the summary is the first sentence', () => {
+  const v1 = { brief: card({ from: 'Office', body: '<p>Story.</p>', given: 'A and b.', ret: '<code>x</code> with A&middot;x = b. Then more.', accept: 'Residual at most 0.02.', note: 'n' }) };
+  assert.deepEqual(briefOf(v1), { task: '<code>x</code> with A&middot;x = b. Then more.', accept: 'Residual at most 0.02.', limit: null, inputs: null, detail: null });
+  assert.equal(summaryOf(v1), 'x with A·x = b');
+  const html = { brief: '<p>Scale every entry of A by 1.01.</p><p class="acc">Accepted when…</p>' };
+  assert.equal(briefOf(html).task, html.brief);
+  assert.equal(summaryOf(html), 'Scale every entry of A by 1.01');
 });
 
-test('migration: ADD is counted as done even when this build has no such job; a hint alone counts as work', () => {
-  const info = { order: ORDER.filter((id) => id !== 'add'), syntax: {} };
-  const s = normalize(v1save(), info);
-  assert.equal(s.jobs.add.solved, true);
-  assert.equal(s.archivedLibrary.product.figures, null);            // measured on PRODUCT's old decks
-  const hint = normalize({ version: 1, jobs: { total: v1job({ memos: [0] }) } }, INFO);
-  assert.equal(hint.jobs.add.solved, true);
-  assert.equal(hint.ui.reached, ORDER.indexOf('total'));
-});
-
-test('migration: a draft in the old last chapter survives, and the chapters inserted before it are not marked done', () => {
-  const order = [...ORDER, 'survey', 'dominant', 'relax', 'rank-one'];
-  const jobs = {};
-  for (const id of order.slice(1, order.indexOf('dominant'))) jobs[id] = v1job({ solved: true });
-  const s = normalize({ version: 1, jobs: { ...jobs, 'rank-one': v1job({ sources: { update: '# draft\nx[1] = 0\n' } }) }, last: 'rank-one' }, { order, syntax: {} });
-  assert.equal(s.jobs.dominant, undefined);
-  assert.equal(s.jobs.relax, undefined);
-  assert.equal(s.jobs['rank-one'].slots[0].sources.update, oldNotice + '\n# # draft\n# x[1] = 0\n#\n\n');
-  assert.equal(s.last, 'rank-one');
-  assert.equal(s.ui.reached, order.indexOf('rank-one'));      // controls up to the job they were in
-});
-
-test('a version-3 save round-trips; a broken file is refused', () => {
-  const s = normalize(v1save(), INFO);
-  s.ui.unlocked.push('breakpoints'); s.jobs.lower.notes = { step: 2, tips: ['k0'], hints: 1, texts: ['one', 'one'], fresh: ['fast'] }; s.jobs.lower.view = { deck: 3, checked: 'abc' }; s.settings.showAllControls = true;
-  const again = normalize(JSON.parse(JSON.stringify(s)), INFO);
-  assert.deepEqual(again, s);
-  assert.throws(() => normalize({ version: 4, jobs: {} }, INFO), /version/);
-  assert.throws(() => normalize({ version: 2 }, INFO), /job records/);
-  assert.throws(() => normalize({ version: 2, jobs: { total: { slots: [] } } }, INFO), /job total/);
-  assert.throws(() => normalize(null, INFO));
-  assert.deepEqual(normalize(blank(), INFO), blank());
-});
 
 // ------------------------------------------------------------------ numbers
 test('player-facing numbers: no e-notation, ERROR never contradicts the verdict', () => {
@@ -721,7 +493,7 @@ test('limit rows: steps against a stated step limit, cycles against an allowance
   assert.deepEqual(fr.decks.map((d) => d.cycleCap), [2600, 400, 12000]);
 });
 
-// ---- navigation and unlocks need the campaign and a save; the save lives in localStorage in the browser
+// ---- navigation needs the campaign and a save; the save lives in localStorage in the browser
 {
   const mem = new Map();
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => { mem.set(k, String(v)); }, removeItem: (k) => { mem.delete(k); }, clear: () => mem.clear() } });
@@ -763,8 +535,6 @@ test('tracks: scopes, what a track is suggested after, and a job that adds its o
   solve(...idsOf(P.jobsIn(0).filter((j) => !j.optional)));
   assert.equal(P.chaptersDone([0]), true, 'optional jobs do not count');
   assert.equal(P.chaptersDone([]), false);
-  // every job is open whatever `after` says
-  for (const j of P.campaign.jobs) assert.equal(P.jobOpen(j), true);
 });
 
 test('navigation stays inside the scope: Next, the end of a track, the recommendation, Continue after a reload', () => {
@@ -810,35 +580,70 @@ test('navigation stays inside the scope: Next, the end of a track, the recommend
   assert.equal(P.currentJob(), null);
 });
 
-test('entering a track directly: the controls its jobs need are shown, and no more than its entry point gives', () => {
+// ---------------------------------------------- Run and the library tab, as the job screen sees them
+const { startRun, listing, accessesOf } = await import('../src/ui/engine-adapter.js');
+
+test('Run: stops before a breakpoint line each time it is reached, continues, and ends accepted', () => {
+  const job = campaignJobs.jobs.find((j) => j.id === 'triangle');
+  const session = new JobSession(job, job.solutions.intended.sources);
+  const bps = new Set(['backsolve:4']);
+  const ctl = startRun(session, bps);
+  assert.equal(ctl.advance(Infinity), 'breakpoint');
+  assert.equal(ctl.current.vm.position().line, 4);
+  assert.equal(ctl.current.index, 0);
+  const j0 = ctl.current.frame(ctl.current.vm.callStack().length - 1).scalars.find((v) => v.name === 'j').value;
+  ctl.continue();
+  assert.equal(ctl.advance(Infinity), 'breakpoint', 'the same line again, one pass later');
+  assert.notEqual(ctl.current.frame(ctl.current.vm.callStack().length - 1).scalars.find((v) => v.name === 'j').value, j0);
+  bps.clear();                                   // the screen edits the same set
+  ctl.continue();
+  assert.equal(ctl.advance(Infinity), 'accepted');
+  assert.equal(ctl.result.passed, true);
+  assert.equal(ctl.result.complete, true);
+  assert.equal(ctl.decks.length, session.decks.length);
+  assert.ok(ctl.current && ctl.current.finished, 'the last test stays in memory');
+});
+
+test('Run: the first failing test stops the run and stays current; a fault is told apart', () => {
+  const job = campaignJobs.jobs.find((j) => j.id === 'triangle');
+  const wrong = startRun(new JobSession(job, job.solutions['top down'].sources), new Set());
+  assert.equal(wrong.advance(Infinity), 'rejected');
+  assert.equal(wrong.result.passed, false);
+  assert.equal(wrong.result.complete, false);
+  assert.equal(wrong.current.index, wrong.decks.at(-1).index);
+  assert.equal(wrong.decks.at(-1).ok, false);
+  const faulty = startRun(new JobSession(job, { backsolve: 'x[0] = 1 / 0\n' }), new Set());
+  assert.equal(faulty.advance(Infinity), 'fault');
+  assert.ok(faulty.current.fault);
+  const stopped = startRun(new JobSession(job, job.solutions.intended.sources), new Set(['backsolve:1']));
+  stopped.advance(Infinity);
+  stopped.stop();
+  assert.equal(stopped.status, 'stopped');
+});
+
+test('library tab: built-ins, the job\'s natives, and the routines it may call, sealed until their job is solved', () => {
   loadCampaign();
-  const by = (id) => P.campaign.byId.get(id);
-  // Track 10 stands after Chapter 1: opened on a fresh save, it gives what Chapter 1's last job would
-  const drum = by('demo-colsums');
-  assert.equal(P.horizonOf(drum), P.jobsIn(1).at(-1));
-  const through1 = unlocksThrough(P.jobsIn(1).at(-1).id, P.campaign.order);
-  const got = P.scheduledFor(drum);
-  for (const id of through1) assert.ok(got.includes(id), `${id} from Chapter 1`);
-  for (const id of ['cycles', 'figures', 'step', 'tape', 'deck-load', 'drift', 'jobs', 'manual']) assert.ok(got.includes(id), id);
-  assert.ok(!got.includes('views') && !got.includes('memory-hierarchy'), 'pictures come by their own trigger');
-  P.visit(drum);
-  for (const id of ['run', 'step', 'cycles', 'figures', 'decks', 'deck-load', 'views', 'memory-hierarchy']) assert.ok(P.visible(id), `${id} is shown in 10.1 on a fresh save`);
-  const late = unlocksThrough(P.campaign.jobs.filter((j) => P.scopeOf(j) === 'core').at(-1).id, P.campaign.order).filter((id) => !got.includes(id));
-  assert.ok(late.length > 0);
-  for (const id of late) assert.ok(!P.visible(id), `${id} belongs to later chapters and stays hidden`);
-  // a track with no `after` stands after Chapter 0
-  assert.equal(P.horizonOf(by('demo-odd')), P.jobsIn(0).at(-1));
-  // a job that calls library routines gets the library controls whatever its entry point
-  assert.ok(P.neededBy({ routines: [{}], library: ['dot'] }).includes('library'));
-  assert.ok(P.neededBy({ routines: [{}, {}] }).includes('tabs'));
-  assert.ok(P.neededBy({ routines: [{}], limits: { calls: { apply: 4 } } }).includes('cycles'));
-  // the core keeps the index rule exactly
-  assert.deepEqual(P.scheduledFor(by('total')), unlocksThrough('total', P.campaign.order));
-  // a core job's syntax notes count the core only; a track job's count the core up to its entry point and its own track
-  const early = P.earlierJobs(drum);
-  assert.ok(early.every((j) => (P.scopeOf(j) === 'core' && j.chapter <= 1) || P.scopeOf(j) === 'drum'));
-  assert.ok(P.earlierJobs(by('rank-one') || P.scopeJobs('core').at(-1)).every((j) => P.scopeOf(j) === 'core'));
-  // opening a core job after the track changes nothing about what the track showed
-  P.visit(by('add'));
-  assert.ok(P.visible('views'));
+  const job = P.campaign.byId.get('eliminate');
+  const L = listing(job, P.libraryFor(job), new Set());
+  assert.ok(L.builtins.some((b) => b.name === 'sqrt' && b.signature && b.description));
+  const back = L.routines.find((r) => r.name === 'backsolve');
+  assert.ok(back, 'backsolve is callable in ELIMINATE');
+  assert.match(back.signature, /^def backsolve\(/);
+  assert.equal(back.source, null, 'the Bureau\'s source stays sealed while TRIANGLE is unsolved');
+  const open = listing(job, P.libraryFor(job), new Set(['triangle'])).routines.find((r) => r.name === 'backsolve');
+  assert.equal(typeof open.source, 'string');
+  const relax = demo.jobs.find((j) => j.natives && Object.keys(j.natives).length);
+  if (relax) for (const n of listing(relax, P.libraryFor(relax), new Set()).natives) assert.ok(n.signature && n.cost != null, n.name);
+  assert.deepEqual(accessesOf(null), { scalarReads: [], scalarWrites: [], indexOnly: [], cellReads: [], cellWrites: [] });
+});
+
+test('Run: a breakpoint on the first line of a test stops before it runs', () => {
+  const job = campaignJobs.jobs.find((j) => j.id === 'triangle');
+  const ctl = startRun(new JobSession(job, job.solutions.intended.sources), new Set(['backsolve:1']));
+  assert.equal(ctl.advance(Infinity), 'breakpoint');
+  assert.equal(ctl.current.vm.position().line, 1);
+  assert.equal(ctl.current.statements, 0);
+  ctl.continue();
+  assert.equal(ctl.advance(Infinity), 'breakpoint', 'line 1 is the loop: it is reached again');
+  assert.ok(ctl.current.statements > 0 || ctl.current.index > 0, 'Continue does not stop where it stood');
 });

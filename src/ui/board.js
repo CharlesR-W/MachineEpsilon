@@ -20,8 +20,6 @@ export class Board {
     const remembered = store.boardChapter(), cur = P.currentJob();
     this.sel = chapters.some((c) => c.number === remembered) ? remembered : cur ? cur.chapter : chapters[0] && chapters[0].number;
     this.render();
-    const el = this.root.querySelector('.chlist .on');
-    if (el) el.focus({ preventScroll: true });
   }
   destroy() {}
 
