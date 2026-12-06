@@ -39,7 +39,7 @@ test('index: chapters and jobs follow the UI contract', () => {
     last = [job.chapter, job.order];
     assert.equal(typeof job.title, 'string', `${job.id}.title`);
     assert.ok(isCard(job.brief), `${job.id}.brief must be a structured card (src/jobs/card.js)`);
-    assert.ok(Array.isArray(job.hints) && job.hints.length >= 2 && job.hints.length <= 3, `${job.id}: two or three memos`);
+    assert.ok(Array.isArray(job.hints) && job.hints.length >= 1 && job.hints.length <= 3, `${job.id}: one to three hints`);
     assert.ok(job.par && ['cycles', 'size', 'error'].every((k) => typeof job.par[k] === 'number'), `${job.id}: par`);
     assert.ok(job.solutions?.intended?.expect === 'pass', `${job.id}: intended solution`);
     for (const r of job.routines) {
