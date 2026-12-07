@@ -45,8 +45,10 @@ html[data-theme="dark"] {
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body { margin: 0; background: var(--paper-0); color: var(--ink); font: 400 15px/22px var(--ui); overflow: hidden; }
-#app { height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+#app { height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
 main { grid-row: 2; min-height: 0; position: relative; }
+.save-notice { grid-row: 3; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 12px;
+  padding: 6px 12px; border-top: 1px solid var(--fail); background: var(--fail-tint); color: var(--ink); }
 [hidden] { display: none !important; }
 button, input { font-family: var(--ui); color: inherit; }
 button { cursor: pointer; }

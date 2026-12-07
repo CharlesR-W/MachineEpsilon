@@ -4,7 +4,7 @@
 import { blank, blankJob, normalize, SLOTS, VERSION } from './save-format.js';
 
 let KEY = `machine-epsilon.save.v${VERSION}`;
-let KEY_OLD = 'machine-epsilon.save.v3';     // read once for migration, never written
+let keyBase = 'machine-epsilon.save';
 let generation = 0;     // goes up when the whole save is replaced (load from file, reset)
 /** Screens remember this and stop writing once the save they were built on has been replaced. */
 export const saveGeneration = () => generation;
@@ -15,16 +15,37 @@ let save = blank();
 let saveTimer = null;
 let dirty = false;      // only a tab that changed something writes (another tab may hold newer records)
 const listeners = new Set();
+const noticeListeners = new Set();
+let notice = '';
+let writesBlocked = false; // reading failed: a fresh in-memory game must not shadow the original
+let migrating = null;      // original v3 text to restore if the migrated save does not fit
+
+function setNotice(message) {
+  if (message === notice) return;
+  notice = message;
+  for (const fn of noticeListeners) fn(notice);
+}
+export function onSaveNotice(fn) {
+  noticeListeners.add(fn);
+  fn(notice);  // boot may have failed before the screen mounted
+  return () => noticeListeners.delete(fn);
+}
+export function dismissSaveNotice() { setNotice(''); }
 
 function load() {
   try {
     const cur = localStorage.getItem(KEY);
-    const raw = cur ?? (KEY_OLD ? localStorage.getItem(KEY_OLD) : null);
-    if (!raw) return blank();
+    const raw = cur ?? localStorage.getItem(keyBase + '.v3');
+    if (raw === null) return blank();
     const out = normalize(JSON.parse(raw), info);
-    if (cur === null) dirty = true;        // migrated from the older key: write it under the new one
+    if (cur === null) { migrating = raw; dirty = true; }
     return out;
-  } catch (e) { console.warn('the save could not be read; starting a new one', e); return blank(); }
+  } catch (e) {
+    console.warn('Could not read the save', e);
+    writesBlocked = true;
+    setNotice('Could not load your save. Export any new work before leaving.');
+    return blank();
+  }
 }
 
 /** Load the save. Called once at boot, after the campaign is known. */
@@ -33,8 +54,12 @@ export function init(campaignInfo, { fixture = false, demo = false } = {}) {
   // the test jobs reuse campaign job ids: they keep their own save and never read the real one.
   // The demonstration tracks (?demo) keep theirs too, so no toy job is ever written into a player's save.
   const own = fixture ? 'fixture-save' : demo ? 'demo-save' : 'save';
-  KEY = `machine-epsilon.${own}.v${VERSION}`;
-  KEY_OLD = `machine-epsilon.${own}.v3`;
+  keyBase = `machine-epsilon.${own}`;
+  KEY = `${keyBase}.v${VERSION}`;
+  dirty = false;
+  writesBlocked = false;
+  migrating = null;
+  setNotice('');
   save = load();
   flush();
 }
@@ -47,8 +72,26 @@ export function persist() {
 }
 export function flush() {
   clearTimeout(saveTimer);
-  if (!dirty) return;
-  try { localStorage.setItem(KEY, JSON.stringify(save)); dirty = false; } catch (e) { console.warn('save failed', e); }
+  if (!dirty || writesBlocked) return;
+  let removedOriginal = false;
+  try {
+    const text = JSON.stringify(save);
+    if (migrating !== null) {
+      for (const version of [1, 2, 3]) localStorage.removeItem(`${keyBase}.v${version}`);
+      removedOriginal = true;
+    }
+    localStorage.setItem(KEY, text);
+    migrating = null;
+    dirty = false;
+    setNotice('');
+  } catch (e) {
+    if (removedOriginal) {
+      try { localStorage.setItem(keyBase + '.v3', migrating); }
+      catch (restoreError) { console.warn('Could not restore the previous save', restoreError); }
+    }
+    console.warn('Could not write the save', e);
+    setNotice('Could not save in this browser. Export your work before leaving.');
+  }
 }
 window.addEventListener('beforeunload', flush);
 // another tab saved: adopt its records unless this tab has unsaved changes of its own
@@ -119,17 +162,18 @@ export function setLast(jobId) { save.last = jobId; persist(); }
 export const last = () => save.last;
 
 // ------------------------------------------------------------ export/import
-export function exportJSON() { flush(); return JSON.stringify(save, null, 1); }
+export function exportJSON() { return JSON.stringify(save, null, 1); }
 /** Replace the save with a file's contents (a version-3 file is migrated). Throws if unusable. */
 export function importJSON(text) {
   const next = normalize(JSON.parse(text), info);       // throws before anything is replaced
   generation++;
   save = next;
+  writesBlocked = false; // an explicit replacement can supersede a save we could not read
   dirty = true;
   flush();
   changed();
 }
-export function resetAll() { generation++; save = blank(); dirty = true; flush(); changed(); }
+export function resetAll() { generation++; save = blank(); writesBlocked = false; dirty = true; flush(); changed(); }
 
 /** Short stable hash of a sources object (to tell whether a slot changed since its last check). */
 export function hashSources(src) {

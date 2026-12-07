@@ -60,6 +60,8 @@ export function normalize(s, info = null) {
     for (const r of Object.values(v.jobs)) {
       r.notes = isObj(r.notes) ? r.notes : { hints: 0 };
       r.view = isObj(r.view) ? r.view : { deck: 0, checked: '' };
+      for (const sl of r.slots) if (!isObj(sl.result)) sl.result = null;
+      if (!isObj(r.accepted)) delete r.accepted;
     }
     v = migrateV3toV4(v, info || { prefixes: {}, removed: [] });
     checkShape({ ...v, version: VERSION });

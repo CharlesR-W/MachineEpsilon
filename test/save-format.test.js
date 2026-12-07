@@ -8,10 +8,17 @@ const KEY = 'machine-epsilon.save.v4', KEY3 = 'machine-epsilon.save.v3';
 const data = new Map();
 const writes = [];
 const reads = [];
+let quota = Infinity;
 const events = new Map();
 globalThis.localStorage = {
   getItem(key) { reads.push(key); return data.get(key) ?? null; },
-  setItem(key, value) { writes.push(key); data.set(key, value); },
+  removeItem(key) { data.delete(key); },
+  setItem(key, value) {
+    writes.push(key);
+    const otherLength = [...data].reduce((sum, [k, v]) => sum + (k === key ? 0 : v.length), 0);
+    if (otherLength + value.length > quota) throw new DOMException('Storage is full', 'QuotaExceededError');
+    data.set(key, value);
+  },
 };
 globalThis.window = { addEventListener(name, fn) { events.set(name, fn); } };
 const store = await import('../src/ui/store.js');
@@ -36,6 +43,7 @@ function v3Save() {
 }
 
 beforeEach(() => {
+  quota = Infinity;
   store.flush();
   data.clear();
   writes.length = 0;
@@ -81,19 +89,88 @@ test('versions 1 and 2, and broken structures, are refused', () => {
   }
 });
 
-test('storage reads version 4, falls back to version 3 once, writes only version 4 and leaves the old save', () => {
-  data.set(KEY3, JSON.stringify(v3Save()));
+test('migration frees space occupied by v1–v3, and later edits survive a reload', () => {
+  const old = v3Save();
+  old.jobs.caller.slots[0].sources.run = '#'.repeat(2_800_000);
+  data.set(KEY3, JSON.stringify(old));
+  data.set('machine-epsilon.save.v1', 'prior archive');
+  data.set('machine-epsilon.save.v2', 'prior archive');
+  data.set('machine-epsilon.demo-save.v3', 'separate game');
+  quota = 5_000_000;
   reads.length = 0; writes.length = 0;
   store.init(info);
   assert.deepEqual(reads, [KEY, KEY3]);
   assert.deepEqual(writes, [KEY]);
   assert.equal(JSON.parse(data.get(KEY)).version, 4);
-  assert.equal(JSON.parse(data.get(KEY3)).version, 3);
+  assert.deepEqual([...data.keys()].sort(), ['machine-epsilon.demo-save.v3', KEY]);
   assert.equal(store.last(), 'caller');
+  store.setSlotSource('caller', 0, 'run', 'return 12');
+  store.flush();
   reads.length = 0; writes.length = 0;
   store.init(info);
   assert.deepEqual(reads, [KEY]);
   assert.deepEqual(writes, []);
+  assert.equal(store.jobRec('caller').slots[0].sources.run, 'return 12');
+});
+
+test('a migrated save that cannot fit restores the exact v3 text and keeps later edits for export', () => {
+  const old = JSON.stringify(v3Save());
+  data.set(KEY3, old);
+  quota = old.length;
+  const longPrefix = '#'.repeat(2 * old.length) + '\n';
+  store.init({ ...info, prefixes: { caller: { run: longPrefix } } });
+  const seen = [];
+  const unsubscribe = store.onSaveNotice((message) => seen.push(message));
+  assert.match(seen.at(-1), /Export/i, 'a late subscriber receives the failure');
+  assert.equal(data.get(KEY3), old);
+  assert.equal(data.has(KEY), false);
+  store.setSlotSource('caller', 1, 'run', 'return 55');
+  store.flush();
+  const exported = JSON.parse(store.exportJSON());
+  assert.equal(exported.jobs.caller.slots[1].sources.run, 'return 55');
+  assert.ok(exported.jobs.caller.slots[0].sources.run.startsWith(longPrefix));
+  assert.equal(data.get(KEY3), old);
+  store.dismissSaveNotice();
+  assert.equal(seen.at(-1), '');
+  quota = Infinity;
+  store.flush();
+  assert.equal(JSON.parse(data.get(KEY)).jobs.caller.slots[1].sources.run, 'return 55');
+  assert.equal(data.has(KEY3), false);
+  unsubscribe();
+});
+
+test('malformed optional v3 fields leave valid programs, results and progress intact', () => {
+  const old = v3Save();
+  old.jobs.caller.slots[2] = { sources: { run: 'return 7' }, result: 'interrupted' };
+  Object.assign(old.jobs.inner, { accepted: [], notes: true, view: 'interrupted' });
+  data.set(KEY3, JSON.stringify(old));
+  store.init(info);
+  store.init(info);
+  const rec = store.jobRec('caller');
+  assert.equal(rec.slots[0].sources.run, old.jobs.caller.slots[0].sources.run);
+  assert.equal(rec.solved, true);
+  assert.equal(rec.slots[0].result.time, 61);
+  assert.equal(rec.accepted.stale, true);
+  assert.deepEqual(rec.slots[2], { sources: { run: 'return 7' }, result: null });
+  assert.equal(store.jobRec('inner').accepted, undefined);
+});
+
+test('an unexpected migration error preserves the old save while new work can be exported', () => {
+  const old = JSON.stringify(v3Save());
+  data.set(KEY3, old);
+  store.init({ prefixes: {}, get removed() { throw new Error('migration interrupted'); } });
+  let notice;
+  const unsubscribe = store.onSaveNotice((message) => { notice = message; });
+  assert.match(notice, /load your save/i);
+  assert.equal(store.isFresh(), true);
+  store.setLast('work in this session');
+  store.flush();
+  assert.equal(data.has(KEY), false);
+  assert.equal(data.get(KEY3), old);
+  assert.equal(JSON.parse(store.exportJSON()).last, 'work in this session');
+  store.init(info);
+  assert.equal(store.last(), 'caller', 'the next boot can still migrate the original');
+  unsubscribe();
 });
 
 test('the fixture keeps its own keys', () => {

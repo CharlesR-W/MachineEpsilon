@@ -18,8 +18,16 @@ class App {
     this.titleShown = false;
     this.top = h('header', { class: 'topbar' });
     this.main = h('main');
+    const message = h('span', { role: 'alert' });
+    this.saveNotice = h('div', { class: 'save-notice', hidden: true }, message,
+      h('button', { class: 'btn sm', onclick: () => this.exportSave() }, 'Export save'),
+      h('button', { class: 'btn sm', onclick: () => store.dismissSaveNotice() }, 'Dismiss'));
     this.el.innerHTML = '';
-    this.el.append(this.top, this.main);
+    this.el.append(this.top, this.main, this.saveNotice);
+    store.onSaveNotice((text) => {
+      message.textContent = text;
+      this.saveNotice.hidden = !text;
+    });
     document.addEventListener('keydown', (e) => this.onKey(e), true);
     window.addEventListener('hashchange', () => this.route());
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.applyTheme());
@@ -137,6 +145,7 @@ class App {
     const prevFocus = document.activeElement, ring = hasRing(prevFocus);
     if (prevFocus && prevFocus.blur) prevFocus.blur();
     this.main.inert = true; this.top.inert = true;       // keys must not reach the editor underneath
+    this.saveNotice.inert = true;
     this.overlayRoot.append(ov);
     sheet.tabIndex = -1; sheet.focus();
     this.ov = { el: ov, onClose, prevFocus, ring };
@@ -148,6 +157,7 @@ class App {
     this.ov = null;
     el.remove();
     this.main.inert = false; this.top.inert = false;
+    this.saveNotice.inert = false;
     refocus(prevFocus, ring);
     if (onClose) onClose();
     return true;

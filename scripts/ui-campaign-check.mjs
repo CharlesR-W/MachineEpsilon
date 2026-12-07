@@ -75,4 +75,33 @@ if (lastOfTrack) {
   ok(await count('[data-board]') === 1 && await count('[data-next-job]') === 0, 'the last job of a track offers the board instead');
 }
 
+// ---- localStorage fills up after the game has opened: keep the edited source available
+await t.job('add');
+await S(async () => {
+  const store = await import('./src/ui/store.js');
+  store.flush();
+  // Fill this throwaway origin to within a few KiB of Chromium's quota.
+  for (const size of [1_000_000, 100_000, 10_000]) {
+    const chunk = 'x'.repeat(size);
+    for (let i = 0; i < 10; i++) {
+      try { localStorage.setItem(`padding-${size}-${i}`, chunk); }
+      catch (e) { if (e.name !== 'QuotaExceededError') throw e; break; }
+    }
+  }
+  store.setSlotSource('add', 2, 'add', '# my unsaved program\n' + ' '.repeat(20_000));
+  store.flush();
+});
+const notice = page.locator('.save-notice');
+ok(await notice.isVisible(), 'a failed write shows the save notice');
+await page.click('[data-nav=jobs]');
+await page.waitForSelector('.chpane');
+ok(await notice.isVisible(), 'the notice stays on screen when leaving the job');
+const [download] = await Promise.all([page.waitForEvent('download'), notice.getByRole('button', { name: 'Export save' }).click()]);
+const chunks = [];
+for await (const chunk of await download.createReadStream()) chunks.push(chunk);
+const exported = JSON.parse(Buffer.concat(chunks).toString());
+ok(exported.jobs.add.slots[2].sources.add === '# my unsaved program\n' + ' '.repeat(20_000), 'Export save downloads the current program after a failed write');
+await notice.getByRole('button', { name: 'Dismiss' }).click();
+ok(!(await notice.isVisible()), 'the player can dismiss the save notice');
+
 await t.done();
