@@ -32,7 +32,7 @@ const EXPECT = expected();
 
 function makeJob({ memory, routines, dims, inputs, driver, library }) {
   const j = {
-    id: 'drum-fixture', precision: 4, features: ['vector'], dims: Object.keys(dims), memory, routines,
+    id: 'drum-fixture', precision: 4, features: [], dims: Object.keys(dims), memory, routines,
     tests: () => [{ name: 'fx', dims, inputs }], check: () => true, store: STORE,
     limits: { cyclesPerTest: 1e9, stepsPerTest: 5e7 },
   };
@@ -80,11 +80,11 @@ const F = {};
 }
 {
   const memory = [vec('v', 'inout')];
-  F.F9 = { memory, routines: one(memory), dims: { n: 3 }, inputs: { v: [1, 2, 3] }, src: { f: 'v[1:] = v[:n - 1]\n' } };
+  F.F9 = { memory, routines: one(memory), dims: { n: 3 }, inputs: { v: [1, 2, 3] }, src: { f: 'v[1:] = v[:len(v) - 1]\n' } };
 }
 {
   const memory = [vec('x', 'in')];
-  F.F10 = { memory, routines: one(memory), dims: { n: 3 }, inputs: { x: [1, 2, 3] }, src: { f: 'i = n\ns = 0\nif i < n and x[i] > 0:\n    s = 1\n' } };
+  F.F10 = { memory, routines: one(memory), dims: { n: 3 }, inputs: { x: [1, 2, 3] }, src: { f: 'i = len(x)\ns = 0\nif i < len(x) and x[i] > 0:\n    s = 1\n' } };
 }
 {
   const memory = [mat('B', 'in'), vec('perm', 'in', ['n'], 'int')];
@@ -95,7 +95,7 @@ const F = {};
 }
 {
   const memory = [mat('A', 'in', ['m', 'n'])];
-  F.F13 = { memory, routines: one(memory), dims: { m: 40, n: 8 }, inputs: { A: Array.from({ length: 40 }, () => real(8)) }, src: { f: 's = 0\nfor t in range(2):\n    for i in range(m):\n        s += A[i, 0]\n' } };
+  F.F13 = { memory, routines: one(memory), dims: { m: 40, n: 8 }, inputs: { A: Array.from({ length: 40 }, () => real(8)) }, src: { f: 's = 0\nfor t in range(2):\n    for i in range(len(A)):\n        s += A[i, 0]\n' } };
 }
 {
   const memory = [vec('x', 'in'), vec('y', 'in')];
@@ -107,9 +107,9 @@ const F = {};
 {
   const memory = [vec('x', 'inout'), vec('y', 'in')];
   const base = { memory, routines: one(memory), dims: { n: 3 }, inputs: { x: [0, 0, 0], y: [1, 2, 3] } };
-  F.F15a = { ...base, src: { f: 'x[n] = y[0]\n' } };
-  F.F15b = { ...base, src: { f: 'x[0] = y[n]\n' } };
-  F.F15c = { ...base, src: { f: 'x[:] = y[0:n + 1]\n' } };
+  F.F15a = { ...base, src: { f: 'x[len(x)] = y[0]\n' } };
+  F.F15b = { ...base, src: { f: 'x[0] = y[len(y)]\n' } };
+  F.F15c = { ...base, src: { f: 'x[:] = y[0:len(y) + 1]\n' } };
   F.F15d = { ...base, inputs: { x: [0, 0, 0], y: [1, 0, 3] }, src: { f: 'x[:] = y[:] / y[1]\n' } };
   F.F15e = { ...base, src: { f: 'x[0] = y[0] / (y[1] - y[1])\n' } };
 }
@@ -292,7 +292,7 @@ test('drum: a driver-level native call has a record with no touches; a library c
   run.run();
   assert.deepEqual(run.store().calls.map((c) => [c.routine, c.touches, c.misses, c.state]), [['poke', 0, 0, 'done'], ['f', 1, 1, 'done']]);
   // library: g's touches count in f's record (F12 shows the same for a job routine)
-  const lib = { id: 'lib', precision: 4, features: ['vector'], dims: ['n'], routines: [{ name: 'g', params: [vec('v', 'in')] }], tests: () => [{ dims: { n: 1 }, inputs: {} }], check: () => true };
+  const lib = { id: 'lib', precision: 4, features: [], dims: ['n'], routines: [{ name: 'g', params: [vec('v', 'in')] }], tests: () => [{ dims: { n: 1 }, inputs: {} }], check: () => true };
   const job2 = { ...makeJob({ memory, routines: [{ name: 'f', params: memory }], dims: { n: 3 }, inputs: { x: [1, 2, 3] } }), library: ['g'] };
   const s2 = new JobSession(job2, { f: 'g(x)\n' }, { library: { g: { source: 's = v[2]\n', job: lib } } });
   const r2 = s2.startDeck(0, { tracing: false });
@@ -309,4 +309,40 @@ test('drum: misses are cycles inside the statement, so the cap is checked after 
   const r2 = runJob(job, { f: 's = x[0] + x[8] + x[16] + x[64]\n' });
   assert.equal(r2.decks[0].fault.kind, 'index');
   assert.equal(r2.decks[0].store.misses, 3);
+});
+
+test('drum: view metadata, ordered reads, temporary operands and aliased writes', () => {
+  const memory = [mat('A', 'in'), vec('x', 'inout'), vec('y', 'inout')];
+  const inputs = { A: [[1, 2], [3, 4]], x: [2, 3], y: [5, 7] };
+  const fixture = { memory, routines: one(memory), dims: { n: 2 }, inputs };
+  // Flat base-buffer indices, in execution order. A leading > denotes a write.
+  // A occupies two drum lines (one per row); x and y occupy one line each.
+  const cases = [
+    ['x[:] = A @ x', 'A0 A1 x0 x1 A2 A3 x0 x1 >x0 >x1', 306, 8, [8, 18]],
+    ['x[:] = A.T @ x', 'A0 A2 x0 x1 A1 A3 x0 x1 >x0 >x1', 306, 8, [11, 16]],
+    ['x[:] = A @ (x + x)', 'x0 x1 x0 x1 A0 A1 A2 A3 >x0 >x1', 308, 8, [16, 36]],
+    ['x[:] = A @ [2 * t for t in x]', 'x0 x1 A0 A1 A2 A3 >x0 >x1', 308, 10, [16, 36]],
+    ['x[0] = x @ y', 'x0 x1 y0 y1 >x0', 203, 4, [31, 3]],
+    ['x[0] = dot([z for z in x], y)', 'x0 x1 y0 y1 >x0', 203, 6, [31, 3]],
+    ['x[-1] = sum(a * b for a, b in zip(x, y) if a > 2)', 'x0 y0 x1 y1 >x1', 203, 4, [2, 21]],
+    ['x[0] = min(y) + max(x)', 'y0 y1 x0 x1 >x0', 203, 6, [8, 3]],
+    ['x[:-1] = [t for t in x if t > 2]', 'x0 x1 >x0', 102, 5, [3, 3]],
+    ['for t in x:\n    x[-1] += t', 'x0 x1 >x1 x1 x1 >x1', 102, 6, [2, 10]],
+    ['for i, t in enumerate(x):\n    x[i] = i * t', 'x0 >x0 x1 >x1', 102, 6, [0, 3]],
+    ['for a, b in zip(x, y):\n    x[-1] = a + b', 'x0 y0 >x1 x1 y1 >x1', 202, 6, [2, 14]],
+    ['rows, cols = A.T.shape\nx[-1] = rows + A.shape[-1] + len(A)', '>x1', 100, 3, [2, 6]],
+    ['x[-1] = A.T[-1, 0]', 'A1 >x1', 200, 2, [2, 2]],
+    ['x[-1] = sum(z for z in x[-3:])', '', 0, 2, [2, 3], 'index'],
+    ['for a, b in zip(x[:1], y):\n    x[0] = b', '', 0, 2, [2, 3], 'shape'],
+  ];
+  for (const [source, order, cycles, steps, x, fault] of cases) {
+    for (const tracing of [true, false]) {
+      const { run, events } = runFixture({ ...fixture, src: { f: source } }, { tracing, stepwise: tracing });
+      assert.equal(run.fault?.kind, fault, source);
+      assert.equal(events.map((e) => `${e.write ? '>' : ''}${e.array}${e.index}`).join(' '), order, source);
+      assert.equal(run.result.cycles, cycles, source);
+      assert.equal(run.result.steps, steps, source);
+      assert.deepEqual(run.snapshot().x, x, source);
+    }
+  }
 });

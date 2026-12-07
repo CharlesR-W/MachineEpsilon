@@ -1,21 +1,16 @@
-// Chapter 8 · Subspaces: every deck lies in the family its card states, the figures the memos quote
+// Chapter 8 · Subspaces: every test lies in the family its card states, the figures the hints quote
 // are what the engine gives, every picture draws from a real run, and no method is named too early.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runJob, JobSession, ref } from '../src/engine/index.js';
 import { referenceLibrary } from '../src/jobs/library.js';
 import { cardText } from '../src/jobs/card.js';
-import { jobs as CH8, operatorOf, plateOf, bestFamily, chainFamily } from '../src/jobs/ch08-subspaces.js';
-import { checkPlayerText } from './helpers-ch04.js';
+import { jobs as CH8, chapter as CH8_CHAPTER, operatorOf, plateOf, bestFamily, chainFamily } from '../src/jobs/ch08-subspaces.js';
 
 const job = Object.fromEntries(CH8.map((j) => [j.id, j]));
 const decksOf = (j) => new JobSession(j, j.solutions.intended.sources, { library: referenceLibrary }).decks;
 const run = (j, sources) => runJob(j, sources, { library: referenceLibrary });
 const deckResult = (r, name) => r.decks.find((d) => d.name === name);
-
-const METHOD_NAMES = [/krylov/i, /arnoldi/i, /lanczos/i, /gmres/i, /minres/i, /\bGCR\b/, /bicg/i, /conjugate/i, /\bCG\b/,
-  /rayleigh/i, /ritz/i, /\bgram\b/i, /schmidt/i, /orthonormal/i, /reorthogonali[sz]/i, /residual replacement/i,
-  /saad/i, /paige/i, /greenbaum/i, /van der vorst/i, /elman/i];
 
 const dot = (u, v) => u.reduce((s, x, i) => s + x * v[i], 0);
 const norm = (v) => Math.sqrt(dot(v, v));
@@ -62,25 +57,41 @@ function finished(j, sources, name) {
 /** The job with its call quotas and cycle caps lifted, to count what a program needs. */
 const unlimited = (j) => ({ ...j, limits: { cyclesPerTest: 1e9, calls: { apply: 10000 } }, tests: () => j.tests().map((t) => ({ ...t, calls: undefined, cycleCap: undefined })) });
 
-test('chapter 8: no method named in a title, brief or early memo', () => {
-  for (const j of CH8) {
-    for (const re of METHOD_NAMES) {
-      assert.ok(!re.test(j.title) && !re.test(cardText(j.brief)), `${j.id}: title or brief names ${re}`);
-      j.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${j.id}: memo ${i + 1} names ${re}`));
-    }
-  }
-});
+/** Plain text of an HTML string. */
+const plain = (h) => h.replace(/<[^>]+>/g, '').replace(/&[a-z]+;/g, ' ');
+/** Sentences in a hint: full stops, question and exclamation marks before a space or the end, outside numbers. */
+const sentences = (h) => plain(h).trim().split(/(?<=[.?!])\s+(?=[A-Z<(])/).filter(Boolean).length;
 
-// helpers-ch04's list of fault kinds predates call quotas (API §10.2), so tips on 'call-quota' are
-// checked here and the rest of the notes there.
-test('chapter 8: deck names, card fields, notes and memo references', () => {
-  const quotaTips = CH8.flatMap((j) => (j.notes?.tips || []).filter((t) => t.kind === 'call-quota').map((t) => [j, t]));
-  for (const [j, t] of quotaTips) {
-    assert.ok(j.limits?.calls || j.tests().some((d) => d.calls), `${j.id}: tip '${t.id}' on a job without call quotas`);
-    for (const re of METHOD_NAMES) assert.ok(!re.test(t.html), `${j.id}: tip '${t.id}' names ${re}`);
+test('chapter 8: card v2, intro items that compile, short hints that name real tests', () => {
+  assert.ok(plain(CH8_CHAPTER.intro).split(/(?<=\.)\s+/).length <= 2, 'chapter intro is more than two sentences');
+  for (const j of CH8) {
+    const names = decksOf(j).map((d) => d.name);
+    assert.equal(new Set(names).size, names.length, `${j.id}: two tests share a name`);
+    for (const sol of Object.values(j.solutions)) if (sol.failsOn) assert.ok(names.includes(sol.failsOn), `${j.id}: failsOn '${sol.failsOn}'`);
+    // the player's words: no deck, rig, Bureau or Office, and calls of apply are not "tests"
+    const text = [cardText(j.brief), ...(j.intro || []).flatMap((i) => [i.name, i.text, i.code]), ...j.hints,
+      ...j.views.flatMap((v) => [v.title, v.about || ''])].join('\n');
+    assert.ok(!/\b(deck|decks|rig|Bureau|Office|Board|chain|notes?)\b/.test(text), `${j.id}: player text uses a retired word`);
+    assert.ok(!/tests? (of the rig|made)|by tests/.test(text), `${j.id}: calls of apply called tests`);
+    for (const it of j.intro || []) {
+      assert.deepEqual(Object.keys(it).sort(), ['code', 'name', 'text'], `${j.id}: intro keys`);
+      assert.ok(it.code.split('\n').length <= 4, `${j.id}: intro '${it.name}' example is longer than 4 lines`);
+      // an example is a fragment: give it the routine's return so that it compiles alone, then run it
+      const r = j.routines[0], result = r.params.find((p) => p.kind === 'scalar' && p.mode === 'out');
+      const body = it.code + (result ? `\nreturn 1` : '');
+      const s = new JobSession(j, { [r.name]: body }, { library: referenceLibrary });
+      assert.deepEqual(s.errors.map((e) => e.message), [], `${j.id}: intro '${it.name}' does not compile`);
+      const d = s.startDeck(0, { tracing: false });
+      d.run();
+      assert.equal(d.fault, null, `${j.id}: intro '${it.name}' faults: ${d.fault?.message}`);
+    }
+    j.hints.forEach((h, i) => {
+      assert.ok(sentences(h) <= 2, `${j.id}: hint ${i + 1} has ${sentences(h)} sentences`);
+      for (const [, pic] of h.matchAll(/<i>([^<]*)<\/i>/g)) {
+        assert.ok(CH8.some((k) => k.views.some((v) => v.title === pic.replace(/\s+/g, ' '))), `${j.id}: hint ${i + 1} names picture '${pic}'`);
+      }
+    });
   }
-  const rest = CH8.map((j) => (j.notes?.tips ? { ...j, notes: { ...j.notes, tips: j.notes.tips.filter((t) => t.kind !== 'call-quota') } } : j));
-  checkPlayerText(rest, METHOD_NAMES);
 });
 
 // ---------------------------------------------------------------------------- families (jobs 1–4)

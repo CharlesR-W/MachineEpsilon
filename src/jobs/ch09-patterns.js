@@ -10,15 +10,7 @@ const n0 = (x) => x.toLocaleString('en-US');
 
 export const chapter = {
   id: 'ch9', number: 9, title: 'Patterns', machine: 'Mark III', precision: P, track: 'patterns', after: [2],
-  intro: `<p>Most matrices in this track arrive as lists of their nonzero entries. For each row the
-lists give the column and the number of every entry that is not zero; the zeros are not sent at all.
-A matrix with 400 rows and 5 nonzero entries in a row is sent as 2,000 numbers, their 2,000 columns
-and 401 row starts: 4,401 numbers in all, where the whole matrix would be 160,000. A job whose matrix
-comes another way says so on its card.</p>
-<p>Work on the integer lists (indices, counts, comparisons of whole numbers) costs no cycles. Only
-arithmetic and comparisons on real numbers do. Some jobs limit what is free in other ways: steps, or the room you
-are given to store results.</p>
-<p>The machine is the Mark III: 6 significant digits and the vector unit.</p>`,
+  intro: `<p>Sparse matrices, most of them sent as lists of their nonzero entries. Some jobs also limit steps or calls.</p>`,
 };
 
 // ============================================================================ shared helpers
@@ -128,18 +120,11 @@ const spyOfA = (title = 'Pattern of A', about = 'One dot for each entry of A tha
 /** Declarations shared by the list jobs. */
 const LIST_PARAMS = () => [vector('rowstart', 'in', ['n+1'], 'int'), vector('col', 'in', ['nz'], 'int'), vector('val', 'in', ['nz'])];
 
-/** The row lists of A in words, for the cards (no "as in LISTS": every card stands alone). */
-const LISTS_GIVEN = `<code>rowstart</code>, <code>col</code> and <code>val</code> list the nonzero
-entries of an <code>n</code> by <code>n</code> matrix A row by row. Row i's entries are val[k] for k
-from rowstart[i] to rowstart[i + 1] &minus; 1, and val[k] is in column col[k]: A[i, col[k]] = val[k].
-<code>rowstart</code> has n + 1 entries, with rowstart[0] = 0 and rowstart[n] = nz, the number of
-entries listed (the length of <code>col</code> and <code>val</code>). Every other entry of A is
-zero.`;
 
 // ============================================================================ 9.1 LISTS
 
 const LIST_TOL = 1e-3;
-const LIST_LABEL = 'in the worst row, the difference from the exact product, as a fraction of the sum of the sizes of that row\'s products,';
+const LIST_LABEL = 'the worst entry of y\'s error, as a fraction of the sum of the sizes of its products,';
 
 /**
  * The LISTS / OTHER WAY check: each y[i] against row i of op(A) times x, relative to the sum of the
@@ -159,8 +144,8 @@ function productCheck(transpose) {
       const y = mem.y[i];
       if (scale[i] === 0) {
         if (y !== 0) {
-          const what = transpose ? `column ${i} of A has no entries, or only products that are zero` : `row ${i} of A has no entries, or only products that are zero`;
-          return { ok: false, label: LIST_LABEL, message: `${what}, so y[${i}] must be 0; it holds ${fmtMeasure(y, 6)}` };
+          const what = transpose ? 'column' : 'row';
+          return { ok: false, label: LIST_LABEL, message: `y[${i}] is ${fmtMeasure(y, 6)}; every product in ${what} ${i} of A is 0, so it must be 0` };
         }
         continue;
       }
@@ -207,7 +192,8 @@ function crowdedLists(rng, n, row, column) {
   return A;
 }
 
-const LISTMUL = `for i in range(n):
+const LISTMUL = `n = len(x)
+for i in range(n):
     s = 0.0
     for k in range(rowstart[i], rowstart[i + 1]):
         s += val[k] * x[col[k]]
@@ -217,45 +203,21 @@ const LISTMUL = `for i in range(n):
 export const lists = {
   id: 'lists', chapter: 9, order: 1, title: 'LISTS',
   brief: card({
-    ret: `Set <code>y</code> = A&middot;x, where the matrix A is given as lists of its nonzero
-entries.`,
-    given: `${LISTS_GIVEN} The entries of a row may be listed in any column order, a row may have no
-entries at all, and A need not be symmetric. n &le; 400, nz &le; 4,000, and no row or column of A has more than 20 nonzero entries. <code>x</code> has n numbers and is read only; it may hold zeros.
-Every nonzero number in <code>val</code> is between 10<sup>&minus;6</sup> and 10<sup>6</sup> in size,
-and every nonzero number in <code>x</code> between 10<sup>&minus;30</sup> and 10<sup>6</sup>.
-<code>y</code> has n entries and may hold old numbers when your routine starts: write every entry.`,
-    accept: `|y[i] &minus; (A[i, 0]x[0] + &hellip; + A[i, n&minus;1]x[n&minus;1])| &le; 10<sup>&minus;3</sup>
-&times; (|A[i, 0]x[0]| + &hellip; + |A[i, n&minus;1]x[n&minus;1]|) for every i; where that sum is 0,
-y[i] must be 0`,
-    acceptPlain: `Each y[i] must agree with row i of A times x to within 0.1 % of the sum of the sizes
-of that row's products, and be exactly 0 for a row with no entries.`,
-    note: `Once accepted, this routine is filed in the library as
-<code>listmul(rowstart, col, val, x, y)</code>.`,
-    from: 'Water Board, distribution mains',
-    body: `<p>The Board's network has up to 400 junctions, and each junction is joined by a main to
-only a few others, so most entries of A are zero. The Board punches one card for each nonzero entry,
-with its row and column. It wants A&middot;x for many different x.</p>`,
-    acceptedNote: `Filed in the library as <code>listmul(rowstart, col, val, x, y)</code>. Lists of
-this kind are still the usual way to store a sparse matrix: compressed sparse rows.`,
+    summary: 'Multiply a matrix stored as row lists by a vector',
+    task: `Set <code>y</code> = A&middot;x, where A is n &times; n and given as row lists.`,
+    accept: `The error in each y[i] is at most 0.001 &times; &Sigma;<sub>j</sub> |A[i, j]&middot;x[j]|, so y[i] is exactly 0 where every product in row i is 0.`,
+    inputs: `<code>y</code> arrives holding old numbers. A row of A can have no entries.`,
   }),
-  hints: [
-    `<p>Run the deck <em>old numbers in y</em> and look at y in memory afterwards. That deck has a 4 by 4 matrix with no entries in row 2, and y holds 7 in every entry when your routine starts. Work out
-row i of A times x by hand from the lists and compare it with y[i], row by row.</p>`,
-    `<p>y is not cleared before your routine starts. A row with no entries has
-rowstart[i] = rowstart[i + 1], so a loop over its entries runs zero times, but y[i] must still be set
-(to 0). Adding products into y[i] keeps whatever y[i] held before.</p>`,
-    `<p>For each row i, start a sum at 0, add val[k]&middot;x[col[k]] for k from rowstart[i] to
-rowstart[i + 1] &minus; 1, then store the sum in y[i]. That costs 2 cycles for each listed
-entry.</p>`,
+  intro: [
+    { name: 'Row lists',
+      text: `Row i of A is entries k = rowstart[i] to rowstart[i + 1] &minus; 1, with A[i, col[k]] = val[k]. Entries not listed are 0, and a row's columns come in any order.`,
+      code: `# A = [[2, 0, 1], [0, 0, 0], [4, 5, 0]] can arrive as\n# rowstart = [0, 2, 2, 4], col = [2, 0, 1, 0], val = [1., 2., 5., 4.]\nfor k in range(rowstart[2], rowstart[3]):    # row 2\n    a = val[k]                               # A[2, col[k]]` },
   ],
-  notes: {
-    tips: [
-      { id: 'old-y', on: 'checked', accepted: false, failedDeck: 'old numbers in y',
-        html: `In <em>old numbers in y</em>, y holds 7 in every entry before your routine runs, and row
-2 of A has no entries.` },
-    ],
-  },
-  precision: P, features: ['vector'], library: [], dims: [],
+  hints: [
+    `<p>On <em>old numbers in y</em>, y arrives holding 7 in every entry, and row 2 of A has no entries. Adding products into y[i] leaves y[2] = 7 where it should be 0.</p>`,
+    `<p>For each row i, start a sum at 0, add val[k]&middot;x[col[k]] over the row's entries, then store the sum in y[i]. That is 2 cycles per listed entry.</p>`,
+  ],
+  precision: P, features: [], library: [], dims: [],
   routines: [{ name: 'listmul', params: [...LIST_PARAMS(), vector('x', 'in'), vector('y', 'out')], starter: '' }],
   tests(rng) {
     const deck = (name, A, extra = {}) => {
@@ -288,9 +250,10 @@ entry.</p>`,
   },
   check: productCheck(false),
   views: [spyOfA()],
-  par: { cycles: 7878, size: 5, error: 0.00685 },
+  par: { cycles: 7878, size: 6, error: 0.00685 },
   reference: {
     listmul: `# Bureau standard routine: tests each entry for zero before multiplying
+n = len(x)
 for i in range(n):
     s = 0.0
     for k in range(rowstart[i], rowstart[i + 1]):
@@ -302,27 +265,27 @@ for i in range(n):
   solutions: {
     intended: { sources: { listmul: LISTMUL }, expect: 'pass' },
     naive: {
-      sources: { listmul: `for i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[i] += val[k] * x[col[k]]\n` },
+      sources: { listmul: `n = len(x)\nfor i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[i] += val[k] * x[col[k]]\n` },
       expect: 'fail', failsOn: 'old numbers in y',
     },
     'skips empty rows': {
-      sources: { listmul: `for i in range(n):\n    if rowstart[i + 1] > rowstart[i]:\n        s = 0.0\n        for k in range(rowstart[i], rowstart[i + 1]):\n            s += val[k] * x[col[k]]\n        y[i] = s\n` },
+      sources: { listmul: `n = len(x)\nfor i in range(n):\n    if rowstart[i + 1] > rowstart[i]:\n        s = 0.0\n        for k in range(rowstart[i], rowstart[i + 1]):\n            s += val[k] * x[col[k]]\n        y[i] = s\n` },
       expect: 'fail', failsOn: 'old numbers in y',
     },
     'clears y first': {
-      sources: { listmul: `y[:] = 0\nfor i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[i] += val[k] * x[col[k]]\n` },
+      sources: { listmul: `n = len(x)\ny[:] = 0\nfor i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[i] += val[k] * x[col[k]]\n` },
       expect: 'pass',
     },
     'skips row i when x[i] is 0': {
-      sources: { listmul: `for i in range(n):\n    s = 0.0\n    if x[i] != 0:\n        for k in range(rowstart[i], rowstart[i + 1]):\n            s += val[k] * x[col[k]]\n    y[i] = s\n` },
+      sources: { listmul: `n = len(x)\nfor i in range(n):\n    s = 0.0\n    if x[i] != 0:\n        for k in range(rowstart[i], rowstart[i + 1]):\n            s += val[k] * x[col[k]]\n    y[i] = s\n` },
       expect: 'fail', failsOn: 'zeros in x',
     },
     'treats a tiny x as 0': {
-      sources: { listmul: `for i in range(n):\n    s = 0.0\n    for k in range(rowstart[i], rowstart[i + 1]):\n        if abs(x[col[k]]) >= 1e-6:\n            s += val[k] * x[col[k]]\n    y[i] = s\n` },
+      sources: { listmul: `n = len(x)\nfor i in range(n):\n    s = 0.0\n    for k in range(rowstart[i], rowstart[i + 1]):\n        if abs(x[col[k]]) >= 1e-6:\n            s += val[k] * x[col[k]]\n    y[i] = s\n` },
       expect: 'fail', failsOn: 'zeros in x',
     },
     'first eight entries of a row': {
-      sources: { listmul: `for i in range(n):\n    s = 0.0\n    for k in range(rowstart[i], min(rowstart[i + 1], rowstart[i] + 8)):\n        s += val[k] * x[col[k]]\n    y[i] = s\n` },
+      sources: { listmul: `n = len(x)\nfor i in range(n):\n    s = 0.0\n    for k in range(rowstart[i], min(rowstart[i + 1], rowstart[i] + 8)):\n        s += val[k] * x[col[k]]\n    y[i] = s\n` },
       expect: 'fail', failsOn: 'twenty in a row',
     },
   },
@@ -331,14 +294,15 @@ for i in range(n):
 // ============================================================================ 9.2 OTHER WAY
 
 const STEPS_PER = 20;
-const OTHERMUL = `y[:] = 0
+const OTHERMUL = `n = len(x)
+y[:] = 0
 for i in range(n):
     for k in range(rowstart[i], rowstart[i + 1]):
         y[col[k]] += val[k] * x[i]
 `;
-const GATHER_SEARCH = `for j in range(n):
+const GATHER_SEARCH = `for j in range(len(x)):
     s = 0.0
-    for i in range(n):
+    for i in range(len(x)):
         for k in range(rowstart[i], rowstart[i + 1]):
             if col[k] == j:
                 s += val[k] * x[i]
@@ -348,57 +312,23 @@ const GATHER_SEARCH = `for j in range(n):
 export const otherWay = {
   id: 'other-way', chapter: 9, order: 2, title: 'OTHER WAY',
   brief: card({
-    ret: `Set <code>y</code> = A<sup>T</sup>&middot;x, that is
-y[j] = A[0, j]x[0] + &hellip; + A[n&minus;1, j]x[n&minus;1] for every j, where A is given as lists of
-its nonzero entries row by row.`,
-    budget: `At most ${STEPS_PER}&middot;(n + nz) steps per deck (1,900 on <em>random, n = 20</em>, which
-lists 75 entries). A step is one statement carried out or one loop test. A loop tests once before
-each pass, and once more if it ends by its test rather than by <code>break</code>: a loop that runs
-k times to its end makes k + 1 tests. A slice assignment takes one more step for each entry it stores, and
-<code>dot</code> one more for each entry it uses. The machine's call to your routine takes one step.`,
-    given: `${LISTS_GIVEN} The entries of a row may be listed in any column order, and a row or a
-column may have no entries. A need not be symmetric: A[i, j] may be listed where A[j, i] is zero; on the larger decks that is usual.
-n &le; 400, nz &le; 4,000, and no row or column of A has more than 20 nonzero entries.
-<code>x</code> has n numbers and is read only. Every nonzero number in <code>val</code> and
-<code>x</code> is between 10<sup>&minus;6</sup> and 10<sup>6</sup> in size. <code>y</code> has n
-entries and may hold old numbers when your routine starts: write every entry.`,
-    accept: `|y[j] &minus; (A[0, j]x[0] + &hellip; + A[n&minus;1, j]x[n&minus;1])| &le; 10<sup>&minus;3</sup>
-&times; (|A[0, j]x[0]| + &hellip; + |A[n&minus;1, j]x[n&minus;1]|) for every j; where that sum is 0,
-y[j] must be 0`,
-    acceptPlain: `Each y[j] must agree with column j of A times x to within 0.1 % of the sum of the
-sizes of that column's products, and be exactly 0 for a column with no entries.`,
-    note: `Once accepted, this routine is filed in the library as
-<code>othermul(rowstart, col, val, x, y)</code>.`,
-    from: 'Water Board, distribution mains',
-    body: `<p>The Board also needs the flows the other way round the network, which is the product
-with A turned over (rows read as columns). Its cards are punched row by row and it will not punch a
-second set. The machine is booked by the step for this work.</p>`,
-    acceptedNote: `Filed in the library as <code>othermul(rowstart, col, val, x, y)</code>. Each
-entry is sent to where it belongs (a scatter), so one pass over the lists does it.`,
+    summary: 'Multiply by the transpose of a matrix stored as row lists',
+    task: `Set <code>y</code> = A<sup>T</sup>&middot;x, that is y[j] = &Sigma;<sub>i</sub> A[i, j]&middot;x[i], where A is given as row lists.`,
+    accept: `The error in each y[j] is at most 0.001 &times; &Sigma;<sub>i</sub> |A[i, j]&middot;x[i]|, so y[j] is exactly 0 where every product in column j is 0.`,
+    limit: `${STEPS_PER}&middot;(n + nz) steps per test, nz = len(col): ${n0(1900)} on <em>random, n = 20</em>, which lists 75 entries.`,
+    inputs: `<code>y</code> arrives holding old numbers. A need not be symmetric, and a column can have no entries.`,
   }),
-  hints: [
-    `<p>A routine that searches every list for the entries of column j, once for each j, passes the
-small decks. On <em>random, n = 20</em> (20 rows, 75 entries) it stops at its limit of 1,900 steps.
-Look at y in memory: only the first few entries were reached.</p>`,
-    `<p>The search reads all nz listed entries once for every one of the n columns: n&middot;nz
-reads, each taking two or three steps. That is 1,500 reads on <em>random, n = 20</em> and over
-900,000 on <em>random, n = 400</em>. Yet when you read a listed entry, it already says which entry of y it belongs to: entry k in row i is A[i, col[k]], so its product with x[i] is
-part of y[col[k]].</p>`,
-    `<p>Set every y[j] to 0. Then read the lists once, row by row: for each entry k of row i, add
-val[k]&middot;x[i] into y[col[k]]. Each listed entry is read once, taking about 2.5 steps.</p>`,
+  intro: [
+    { name: 'Steps',
+      text: `A step is one statement run or one loop test (k + 1 tests for k passes). A slice store and <code>dot</code> add one step per entry, and the call to your routine is one step.`,
+      code: `s = 0.0               # 1 step\nfor k in range(3):    # 4 steps: one per test\n    s += val[k]       # 3 steps\ny[:] = 0              # 1 + len(y) steps` },
   ],
-  notes: {
-    tips: [
-      { id: 'over-steps', on: 'fault', kind: 'step-cap',
-        html: `This job allows ${STEPS_PER} steps for each row and each listed entry of A. A loop
-that runs through all the lists once for every j reads about n&middot;nz listed entries, at a few
-steps each.` },
-      { id: 'product-not-turned', on: 'checked', accepted: false, failedDeck: 'three by three',
-        source: 'x\\s*\\[\\s*col', html: `Multiplying the entries of row i by x[col[k]] gives the product with A itself: row i of A times x.
-Here y[j] needs column j of A, which is spread over many rows.` },
-    ],
-  },
-  precision: P, features: ['vector'], library: [], dims: [],
+  hints: [
+    `<p>Searching every list for the entries of column j, once for each j, stops at the limit on <em>random, n = 20</em> (20 rows, 75 entries, ${n0(1900)} steps). It reads all nz entries for each of the n columns: ${n0(1500)} reads here, over 900,000 on <em>random, n = 400</em>.</p>`,
+    `<p>y[j] needs column j of A, which is spread over many rows. Entry k of row i is A[i, col[k]], so val[k]&middot;x[i] (not x[col[k]]) is part of y[col[k]].</p>`,
+    `<p>Set y to 0, then read the lists once, row by row, adding val[k]&middot;x[i] into y[col[k]]. That is about 2.5 steps per listed entry.</p>`,
+  ],
+  precision: P, features: [], library: [], dims: [],
   routines: [{ name: 'othermul', params: [...LIST_PARAMS(), vector('x', 'in'), vector('y', 'out')], starter: '' }],
   limits: { stepsStated: true },
   tests(rng) {
@@ -430,9 +360,10 @@ Here y[j] needs column j of A, which is spread over many rows.` },
   },
   check: productCheck(true),
   views: [spyOfA()],
-  par: { cycles: 7842, size: 4, error: 0.00742 },
+  par: { cycles: 7842, size: 5, error: 0.00742 },
   reference: {
     othermul: `# Bureau standard routine: tests each entry for zero before multiplying
+n = len(x)
 y[:] = 0
 for i in range(n):
     for k in range(rowstart[i], rowstart[i + 1]):
@@ -445,27 +376,27 @@ for i in range(n):
     naive: { sources: { othermul: GATHER_SEARCH }, expect: 'fail', failsOn: 'random, n = 20' },
     'the product with A': { sources: { othermul: LISTMUL }, expect: 'fail', failsOn: 'three by three' },
     'does not clear y': {
-      sources: { othermul: `for i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[col[k]] += val[k] * x[i]\n` },
+      sources: { othermul: `n = len(x)\nfor i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[col[k]] += val[k] * x[i]\n` },
       expect: 'fail', failsOn: 'old numbers in y',
     },
     'clears y in a loop': {
-      sources: { othermul: `for j in range(n):\n    y[j] = 0\nfor i in range(n):\n    xi = x[i]\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[col[k]] += val[k] * xi\n` },
+      sources: { othermul: `n = len(x)\nfor j in range(n):\n    y[j] = 0\nfor i in range(n):\n    xi = x[i]\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[col[k]] += val[k] * xi\n` },
       expect: 'pass',
     },
     'clears only the listed columns': {
-      sources: { othermul: `for k in range(nz):\n    y[col[k]] = 0\nfor i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[col[k]] += val[k] * x[i]\n` },
+      sources: { othermul: `n = len(x)\nnz = len(col)\nfor k in range(nz):\n    y[col[k]] = 0\nfor i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        y[col[k]] += val[k] * x[i]\n` },
       expect: 'fail', failsOn: 'an empty column',
     },
     'first eight entries of a row': {
-      sources: { othermul: `y[:] = 0\nfor i in range(n):\n    for k in range(rowstart[i], min(rowstart[i + 1], rowstart[i] + 8)):\n        y[col[k]] += val[k] * x[i]\n` },
+      sources: { othermul: `n = len(x)\ny[:] = 0\nfor i in range(n):\n    for k in range(rowstart[i], min(rowstart[i + 1], rowstart[i] + 8)):\n        y[col[k]] += val[k] * x[i]\n` },
       expect: 'fail', failsOn: 'twenty in a row',
     },
     'skips an entry when x[col[k]] is 0': {
-      sources: { othermul: `y[:] = 0\nfor i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        if x[col[k]] != 0:\n            y[col[k]] += val[k] * x[i]\n` },
+      sources: { othermul: `n = len(x)\ny[:] = 0\nfor i in range(n):\n    for k in range(rowstart[i], rowstart[i + 1]):\n        if x[col[k]] != 0:\n            y[col[k]] += val[k] * x[i]\n` },
       expect: 'fail', failsOn: 'a zero in x',
     },
     'skips row i when x[i] is 0': {
-      sources: { othermul: `y[:] = 0\nfor i in range(n):\n    if x[i] != 0:\n        for k in range(rowstart[i], rowstart[i + 1]):\n            y[col[k]] += val[k] * x[i]\n` },
+      sources: { othermul: `n = len(x)\ny[:] = 0\nfor i in range(n):\n    if x[i] != 0:\n        for k in range(rowstart[i], rowstart[i + 1]):\n            y[col[k]] += val[k] * x[i]\n` },
       expect: 'pass',
     },
   },
@@ -475,7 +406,7 @@ for i in range(n):
 
 const ENV_TOL = 1e-2;
 const ENV_FACTOR_TOL = 1e-2;
-const ENV_LABEL = 'in the worst of the three solves, the residual as a fraction of |A|·|x| + |b|,';
+const ENV_LABEL = 'the worst residual of the three solves, as a fraction of |A|·|x| + |b|,';
 const SMALL_CAP = 2000;
 const ENV_RING_CAP = 3500;    // as the larger decks: the intended's cycles / 0.6, rounded up to 100 (2,042)
 
@@ -514,7 +445,8 @@ export function envFactorError(A, w, iw, jw) {
   return { error: worst };
 }
 
-const ENVFACTOR = `pos = 0
+const ENVFACTOR = `n = len(iw)
+pos = 0
 for i in range(n):
     f = i
     for k in range(rowstart[i], rowstart[i + 1]):
@@ -540,7 +472,8 @@ for i in range(n):
         s -= dot(w[jw[i]:jw[i] + i - fi], w[jw[i]:jw[i] + i - fi])
     w[jw[i] + i - fi] = sqrt(s)
 `;
-const ENVSOLVE = `for i in range(n):
+const ENVSOLVE = `n = len(b)
+for i in range(n):
     fi = iw[i]
     s = b[i]
     if fi < i:
@@ -553,7 +486,8 @@ for i in range(n - 1, -1, -1):
         x[fi:i] = x[fi:i] - x[i] * w[jw[i]:jw[i] + i - fi]
 `;
 /** The whole lower triangle, packed row after row: iw[i] = 0. Fits the small decks only. */
-const PACKFACTOR = `for i in range(n):
+const PACKFACTOR = `n = len(iw)
+for i in range(n):
     iw[i] = 0
     jw[i] = i * (i + 1) // 2
 w[0:n * (n + 1) // 2] = 0
@@ -579,7 +513,8 @@ const ENVFACTOR_NEAR25 = ENVFACTOR.replace('        if col[k] < f:', '        if
   .replace('        if col[k] <= i:', '        if col[k] <= i and col[k] >= i - 25:');
 /** Copy A's envelope into w and sweep (Gauss–Seidel) in envsolve: no factor. */
 const COPY_ONLY = ENVFACTOR.split('for i in range(n):\n    fi = iw[i]')[0];
-const GS_SOLVE = (stop) => `x[:] = 0
+const GS_SOLVE = (stop) => `n = len(b)
+x[:] = 0
 for sweep in range(500):
     e = 0.0
     big = 0.0
@@ -599,7 +534,8 @@ for sweep in range(500):
         return
 `;
 /** The solve with Lᵀ as a gather: for x[i], search the later rows for column i. Passes (it is a storage job). */
-const ENVSOLVE_GATHER = `for i in range(n):
+const ENVSOLVE_GATHER = `n = len(b)
+for i in range(n):
     fi = iw[i]
     s = b[i]
     if fi < i:
@@ -647,15 +583,15 @@ function envCheck(test, mem, info) {
   const { rowstart, col, val } = info.loaded, n = rowstart.length - 1;
   const A = fromCSR(rowstart, col, val, n);
   const fe = envFactorError(A, mem.w, mem.iw, mem.jw);
-  if (fe.reason) return { ok: false, label: ENV_LABEL, message: `w does not hold L as the card lays it out: ${fe.reason}` };
+  if (fe.reason) return { ok: false, label: ENV_LABEL, message: `w does not hold L in the layout: ${fe.reason}` };
   // L·Lᵀ cannot tell L from L with some rows' signs turned over: the card asks for a positive diagonal
   const lay = readLayout(mem.w, mem.iw, mem.jw, n);
   for (let i = 0; i < n; i++) {
     const d = lay.L(i, i);
-    if (!(d > 0)) return { ok: false, label: ENV_LABEL, message: `L[${i}, ${i}] is ${fmtMeasure(d, 6)}; every diagonal entry of L must be positive` };
+    if (!(d > 0)) return { ok: false, label: ENV_LABEL, message: `L[${i}, ${i}] is ${fmtMeasure(d, 6)}; it must be positive` };
   }
   if (!(fe.error <= ENV_FACTOR_TOL)) {
-    return { ok: false, label: ENV_LABEL, message: `w does not hold the factor: an entry of L·Lᵀ − A reaches ${fmtMeasure(fe.error)} of the diagonal (at most 0.01 is allowed)` };
+    return { ok: false, label: ENV_LABEL, message: `w does not hold the factor: an entry of L·Lᵀ − A is ${fmtMeasure(fe.error)} of √(A[i, i]·A[j, j]); at most 0.01 is allowed` };
   }
   const xs = info.result || [];
   if (xs.length !== test.B.length) return { ok: false, label: ENV_LABEL, message: 'envsolve did not finish all three solves' };
@@ -667,72 +603,25 @@ function envCheck(test, mem, info) {
 export const envelope = {
   id: 'envelope', chapter: 9, order: 3, title: 'ENVELOPE',
   brief: card({
-    ret: `Write <code>envfactor</code> to store in <code>w</code>, as laid out below, the lower
-triangular L with positive diagonal and L&middot;L<sup>T</sup> = A; and <code>envsolve</code> to set
-<code>x</code> so that A&middot;x = b, using only what <code>envfactor</code> stored.`,
-    budget: `Each deck has its own cycle limit, shown with the deck: 2,000 on the decks with
-n &le; 10, and ${n0(68700)} on <em>plate 10 × 12</em>. The limit covers one <code>envfactor</code> call and three <code>envsolve</code> calls. At most
-50,000,000 steps on each deck (a step is one statement carried out, one loop test or one call).`,
-    given: `${LISTS_GIVEN} A is symmetric (both A[i, j] and A[j, i] are listed), n &le; 400, and the entries of a row may be listed in any column order. Every diagonal entry is positive, and every row is dominated by its diagonal by at least 1 %: A[i, i] &ge; 1.01 &times; (the sum of the other |A[i, j]|
-in row i). Every nonzero number is between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size.
-The layout of L in <code>w</code>: <code>iw[i]</code> is the first column of row i that you store and
-<code>jw[i]</code> is where it starts in w, so row i occupies w[jw[i]] to w[jw[i] + i &minus; iw[i]]:
-L[i, iw[i]] first, L[i, i] last. Entries of row i left of column iw[i] count as zero.
-<code>w</code> has ns places, at most 20,000 and at least the sum over the rows i of
-(i &minus; f<sub>i</sub> + 1), where f<sub>i</sub> is the first column of row i holding a nonzero
-entry. Your routines must work with no more room than that sum: on <em>no room to spare</em> ns is
-exactly the sum, and a later job that calls them may give no more. On the other decks with
-n &le; 10, ns = n(n + 1)/2, room for the whole lower triangle; on the larger decks ns is smaller than
-that (${n0(1547)} on <em>plate 10 × 12</em>, where the triangle has ${n0(7260)}).
-<code>w</code>, <code>iw</code> and <code>jw</code> start at zero. <code>envsolve</code> may read
-<code>w</code>, <code>iw</code>, <code>jw</code> and <code>b</code> but change none of them; it is called three times after one <code>envfactor</code> call, with three different b (b may hold zeros); when a call starts, x may hold the previous answer.`,
-    accept: `max |(L&middot;L<sup>T</sup> &minus; A)[i, j]| / &radic;(A[i, i]&middot;A[j, j]) &le; 10<sup>&minus;2</sup>
-over the stored rows and A's entries, with L read from w as laid out above; and for each of the
-three solves |b &minus; A&middot;x|<sub>max</sub> / (|A|<sub>&infin;</sub>&middot;|x|<sub>max</sub> + |b|<sub>max</sub>) &le; 10<sup>&minus;2</sup>`,
-    acceptPlain: `w must hold L, with a positive diagonal and L&middot;L<sup>T</sup> equal to A to
-within 1 % of the diagonal. In each solve, the size of every entry of b &minus; A&middot;x must be within 1 % of (the largest row sum of |A| times the largest |x|, plus the largest |b|).`,
-    note: `Once accepted, these routines are filed in the library as
-<code>envfactor(rowstart, col, val, w, iw, jw)</code> and <code>envsolve(w, iw, jw, b, x)</code>.`,
-    from: 'Gas Board, heated floor slabs',
-    body: `<p>Each slab is divided into cells, and each cell's temperature depends on its neighbours',
-so A is symmetric, and on a large slab most of its entries are zero. The Board solves the same slab for three loadings
-at a time and has only a short stretch of drum for the factor.</p>`,
-    acceptedNote: `Filed in the library as <code>envfactor(rowstart, col, val, w, iw, jw)</code> and
-<code>envsolve(w, iw, jw, b, x)</code>. Keeping each row of the factor from its first nonzero entry
-is called envelope, profile or skyline storage.`,
+    summary: 'Factor A = L·Lᵀ into a short vector, then solve A·x = b',
+    task: `<code>envfactor</code>: store in <code>w</code> the lower triangular L with positive diagonal and L&middot;L<sup>T</sup> = A. <code>envsolve</code>: set <code>x</code> so that A&middot;x = b, using only <code>w</code>, <code>iw</code>, <code>jw</code> and <code>b</code>.`,
+    accept: `Every entry of L&middot;L<sup>T</sup> &minus; A within 0.01&middot;&radic;(A[i, i]&middot;A[j, j]), and each solve within 1% (see details).`,
+    limit: `Each test's cycle limit covers one <code>envfactor</code> call and three <code>envsolve</code> calls: ${n0(SMALL_CAP)} when n &le; 10, ${n0(68700)} on <em>plate 10 × 12</em>.`,
+    inputs: `A is symmetric and positive definite. <code>w</code> has at least &Sigma;<sub>i</sub> (i &minus; f<sub>i</sub> + 1) places, where f<sub>i</sub> is the first column of row i with a nonzero entry; on <em>no room to spare</em> it has exactly that many.`,
+    detail: `<p>On the other tests with n &le; 10, w has room for the whole lower triangle, n(n + 1)/2 places. On the larger ones it has less: ${n0(1547)} places on <em>plate 10 × 12</em>, where the triangle needs ${n0(7260)}. <code>w</code>, <code>iw</code> and <code>jw</code> start at 0. The machine calls envfactor once, then envsolve with three different b.</p>
+<p>L is read from w in the layout of the intro, over the stored rows and A's nonzero entries. Each solve passes when |b &minus; A&middot;x|<sub>max</sub> &le; 0.01 &times; (|A|<sub>&infin;</sub>&middot;|x|<sub>max</sub> + |b|<sub>max</sub>).</p>`,
   }),
-  hints: [
-    `<p>Store the whole lower triangle (iw[i] = 0 for every row) and <em>plate 10 × 12</em>
-stops with an index out of range for w: w has ${n0(1547)} places and the triangle needs
-${n0(7260)}. Look at the picture "Pattern of A": in every row, the nonzero entries lie within
-12 columns of the diagonal. After a run that finishes, the picture "Your factor L" shows where L is
-not zero.</p>`,
-    `<p>Row i of L is worked out from the left: L[i, j] = (A[i, j] &minus; the sum of
-L[i, k]&middot;L[j, k] for k &lt; j) / L[j, j]. Where A[i, j] is zero and every L[i, k] to its left is
-zero, L[i, j] comes out zero. So in each row, L is zero to the left of A's first nonzero entry, and
-only the span from there to the diagonal needs room.</p>`,
-    `<p>In <code>envfactor</code>: set iw[i] to the first column with a nonzero entry in row i of A,
-put the rows end to end in w (jw[0] = 0 and jw[i + 1] = jw[i] + i &minus; iw[i] + 1), copy row i's
-entries at or left of the diagonal into place and set the rest of its span to 0. Then for each row i,
-for j from iw[i] to i &minus; 1, set L[i, j] = (A[i, j] &minus; the sum of L[i, k]&middot;L[j, k] over
-k from max(iw[i], iw[j]) to j &minus; 1) / L[j, j], and then L[i, i] = sqrt(A[i, i] &minus; the sum of
-L[i, k]<sup>2</sup>). The products start at max(iw[i], iw[j]) because row j is not stored to the left of
-iw[j]. In <code>envsolve</code>: go down solving L&middot;y = b, then go up solving
-L<sup>T</sup>&middot;x = y. Row i of L is column i of L<sup>T</sup>: once x[i] is known, subtract
-x[i]&middot;L[i, k] from the right-hand side of each earlier unknown k in row i's span.</p>`,
+  intro: [
+    { name: 'Rows of L in w',
+      text: `Row i of L is stored from column iw[i] to the diagonal, starting at w[jw[i]]. Entries left of column iw[i] are 0.`,
+      code: `for i in range(len(iw)):\n    f = iw[i]\n    a = w[jw[i]]            # L[i, f], the row's first entry\n    d = w[jw[i] + i - f]    # L[i, i], its last; L[i, j] is w[jw[i] + j - f]` },
   ],
-  notes: {
-    tips: [
-      { id: 'w-range', on: 'fault', kind: 'index',
-        html: `w is shorter than the whole lower triangle on the larger decks, and on <em>no room to
-spare</em> it has exactly the room the card promises, not one place more. The length of w is
-<code>ns</code> in the line above the program.` },
-      { id: 'negative-root', on: 'fault', kind: 'sqrt-negative',
-        html: `Every A in this job is positive definite, so each L[i, i]<sup>2</sup> comes out
-positive when the products are summed over the right range of k.` },
-    ],
-  },
-  precision: P, features: ['vector'], library: [], dims: [],
+  hints: [
+    `<p>Storing the whole lower triangle stops on <em>plate 10 × 12</em> with an index out of range for w: w has ${n0(1547)} places and the triangle needs ${n0(7260)}. In the picture "Pattern of A", each row's nonzero entries lie within 12 columns of the diagonal.</p>`,
+    `<p>L[i, j] = (A[i, j] &minus; &Sigma;<sub>k&lt;j</sub> L[i, k]&middot;L[j, k]) / L[j, j], so where A[i, j] and everything left of it in row i of L is 0, L[i, j] is 0 too. Row i of L needs room only from A's first nonzero column in row i to the diagonal.</p>`,
+    `<p>In envfactor, set iw[i] to that first column and put the rows end to end in w (jw[0] = 0, and each row starts where the one before ended), copy row i of A into its span (0 elsewhere), then work each row left to right, summing over k from max(iw[i], iw[j]) to j &minus; 1, with L[i, i] = sqrt(A[i, i] &minus; &Sigma; L[i, k]<sup>2</sup>). In envsolve, solve L&middot;y = b going down, then L<sup>T</sup>&middot;x = y going up: once x[i] is known, subtract x[i]&middot;L[i, k] from entry k for each earlier column k in row i's span.</p>`,
+  ],
+  precision: P, features: [], library: [], dims: [],
   routines: [
     { name: 'envfactor', params: [...LIST_PARAMS(), vector('w', 'scratch', ['ns']), vector('iw', 'scratch', ['n'], 'int'), vector('jw', 'scratch', ['n'], 'int')], starter: '' },
     { name: 'envsolve', params: [vector('w', 'in', ['ns']), vector('iw', 'in', ['n'], 'int'), vector('jw', 'in', ['n'], 'int'), vector('b', 'in'), vector('x', 'out')], starter: '' },
@@ -785,7 +674,7 @@ positive when the products are summed over the right range of k.` },
   check: envCheck,
   views: [
     spyOfA(),
-    { kind: 'spy', title: 'Your factor L', about: 'L as read from w through iw and jw. Entries where A is zero are drawn in the warning colour; cells outside the stored rows are hatched.',
+    { kind: 'spy', title: 'Your factor L', about: 'L as read from w through iw and jw. Entries where A is 0 are in the warning colour; cells outside the stored rows are hatched.',
       data(test, mem, info) {
         const { rowstart, col, val } = info.loaded, n = rowstart.length - 1;
         const lay = readLayout(mem.w, mem.iw, mem.jw, n);
@@ -795,9 +684,10 @@ positive when the products are summed over the right range of k.` },
         return { cells, base: A.map((r, i) => r.map((v, j) => j <= i && v !== 0)), caption: `w has ${n0(mem.w.length)} places` };
       } },
   ],
-  par: { cycles: 119958, size: 36, error: 0.000267 },
+  par: { cycles: 119958, size: 38, error: 0.000267 },
   reference: {
     envfactor: `# Bureau standard routine: tests each product for zero before subtracting it
+n = len(iw)
 pos = 0
 for i in range(n):
     f = i
@@ -824,6 +714,7 @@ for i in range(n):
             w[jw[i] + i - fi] = sqrt(s)
 `,
     envsolve: `# Bureau standard routine: tests each entry of L for zero before using it
+n = len(b)
 for i in range(n):
     s = b[i]
     for k in range(iw[i], i):
@@ -844,7 +735,7 @@ for i in range(n - 1, -1, -1):
     'copy A, sweep in the solve': { sources: { envfactor: COPY_ONLY, envsolve: GS_SOLVE('0.03') }, expect: 'fail', failsOn: 'three by three' },
     'solve with Lt as a search': { sources: { envfactor: ENVFACTOR, envsolve: ENVSOLVE_GATHER }, expect: 'pass' },
     'drops entries far below the diagonal': { sources: { envfactor: ENVFACTOR_NEAR25, envsolve: ENVSOLVE }, expect: 'fail', failsOn: 'a ring, n = 30' },
-    'whole triangle when n ≤ 10': { sources: { envfactor: 'if n <= 10:\n' + PACKFACTOR.replace(/^/gm, '    ').trimEnd() + '\n    return\n' + ENVFACTOR, envsolve: ENVSOLVE }, expect: 'fail', failsOn: 'no room to spare' },
+    'whole triangle when n ≤ 10': { sources: { envfactor: 'if len(iw) <= 10:\n' + PACKFACTOR.replace(/^/gm, '    ').trimEnd() + '\n    return\n' + ENVFACTOR, envsolve: ENVSOLVE }, expect: 'fail', failsOn: 'no room to spare' },
     'rows started at even places': { sources: { envfactor: ENVFACTOR.replace('    jw[i] = pos\n', '    pos += pos % 2\n    jw[i] = pos\n'), envsolve: ENVSOLVE }, expect: 'fail', failsOn: 'no room to spare' },
     'x[i] = 0 where b[i] is 0': { sources: { envfactor: ENVFACTOR, envsolve: ENVSOLVE.replace(`    s = b[i]
     if fi < i:
@@ -1087,7 +978,8 @@ const RN_STEPS = 5e7;         // the step limit, stated (50 M, as FEWEST; a runa
                               // centre leaf (notes-b/r4/rn_full.mjs; one that works out only the rows a swap touches, 2,802,825)
 
 /** The far start of the intended program, in order code. */
-const RN_FARSTART = `s0 = 0
+const RN_FARSTART = `n = len(p)
+s0 = 0
 depth = -1
 for rnd in range(n):
     kb[:] = 0
@@ -1116,7 +1008,8 @@ for rnd in range(n):
     s0 = c
 `;
 /** A start with fewest links (v1). */
-const RN_FEWESTSTART = `s0 = 0
+const RN_FEWESTSTART = `n = len(p)
+s0 = 0
 for i in range(n):
     if rowstart[i + 1] - rowstart[i] < rowstart[s0 + 1] - rowstart[s0]:
         s0 = i
@@ -1181,7 +1074,8 @@ for j in range(n):
     x[j] = v[kb[j]]
 `;
 const RSOLVE = RN_FARSTART + RN_BREADTH + RN_SOLVE();
-const RSOLVE_AS_GIVEN = `for r in range(n):
+const RSOLVE_AS_GIVEN = `n = len(p)
+for r in range(n):
     p[r] = r
 envfactor(rowstart, col, val, w, iw, jw)
 envsolve(w, iw, jw, b, x)
@@ -1191,97 +1085,38 @@ envsolve(w, iw, jw, b, x)
 function rnCheck(test, mem, info) {
   const { rowstart, col, val, b } = info.loaded, n = b.length, ns = test.dims.ns;
   const bad = numberingProblem(mem.p, n);
-  if (bad) return { ok: false, label: RN_LABEL, message: `p must list each of the numbers 0 to ${n - 1} once: ${bad}` };
+  if (bad) return { ok: false, label: RN_LABEL, message: `p must list 0 to ${n - 1} once each: ${bad}` };
   const need = envelopeOf({ rowstart, col }, mem.p);
   if (need > ns) return { ok: false, label: RN_LABEL, message: `the envelope of A renumbered by your p is ${n0(need)} places; w has ${n0(ns)}` };
   return verdict(ref.scaledResidual(fromCSR(rowstart, col, val, n), mem.x, b), RN_TOL, RN_LABEL);
 }
 
-const RN_ABOUT = 'Hatched cells lie left of a row\'s first entry: envfactor does not store them. Entries the factor creates are in the warning colour.';
+const RN_ABOUT = 'Hatched cells, left of a row\'s first entry, are not stored by envfactor. Entries the factor creates are in the warning colour.';
 
 export const renumber = {
   id: 'renumber', chapter: 9, order: 4, title: 'RENUMBER',
   brief: card({
-    ret: `Set <code>x</code> so that A&middot;x = b, and set <code>p</code> to a numbering of the unknowns whose envelope fits in <code>w</code> (p[r] is the old number of the unknown given new number r).`,
-    budget: `At most ${RN_PER_PLACE} cycles for each place of w on each deck: ${RN_PER_PLACE}&middot;ns cycles
-(${n0(RN_PER_PLACE * 40)} on <em>a chain</em>, where w has 40 places), shown with the deck. At most
-${n0(RN_STEPS)} steps on each deck, counting those inside envfactor and envsolve. A step is one
-statement carried out, one loop test or one call; a slice assignment takes one more step for each entry
-it stores, and <code>dot</code> one more for each entry it uses.`,
-    given: `${LISTS_GIVEN} A is symmetric (both A[i, j] and A[j, i] are listed), the entries of a row may be listed in any column order, and n &le; 400. Every diagonal entry is positive, and every row is dominated by its diagonal by at least 1 %: A[i, i] &ge; 1.01 &times; (the sum of the other |A[i, j]| in row i).
-Every unknown is joined to every other through a chain of nonzero entries (A[i, j] &ne; 0 joins i and
-j). Every nonzero number in A and b is between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size. <code>b</code> has n numbers and is
-read only; <code>x</code> and <code>p</code> may hold old numbers when your routine starts: write
-every entry.
-A renumbered by p is the matrix B with B[r, s] = A[p[r], p[s]]. The envelope of a symmetric matrix is
-the sum over its rows r of (r &minus; f<sub>r</sub> + 1), where f<sub>r</sub> is the first column of
-row r holding a nonzero entry: <code>envfactor</code> stores row r of the factor from column
-f<sub>r</sub> to the diagonal, so it needs that many places of w. <code>w</code> has ns places, at
-most 20,000 (40 on <em>a chain</em>, ${n0(7480)} on <em>the centre leaf, n = 325</em>), and some
-numbering of A has an envelope of at most ns / 1.7 places. The other
-arrays are scratch and start at zero: <code>iw</code>, <code>jw</code>, <code>ka</code> and
-<code>kb</code> (whole numbers, n each), <code>ia</code> (whole numbers, n + 1), <code>ja</code>
-(whole numbers, nz), <code>va</code> (nz numbers), <code>u</code> and <code>v</code> (n numbers
-each).`,
-    accept: `p lists each of the numbers 0 to n &minus; 1 once; the envelope of A renumbered by p is at
-most ns; and |b &minus; A&middot;x|<sub>max</sub> / (|A|<sub>&infin;</sub>&middot;|x|<sub>max</sub> +
-|b|<sub>max</sub>) &le; 10<sup>&minus;2</sup>`,
-    acceptPlain: `p must be a numbering whose envelope fits in w. The size of every entry of b &minus; A&middot;x must be within 1 % of (the largest row sum of |A| times the largest |x|, plus the largest
-|b|).`,
-    note: `You may call <code>envfactor(rowstart, col, val, w, iw, jw)</code> and
-<code>envsolve(w, iw, jw, b, x)</code> from ENVELOPE: envfactor stores in w, iw and jw the factor of
-the matrix whose lists it is given, and envsolve then solves that matrix's system for one b.`,
-    from: 'Network section, survey nets and supply mains',
-    body: `<p>The networks arrive with their junctions numbered in the order a clerk met them on the
-map, so junctions that are joined often have numbers far apart. The drum space for each factor is
-fixed, and in the clerk's numbering the factor does not fit. The clients want each answer under the
-clerk's number.</p>`,
-    acceptedNote: `Numbering by distance from a far unknown and then reversing the order is a simple
-form of the reverse Cuthill&ndash;McKee ordering, still used to shrink envelopes and bands.`,
+    summary: 'Renumber the unknowns so the factor fits, then solve',
+    task: `Set <code>p</code> to a numbering of the unknowns (p[r] is the old number of the unknown numbered r) for which the factor fits in <code>w</code>, and set <code>x</code> so that A&middot;x = b.`,
+    accept: `p lists 0 to n &minus; 1 once each, the envelope of A renumbered by p is at most len(w), and the residual is within 1% (see details).`,
+    limit: `${RN_PER_PLACE} cycles per place of w (${n0(RN_PER_PLACE * 40)} on <em>a chain</em>, where w has 40), and ${n0(RN_STEPS)} steps per test, counting those inside envfactor and envsolve.`,
+    inputs: `A is symmetric, positive definite and connected (no group of unknowns is cut off from the rest). Some numbering has an envelope of at most len(w) / 1.7 places. <code>x</code> and <code>p</code> arrive holding old numbers.`,
+    detail: `<p>A renumbered by p is B with B[r, s] = A[p[r], p[s]]. Its envelope is &Sigma;<sub>r</sub> (r &minus; f<sub>r</sub> + 1), where f<sub>r</sub> is the first column of row r of B with a nonzero entry: the places envfactor needs in w. The check works it out from p alone. The residual passes when |b &minus; A&middot;x|<sub>max</sub> &le; 0.01 &times; (|A|<sub>&infin;</sub>&middot;|x|<sub>max</sub> + |b|<sub>max</sub>).</p>`,
   }),
-  hints: [
-    `<p>As given, <em>a chain</em> (12 unknowns in a line, each joined to the next, numbered at
-random) stops in envfactor with a slice out of range for w: the envelope of A as given is 48 places,
-and w has 40. Look at the picture "A as given". Each row is stored from its first nonzero entry to
-the diagonal (the cells that are not hatched), and some rows reach back 7 or 8 columns although each
-unknown in a chain has at most two neighbours.</p>`,
-    `<p>Renumbering the unknowns does not change the solution. Row r of A renumbered by p is old
-row p[r], with each column written as its new number. Solve that system with b renumbered the same
-way, then put each answer back under its old number. Row r of the factor needs r &minus;
-f<sub>r</sub> + 1 places, where f<sub>r</sub> is the smallest of r and the new numbers of unknown r's
-neighbours (the unknowns joined to it). So each unknown needs a number close to its neighbours'
-numbers. An unknown with many neighbours should come after them, because each neighbour numbered after
-it has a row that reaches back to it (the exchange in ARROW's matrices is such an unknown). If you number outward step
-by step from one unknown, each row reaches back about as far as the largest group of unknowns at the
-same distance from that start. A start in the middle of a network makes those groups large.</p>`,
-    `<p>Find a start at the edge of the network: list the unknowns breadth-first from any unknown
-(take unknowns from the front of the list in ka and append each of their neighbours not yet listed),
-then, among the last listed (the farthest), move to one with fewest neighbours, and repeat while the greatest distance keeps growing. From that start, list the unknowns breadth-first
-once more, and number them in reverse: the last listed gets 0, the start gets n &minus; 1, so p[r] =
-ka[n &minus; 1 &minus; r]. Build the renumbered lists in ia, ja and va (row r is old row p[r], with
-column j written as its new number) and u[r] = b[p[r]]; call envfactor and envsolve on them, then set
-x[p[r]] = v[r]. Started from unknown 0, that numbering uses under 60 % of w on this job's decks. It
-is not the smallest on every network: on a tree of 127 unknowns, each joined to two below it, it needs
-${n0(1239)} places, and numbering one branch completely before the next, every unknown after all those
-below it, needs 511.</p>`,
+  intro: [
+    { name: 'envfactor(rowstart, col, val, w, iw, jw)',
+      text: `Your ENVELOPE routine: stores in w, iw and jw the factor of the matrix whose row lists it is given. It faults if w is too short.`,
+      code: `envfactor(ia, ja, va, w, iw, jw)` },
+    { name: 'envsolve(w, iw, jw, b, x)',
+      text: `Your ENVELOPE routine: solves the system of the matrix envfactor last stored, for one right-hand side.`,
+      code: `envsolve(w, iw, jw, u, v)    # v solves B·v = u` },
   ],
-  notes: {
-    tips: [
-      { id: 'exchange', on: 'checked', accepted: false, failedDeck: 'the exchange again',
-        html: `In <em>the exchange again</em> one unknown (the exchange) is joined to all 39 others and no
-two others are joined: the matrix of ARROW with its unknowns numbered at random. Find the exchange's
-row and column in the picture "Your numbering".` },
-      { id: 'centre-leaf', on: 'checked', accepted: false, failedDeck: 'the centre leaf, n = 325',
-        html: `In <em>the centre leaf, n = 325</em>, 324 unknowns form an 18 by 18 grid, each joined to those beside it, and one more is joined only to the one at the centre of the grid. It is the only unknown with one neighbour.` },
-      { id: 'hidden-numbering', on: 'checked', accepted: false, failedDeck: 'a chain', source: 'p\\s*\\[\\s*r\\s*\\]\\s*=\\s*r\\b',
-        html: `p[r] = r is the numbering as given. The check reads p on its own: it works out the
-envelope of A renumbered by p and compares it with ns.` },
-      { id: 'w-short', on: 'fault', kind: 'index',
-        html: `If the fault is inside envfactor or envsolve and names w, w is too small for the envelope
-of A in the numbering you gave them. The picture "Your numbering" shows that envelope's size against ns.` },
-    ],
-  },
-  precision: P, features: ['vector'], library: ['envfactor', 'envsolve'], dims: [], exports: [],
+  hints: [
+    `<p>Called on A as given, <em>a chain</em> (12 unknowns in a line, numbered at random) stops in envfactor with w out of range: its envelope is 48 places, and w has 40. In the picture "A as given", some rows reach back 7 or 8 columns, though each unknown has at most two neighbours.</p>`,
+    `<p>Row r of the factor reaches back to the smallest of r and the new numbers of r's neighbours (the unknowns j with A[r, j] &ne; 0), so neighbours need close numbers, and an unknown with many neighbours should come after them. Numbering outward from one unknown, level by level, makes each row reach back about one level's width, so a start at the edge of the network does better than one in the middle.</p>`,
+    `<p>Find a far start: list the unknowns breadth-first from unknown 0 (in ka), move to an unknown of the last level (the farthest) with fewest neighbours, and repeat while the number of levels grows; then list breadth-first from there and number in reverse, p[r] = ka[n &minus; 1 &minus; r]. Build row r of the renumbered lists in ia, ja, va from old row p[r] with each column renumbered, set u[r] = b[p[r]], call envfactor and envsolve, and set x[p[r]] = v[r].</p>`,
+  ],
+  precision: P, features: [], library: ['envfactor', 'envsolve'], dims: [], exports: [],
   routines: [{ name: 'rsolve', starter: '', params: [...LIST_PARAMS(), vector('b', 'in'), vector('x', 'out'), vector('p', 'out', ['n'], 'int'),
     vector('w', 'scratch', ['ns']), vector('iw', 'scratch', ['n'], 'int'), vector('jw', 'scratch', ['n'], 'int'),
     vector('ia', 'scratch', ['n+1'], 'int'), vector('ja', 'scratch', ['nz'], 'int'), vector('va', 'scratch', ['nz']),
@@ -1326,13 +1161,13 @@ of A in the numbering you gave them. The picture "Your numbering" shows that env
         return { cells: s.cells, base: s.base, caption: `envelope ${n0(s.envelope)} places; w has ${n0(test.dims.ns)}` };
       } },
   ],
-  par: { cycles: 301290, size: 58, error: 0.000378 },
+  par: { cycles: 301290, size: 59, error: 0.000378 },
   solutions: {
     intended: { sources: { rsolve: RSOLVE }, expect: 'pass' },
     naive: { sources: { rsolve: RSOLVE_AS_GIVEN }, expect: 'fail', failsOn: 'a chain' },
     'forward from fewest links': { sources: { rsolve: RN_FEWESTSTART + RN_BREADTH + RN_SOLVE({ forward: true }) }, expect: 'fail', failsOn: 'the exchange again' },
     'reversed, from fewest links': { sources: { rsolve: RN_FEWESTSTART + RN_BREADTH + RN_SOLVE() }, expect: 'fail', failsOn: 'the centre leaf, n = 325' },
-    'reversed, from unknown 0': { sources: { rsolve: 's0 = 0\n' + RN_BREADTH + RN_SOLVE() }, expect: 'fail', failsOn: 'the centre leaf, n = 325' },
+    'reversed, from unknown 0': { sources: { rsolve: 'n = len(p)\ns0 = 0\n' + RN_BREADTH + RN_SOLVE() }, expect: 'fail', failsOn: 'the centre leaf, n = 325' },
     'hides its numbering': { sources: { rsolve: RN_FEWESTSTART + RN_BREADTH + RN_SOLVE({ hide: true }) }, expect: 'fail', failsOn: 'a chain' },
     'links taken fewest first': { sources: { rsolve: RN_FARSTART + RN_BREADTH_FEWEST + RN_SOLVE() }, expect: 'pass' },
     'copies each link as minus its size': { sources: { rsolve: RSOLVE.replace('        va[pos] = val[k]\n', '        if col[k] == i:\n            va[pos] = val[k]\n        else:\n            va[pos] = -abs(val[k])\n') }, expect: 'fail', failsOn: 'survey net, n = 36' },
@@ -1390,15 +1225,17 @@ function fwLeastDegree(nb) {
 
 /** The Bureau's solve: charges the tariff of p's factor (computed before it runs); x is a float64 solve rounded to 6 digits. */
 const bureausolve = {
+  description: 'The Bureau\'s exact solve of A·x = b in the order p; charges by the entries of the factor.',
+  costText: '8 + 4c + c(c + 1) + 4c + 8 per column of the factor with c entries below the diagonal',
   params: [vector('p', 'in', ['n'], 'int'), vector('b', 'in'), vector('x', 'out')],
   cost(io) {
-    const n = io.dims.n, p = Array.from({ length: n }, (_, r) => io.args.p.get(r));
+    const n = io.args.p.length, p = Array.from({ length: n }, (_, r) => io.args.p.get(r));
     const bad = numberingProblem(p, n);
     if (bad) io.fault(`p is not a numbering: every unknown must appear once (${bad})`);
     return tariffOf(io.test.inputs, p);
   },
   run(io) {
-    const { rowstart, col, val } = io.test.inputs, n = io.dims.n;
+    const { rowstart, col, val } = io.test.inputs, n = io.args.b.length;
     let x;
     // the card's A is positive definite; a deck outside it must fault, not throw out of the run
     try { x = ref.solve(fromCSR(rowstart, col, val, n), Array.from({ length: n }, (_, i) => io.args.b.get(i))); } catch { io.fault('A is singular: bureausolve has no answer for it'); }
@@ -1406,7 +1243,8 @@ const bureausolve = {
   },
 };
 
-const ORDER = `for i in range(n):
+const ORDER = `n = len(p)
+for i in range(n):
     for k in range(rowstart[i], rowstart[i + 1]):
         if col[k] != i:
             g[i, col[k]] = 1
@@ -1436,7 +1274,8 @@ for t in range(n):
                 deg[nb[c]] += 1
 `;
 /** Least degree with every count worked out afresh from g at each step: about n³ steps (35,251,337 on the 18 × 18 net), within the step limit. */
-const ORDER_RECOUNT = `for i in range(n):
+const ORDER_RECOUNT = `n = len(p)
+for i in range(n):
     for k in range(rowstart[i], rowstart[i + 1]):
         if col[k] != i:
             g[i, col[k]] = 1
@@ -1486,81 +1325,24 @@ for r in range(n):
 export const fewest = {
   id: 'fewest', chapter: 9, order: 5, title: 'FEWEST NEW ENTRIES',
   brief: card({
-    ret: `Set <code>p</code> to an order of elimination for A (p[t] is the unknown eliminated t-th)
-for which the Bureau's solve of A&middot;x = b stays within each deck's cycle limit.`,
-    budget: `Each deck has its own cycle limit, shown with the deck: ${n0(588)} on <em>wheel of 8</em>,
-${n0(3816)} on <em>net 6 × 6</em>, ${n0(55708)} on <em>survey net 14 × 14</em>, ${n0(56964)} on
-<em>second net 14 × 14</em> and ${n0(158554)} on <em>survey net 18 × 18</em>. The cycles are the
-Bureau's charge plus any arithmetic on real numbers your routine does; work on whole numbers costs
-nothing. At most ${n0(FW_STEPS)} steps on each deck, counting one for each of the machine's two calls
-(of <code>order</code> and of <code>bureausolve</code>). A step is one statement carried out, one loop
-test or one call; a slice assignment takes one more step for each entry it stores, and
-<code>dot</code> one more for each entry it uses.`,
-    given: `${LISTS_GIVEN} A is symmetric (both A[i, j] and A[j, i] are listed), the entries of a row are
-listed in any column order, n &le; 330, every diagonal entry is positive, and every row is dominated
-by its diagonal by at least 1 %: A[i, i] &ge; 1.01 &times; (the sum of the other |A[i, j]| in row i).
-Every nonzero number is between
-10<sup>&minus;3</sup> and 10<sup>3</sup> in size. <code>p</code> may hold old numbers when your routine
-starts: write every entry. <code>g</code> (n by n), <code>deg</code>, <code>e</code> and
-<code>nb</code> (n each) hold whole numbers for your own use and start at zero.
-After <code>order</code> returns, the machine calls the Bureau's <code>bureausolve(p, b, x)</code>. It
-solves A&middot;x = b to about 16 digits and writes x rounded to 6 significant digits. It charges for
-factoring B = L&middot;L<sup>T</sup>, where B is A renumbered by p (B[r, s] = A[p[r], p[s]]), and for
-the two triangular solves. Each column t of L costs 8 + 4c<sub>t</sub> + c<sub>t</sub>(c<sub>t</sub> + 1) cycles to factor (a square root, c<sub>t</sub> divisions and the multiply-and-subtract pairs), where c<sub>t</sub> is the number of nonzero entries below the diagonal in column t of L; the solves add 4 cycles for each of those entries and 8 for each unknown. An entry of L may be
-nonzero where B is zero: a new entry. The Bureau counts entries by where B's nonzero entries lie, not
-by their values: an entry of L that B's pattern makes nonzero is charged even when its value happens
-to cancel to exactly zero. If p does not list each of 0 to n &minus; 1 once, bureausolve
-stops with a fault and charges nothing.`,
-    accept: `|b &minus; A&middot;x|<sub>max</sub> / (|A|<sub>&infin;</sub>&middot;|x|<sub>max</sub> +
-|b|<sub>max</sub>) &le; 10<sup>&minus;4</sup>, with x as bureausolve writes it`,
-    acceptPlain: `The residual of the x that bureausolve writes must be within 0.01 % of the size of
-A&middot;x plus b.`,
-    from: 'Ordnance Survey, triangulation nets',
-    body: `<p>The Survey's nets are adjusted on the Bureau's large machine, which factors and solves
-exactly. The Bureau bills by the entries its factor holds, and the Survey wants an order of
-elimination that keeps the bill within its allowance for each net.</p>`,
-    acceptedNote: `Eliminating at each step an unknown with fewest remaining neighbours is the minimum
-degree ordering, in use since the 1960s and still the usual first choice for sparse factors.`,
+    summary: 'Choose an elimination order that keeps the factor small',
+    task: `Set <code>p</code> to an order of elimination: p[t] is the unknown eliminated at step t. The machine then calls <code>bureausolve</code>, which charges by the entries of the factor in that order.`,
+    accept: `p lists 0 to n &minus; 1 once each, and the residual of bureausolve's x is within 0.01% (see details).`,
+    limit: `Each test's cycle limit, from ${n0(588)} on <em>wheel of 8</em> to ${n0(158554)} on <em>survey net 18 × 18</em>, covers the Bureau's charge plus your routine's real arithmetic. At most ${n0(FW_STEPS)} steps per test.`,
+    inputs: `A is symmetric and positive definite. <code>p</code> arrives holding old numbers; <code>g</code>, <code>deg</code>, <code>e</code> and <code>nb</code> start at 0.`,
+    detail: `<p>bureausolve solves A&middot;x = b to about 16 digits and writes x rounded to 6. Its charge counts the entries of L, the factor of B[r, s] = A[p[r], p[s]], by where B's nonzero entries lie: an entry that cancels to exactly 0 is still charged. It charges nothing and faults if p does not list 0 to n &minus; 1 once each. The check: |b &minus; A&middot;x|<sub>max</sub> &le; 10<sup>&minus;4</sup> &times; (|A|<sub>&infin;</sub>&middot;|x|<sub>max</sub> + |b|<sub>max</sub>).</p>`,
   }),
-  hints: [
-    `<p>Number the unknowns as in RENUMBER (breadth-first from an unknown at the far edge, in
-reverse) and <em>survey net 14 × 14</em> (196 stations on a 14 by 14 grid, each square cut by one
-diagonal) goes over its limit: ${n0(68066)} cycles against ${n0(55708)}. Look at the picture "Your
-factor": L has ${n0(2599)} entries below the diagonal, and ${n0(2066)} of them are new (zero in A).
-The entries of L lie between each row's first entry and the diagonal, where they fill ${n0(2599)} of the
-${n0(2679)} places. "New entries per step"
-shows new entries at 144 of the 196 steps. Then run <em>wheel of 8</em> (one hub joined to 8
-stations on a rim, each also joined to the two beside it) with the hub first in p, as given (the hub
-is unknown 0), and again with a rim station first, and compare the new entries at step 0.</p>`,
-    `<p>Eliminating unknown k subtracts multiples of row k from the rows of k's neighbours that are not
-yet eliminated, and each of those rows gains a nonzero entry in the column of every other one. So
-eliminating an unknown joins all its remaining neighbours to each other. On the wheel the hub has 8
-neighbours: eliminating it first creates 20 new entries (8&middot;7/2 = 28 pairs, 8 of them joined
-already) and leaves the rim joined all round. A rim station has 3 neighbours, and eliminating it
-first creates 1. The charge for a column with c entries grows like c<sup>2</sup>.</p>`,
-    `<p>Choose the order one unknown at a time. Keep in g a matrix of whole numbers with g[i, j] = 1 when i
-and j are joined (start from A's entries), and keep in deg[i] the number of remaining unknowns joined to i.
-At each step take a remaining unknown with the smallest deg and set p[t] to it. Join each pair of its
-remaining neighbours that is not joined yet (set g both ways and add 1 to the deg of each), and
-subtract 1 from the deg of each of its remaining neighbours.</p>`,
+  intro: [
+    { name: 'bureausolve(p, b, x)',
+      text: `The Bureau's solve, called by the machine after your routine. A column of the factor with c entries below the diagonal costs 8 + 4c + c(c + 1) cycles to factor and 4c + 8 to solve with.`,
+      code: `# wheel of 8, hub first: column 0 has c = 8 entries\n# 8 + 32 + 72 to factor, 32 + 8 to solve: 152 cycles` },
   ],
-  notes: {
-    tips: [
-      { id: 'charge', on: 'fault', kind: 'cycle-cap',
-        html: `The cycles are the Bureau's charge for your order plus any arithmetic on real numbers
-that <code>order</code> itself does. The caption under the picture "Your factor" gives the Bureau's
-charge and this deck's limit. If that charge is within the limit, or the run stopped inside
-<code>order</code>, the cycles over the limit are your routine's own.` },
-      { id: 'steps', on: 'fault', kind: 'step-cap',
-        html: `Counting every unknown's remaining neighbours afresh at each step of the order takes
-about n<sup>3</sup> steps: 35 million on <em>survey net 18 × 18</em> (n = 324), which fits. A program
-that does much more than that at each step does not. Keeping the counts in deg from one step to the
-next, and changing only those an elimination touches, takes under 1 million.` },
-      { id: 'not-numbering', on: 'fault', kind: 'native',
-        html: `bureausolve needs p to list each of the numbers 0 to n &minus; 1 exactly once.` },
-    ],
-  },
-  precision: P, features: ['vector'], library: [], dims: [], exports: [],
+  hints: [
+    `<p>RENUMBER's numbering goes over on <em>survey net 14 × 14</em>: ${n0(68066)} cycles against ${n0(55708)}. In the picture "Your factor", ${n0(2066)} of L's ${n0(2599)} entries below the diagonal are new (0 in A), and "New entries per step" shows them created at 144 of the 196 steps.</p>`,
+    `<p>Eliminating an unknown joins all its remaining neighbours to each other, and a column with c entries costs about c<sup>2</sup>. On <em>wheel of 8</em> (a hub joined to 8 rim stations, each also joined to the two beside it) eliminating the hub first creates 20 new entries (8&middot;7/2 = 28 pairs, 8 of them joined already); a rim station first creates 1.</p>`,
+    `<p>Choose one unknown at a time: keep g[i, j] = 1 for joined pairs and deg[i] = the number of remaining unknowns joined to i, and at each step take a remaining unknown with the smallest deg. Join each pair of its remaining neighbours not yet joined (set g both ways, add 1 to both deg), and subtract 1 from the deg of each of its remaining neighbours.</p>`,
+  ],
+  precision: P, features: [], library: [], dims: [], exports: [],
   routines: [{ name: 'order', starter: '', params: [...LIST_PARAMS(), vector('p', 'out', ['n'], 'int'),
     { ...matrix('g', 'scratch'), type: 'int' }, vector('deg', 'scratch', ['n'], 'int'), vector('e', 'scratch', ['n'], 'int'), vector('nb', 'scratch', ['n'], 'int')] }],
   natives: { bureausolve },
@@ -1593,13 +1375,13 @@ next, and changing only those an elimination touches, takes under 1 million.` },
     return verdict(ref.scaledResidual(fromCSR(rowstart, col, val, b.length), mem.x, b), FW_TOL, FW_LABEL);
   },
   views: [
-    { kind: 'spy', title: 'Your factor', about: 'The lower half of the factor L of A renumbered by p, drawn when p lists each unknown once. Entries that are zero in A and not zero in L are in the warning colour.',
+    { kind: 'spy', title: 'Your factor', about: 'The lower half of the factor L of A renumbered by p, drawn when p lists each unknown once. Entries that are 0 in A but not in L are in the warning colour.',
       data(test, mem, info) {
         if (numberingProblem(mem.p, info.loaded.b.length)) return null;
         const s = lowerSpy(info.loaded, mem.p, { hatch: false });
-        return { cells: s.cells, base: s.base, caption: `the Bureau charges ${n0(tariff(columnCounts(s.rows)))} cycles for this order; this deck allows ${n0(test.cycleCap)}` };
+        return { cells: s.cells, base: s.base, caption: `the Bureau charges ${n0(tariff(columnCounts(s.rows)))} cycles for this order; this test allows ${n0(test.cycleCap)}` };
       } },
-    { kind: 'plot', title: 'New entries per step', about: 'For each step t, the new entries created when unknown p[t] is eliminated. The faint line is the numbering of RENUMBER (breadth-first from a far unknown, reversed), for comparison.',
+    { kind: 'plot', title: 'New entries per step', about: 'The new entries created at each step t, when unknown p[t] is eliminated. The faint line is RENUMBER\'s numbering, for comparison.',
       data(test, mem, info) {
         const n = info.loaded.b.length, x = netIdentity(n);
         const series = [{ label: 'RENUMBER\'s numbering', y: [...test.bandFresh], faint: true }];
@@ -1607,11 +1389,11 @@ next, and changing only those an elimination touches, takes under 1 million.` },
         return { x, series, xlabel: 'step t', ylabel: 'new entries' };
       } },
   ],
-  par: { cycles: 139152, size: 28, error: 0.0053 },
+  par: { cycles: 139152, size: 29, error: 0.0053 },
   solutions: {
     intended: { sources: { order: ORDER }, expect: 'pass' },
     naive: { sources: { order: ORDER_FROM_RENUMBER(RN_FARSTART) }, expect: 'fail', failsOn: 'survey net 14 × 14' },
-    'as given': { sources: { order: 'for t in range(n):\n    p[t] = t\n' }, expect: 'fail', failsOn: 'wheel of 8' },
+    'as given': { sources: { order: 'n = len(p)\nfor t in range(n):\n    p[t] = t\n' }, expect: 'fail', failsOn: 'wheel of 8' },
     'reversed, from fewest links': { sources: { order: ORDER_FROM_RENUMBER(RN_FEWESTSTART) }, expect: 'fail', failsOn: 'survey net 14 × 14' },
     'counts afresh at every step': { sources: { order: ORDER_RECOUNT }, expect: 'pass' },
     'knows a link by its sign': {
@@ -1637,7 +1419,7 @@ import { rowScaledError as weakLinksBalance } from './ch02-structure.js';
 
 const WL_TOL = 3e-3;   // design: 1e-3; raised in round 5 (coherent arrows of identical stations reach 1.44e-3 with the intended)
 const WL_PER = 40;
-const WL_LABEL = 'in the worst equation, the difference between the two sides, in % of that equation\'s size,';
+const WL_LABEL = 'the worst equation\'s imbalance, in % of its size,';
 
 /** The arrow with stations d (diagonal), c (column n − 1), a (row n − 1) and corner h. */
 export function weakLinksArrow(d, c, a, h) {
@@ -1697,7 +1479,8 @@ export function weakLinksDeck(rng, n, ratio, { scale = 1, edgeLo = () => 0.5, la
 }
 
 /** The program for a pivot rule `swap` (a condition on row j); k[i] = 1 marks a row full to its right. */
-const weakLinksProgram = (swap) => `k[:] = 0
+const weakLinksProgram = (swap, first = '') => `n = len(b)
+${first}k[:] = 0
 k[n - 1] = 1
 for j in range(n - 1):
     if ${swap}:
@@ -1720,7 +1503,8 @@ for j in range(n - 2, -1, -1):
 `;
 const WL_LINKSOLVE = weakLinksProgram('abs(A[j, j]) < 0.1 * abs(A[n - 1, j])');
 /** ARROW's elimination with the exchange last: no row exchanges. */
-const WL_NO_EXCHANGES = `for j in range(n - 1):
+const WL_NO_EXCHANGES = `n = len(b)
+for j in range(n - 1):
     m = A[n - 1, j] / A[j, j]
     A[n - 1, n - 1] -= m * A[j, n - 1]
     b[n - 1] -= m * b[j]
@@ -1731,7 +1515,8 @@ for j in range(n - 1):
 /** Exchange whenever the entry below is larger (SMALL PIVOT's rule), keeping the arrow's cheap steps. */
 const WL_EXCHANGE_SMALLER = weakLinksProgram('abs(A[j, j]) < abs(A[n - 1, j])');
 /** SMALL PIVOT's rule with whole rows at every step: no use of the arrow's zeros. */
-const WL_WHOLE_ROWS = `for j in range(n - 1):
+const WL_WHOLE_ROWS = `n = len(b)
+for j in range(n - 1):
     if abs(A[j, j]) < abs(A[n - 1, j]):
         A[j, :], A[n - 1, :] = A[n - 1, :], A[j, :]
         b[j], b[n - 1] = b[n - 1], b[j]
@@ -1746,105 +1531,31 @@ for j in range(n - 2, -1, -1):
 const WL_FIRST_EXCHANGE_ONLY = WL_LINKSOLVE.replace('k[:] = 0\n', 'k[:] = 0\ne = 0\n')
   .replace('    if abs(A[j, j]) < 0.1 * abs(A[n - 1, j]):\n', '    if e == 0 and abs(A[j, j]) < 0.1 * abs(A[n - 1, j]):\n        e = 1\n');
 /** The review's passing alternative: move the weakest station to the front, then SMALL PIVOT's rule. */
-const WL_WEAKEST_FIRST = `q = 0
+const WL_WEAKEST_FIRST = weakLinksProgram('abs(A[j, j]) < abs(A[n - 1, j])', `q = 0
 for j in range(1, n - 1):
     if abs(A[j, j]) * abs(A[n - 1, q]) < abs(A[q, q]) * abs(A[n - 1, j]):
         q = j
 A[q, :], A[0, :] = A[0, :], A[q, :]
 A[:, q], A[:, 0] = A[:, 0], A[:, q]
 b[q], b[0] = b[0], b[q]
-${WL_EXCHANGE_SMALLER}x[q], x[0] = x[0], x[q]
-`;
+`) + 'x[q], x[0] = x[0], x[q]\n';
 
 export const weakLinks = {
   id: 'weak-links', chapter: 9, order: 6, title: 'WEAK LINKS',
   brief: card({
-    ret: `Solve A&middot;x = b for <code>x</code>, where A is zero except on the diagonal, in the last
-row and in the last column.`,
-    budget: `Each deck has its own cycle limit: ${WL_PER}&middot;n cycles (1,600 for n = 40, and 80 on
-<em>two by two</em>).`,
-    given: `<code>A</code> is an <code>n</code> by <code>n</code> matrix and <code>b</code> a vector of
-<code>n</code> numbers, where n (at most 50) is the number of equations. A is stored in full, zeros
-included, and A[i, j] = 0 unless i = j, i = n &minus; 1 or j = n &minus; 1. Rows 0 to n &minus; 2 are
-the stations; row n &minus; 1 is the exchange. For each station j, |A[j, n&minus;1]| and
-|A[n&minus;1, j]| are between 0.5 and 5, and |A[j, j]| is between 10<sup>&minus;6</sup> and 3 times
-|A[n&minus;1, j]|. At most three stations have |A[j, j]| &lt; 0.2 &times; |A[n&minus;1, j]|.
-|A[n&minus;1, n&minus;1]| is 1.5 &times; (|A[n&minus;1, 0]| + &hellip; + |A[n&minus;1, n&minus;2]|),
-to 6 digits. Eliminating every station without exchanging rows would leave
-A[n&minus;1, n&minus;1] = s = A[n&minus;1, n&minus;1] &minus; (t<sub>0</sub> + &hellip; +
-t<sub>n&minus;2</sub>), where t<sub>j</sub> = A[j, n&minus;1]&middot;A[n&minus;1, j] / A[j, j]; in
-exact arithmetic |s| is at least 0.01 &times; (|A[n&minus;1, n&minus;1]| + |t<sub>0</sub>| + &hellip;
-+ |t<sub>n&minus;2</sub>|). |A|<sub>1</sub>&middot;|A<sup>&minus;1</sup>|<sub>1</sub> is at most
-10<sup>7</sup>, where |M|<sub>1</sub> is the largest sum of |M[i, j]| down a column of M. A deck may
-also send such a matrix multiplied through by one number between 10<sup>&minus;4</sup> and
-10<sup>5</sup>. One deck, <em>two by two</em> (A = [[0.000001, 2], [3, 1]]), is outside these
-bounds: its |A[0, 0]| is 1/3,000,000 of |A[1, 0]|, and its A[1, 1] is 1 instead of 4.5. Every number in <code>b</code> is
-between 10<sup>&minus;8</sup> and 10<sup>8</sup> in size. You may write over <code>A</code> and
-<code>b</code>. <code>k</code> is a vector of n whole numbers for your own use, and starts at 0.
-<code>x</code> may hold old numbers when your routine starts: write every entry.`,
-    accept: `|b[i] &minus; (A[i, 0]x[0] + &hellip; + A[i, n&minus;1]x[n&minus;1])| &le; 3&middot;10<sup>&minus;3</sup>
-&times; ((|A[i, 0]| + &hellip; + |A[i, n&minus;1]|) &times; (largest |x[j]|) + |b[i]|) for every i,
-with A and b as sent`,
-    acceptPlain: `Put <code>x</code> into each equation of the A and b that were sent: the two sides
-must agree to within 0.3 % of that equation's size, which is the sum of its |A[i, j]| times the
-largest |x[j]|, plus |b[i]|.`,
-    from: 'Post Office Engineering Department, rural exchanges',
-    body: `<p>A rural exchange is wired to as many as 49 stations, and no station is wired to another. Some
-stations hang on a line much weaker than their link to the exchange, down to a millionth of it. The
-Department pays for machine time by the line, ${WL_PER} cycles a line.</p>`,
-    acceptedNote: `Exchanging rows only when the pivot (the number you divide by) is smaller in
-magnitude than a fixed fraction of the entry it eliminates is called threshold pivoting; sparse solvers use it to keep
-an order that creates few new nonzero entries.`,
+    summary: 'Solve an arrow-shaped system whose diagonal can be tiny',
+    task: `Solve A&middot;x = b for <code>x</code>. A is stored in full and is zero except on the diagonal, in the last row and in the last column.`,
+    accept: `Each equation balances to within 0.3% of its size.`,
+    limit: `${WL_PER}&middot;n cycles per test (80 on <em>two by two</em>).`,
+    inputs: `For a station j &lt; n &minus; 1, |A[j, j]| can be as small as 10<sup>&minus;6</sup>&middot;|A[n &minus; 1, j]|, but at most three stations have |A[j, j]| &lt; 0.2&middot;|A[n &minus; 1, j]|. <code>x</code> arrives holding old numbers.`,
+    detail: `<p>Equation i balances when |b[i] &minus; A[i, :]&middot;x| &le; 0.003 &times; (&Sigma;<sub>j</sub> |A[i, j]| &times; max<sub>j</sub> |x[j]| + |b[i]|). For each station j, |A[j, n&minus;1]| and |A[n&minus;1, j]| are 0.5 to 5, |A[j, j]| is at most 3&middot;|A[n&minus;1, j]|, and |A[n&minus;1, n&minus;1]| is 1.5 &times; &Sigma;<sub>j</sub> |A[n&minus;1, j]|. In exact arithmetic, eliminating every station without exchanges leaves |A[n&minus;1, n&minus;1]| at least 1% of the sizes of the numbers it is made of, and |A|<sub>1</sub>&middot;|A<sup>&minus;1</sup>|<sub>1</sub> &le; 10<sup>7</sup>. A test may multiply such a matrix through by a number from 10<sup>&minus;4</sup> to 10<sup>5</sup>. <em>two by two</em> (A = [[0.000001, 2], [3, 1]]) is outside these bounds.</p>`,
   }),
   hints: [
-    `<p>Without row exchanges, <em>two by two</em> (A = [[0.000001, 2], [3, 1]] and b = [2, 4]; the
-exact x is close to [1, 1]) comes out x = [0, 1]. The multiplier for row 1 is 3 / 0.000001 =
-3,000,000, so A[1, 1] becomes 1 &minus; 6,000,000 and b[1] becomes 4 &minus; 6,000,000, and both are
-stored as &minus;6,000,000. <em>one cut off, n = 40</em> has one station like that, station 2, where
-|A[2, 2]| is 10<sup>&minus;6</sup> times |A[39, 2]|: step through it and watch A[39, 39].</p>
-<p>If a deck stops at its cycle limit, look at the picture "Pattern of A": dots in
-the warning colour are entries that were zero when the deck was sent.</p>`,
-    `<p>On <em>one cut off, n = 40</em> the multiplier at station 2 is 1,000,000, and A[39, 39]
-goes from &minus;180.039 to 4,967,300. A 6-digit number of that size is kept to the nearest 10, so
-the &minus;180.039 survives only as &minus;180, and from station 3 on A[39, 39] does not change at
-all: each later station's share is a few units and rounds away. x[2] comes out 4.18 where the exact
-value is 0.104. An exchange of rows 2 and 39 avoids the large multiplier.</p>
-<p>An exchange also costs cycles. Row n &minus; 1 has an entry in every column. Exchanged into row
-j, it keeps those entries, and eliminating x[j] with it fills the new row n &minus; 1 from column j + 1 on;
-going back up, row j then needs all of its entries. Without an exchange, station j's row changes
-only A[n &minus; 1, n &minus; 1] and b[n &minus; 1]. On <em>weaker down the line</em>
-|A[j, j]| / |A[n &minus; 1, j]| falls from 0.9 at station 0 to 0.2 at station 38, so every station's
-diagonal entry is smaller than the entry below it. Exchanging whenever that happens would take 39 exchanges and 3,553
-cycles with no limit; on the deck it stops at 1,622 cycles, after 28 exchanges.</p>`,
-    `<p>Without any exchange, <em>weaker down the line</em> takes 550 cycles and passes: its worst
-equation is out by 0.0007 % of its size. A multiplier of at most 5 does not do the damage that
-1,000,000 does. So exchange rows j and n &minus; 1 (and b[j] and b[n &minus; 1]) only when
-|A[j, j]| &lt; 0.1 &times; |A[n &minus; 1, j]|, that is, when the multiplier would be larger than 10.
-Otherwise eliminate x[j] with station j's own row, which changes only A[n &minus; 1, n &minus; 1]
-and b[n &minus; 1]. Row n &minus; 1 is always full to the right of column j, so the row an exchange
-moves up to row j is full: set k[j] = 1 when you exchange, and when you eliminate with a row whose
-k is 1, update all of A[n &minus; 1, j + 1] to A[n &minus; 1, n &minus; 1]. Going back up, x[n &minus; 1] = b[n &minus; 1] / A[n &minus; 1, n &minus; 1];
-then for j from n &minus; 2 down to 0, if k[j] = 1 subtract the dot product of
-A[j, j + 1:n] with x[j + 1:n] from b[j], and otherwise subtract only
-A[j, n &minus; 1]&middot;x[n &minus; 1]; divide by A[j, j]. This exchanges twice on <em>one weak,
-one cut off</em> (at stations 3 and 24) and at most once on the other decks; a fraction of 0.01 in
-place of 0.1 also passes.</p>`,
+    `<p>Without row exchanges, <em>two by two</em> (b = [2, 4], exact x near [1, 1]) gives x = [0, 1]: the multiplier is 3,000,000, and both 1 &minus; 6,000,000 and 4 &minus; 6,000,000 are stored as &minus;6,000,000. Station 2 of <em>one cut off, n = 40</em> is like that: A[39, 39] goes from &minus;180.039 to 4,967,300, and x[2] comes out 4.18 where it should be 0.104.</p>`,
+    `<p>An exchange moves the full last row up into row j; eliminating with it fills the new last row, and going back up then needs all of row j. Exchanging whenever |A[j, j]| &lt; |A[n &minus; 1, j]| takes 39 exchanges and ${n0(3553)} cycles on <em>weaker down the line</em> (|A[j, j]| / |A[n &minus; 1, j]| falls from 0.9 to 0.2), where the limit is ${n0(1600)} and no exchanges at all pass in 550 cycles.</p>`,
+    `<p>Exchange rows j and n &minus; 1 (and b[j], b[n &minus; 1]) only when |A[j, j]| &lt; 0.1&middot;|A[n &minus; 1, j]|, and set k[j] = 1: such a row is full to the right of column j, so eliminate with all of it, while any other row changes only A[n &minus; 1, n &minus; 1] and b[n &minus; 1]. Going back up, x[j] = (b[j] &minus; dot(A[j, j + 1:n], x[j + 1:n])) / A[j, j] where k[j] = 1, and (b[j] &minus; A[j, n &minus; 1]&middot;x[n &minus; 1]) / A[j, j] elsewhere.</p>`,
   ],
-  notes: {
-    syntax: [
-      { id: 'weak-links:row-swap', manual: 'vector',
-        html: `<code>A[j, :], A[i, :] = A[i, :], A[j, :]</code> exchanges rows j and i of A: both
-rows are copied before either is stored. A swap costs no cycles, and neither does work on the whole
-numbers in <code>k</code>.`,
-        code: `A[0, :], A[n - 1, :] = A[n - 1, :], A[0, :]\nb[0], b[n - 1] = b[n - 1], b[0]\nk[0] = 1` },
-    ],
-    tips: [
-      { id: 'over-limit', on: 'fault', kind: 'cycle-cap',
-        html: `This deck allows ${WL_PER}&middot;n cycles. In the picture "Pattern of A", dots in the
-warning colour are entries that were zero when the deck was sent.` },
-    ],
-  },
-  precision: P, features: ['vector'], library: [], dims: [], exports: [],
+  precision: P, features: [], library: [], dims: [], exports: [],
   routines: [{ name: 'linksolve', params: [matrix('A', 'inout'), vector('b', 'inout'), vector('x', 'out'), vector('k', 'scratch', ['n'], 'int')], starter: '' }],
   limits: { cyclesStated: true },
   tests(rng) {
@@ -1872,13 +1583,13 @@ warning colour are entries that were zero when the deck was sent.` },
     return verdict(weakLinksBalance(info.loaded.A, mem.x, info.loaded.b), WL_TOL, WL_LABEL, '', { percent: true });
   },
   views: [
-    { kind: 'spy', title: 'Pattern of A', about: 'A as it is in memory now: the last row in full, and every other row from its diagonal entry to the right. Dots in the warning colour are entries that were zero when the deck was sent; entries smaller than 10⁻⁹ of the largest are not drawn.',
+    { kind: 'spy', title: 'Pattern of A', about: 'A as it is in memory now: the last row in full, and every other row from its diagonal entry to the right. Dots in the warning colour are entries that were 0 in the input; entries below 10⁻⁹ of the largest are not drawn.',
       data(test, mem, info) {
         const n = mem.A.length;
         return { cells: mem.A.map((row, i) => row.map((v, j) => (j < i && i < n - 1 ? 0 : v))), base: patternOf(info.loaded.A), threshold: 1e-9 };
       } },
   ],
-  par: { cycles: 7512, size: 18, error: 0.00242 },
+  par: { cycles: 7512, size: 19, error: 0.00242 },
   solutions: {
     intended: { sources: { linksolve: WL_LINKSOLVE }, expect: 'pass' },
     naive: { sources: { linksolve: WL_NO_EXCHANGES }, expect: 'fail', failsOn: 'two by two' },
@@ -1964,7 +1675,8 @@ export function patternErrorSecD(A, lstart, lcol, lval) {
  * machine's arithmetic and in exactly the order of HELPER_PROGRAM below, shadows alongside.
  * Cost 4·(nl − n) + 8·n. Built once here and installed in HELPER and BREAKDOWN.
  */
-export const HELPER_PROGRAM = `for i in range(n):
+export const HELPER_PROGRAM = `n = len(r)
+for i in range(n):
     s = r[i]
     for k in range(lstart[i], lstart[i + 1] - 1):
         s -= lval[k] * z[lcol[k]]
@@ -1977,19 +1689,21 @@ for i in range(n - 1, -1, -1):
 const helperCost = ({ n, nl }) => 4 * (nl - n) + 8 * n;
 function makeHelperNative() {
   return {
+    description: 'Sets z to the solution of L·Lᵀ·z = r.',
+    costText: '4·(nl − n) + 8·n cycles',
     params: [vector('lstart', 'in', ['n+1'], 'int'), vector('lcol', 'in', ['nl'], 'int'), vector('lval', 'in', ['nl']), vector('r', 'in'), vector('z', 'out')],
     cost(io) {
       const { lstart, lcol, r } = io.args, n = r.length, nl = lcol.length;
       if (io.overlaps('r', 'z')) io.fault(`${io.name}: r and z must be different vectors`);
       for (let i = 0; i < n; i++) {
         const a = lstart.get(i), b = lstart.get(i + 1);
-        if (a < 0 || b > nl || b <= a) io.fault(`${io.name}: row ${i} of L runs from lval[${a}] to lval[${b - 1}]; each row must hold at least its diagonal entry, inside lval (lval[0] to lval[${nl - 1}])`, 'index');
+        if (a < 0 || b > nl || b <= a) io.fault(`${io.name}: row ${i} of L runs from lval[${a}] to lval[${b - 1}]; it must hold at least L[${i}, ${i}], within lval[0] to lval[${nl - 1}]`, 'index');
         for (let k = a; k < b; k++) {
           const c = lcol.get(k);
           if (c < 0 || c >= n) io.fault(`${io.name}: lcol[${k}] is ${c}; a column must be from 0 to ${n - 1}`, 'index');
         }
       }
-      return helperCost(io.dims);
+      return helperCost({ n, nl });
     },
     run(io) {
       const { lstart, lcol, lval, r, z } = io.args, n = r.length, p = io.p, F = fpSecD;
@@ -2021,9 +1735,6 @@ function makeHelperNative() {
   };
 }
 
-const HELPER_COST_TEXT = `It costs 4&middot;(nl &minus; n) + 8&middot;n cycles: a multiplication and a
-subtraction for each entry of L off the diagonal and a division for each row, once on the way down and
-once on the way up.`;
 
 /** A plate of rows × cols cells: conductance (cell(i, j) + cell(a, b))/2 between neighbours, cell(i, j) to the edge. */
 const conductionPlateSecD = (rows, cols, cell) =>
@@ -2040,12 +1751,6 @@ function listResidualSecD(rowstart, col, val, x, b) {
 /** Declarations of L's lists (the pattern, and the numbers). */
 const L_PATTERN_SECD = () => [vector('lstart', 'in', ['n+1'], 'int'), vector('lcol', 'in', ['nl'], 'int')];
 
-/** L's lists in words, for the cards. */
-const L_GIVEN_SECD = `<code>lstart</code>, <code>lcol</code> and <code>lval</code> list a lower triangular
-matrix L in the same way, row by row: row i's entries are lval[k] for k from lstart[i] to
-lstart[i + 1] &minus; 1, in column lcol[k]. In each row the columns increase, so the last entry of row i
-is L[i, i]. L has nl entries: one wherever the lower half of A (the entries A[i, j] with j &le; i) has
-one, and nowhere else.`;
 
 // ============================================================================ 9.7 HELPER
 
@@ -2057,7 +1762,7 @@ const HELP_PER = 1200;
  * updated r drifts from b − A·x: on copper squares |r| is 4.3·10⁻⁴|b| at the stop and b − A·x is 1.3·10⁻³|b|). A stricter
  * 10⁻⁸ ran Codex's 20 × 20 checkerboard plate (κ 825) to 101 % of its cap; 2.5·10⁻⁷ passes it at 95 % (ERROR 0.30). */
 const HELP_STOP = '2.5e-7';
-const HELP_LABEL = 'the length of b − A·x, in % of the length of b plus 1/100 of the length of u (the card\'s u[i] = sum of |A[i, j]·x[j]|),';
+const HELP_LABEL = 'the length of b − A·x, in % of |b| + |u|/100,';
 
 /** Conjugate directions steered by the helper (design §2.7, 0-based). */
 const HELPSOLVE_SECD = `x[:] = 0
@@ -2109,7 +1814,7 @@ for it in range(4000):
     x[:] = x + z
 `;
 /** Conjugate directions steered by the diagonal of A (each z[i] = r[i] / A[i, i]). */
-const DIAGONAL_CD_SECD = (stop = HELP_STOP) => HELPSOLVE_SECD.replace(`${HELP_STOP} * bb`, `${stop} * bb`).replaceAll('helper(lstart, lcol, lval, r, z)', 'XX')
+const DIAGONAL_CD_SECD = (stop = HELP_STOP) => 'n = len(b)\n' + HELPSOLVE_SECD.replace(`${HELP_STOP} * bb`, `${stop} * bb`).replaceAll('helper(lstart, lcol, lval, r, z)', 'XX')
   .replace('\nXX\n', `\nfor i in range(n):
     for k in range(rowstart[i], rowstart[i + 1]):
         if col[k] == i:
@@ -2157,85 +1862,30 @@ function helperCheck(test, mem, info) {
 export const helperSolve = {
   id: 'helper-solve', chapter: 9, order: 7, title: 'HELPER', after: [6],
   brief: card({
-    ret: `Solve A&middot;x = b for <code>x</code>, where A is given as lists of its nonzero entries and
-the only room you have is four spare vectors.`,
-    budget: `At most ${n0(HELP_PER)}&middot;n cycles on each deck, shown with the deck
-(${n0(HELP_PER * 144)} on <em>even plate 12 × 12</em>, where n = 144).`,
-    given: `${LISTS_GIVEN} A is the matrix of a plate of cells numbered row by row: A[i, i] is the sum
-of the conductances from cell i to its neighbours and to the edge, and A[i, j] = &minus;(the
-conductance between cells i and j) for neighbouring cells, each entry rounded to 6 digits. Conductances are between 0.1 and 100,
-n &le; 400, and a row of A has at most 5 entries. A is symmetric and positive definite, and its largest
-eigenvalue is at most 11,000 times its smallest. ${L_GIVEN_SECD} L is the Bureau's partial factor of A: its
-diagonal is positive, and wherever L has an entry, (L&middot;L<sup>T</sup>)[i, j] is within
-2&middot;10<sup>&minus;5</sup> &times; &radic;(A[i, i]&middot;A[j, j]) of A[i, j].
-<code>b</code> has n numbers, each between 0.01 and 9 in size. <code>x</code> may hold old numbers
-when your routine starts: write every entry. <code>r</code>, <code>p</code>, <code>w</code> and
-<code>z</code> are spare vectors of n entries, and there is no other room.`,
-    accept: `|b &minus; A&middot;x| &le; 10<sup>&minus;3</sup> &times; |b| + 10<sup>&minus;5</sup>
-&times; |u|, where |v| is the square root of the sum of the squares of the entries of v, and
-u[i] = |A[i, 0]&middot;x[0]| + &hellip; + |A[i, n&minus;1]&middot;x[n&minus;1]|`,
-    acceptPlain: `The residual b &minus; A&middot;x must be no longer than 0.1 % of b, plus an
-allowance for x being kept to 6 digits: 0.001 % of the length of u, whose entry i is the sum of
-|A[i, j]&middot;x[j]| along row i.`,
-    note: `You may call <code>listmul(rowstart, col, val, x, y)</code> (LISTS: y = A&middot;x) and the
-Bureau's <code>helper(lstart, lcol, lval, r, z)</code>, which sets z to the solution of
-L&middot;L<sup>T</sup>&middot;z = r. ${HELPER_COST_TEXT} r and z must be different vectors. Once
-accepted, this routine is filed in the library as
-<code>helpsolve(rowstart, col, val, lstart, lcol, lval, b, x, r, p, w, z)</code>.`,
-    from: 'Gas Board, heated floor slabs (larger slabs)',
-    body: `<p>The Board now sends slabs of up to 400 cells, some with copper strips laid in them. The
-drum holds the lists and four working vectors and nothing more, so no factor of A can be kept. The
-Bureau has worked out a partial factor for each slab and lends the routine that solves with it.</p>`,
-    acceptedNote: `Filed in the library as
-<code>helpsolve(rowstart, col, val, lstart, lcol, lval, b, x, r, p, w, z)</code>. Steering conjugate
-directions with an approximate solve is called preconditioning; L here is the incomplete factor
-IC(0), and the method is the preconditioned conjugate gradient method.`,
+    summary: 'Solve a large sparse system with four spare vectors',
+    task: `Solve A&middot;x = b for <code>x</code>, where A is symmetric positive definite and given as row lists.`,
+    accept: `|b &minus; A&middot;x| &le; 0.1% of |b| plus 0.001% of |u|, where u[i] = &Sigma;<sub>j</sub> |A[i, j]&middot;x[j]| and |v| is the length of v.`,
+    limit: `${n0(HELP_PER)}&middot;n cycles per test (${n0(HELP_PER * 144)} on <em>even plate 12 × 12</em>).`,
+    inputs: `A is a plate's conduction matrix, at most 5 entries a row. L (lstart, lcol, lval) is close to a factor of A: L&middot;L<sup>T</sup> &asymp; A. <code>x</code> arrives holding old numbers.`,
+    detail: `<p>L has a positive diagonal, and wherever L has an entry, (L&middot;L<sup>T</sup>)[i, j] is within 2&middot;10<sup>&minus;5</sup>&middot;&radic;(A[i, i]&middot;A[j, j]) of A[i, j]. The conductances are 0.1 to 100, and A's largest eigenvalue is at most ${n0(11000)} times its smallest.</p>`,
   }),
-  hints: [
-    `<p>Chapter 6's conjugate directions (CONJUGATE), with <code>listmul</code> for A&middot;p, pass
-<em>even plate 12 × 12</em> but stop over the cycle limit on <em>copper inlay 16 × 16</em> (a plate
-of 16 by 16 cells with conductance 1, and a 6 by 6 patch of conductance 100 in the middle). In the 61
-steps that fit in its ${n0(307200)} cycles, b &minus; A&middot;x only falls to 24 % of b: the picture
-"Residual of x" shows it falling slowly. (These counts are for a <code>listmul</code> that costs 2
-cycles for each entry of A, as LISTS's par does; a slower one fits fewer steps.) Now try a routine that does nothing but
-<code>helper(lstart, lcol, lval, b, x)</code> on that deck: one call, ${n0(3968)} cycles, and
-b &minus; A&middot;x is 21 % of b.</p>`,
-    `<p>L&middot;L<sup>T</sup> is close to A, so adding the z that <code>helper</code> gives for the
-residual r (x &larr; x + z) can leave b &minus; A&middot;x much shorter than r: on the inlay, 21 % of r the
-first time. Doing that again and again (with r = b &minus; A&middot;x each time) gains less and
-less: on the inlay, the 41 rounds that fit in the limit (with that 2-cycle <code>listmul</code>) leave
-b &minus; A&middot;x at 6.8 % of b. Conjugate directions keep what each step gains, because every new
-direction is chosen so that it does not undo the earlier ones. But each new direction is built from the
-residual r, and on the inlay the method needs 170 steps to get r down to 5&middot;10<sup>&minus;4</sup> of b. The two
-can be combined: build each direction from the helper's z where conjugate directions build it from
-r.</p>`,
-    `<p>Run CONJUGATE's method with z in place of r wherever a direction is chosen. Start with x = 0,
-r = b, z from <code>helper</code> applied to r, and p = z. In each step: w = A&middot;p with
-<code>listmul</code>; t = (r&middot;z) / (p&middot;w); x &larr; x + t&middot;p; r &larr; r &minus;
-t&middot;w; then z from <code>helper</code> applied to the new r; &beta; = (new r&middot;z) / (old
-r&middot;z); p &larr; z + &beta;&middot;p. Stop when r&middot;r &le; 2.5&middot;10<sup>&minus;7</sup>
-b&middot;b, that is |r| &le; 5&middot;10<sup>&minus;4</sup>&middot;|b|: half the
-10<sup>&minus;3</sup>&middot;|b| the acceptance test allows, because the r you update step by step drifts
-from b &minus; A&middot;x. Each step costs one <code>listmul</code> and one <code>helper</code>, and the
-inlay needs 13 steps. This is the preconditioned conjugate gradient method, with <code>helper</code> as
-the preconditioner.</p>`,
+  intro: [
+    { name: 'lstart, lcol, lval',
+      text: `A lower triangular L in row lists, as A is, but each row's columns increase, so its last entry is L[i, i]. L has an entry wherever the lower half of A has one.`,
+      code: `for i in range(len(r)):\n    d = lval[lstart[i + 1] - 1]                    # L[i, i]\n    for k in range(lstart[i], lstart[i + 1] - 1):\n        a = lval[k]                                # L[i, lcol[k]]` },
+    { name: 'helper(lstart, lcol, lval, r, z)',
+      text: `A sealed Bureau routine: sets z to the solution of L&middot;L<sup>T</sup>&middot;z = r. It costs 4&middot;(nl &minus; n) + 8&middot;n cycles; r and z must be different vectors.`,
+      code: `helper(lstart, lcol, lval, r, z)    # z solves L·Lt·z = r` },
+    { name: 'listmul(rowstart, col, val, x, y)',
+      text: `Your LISTS routine: sets y = A&middot;x.`,
+      code: `listmul(rowstart, col, val, p, w)    # w = A·p` },
   ],
-  notes: {
-    syntax: [
-      { id: 'helper-solve:helper', manual: 'calls',
-        html: `<code>helper(lstart, lcol, lval, r, z)</code> is a Bureau routine that you cannot read.
-It sets z to the solution of L&middot;L<sup>T</sup>&middot;z = r and costs 4&middot;(nl &minus; n) +
-8&middot;n cycles.`,
-        code: `helper(lstart, lcol, lval, r, z)    # now z holds the solution of L·Lt·z = r\ns = dot(r, z)` },
-    ],
-    tips: [
-      { id: 'cycle-cap', on: 'fault', kind: 'cycle-cap',
-        html: `This deck allows ${n0(HELP_PER)} cycles for each unknown. One <code>listmul</code> costs
-2 cycles for each entry of A if yours is as fast as LISTS's par (the Bureau's costs 3), and one
-<code>helper</code> about 16 cycles for each unknown.` },
-    ],
-  },
-  precision: P, features: ['vector'], library: ['listmul'], dims: [],
+  hints: [
+    `<p>CONJUGATE's method with listmul for A&middot;p hits the limit on <em>copper inlay 16 × 16</em> (a 6 &times; 6 patch of conductance 100 in a plate of 1): in the 61 steps that fit in ${n0(307200)} cycles, with a listmul of 2 cycles per entry, b &minus; A&middot;x falls only to 24% of b. One call of helper(lstart, lcol, lval, b, x) costs ${n0(3968)} cycles and leaves b &minus; A&middot;x at 21% of b.</p>`,
+    `<p>Repeating x &larr; x + z, with z from helper applied to r = b &minus; A&middot;x, gains less each round: the 41 rounds that fit leave b &minus; A&middot;x at 6.8% of b on the inlay. CONJUGATE's method needs 170 steps there to bring r to 5&middot;10<sup>&minus;4</sup> of b; build each new direction from helper's z where it uses r.</p>`,
+    `<p>Start x = 0, r = b, z from helper applied to r, and p = z (this is the preconditioned conjugate gradient method). Each step: w = A&middot;p by listmul, t = (r&middot;z) / (p&middot;w), x &larr; x + t&middot;p, r &larr; r &minus; t&middot;w, z from helper applied to r, &beta; = (new r&middot;z) / (old r&middot;z), p &larr; z + &beta;&middot;p; stop when r&middot;r &le; 2.5&middot;10<sup>&minus;7</sup> b&middot;b, which is |r| &le; half the 0.1% of |b| allowed, because the updated r drifts from b &minus; A&middot;x (the inlay needs 13 steps).</p>`,
+  ],
+  precision: P, features: [], library: ['listmul'], dims: [],
   routines: [{ name: 'helpsolve', params: [...LIST_PARAMS(), ...L_PATTERN_SECD(), vector('lval', 'in', ['nl']), vector('b', 'in'), vector('x', 'out'),
     vector('r', 'scratch'), vector('p', 'scratch'), vector('w', 'scratch'), vector('z', 'scratch')], starter: '' }],
   natives: { helper: makeHelperNative() },
@@ -2251,7 +1901,7 @@ It sets z to the solution of L&middot;L<sup>T</sup>&middot;z = r and costs 4&mid
     },
   },
   views: [{ kind: 'trace', title: 'Residual of x',
-    about: '|b − A·x| / |b| for the x in memory each time a call of listmul finished, against the number of calls. A diagnostic: the check measures the x you leave.',
+    about: '|b − A·x| / |b| for the x in memory after each call of listmul. The check uses x as your routine leaves it.',
     data: () => ({ series: [{ label: 'x when listmul was called', from: 'samples' }], x: { calls: 'listmul' }, logy: true }) }],
   par: { cycles: 914087, size: 17, error: 0.369 },
   reference: {
@@ -2270,7 +1920,7 @@ ${HELPSOLVE_SECD.replace(`${HELP_STOP} * bb`, '1e-10 * bb')}`,
 // ============================================================================ 9.8 PARTIAL FACTOR
 
 const PART_TOL = 1e-4;
-const PART_LABEL = 'on the worst entry of the pattern, the difference between L·Lᵀ and A, as a fraction of √(A[i, i]·A[j, j]),';
+const PART_LABEL = 'the worst |L·Lᵀ − A| on the pattern, as a fraction of √(A[i, i]·A[j, j]),';
 
 /** Every diagonal entry raised to at least 1.01 × the sum of the other sizes in its row, kept so after rounding to 6 digits. */
 function secdLeak(A) {
@@ -2296,7 +1946,8 @@ function surveyNetSecD(rng, m) {
 }
 
 /** The partial factor in order code (design §2.8, 0-based): each entry from the products of the two rows' common columns. */
-const PARTIAL_SRC_SECD = `for i in range(n):
+const PARTIAL_SRC_SECD = `n = len(rowstart) - 1
+for i in range(n):
     for t in range(lstart[i], lstart[i + 1]):
         j = lcol[t]
         s = 0.0
@@ -2333,7 +1984,8 @@ const FIRST_MATCH_SECD = PARTIAL_SRC_SECD.replace(`                s -= lval[u] 
 const MATCHED_RUN_SECD = PARTIAL_SRC_SECD.replace('        u = lstart[i]\n', '        matched = 0\n        u = lstart[i]\n')
   .replace('                v += 1\n            elif lcol[u] < lcol[v]:', '                v += 1\n                matched = 1\n            elif matched == 1:\n                break\n            elif lcol[u] < lcol[v]:');
 /** The lower half of A scaled: L[i, j] = A[i, j] / √A[j, j], L[i, i] = √A[i, i] (no products at all). */
-const SCALED_LOWER_SECD = `for i in range(n):
+const SCALED_LOWER_SECD = `n = len(rowstart) - 1
+for i in range(n):
     for t in range(lstart[i], lstart[i + 1]):
         j = lcol[t]
         s = 0.0
@@ -2386,7 +2038,7 @@ function partialCheck(test, mem, info) {
   if (!mem.lval.every(Number.isFinite)) return { ok: false, label: PART_LABEL, message: 'lval holds a number that is not finite' };
   for (let i = 0; i < n; i++) {
     const d = mem.lval[lstart[i + 1] - 1];
-    if (!(d > 0)) return { ok: false, label: PART_LABEL, message: `L[${i}, ${i}] is ${fmtMeasure(d)}; every diagonal entry of L must be positive` };
+    if (!(d > 0)) return { ok: false, label: PART_LABEL, message: `L[${i}, ${i}] is ${fmtMeasure(d)}; it must be positive` };
   }
   return verdict(patternErrorSecD(fromCSR(rowstart, col, val, n), lstart, lcol, mem.lval), PART_TOL, PART_LABEL);
 }
@@ -2394,77 +2046,17 @@ function partialCheck(test, mem, info) {
 export const partialFactor = {
   id: 'partial-factor', chapter: 9, order: 8, title: 'PARTIAL FACTOR', after: [6],
   brief: card({
-    ret: `Set <code>lval</code> so that the lower triangular L it lists, on the pattern given by
-<code>lstart</code> and <code>lcol</code>, satisfies (L&middot;L<sup>T</sup>)[i, j] = A[i, j] for every
-entry (i, j) of that pattern and has a positive diagonal.`,
-    budget: `At most 50,000,000 steps on each deck (a step is one statement carried out, one loop test or one call).`,
-    given: `${LISTS_GIVEN} A is symmetric (both A[i, j] and A[j, i] are listed), n &le; 400, and the
-entries of a row are listed in any column order. A[i, i] is positive and every other entry is negative
-or zero. Every row is dominated by its diagonal by at least 1 %: A[i, i] &ge; 1.01 &times; (the sum of
-the other |A[i, j]| in row i), and no row has more than 8 entries off the diagonal. Every nonzero number
-is between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size.
-<code>lstart</code> and <code>lcol</code> give the pattern of L: the entries of A on and below the
-diagonal. Row i of L has its entries in columns lcol[k] for k from lstart[i]
-to lstart[i + 1] &minus; 1, and in each row the columns increase, so the last entry of row i is
-L[i, i]. Write L[i, lcol[k]] into lval[k]; every other entry of L is zero. <code>lstart</code> has
-n + 1 entries, and <code>lcol</code> and <code>lval</code> have nl. <code>lval</code> may hold old
-numbers when your routine starts: write every entry. For every A of this kind such an L exists, with a
-positive diagonal.`,
-    accept: `|(L&middot;L<sup>T</sup> &minus; A)[i, j]| / &radic;(A[i, i]&middot;A[j, j]) &le;
-10<sup>&minus;4</sup> for every entry (i, j) of the pattern, and L[i, i] &gt; 0 for every i`,
-    acceptPlain: `On every entry of the pattern, L&middot;L<sup>T</sup> must equal A to within
-10<sup>&minus;4</sup> of &radic;(A[i, i]&middot;A[j, j]), and every diagonal entry of L must be
-positive.`,
-    note: `Once accepted, this routine is filed in the library as
-<code>partial(rowstart, col, val, lstart, lcol, lval)</code>.`,
-    from: 'Survey Office, triangulation nets',
-    body: `<p>The Gas Board's slabs in HELPER came with a partial factor L that the Bureau worked out.
-The Survey Office now wants the same for its triangulation nets, whose stations are tied to as many as
-8 others, and the Bureau's routine for it has to be written. L keeps exactly the pattern of A's lower
-half, so it fits in the room A's lists take.</p>`,
-    acceptedNote: `Filed in the library as <code>partial(rowstart, col, val, lstart, lcol, lval)</code>.
-This L is the incomplete factor with no fill, IC(0); for matrices like these it exists (Meijerink and
-van der Vorst, 1977).`,
+    summary: 'Find L on the pattern of A with L·Lᵀ = A there',
+    task: `Set <code>lval</code> so that the L it lists on the pattern <code>lstart</code>, <code>lcol</code> has a positive diagonal and (L&middot;L<sup>T</sup>)[i, j] = A[i, j] at every entry (i, j) of the pattern.`,
+    accept: `|(L&middot;L<sup>T</sup> &minus; A)[i, j]| &le; 10<sup>&minus;4</sup>&middot;&radic;(A[i, i]&middot;A[j, j]) on the pattern.`,
+    inputs: `The pattern is A's entries on and below the diagonal. A is symmetric, A[i, i] &gt; 0, every other entry is 0 or negative, and A[i, i] &ge; 1.01 &times; &Sigma;<sub>j&ne;i</sub> |A[i, j]|; for such an A this L exists. <code>lval</code> arrives holding old numbers.`,
   }),
   hints: [
-    `<p>Take L[i, j] = A[i, j] / &radic;A[j, j] below the diagonal and L[i, i] = &radic;A[i, i], and
-the deck <em>three by three plate</em> fails (9 cells numbered row by row: 4.04 on the diagonal, and
-&minus;1 for each pair of neighbouring cells). The picture "L·Lᵀ − A" shows 0.061 or 0.12 on every
-diagonal entry after the first, where at most 0.0001 is allowed. Row 4 of L (the middle cell) has
-entries in columns 1, 3 and 4. Work out (L&middot;L<sup>T</sup>)[4, 4] by hand from them.</p>`,
-    `<p>(L&middot;L<sup>T</sup>)[i, j] is the dot product of rows i and j of L: the sum of
-L[i, k]&middot;L[j, k] over the columns k where both rows have an entry. On the diagonal that is
-L[i, i]<sup>2</sup> plus the squares of the other entries of row i, so with L[i, i] = &radic;A[i, i]
-it comes out too large by those squares: in row 4, by 2 &times; 1/4.04 = 0.495, which is 0.12 of
-4.04. Off the diagonal,
-L[i, j]&middot;L[j, j] is only the last term of the sum. Where rows i and j both have entries in an
-earlier column, their products must be taken off too. The deck <em>three in a ring</em> (three unknowns,
-each tied to both others) is the smallest case of that.</p>`,
-    `<p>Fill L row by row, and each row from left to right, as ENVELOPE's factor
-does, but only at the entries of the pattern. For each entry (i, j): s = A[i, j] minus the sum of
-L[i, k]&middot;L[j, k] over the columns k &lt; j where both row i and row j of L have an entry. The
-columns of each row increase, so walk the two rows together, one position in each, and move on in the
-row whose column is smaller. Then L[i, j] = s / L[j, j] for j &lt; i, and L[i, i] = &radic;s. Every
-entry outside the pattern is taken as zero, even where a full factor would have one. This L is the
-incomplete factor with no fill, IC(0).</p>`,
+    `<p>L[i, j] = A[i, j] / &radic;A[j, j] and L[i, i] = &radic;A[i, i] fails <em>three by three plate</em> (4.04 on the diagonal, &minus;1 between neighbours): the picture "L·Lᵀ − A" shows 0.061 or 0.12 on each diagonal entry after the first, where 0.0001 is allowed. Row 4 of L has entries in columns 1, 3 and 4: work out (L&middot;L<sup>T</sup>)[4, 4] from them.</p>`,
+    `<p>(L&middot;L<sup>T</sup>)[i, j] = &Sigma;<sub>k</sub> L[i, k]&middot;L[j, k] over the columns where both rows have an entry, so on the diagonal the squares of row i's other entries add on: in row 4, 2 &times; 1/4.04 = 0.495, which is 0.12 of 4.04. Off the diagonal, earlier columns shared by rows i and j count too; <em>three in a ring</em> (3 unknowns, each tied to both others) is the smallest case.</p>`,
+    `<p>Fill L row by row, left to right, only at the entries of the pattern: s = A[i, j] &minus; &Sigma; L[i, k]&middot;L[j, k] over the columns k &lt; j that rows i and j share (walk the two rows' increasing columns together), then L[i, j] = s / L[j, j], or L[i, i] = &radic;s. Entries outside the pattern count as 0: this is the incomplete factor with no fill, IC(0).</p>`,
   ],
-  notes: {
-    tips: [
-      { id: 'ring', on: 'checked', accepted: false, failedDeck: 'three in a ring',
-        html: `In <em>three in a ring</em> every unknown is tied to both others, so rows 1 and 2 of L
-both have an entry in column 0: (L&middot;L<sup>T</sup>)[2, 1] = L[2, 0]&middot;L[1, 0] +
-L[2, 1]&middot;L[1, 1].` },
-      { id: 'evens-first', on: 'checked', accepted: false, failedDeck: 'survey net, evens first',
-        html: `<em>survey net, evens first</em> is <em>survey net 12 × 12</em> with its stations numbered
-again, the even-numbered ones first. Two rows of L can now share columns that are not next to each other
-in either row.` },
-      { id: 'negative-root', on: 'fault', kind: 'sqrt-negative',
-        html: `For every A in this job, A[i, i] minus the sum of the squares of the other entries of row i
-of L comes out positive when those entries are right. A negative number under the root means that this
-number, or an entry of row i to its left, was worked out wrongly.` },
-    ],
-  },
-  precision: P, features: ['vector'], library: [], dims: [],
+  precision: P, features: [], library: [], dims: [],
   routines: [{ name: 'partial', params: [...LIST_PARAMS(), ...L_PATTERN_SECD(), vector('lval', 'out', ['nl'])], starter: '' }],
   // room for memo 2's dot products done column by column (5.86 M steps on layers 20 × 20)
   limits: { stepsStated: true, stepsPerTest: 5e7 },
@@ -2472,7 +2064,7 @@ number, or an entry of row i to its left, was worked out wrongly.` },
   check: partialCheck,
   views: [
     { kind: 'heat', title: 'L·Lᵀ − A',
-      about: '|(L·Lᵀ − A)[i, j]| / √(A[i, i]·A[j, j]) over the whole matrix, for the L in lval. On the pattern it must be at most 10⁻⁴; off the pattern, it is what L leaves out.',
+      about: '|(L·Lᵀ − A)[i, j]| / √(A[i, i]·A[j, j]) for the L in lval: at most 10⁻⁴ on the pattern; off it, what L leaves out.',
       data(test, mem, info) {
         const { rowstart, col, val, lstart, lcol } = info.loaded, n = rowstart.length - 1;
         if (!mem.lval.every(Number.isFinite)) return null;
@@ -2482,9 +2074,10 @@ number, or an entry of row i to its left, was worked out wrongly.` },
         return { cells: M, log: true, caption: `largest on the pattern ${fmtMeasure(on)}; off it ${fmtMeasure(off)}` };
       } },
   ],
-  par: { cycles: 26964, size: 20, error: 0.0991 },
+  par: { cycles: 26964, size: 21, error: 0.0991 },
   reference: {
     partial: `# Bureau standard routine: multiplies across row i's whole span left of column j, zeros included
+n = len(rowstart) - 1
 for i in range(n):
     for t in range(lstart[i], lstart[i + 1]):
         j = lcol[t]
@@ -2524,7 +2117,7 @@ for i in range(n):
 import { rowScaledError as rowScaledErrorSecD } from './ch02-structure.js';
 
 const BREAK_TOL = 1e-4;
-const BREAK_LABEL = 'in the worst equation, the difference between the two sides, as a fraction of that equation\'s size,';
+const BREAK_LABEL = 'the worst equation\'s imbalance, as a fraction of its size,';
 
 /**
  * A pin-jointed truss on an m × mc grid of joints, each moved off the grid by up to `jitter`; bars along
@@ -2582,7 +2175,8 @@ for it in range(3000):
     rz = rn
 `;
 /** PARTIAL FACTOR's program on A with its diagonal × (1 + c), stopping the attempt at a pivot ≤ 0 (ok = 0). */
-const SHIFTED_ATTEMPT = (onFail = '                        ok = 0\n                        break\n') => `ok = 0
+const SHIFTED_ATTEMPT = (onFail = '                        ok = 0\n                        break\n') => `n = len(b)
+ok = 0
 c = 0.0
 while ok == 0:
     ok = 1
@@ -2629,7 +2223,7 @@ const TINY_PIVOT = (stop) => SHIFTED_ATTEMPT('                        s = 0.0000
 /** Conjugate directions with no helper at all. */
 const PLAIN_LOOP = (stop) => HELPER_LOOP(stop).replace('helper(lstart, lcol, lval, r, z)\n', 'z[:] = r\n').replace('    helper(lstart, lcol, lval, r, z)\n', '    z[:] = r\n');
 /** The helper z[i] = r[i] / A[i, i]. */
-const DIAG_LOOP = (stop) => HELPER_LOOP(stop).replace('helper(lstart, lcol, lval, r, z)\n', `for i in range(n):
+const DIAG_LOOP = (stop) => 'n = len(b)\n' + HELPER_LOOP(stop).replace('helper(lstart, lcol, lval, r, z)\n', `for i in range(n):
     for k in range(rowstart[i], rowstart[i + 1]):
         if col[k] == i:
             z[i] = r[i] / val[k]
@@ -2684,83 +2278,24 @@ function breakdownCheck(test, mem, info) {
 export const breakdown = {
   id: 'breakdown', chapter: 9, order: 9, title: 'BREAKDOWN', after: [6],
   brief: card({
-    ret: `Solve A&middot;x = b for <code>x</code>, where A is given as lists of its nonzero entries, with
-room for one lower triangular L on the pattern of A's lower half and four spare vectors.`,
-    budget: `Each deck has its own cycle limit, shown with the deck: ${n0(BREAK_CAPS['check case 1'])} on
-<em>check case 1</em>, ${n0(BREAK_CAPS['check case 2'])} on <em>check case 2</em>, and from ${n0(BREAK_CAPS['truss 4'])} to ${n0(BREAK_CAPS['wide truss 6 × 14'])} on
-the trusses. At most 50,000,000 steps on each deck (a step is one statement carried out, one loop test or one call).`,
-    given: `${LISTS_GIVEN} A is symmetric and positive definite, with n &le; 400. The entries of a row are
-listed in any column order, no row or column of A has more than 20 entries, and every nonzero entry is
-between 10<sup>&minus;6</sup> and 10<sup>3</sup> in size. Off-diagonal entries of A may be positive or
-negative.
-<code>lstart</code> and <code>lcol</code> give the pattern of L: the entries of A on and below the
-diagonal. Row i of L has its entries in columns lcol[k] for k from lstart[i]
-to lstart[i + 1] &minus; 1, and in each row the columns increase, so the last entry of row i is
-L[i, i]. <code>lstart</code> has n + 1 entries and <code>lcol</code> has nl. <code>lval</code> is a
-spare vector of nl entries, one for each entry of L. <code>b</code> has n numbers, each between 0.01
-and 9 in size. <code>x</code> may hold old numbers when your routine starts: write every entry.
-<code>r</code>, <code>p</code>, <code>w</code> and <code>z</code> are spare vectors of n entries, and
-there is no other room.`,
-    accept: `|b[i] &minus; (A[i, 0]x[0] + &hellip; + A[i, n&minus;1]x[n&minus;1])| &le; 10<sup>&minus;4</sup>
-&times; ((|A[i, 0]| + &hellip; + |A[i, n&minus;1]|) &times; (largest |x[j]|) + |b[i]|) for every i`,
-    acceptPlain: `Put <code>x</code> into each equation: the two sides must agree to within
-10<sup>&minus;4</sup> of that equation's size, which is the sum of its |A[i, j]| times the largest
-|x[j]|, plus |b[i]|.`,
-    note: `You may call <code>listmul(rowstart, col, val, x, y)</code> (LISTS: y = A&middot;x),
-<code>partial(rowstart, col, val, lstart, lcol, lval)</code> (PARTIAL FACTOR: lval such that
-L&middot;L<sup>T</sup> = A on the pattern) and the Bureau's <code>helper(lstart, lcol, lval, r, z)</code>,
-which sets z to the solution of L&middot;L<sup>T</sup>&middot;z = r for any L on the pattern whose diagonal
-entries are not zero. ${HELPER_COST_TEXT} r and z must be different vectors.`,
-    from: 'Bridge Office, steel trusses',
-    body: `<p>The Office's trusses are frames of bars pinned together at joints. Each joint can move across
-and up, so it has two unknowns, and the joints at the left end are held fast. A bar's stiffness is that
-of its section divided by its length: in trusses 1 to 5 a few braces have sections 30 times stiffer than
-the other bars, and in the wide truss the sections range from 0.03 to 30. The Office also sends two
-small check cases, which are not trusses. It keeps the lists, one partial factor and four working
-vectors on the drum.</p>`,
-    acceptedNote: `Making the diagonal heavier until the incomplete factor exists is called a diagonal
-shift (Manteuffel, 1980). The factor is of a nearby matrix, which is all a helper needs.`,
+    summary: 'Solve truss systems whose factor on the pattern can fail',
+    task: `Solve A&middot;x = b for <code>x</code>, where A is symmetric positive definite and given as row lists.`,
+    accept: `Each equation balances to within 10<sup>&minus;4</sup> of its size.`,
+    limit: `Each test has its own cycle limit: ${n0(BREAK_CAPS['check case 1'])} on <em>check case 1</em>, ${n0(BREAK_CAPS['check case 2'])} on <em>check case 2</em>, and ${n0(BREAK_CAPS['truss 4'])} to ${n0(BREAK_CAPS['wide truss 6 × 14'])} on the trusses.`,
+    inputs: `<code>lval</code> is room for one L on the pattern lstart, lcol (A's entries on and below the diagonal). Entries off the diagonal can be positive or negative. <code>x</code> arrives holding old numbers.`,
+    detail: `<p>Equation i balances when |b[i] &minus; A[i, :]&middot;x| &le; 10<sup>&minus;4</sup> &times; (&Sigma;<sub>j</sub> |A[i, j]| &times; max<sub>j</sub> |x[j]| + |b[i]|). helper works with any L on the pattern whose diagonal has no zeros.</p>`,
   }),
-  hints: [
-    `<p>Call <code>partial</code> and then HELPER's loop. If your <code>partial</code> works out each
-entry as PARTIAL FACTOR's last memo does, the deck <em>check case 1</em> stops in <code>partial</code>
-with "square root of a negative number: sqrt(-0.167830)". Its A is
-[[4.7, 4, 1, &minus;1], [4, 4.7, 0, &minus;3], [1, 0, 4.7, 2], [&minus;1, &minus;3, 2, 4.7]]: not a
-truss, but symmetric and positive definite (its smallest eigenvalue is 0.14). Work out PARTIAL
-FACTOR's L for it by hand. The numbers under the square roots (the pivots) are 4.7,
-1.29575, 4.48724 and &minus;0.16783.</p>`,
-    `<p>Rounding is not the cause: with every digit kept, the last pivot is &minus;0.167853. A[2, 1] is
-zero, so the pattern has no L[2, 1], but the full factor of A has one: L[2, 1] = (0 &minus;
-L[2, 0]&middot;L[1, 0]) / L[1, 1] = &minus;0.748. Dropping it changes what is subtracted from the later
-pivots, and the full factor's last pivot, 0.760, becomes &minus;0.168. So no real L on this pattern
-has L&middot;L<sup>T</sup> = A there, although A is positive definite. Making each A[i, i] heavier
-before factoring helps once the addition is large enough. With each A[i, i] taken as (1 + c)&middot;A[i, i]
-and c large, each entry of L off the diagonal is divided by a large L[j, j], so what is subtracted
-from each pivot is a small part of its (1 + c)&middot;A[i, i], and the factor finishes. A small addition
-need not raise every pivot. On <em>check case 1</em>, 0.4 % more on each A[i, i] still leaves the last pivot negative (&minus;0.067),
-and 0.8 % more makes it 0.030. This L is then the factor of a slightly different matrix, but HELPER's loop
-still solves A&middot;x = b with <code>listmul</code>: the helper only has to be close.</p>`,
-    `<p>Factor A + c&middot;D, where D holds A's diagonal: compute as <code>partial</code> does, but with
-each A[i, i] taken as (1 + c)&middot;A[i, i]. Start with c = 0. When a pivot comes out &le; 0, stop that
-attempt, set c to 0.001 (or double it if it is already above 0) and factor again from row 0. Then run
-HELPER's loop with <code>helper</code> on that L, stopping when r&middot;r &le; 10<sup>&minus;8</sup>
-b&middot;b. <em>check case 1</em> needs c = 0.008, <em>check case 2</em> needs 0.256, and the trusses
-that break need 0.008 to 0.032. This is the diagonally shifted incomplete factor (Manteuffel's
-shift).</p>`,
+  intro: [
+    { name: 'partial(rowstart, col, val, lstart, lcol, lval)',
+      text: `Your PARTIAL FACTOR routine: sets lval to L on the pattern with L&middot;L<sup>T</sup> = A there, where such an L exists.`,
+      code: `partial(rowstart, col, val, lstart, lcol, lval)` },
   ],
-  notes: {
-    tips: [
-      { id: 'not-rounding', on: 'fault', kind: 'sqrt-negative',
-        html: `Every A in this job is positive definite, and on <em>check case 1</em> the same pivot comes out
-negative with every digit kept. Work out its pivots by hand, keeping only the entries of the
-pattern.` },
-      { id: 'limit', on: 'fault', kind: 'cycle-cap',
-        html: `Each deck's limit is shown with the deck. One <code>listmul</code> costs 2 cycles for each
-entry of A if yours is as fast as LISTS's par (the Bureau's costs 3), and one <code>helper</code> about
-30 cycles for each unknown on a truss.` },
-    ],
-  },
-  precision: P, features: ['vector'], library: ['listmul', 'partial'], dims: [], exports: [],
+  hints: [
+    `<p>Calling partial (built as in PARTIAL FACTOR's last hint) and then HELPER's loop stops on <em>check case 1</em> with "square root of a negative number: sqrt(-0.167830)". Its A = [[4.7, 4, 1, &minus;1], [4, 4.7, 0, &minus;3], [1, 0, 4.7, 2], [&minus;1, &minus;3, 2, 4.7]] is positive definite (smallest eigenvalue 0.14), but the numbers under the roots are 4.7, 1.29575, 4.48724 and &minus;0.16783.</p>`,
+    `<p>Rounding is not the cause: with every digit kept the last is &minus;0.167853, because the pattern leaves out L[2, 1] = &minus;0.748; the full factor, which has it, has 0.760 under its last root. Taking each A[i, i] as (1 + c)&middot;A[i, i] shrinks what is subtracted, but a small c need not be enough (on <em>check case 1</em>, c = 0.004 still leaves &minus;0.067 and c = 0.008 gives 0.030), and the L of that nearby matrix is still close enough for helper.</p>`,
+    `<p>Compute as partial does, with each A[i, i] taken as (1 + c)&middot;A[i, i]: start with c = 0, and when a number under a root comes out &le; 0, set c to 0.001 (or double it) and start again from row 0. Then run HELPER's loop with that L, stopping at r&middot;r &le; 10<sup>&minus;8</sup> b&middot;b; <em>check case 1</em> needs c = 0.008, <em>check case 2</em> needs 0.256, and the trusses that break need 0.008 to 0.032.</p>`,
+  ],
+  precision: P, features: [], library: ['listmul', 'partial'], dims: [], exports: [],
   routines: [{ name: 'trusssolve', params: [...LIST_PARAMS(), ...L_PATTERN_SECD(), vector('b', 'in'), vector('x', 'out'), vector('lval', 'scratch', ['nl']),
     vector('r', 'scratch'), vector('p', 'scratch'), vector('w', 'scratch'), vector('z', 'scratch')], starter: '' }],
   natives: { helper: makeHelperNative() },
@@ -2768,7 +2303,7 @@ entry of A if yours is as fast as LISTS's par (the Bureau's costs 3), and one <c
   limits: { cyclesStated: true, stepsStated: true, stepsPerTest: 5e7 },
   tests: breakdownDecks,
   check: breakdownCheck,
-  par: { cycles: 1703162, size: 52, error: 0.0878 },
+  par: { cycles: 1703162, size: 53, error: 0.0878 },
   solutions: {
     intended: { sources: { trusssolve: TRUSSSOLVE('1e-8') }, expect: 'pass' },
     naive: { sources: { trusssolve: `partial(rowstart, col, val, lstart, lcol, lval)\n${HELPER_LOOP('1e-8')}` }, expect: 'fail', failsOn: 'check case 1' },
@@ -2790,7 +2325,7 @@ const FAMILY_D = { 'helper-solve': [1920, 1e-3, 1e4], 'partial-factor': [1920, 1
 import { operatorNative as sealedOperatorE } from './util.js';
 
 const PROBE_TOL_E = 1e-6;
-const PROBE_LABEL_E = 'in the worst entry, the difference from the sealed matrix, as a fraction of the size of that entry,';
+const PROBE_LABEL_E = 'the worst entry\'s error, as a fraction of the sealed entry,';
 
 /** A sealed number for a pattern deck: ±10^u with u uniform in [−spread, spread], 6 digits. */
 const sealedNumberE = (rng, spread) => r6((rng.next() < 0.5 ? -1 : 1) * 10 ** rng.uniform(-spread, spread));
@@ -2820,7 +2355,8 @@ function tridiagDenseE(test) {
   return T;
 }
 
-const RECOVER = `for k in range(3):
+const RECOVER = `n = len(v)
+for k in range(3):
     v[:] = 0
     for j in range(k, n, 3):
         v[j] = 1
@@ -2844,7 +2380,8 @@ const RECOVER_UNIT = `for j in range(n):
 `;
 
 /** Unit vectors up to n = 3; above, columns 3 apart, but a last group of fewer than three columns gets only its first column (Codex, round 5). */
-const RECOVER_SHORT_TAIL_E = `if n <= 3:
+const RECOVER_SHORT_TAIL_E = `n = len(v)
+if n <= 3:
 ${RECOVER_UNIT.trimEnd().split('\n').map((l) => `    ${l}`).join('\n')}
 else:
     for k in range(3):
@@ -2865,68 +2402,28 @@ else:
 export const threeProbes = {
   id: 'three-probes', chapter: 9, order: 10, title: 'THREE PROBES',
   brief: card({
-    ret: `Set <code>d</code>, <code>lo</code> and <code>up</code> to the three diagonals of the sealed
-matrix T, d[i] = T[i, i], lo[i] = T[i, i &minus; 1] and up[i] = T[i, i + 1], calling
-<code>apply</code> at most 3 times.`,
-    budget: `At most 3 calls of <code>apply</code> on each deck. A fourth call stops the machine
-with a call quota fault.`,
-    given: `T is an <code>n</code> by <code>n</code> matrix, 2 &le; n &le; 90, that is zero except on
-its three middle diagonals: T[i, j] = 0 when j &lt; i &minus; 1 or j &gt; i + 1. Every entry on those
-three diagonals is nonzero and between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size, and T is not
-symmetric: T[i, i + 1] and T[i + 1, i] always differ. T is not stored anywhere you can read.
-<code>n</code> is the length of <code>d</code>. lo[0] and up[n &minus; 1] are not checked. <code>v</code>
-and <code>y</code> are spare vectors of n entries. Every vector may hold old numbers when your routine
-starts.`,
-    accept: `|d[i] &minus; T[i, i]| &le; 10<sup>&minus;6</sup> &times; |T[i, i]| for every i, and the same
-for lo[i] against T[i, i &minus; 1] (i &ge; 1) and up[i] against T[i, i + 1] (i &le; n &minus; 2)`,
-    acceptPlain: `Every entry you return must agree with the entry of T it stands for to within one
-millionth of that entry's size.`,
-    note: `You may call <code>apply(v, y)</code>, a Bureau routine that you cannot read: it sets
-y = T&middot;v, working each entry out exactly and then rounding it once to 6 digits, and costs
-5&middot;n cycles. v and y must be different
-vectors.`,
-    from: 'Telephone Board, repeater chains',
-    body: `<p>A repeater chain is sealed in its cabinet: each station passes signal only to the station
-on either side. The Board can measure the chain only by feeding test voltages in at stations of
-its choosing and reading what comes out at every station (one feed is one call of <code>apply</code>). Each feed takes a morning,
-and we may book three.</p>`,
-    acceptedNote: `Recovering a sparse matrix from a few products, with columns that share no row
-added into one vector, is how sparse Jacobians are estimated (Curtis, Powell and Reid, 1974).`,
+    summary: 'Read a sealed three-diagonal matrix with three products',
+    task: `Set <code>d</code>, <code>lo</code> and <code>up</code> to the diagonals of the sealed matrix T: d[i] = T[i, i], lo[i] = T[i, i &minus; 1], up[i] = T[i, i + 1].`,
+    accept: `Each entry within one millionth of the entry of T it stands for. lo[0] and up[n &minus; 1] are not checked.`,
+    limit: `3 calls of <code>apply</code> per test.`,
+    inputs: `T is zero off its three middle diagonals, and every entry on them is nonzero. T is not symmetric.`,
   }),
-  hints: [
-    `<p>One vector per column (v = 1 at column j and 0 elsewhere) gives column j of T in y. That
-passes <em>two</em> and <em>three</em>. On <em>four</em> (on the three diagonals
-T[i, j] = i + 1 + (j + 1)/10, so T[2, 1] = 3.2) the fourth call stops the machine with "call quota: apply may
-be called 3 times on this deck; this was call 4". Step through it and look at y after each call. After the first call (v[0] = 1, every
-other v[j] = 0) only y[0] and y[1] are nonzero, because column 0 of T has entries only in rows 0
-and 1.</p>`,
-    `<p>apply gives y = T&middot;v, the sum of the columns of T, each multiplied by its v[j]. Column j
-of T is zero except in rows j &minus; 1, j and j + 1. Columns 0 and 3 have no row in common, so with
-v[0] = v[3] = 1 and every other v[j] = 0, each y[i] is a single entry of T: y[0] = T[0, 0],
-y[1] = T[1, 0], y[2] = T[2, 3], y[3] = T[3, 3]. Both columns are read in one call.</p>`,
-    `<p>Use three vectors. For k = 0, 1 and 2: set v to 0, then v[j] = 1 for j = k, k + 3, k + 6,
-&hellip;; call apply(v, y); then for each of those j, d[j] = y[j], up[j &minus; 1] = y[j &minus; 1]
-(if j &ge; 1) and lo[j + 1] = y[j + 1] (if j &le; n &minus; 2). Columns 3 apart never share a row,
-because a row of T reaches only one column either side of the diagonal. Each entry of y that you copy is
-a single entry of T times 1, so nothing is lost to rounding.</p>`,
+  intro: [
+    { name: 'apply(v, y)',
+      text: `A sealed Bureau routine: sets y = T&middot;v, each entry worked out exactly and rounded once to 6 digits. It costs 5&middot;n cycles; v and y must be different vectors.`,
+      code: `v[:] = 0\nv[1] = 1\napply(v, y)    # y is now column 1 of T` },
+    { name: 'Call quota',
+      text: `A job can limit the calls of a routine on each test. The test shows the count, and the call over the quota stops the machine.`,
+      code: `apply(v, y)    # call 4 of 3: "call quota" fault` },
   ],
-  notes: {
-    syntax: [
-      { id: 'three-probes:apply', manual: 'calls',
-        html: `<code>apply(v, y)</code> is a Bureau routine that you cannot read. It sets y to
-T&middot;v and costs 5&middot;n cycles. You call it like one of your own routines, at most 3 times on
-each deck; the deck list shows how many calls you have used.`,
-        code: `v[:] = 0\nv[1] = 1\napply(v, y)       # now y is column 1 of T` },
-    ],
-    tips: [
-      { id: 'quota', on: 'checked', accepted: false, failedDeck: 'four',
-        html: `On <em>four</em>, T is 4 by 4 and apply may be called only 3 times, so one call has to
-read more than one column of T.` },
-    ],
-  },
-  precision: P, features: ['vector'], library: [], dims: [], exports: [],
+  hints: [
+    `<p>One call per column passes <em>two</em> and <em>three</em>, but on <em>four</em> the fourth call stops with "call quota: apply may be called 3 times on this test; this was call 4". After the first call (v[0] = 1) only y[0] and y[1] are nonzero, because column 0 of T has entries only in rows 0 and 1.</p>`,
+    `<p>y = T&middot;v is the sum of T's columns, each times its v[j]. Columns 0 and 3 share no row, so with v[0] = v[3] = 1 and every other v[j] = 0, each y[i] is one entry of T: y[0] = T[0, 0], y[1] = T[1, 0], y[2] = T[2, 3], y[3] = T[3, 3].</p>`,
+    `<p>For k = 0, 1, 2: set v[j] = 1 for j = k, k + 3, k + 6, &hellip; and 0 elsewhere, call apply(v, y), and for each such j copy d[j] = y[j], up[j &minus; 1] = y[j &minus; 1] and lo[j + 1] = y[j + 1] where they exist. Each copied entry is one entry of T times 1, so nothing is lost to rounding.</p>`,
+  ],
+  precision: P, features: [], library: [], dims: [], exports: [],
   routines: [{ name: 'recover', params: [vector('lo', 'out'), vector('d', 'out'), vector('up', 'out'), vector('v', 'scratch'), vector('y', 'scratch')], starter: '' }],
-  natives: { apply: sealedOperatorE({ matrix: tridiagDenseE, cost: ({ n }) => 5 * n, x: 'v', y: 'y' }) },
+  natives: { apply: { ...sealedOperatorE({ matrix: tridiagDenseE, cost: ({ cols }) => 5 * cols, x: 'v', y: 'y' }), description: 'Sets y = T·v for the sealed matrix T.', costText: '5·n cycles' } },
   limits: { calls: { apply: 3 } },
   tests(rng) {
     const deck = (name, t, extra = {}) => ({ name, dims: { n: t.td.length }, inputs: { ...extra }, ...t });
@@ -2959,10 +2456,10 @@ read more than one column of T.` },
     }
     return verdict(worst, PROBE_TOL_E, PROBE_LABEL_E, worst > PROBE_TOL_E ? `The worst is ${where}` : '');
   },
-  par: { cycles: 2340, size: 11, error: 0 },
+  par: { cycles: 2340, size: 12, error: 0 },
   solutions: {
     intended: { sources: { recover: RECOVER }, expect: 'pass' },
-    naive: { sources: { recover: RECOVER_UNIT }, expect: 'fail', failsOn: 'four' },
+    naive: { sources: { recover: 'n = len(v)\n' + RECOVER_UNIT }, expect: 'fail', failsOn: 'four' },
     'every other column': {
       sources: { recover: RECOVER.replace('range(3)', 'range(2)').replaceAll('n, 3)', 'n, 2)') },
       expect: 'fail', failsOn: 'three',
@@ -3017,7 +2514,7 @@ export function greedyProbes(rows, order = rows.map((_, j) => j)) {
   return Math.max(...group) + 1;
 }
 
-const RECOVERALL = `work[:] = -1
+const FIRST_FIT_GROUPING = `work[:] = -1
 ng = 0
 for j in range(n):
     for i in range(n):
@@ -3035,7 +2532,8 @@ for j in range(n):
     group[j] = g
     if g == ng:
         ng += 1
-for g in range(ng):
+`;
+const GROUP_PROBES = `for g in range(ng):
     for j in range(n):
         if group[j] == g:
             v[j] = 1
@@ -3047,8 +2545,11 @@ for g in range(ng):
             if group[col[k]] == g:
                 val[k] = y[i]
 `;
+const RECOVERALL = 'n = len(v)\n' + FIRST_FIT_GROUPING + GROUP_PROBES;
+
 /** Columns s apart share a probe, with s = 2·(widest reach from the diagonal) + 1, or a fixed s. */
-const strideProbes = (s) => `${s === null ? `w = 0
+const strideProbes = (s) => `n = len(v)
+${s === null ? `w = 0
 for i in range(n):
     for k in range(rowstart[i], rowstart[i + 1]):
         if abs(col[k] - i) > w:
@@ -3071,7 +2572,8 @@ const orderedGreedy = (expr) => RECOVERALL.replace('for j in range(n):\n    for 
 /** First fit over the columns reached through shared rows from column 0, smallest reached column next, with no new
  * start when none is left (Codex, round 5): v marks the columns reached, y marks groups. On a connected pattern it
  * takes the columns in the same order as first fit, j = 0, 1, …. */
-const reachedFromZeroE = `v[:] = 0
+const reachedFromZeroE = `n = len(v)
+v[:] = 0
 y[:] = -1
 ng = 0
 v[0] = 1
@@ -3094,11 +2596,11 @@ while j < n:
         if v[c] == 1 and group[c] < 0 and c < nxt:
             nxt = c
     j = nxt
-for g in range(ng):${RECOVERALL.split('for g in range(ng):')[1]}`;
+${GROUP_PROBES}`;
 /** Columns j % 3 share a probe when no row lists more than 3 entries (THREE PROBES' rule), first fit otherwise. */
 const threeWhenNarrowE = (() => {
-  const [grouping, probing] = RECOVERALL.split('for g in range(ng):');
-  return `wide = 0
+  return `n = len(v)
+wide = 0
 for i in range(n):
     if rowstart[i + 1] - rowstart[i] > 3:
         wide = 1
@@ -3107,8 +2609,8 @@ if wide == 0:
         group[j] = j % 3
     ng = 3
 else:
-${grouping.trimEnd().split('\n').map((l) => `    ${l}`).join('\n')}
-for g in range(ng):${probing}`;
+${FIRST_FIT_GROUPING.trimEnd().split('\n').map((l) => `    ${l}`).join('\n')}
+${GROUP_PROBES}`;
 })();
 
 /** The step limit, stated (round 4): the intended takes at most 235,526 steps; first fit that tests each pair of
@@ -3121,82 +2623,29 @@ export const PBP_QUOTAS = { 'three diagonals, n = 12': 3, 'five diagonals, n = 2
 export const probesByPattern = {
   id: 'probes-by-pattern', chapter: 9, order: 11, title: 'PROBES BY PATTERN', optional: true,
   brief: card({
-    ret: `Set val[k] = A[i, col[k]] for every entry k listed in row i of the sealed matrix A, within
-each deck's quota of calls of <code>apply</code>.`,
-    budget: `Each deck has its own quota of calls of <code>apply</code> (each call is one probe), shown
-with the deck:
-${Object.entries(PBP_QUOTAS).map(([name, q]) => `${q} on <em>${name}</em>`).join(', ')}. One call more
-stops the machine with a call quota fault. Your routine may take at most ${n0(PBP_STEPS_E)} steps on each
-deck (a step is one statement carried out, and a statement on a whole vector takes one more for each
-entry).`,
-    given: `<code>rowstart</code> and <code>col</code> list where the nonzero entries of an
-<code>n</code> by <code>n</code> matrix A are, row by row: row i's entries are k = rowstart[i] to
-rowstart[i + 1] &minus; 1, and entry k is in column col[k]. <code>rowstart</code> has n + 1 entries,
-with rowstart[0] = 0 and rowstart[n] = nz, the length of <code>col</code> and <code>val</code>. The
-entries of a row are listed in any column order. Every A[i, i] is listed, every listed entry is nonzero
-and between 10<sup>&minus;3</sup> and 10<sup>3</sup> in size, and every entry not listed is zero.
-A[i, j] is listed exactly when A[j, i] is, but for i &ne; j the two numbers differ. n &le; 100, nz &le; 1,000, and
-no row has more than 9 entries. A is not stored anywhere you can read. <code>v</code>, <code>y</code>
-(n reals), <code>group</code> (n integers) and <code>work</code> (nz integers) are spare.
-<code>group</code> starts with &minus;1 in every entry; once every group[j] is 0 or more, the picture
-"Your probes" colours the entries of column j by group[j]. <code>val</code> may hold old numbers when
-your routine starts.`,
-    accept: `|val[k] &minus; A[i, col[k]]| &le; 10<sup>&minus;6</sup> &times; |A[i, col[k]]| for every
-listed entry k, where i is its row`,
-    acceptPlain: `Every entry you return must agree with the entry of A it stands for to within one
-millionth of that entry's size.`,
-    note: `You may call <code>apply(v, y)</code>, a Bureau routine that you cannot read: it sets
-y = A&middot;v, working each entry out exactly and then rounding it once to 6 digits, and costs
-5&middot;n cycles. v and y must be different
-vectors.`,
-    from: 'Telephone Board, exchange networks',
-    body: `<p>The Board's exchange networks are sealed like its repeater chains, but each exchange is
-wired to several others, and the wiring charts are on file. A test voltage fed in at one exchange shows
-at that exchange and at the exchanges wired to it.</p>`,
-    acceptedNote: `Sorting columns into groups that share no row is colouring a graph (the columns are
-the points, and two columns that share a row are joined). Taking the columns in order and giving each
-the first colour its neighbours do not use is the greedy colouring of Curtis, Powell and Reid (1974).`,
+    summary: 'Read a sealed sparse matrix in as few products as allowed',
+    task: `Set val[k] = A[i, col[k]] for every entry k listed in row i of the sealed matrix A. <code>apply(v, y)</code> sets y = A&middot;v.`,
+    accept: `Each entry within one millionth of the entry of A it stands for.`,
+    limit: `Each test has its own quota of <code>apply</code> calls: 3 on <em>three diagonals, n = 12</em>, up to 11 on <em>net 10 × 10</em>.`,
+    inputs: `rowstart and col list where A's nonzero entries are. Every A[i, i] is listed, and A[i, j] is listed exactly when A[j, i] is, though the two differ. <code>group</code> starts at &minus;1; once every group[j] &ge; 0, the picture "Your probes" colours column j by group[j].`,
   }),
   hints: [
-    `<p>Grouping columns a fixed stride apart passes the first two decks (as in THREE PROBES, but with a stride of 2w + 1 when rows reach at
-most w columns either side of the diagonal). On <em>plate 10 × 10</em> (100 cells
-in a 10 by 10 square; each row has the cell and up to 4 neighbours, at most 10 columns either side) that
-stride is 21, and the eighth call stops the machine: the quota there is 7. Look at the picture "Your
-probes" for row 11: its entries are in columns 1, 10, 11, 12 and 21.</p>`,
-    `<p>Two columns can share a probe, and both be read straight off y, when no row has entries in both.
-Whether a row does depends only on which entries are listed. On the plate, column 0 shares a row
-with columns 1, 2, 10, 11 and 20 only, so column 3 or column 30 could join it in a probe, although a
-stride of 21 keeps them apart. A probe can carry any set of columns no two of which share a row, and
-each y[i] is then a single entry of A, or 0.</p>`,
-    `<p>Give each column a group number, taking the columns in order j = 0, 1, &hellip;, n &minus; 1.
-For column j, find every row i that lists column j, and mark the groups already given to the other
-columns listed in those rows. Give column j the smallest group number that is not marked (0 if none).
-The number of groups this makes on each deck is its quota. Then for each group g: set v[j] = 1 for
-the columns of group g and v[j] = 0 for the others, call apply(v, y), and for every row i and every listed entry k in row i whose column col[k] is in group g, set val[k] = y[i].</p>`,
+    `<p>Grouping columns 2w + 1 apart, where rows reach at most w columns from the diagonal, passes the first two tests. On <em>plate 10 × 10</em> (each of 100 cells tied to up to 4 neighbours, at most 10 columns away) that stride is 21, and the eighth call stops the machine: the quota is 7, and row 11 has entries only in columns 1, 10, 11, 12 and 21.</p>`,
+    `<p>Two columns can share a probe when no row has entries in both, and that depends only on which entries are listed. On the plate, column 0 shares rows only with columns 1, 2, 10, 11 and 20, so column 3 or column 30 could join its probe.</p>`,
+    `<p>Take the columns in order j = 0, 1, &hellip;: mark the groups of the other columns listed in every row that lists column j, and give j the smallest unmarked group (the number of groups is each test's quota). Then for each group g, set v[j] = 1 on its columns and 0 elsewhere, call apply(v, y), and set val[k] = y[i] for every entry k of row i whose column is in group g.</p>`,
   ],
-  notes: {
-    tips: [
-      { id: 'quota-plate', on: 'checked', accepted: false, failedDeck: 'plate 10 × 10',
-        html: `On <em>plate 10 × 10</em> apply may be called 7 times. Rows there reach up to 10 columns either
-side of the diagonal, but each row lists at most 5 entries.` },
-      { id: 'stride-mixes', on: 'checked', accepted: false, failedDeck: 'five diagonals, n = 20',
-        html: `On <em>five diagonals, n = 20</em> each row reaches up to 2 columns either side of the
-diagonal, so columns 0 and 3 both have entries in rows 1 and 2.` },
-      { id: 'steps', on: 'fault', kind: 'step-cap',
-        html: `This job allows ${n0(PBP_STEPS_E)} steps on each deck. Testing each pair of columns for a
-shared row by going through every row's list takes about 14 million steps on <em>nine-point plate
-10 × 10</em>, which fits. A loop that never ends does not.` },
-    ],
-  },
-  precision: P, features: ['vector'], library: [], dims: [], exports: [],
+  precision: P, features: [], library: [], dims: [], exports: [],
   limits: { stepsStated: true, stepsPerTest: PBP_STEPS_E },
   routines: [{ name: 'recoverall', params: [vector('rowstart', 'in', ['n+1'], 'int'), vector('col', 'in', ['nz'], 'int'), vector('val', 'out', ['nz']),
     vector('v', 'scratch'), vector('y', 'scratch'), vector('group', 'scratch', ['n'], 'int'), vector('work', 'scratch', ['nz'], 'int')], starter: '' }],
   natives: {
-    apply: sealedOperatorE({
-      matrix: (test) => { const { rowstart, col } = test.inputs; return fromCSR(rowstart, col, test.sealed); },
-      cost: ({ n }) => 5 * n, x: 'v', y: 'y',
-    }),
+    apply: {
+      ...sealedOperatorE({
+        matrix: (test) => { const { rowstart, col } = test.inputs; return fromCSR(rowstart, col, test.sealed); },
+        cost: ({ cols }) => 5 * cols, x: 'v', y: 'y',
+      }),
+      description: 'Sets y = A·v for the sealed matrix A.', costText: '5·n cycles',
+    },
   },
   tests(rng) {
     const deck = (name, rows, { spread = 1, shuffle = true, old = false } = {}) => {
@@ -3242,7 +2691,7 @@ shared row by going through every row's list takes about 14 million steps on <em
   },
   views: [{
     kind: 'spy', title: 'Your probes',
-    about: 'One dot for each listed entry that val holds, coloured by the group of its column; a ring (a grey square when the picture is small) for one val does not hold yet.',
+    about: 'A dot for each listed entry, coloured by its column\'s group; a ring (a grey square when small) where val does not hold the entry yet.',
     data(test, mem, info) {
       const { rowstart, col } = info.loaded, n = rowstart.length - 1;
       const cells = zeros(n), base = zeros(n).map((r) => r.map(() => false));
@@ -3252,7 +2701,7 @@ shared row by going through every row's list takes about 14 million steps on <em
       return { cells, base, ...(ok ? { groups: g } : {}), caption: ok ? `columns in ${used} group${used === 1 ? '' : 's'}` : 'no colours until every group[j] is 0 or more' };
     },
   }],
-  par: { cycles: 20320, size: 28, error: 0 },
+  par: { cycles: 20320, size: 29, error: 0 },
   solutions: {
     intended: { sources: { recoverall: RECOVERALL }, expect: 'pass' },
     naive: { sources: { recoverall: strideProbes(null) }, expect: 'fail', failsOn: 'plate 10 × 10' },
@@ -3282,7 +2731,7 @@ const RANK_STEPS_E = 5e7;
 // Round 5: papers 0 and 1 cite each other, and paper 2 cites nothing (Codex's three papers).
 const RANK_RING_NAME_E = 'two cite each other';
 const RANK_RING_E = [[1], [0], []];
-const RANK_LABEL_E = 'for the worst paper, the difference from its true share, as a fraction of that share,';
+const RANK_LABEL_E = 'the worst share\'s error, as a fraction of the true share,';
 
 /**
  * A citation index grown one paper at a time: each paper cites 1 to `per` earlier papers, chosen with
@@ -3327,7 +2776,7 @@ const rankingTruthE = (test, rowstart, col) => {
   return rankingCacheE.get(test);
 };
 
-const SHARES = `s[:] = 1.0 / n
+const SHARE_ROUNDS = `s[:] = 1.0 / n
 for it in range(200):
     lost = 0.0
     for i in range(n):
@@ -3347,6 +2796,7 @@ for it in range(200):
     if e <= 0.0001:
         return
 `;
+const SHARES = 'n = len(s)\n' + SHARE_ROUNDS;
 /** Pass 0.85 along the citations and add 0.15/n: the share of papers that cite nothing is lost. */
 const SHARES_LEAKY = SHARES.replace(/    lost = 0\.0\n[\s\S]*?    t\[:\] = \(0\.15 \+ 0\.85 \* lost\) \/ n\n/, '    t[:] = 0.15 / n\n');
 /** The same, then every share divided by the total: a sound repair (the shares are right up to a common factor). */
@@ -3362,7 +2812,8 @@ const SHARES_FIXED = (rounds) => SHARES.replace('range(200)', `range(${rounds})`
   .replace('    e = 0.0\n    for j in range(n):\n        e = max(e, abs(t[j] - s[j]) / t[j])\n', '').replace('    if e <= 0.0001:\n        return\n', '');
 /** Hand each paper's unspent share along its citations, last paper first, for ten sweeps, then scale to 1. The random
  * decks cite only earlier papers, so one such sweep reaches every paper; the long chain's numbers are scrambled so it does not. */
-const SHARES_SWEEPS_E = `s[:] = 0
+const SHARES_SWEEPS_E = `n = len(s)
+s[:] = 0
 t[:] = 0.15 / n
 for sweep in range(10):
     for q in range(n):
@@ -3382,7 +2833,8 @@ s[:] = s / tot
 /** Papers that no remaining paper cites are taken out one by one, each handing 0.85·s[i]/c[i] on (exact when no
  * citations go round in a ring), then the shares are scaled to 1; the rounds run only when no paper could be taken
  * out at all (Codex, round 5): a ring left behind after some papers are taken out is treated as finished. */
-const SHARES_PEELED_E = `t[:] = 0
+const SHARES_PEELED_E = `n = len(s)
+t[:] = 0
 for i in range(n):
     for k in range(rowstart[i], rowstart[i + 1]):
         t[col[k]] += 1
@@ -3402,7 +2854,7 @@ while more == 1:
                 s[col[k]] += 0.85 * s[i] / c
                 t[col[k]] -= 1
 if removed == 0:
-${SHARES.trimEnd().split('\n').map((l) => `    ${l}`).join('\n')}
+${SHARE_ROUNDS.trimEnd().split('\n').map((l) => `    ${l}`).join('\n')}
 else:
     tot = 0.0
     for j in range(n):
@@ -3415,65 +2867,18 @@ const SHARES_RESCALED = SHARES_LEAKY.replace('    e = 0.0\n', '    tot = 0.0\n  
 export const ranking = {
   id: 'ranking', chapter: 9, order: 12, title: 'RANKING', optional: true,
   brief: card({
-    ret: `Set <code>s</code> to the shares of the n papers: n numbers that sum to 1, such that
-s[j] &minus; 0.85 &times; (the share passed to paper j) is the same number for every paper j.`,
-    budget: `Your routine may take at most ${n0(RANK_STEPS_E)} steps on each deck (a step is one statement
-carried out, and a statement on a whole vector takes one more for each entry).`,
-    given: `<code>rowstart</code> and <code>col</code> list the citations, paper by paper: paper i
-cites the papers col[k] for k from rowstart[i] to rowstart[i + 1] &minus; 1, so it cites
-c[i] = rowstart[i + 1] &minus; rowstart[i] papers. <code>rowstart</code> has n + 1 entries, with
-rowstart[0] = 0 and rowstart[n] = nz, the length of <code>col</code>. A paper may cite nothing
-(c[i] = 0); no paper cites itself or the same paper twice, and no paper is cited by more than
-${RANK_MAX_CITED_E} papers. The share passed to paper j is the sum of s[i]/c[i] over the papers i that
-cite j (0 if none does). <code>n</code> is the length of <code>s</code>, n &le; 1,000, and
-nz &le; 5,000. <code>t</code> is a spare vector of n entries. Both
-<code>s</code> and <code>t</code> may hold old numbers when your routine starts.`,
-    accept: `|s[0] + &hellip; + s[n &minus; 1] &minus; 1| &le; 10<sup>&minus;2</sup>, and
-|s[j] &minus; s*[j]| &le; 10<sup>&minus;2</sup> &times; s*[j] for every j, where s* is the exact
-solution of the task`,
-    acceptPlain: `The shares must sum to 1 within 0.01, and every share must be within 1 % of the true
-share.`,
-    from: 'Science Abstracts, citation index',
-    body: `<p>The index wants one number for each paper: the share of time spent on it by a reader
-who picks up a paper, 85 times in 100 follows one of its citations at random, and
-otherwise picks up any paper at random. We have the citations punched paper by paper.</p>`,
-    acceptedNote: `These shares are PageRank (Brin and Page, 1998), with the damping 0.85 they used.
-A paper that cites nothing is a dangling node, and spreading its share evenly is the usual
-remedy.`,
+    summary: 'Rank papers by the citations that reach them',
+    task: `Set <code>s</code> to n shares that sum to 1, with s[j] &minus; 0.85&middot;(the share passed to paper j) the same for every j. The share passed to j is &Sigma; s[i]/c[i] over the papers i that cite j, where c[i] is the number of papers i cites.`,
+    accept: `The shares sum to 1 within 0.01, and each is within 1% of the exact share.`,
+    limit: `${n0(RANK_STEPS_E)} steps per test.`,
+    inputs: `Paper i cites papers col[k] for k from rowstart[i] to rowstart[i + 1] &minus; 1, so c[i] = rowstart[i + 1] &minus; rowstart[i]. A paper can cite nothing.`,
   }),
   hints: [
-    `<p>Starting from s[j] = 1/n and repeating t[j] = 0.15/n + 0.85 &times; (the share passed to
-paper j), then s = t, passes <em>every paper cites</em>. On <em>papers citing nothing</em> (6 papers,
-of which papers 0 and 4 cite nothing) the check reports that the shares sum to 0.2818, not 1. Step
-through it and look at the total of s after each round (the picture "Your shares" prints it under the
-plot): it starts at 1 and is 0.7167, 0.4959 and 0.3253 after the first three rounds, then 0.2818 from
-the fourth round on.</p>`,
-    `<p>A paper that cites nothing passes its share to no one. In a round, the papers hand on 0.85
-times the shares of the papers that cite something, and 0.15 is added back, so the new total is
-0.15 + 0.85 &times; (the total share of the papers that cite something). From a total of 1, that is a
-drop of 0.85 times the shares of the papers that cite nothing: on <em>papers citing nothing</em>,
-0.85 &times; 2/6 = 0.2833 in the first round, which leaves 0.7167. The card allows any amount to be added to every
-paper, as long as it is the same amount for all of them.</p>`,
-    `<p>In each round, first sum the shares of the papers that cite nothing into L. Set every
-t[j] = (0.15 + 0.85&middot;L)/n. Then for each paper i that cites something, add
-0.85&middot;s[i]/c[i] into t[col[k]] for each paper col[k] it cites. Copy t into s. The total of s
-then stays 1 (up to rounding), and the rounds settle: the errors, added up over all papers, fall each
-round to at most 0.85 of what they were until rounding takes over (by just that factor on <em>a long
-chain</em>, and faster on most other decks). Stop when no share changes by more than 1/10,000 of itself in a round. On these decks
-that takes 10 to 57 rounds.</p>`,
+    `<p>Repeating t[j] = 0.15/n + 0.85&middot;(the share passed to j), then s = t, from s[j] = 1/n, fails <em>papers citing nothing</em> (6 papers; 0 and 4 cite nothing): the shares sum to 0.2818, not 1. The total, shown under "Your shares", is 0.7167, 0.4959 and 0.3253 after the first three rounds, then 0.2818 from the fourth round on.</p>`,
+    `<p>A paper that cites nothing passes its share to no one, so each round loses 0.85 times those papers' shares: 0.85 &times; 2/6 = 0.2833 in the first round, which leaves 0.7167. The task allows adding the same amount to every paper.</p>`,
+    `<p>In each round, add up the shares of the papers that cite nothing into L, set every t[j] = (0.15 + 0.85&middot;L)/n, add 0.85&middot;s[i]/c[i] into t[col[k]] for each citation, then copy t into s. The total stays 1, and the errors added up over all papers shrink each round to at most 0.85 of what they were; stop when no share changes by more than 1/10,000 of itself (10 to 57 rounds on these tests).</p>`,
   ],
-  notes: {
-    tips: [
-      { id: 'sum', on: 'checked', accepted: false, failedDeck: 'papers citing nothing',
-        html: `In <em>papers citing nothing</em>, papers 0 and 4 cite nothing: rowstart[1] = rowstart[0]
-and rowstart[5] = rowstart[4].` },
-      { id: 'steps', on: 'fault', kind: 'step-cap',
-        html: `This job allows ${n0(RANK_STEPS_E)} steps on each deck. Going through every paper's list
-once for each paper, in every round, takes 89 million steps on <em>random, n = 1000</em>. Instead, go through each
-list once a round, adding each citing paper's part to the paper it cites.` },
-    ],
-  },
-  precision: P, features: ['vector'], library: [], dims: [], exports: [],
+  precision: P, features: [], library: [], dims: [], exports: [],
   limits: { stepsStated: true, stepsPerTest: RANK_STEPS_E },
   routines: [{ name: 'shares', params: [vector('rowstart', 'in', ['n+1'], 'int'), vector('col', 'in', ['nz'], 'int'), vector('s', 'out'), vector('t', 'scratch')], starter: '' }],
   tests(rng) {
@@ -3505,7 +2910,7 @@ list once a round, adding each citing paper's part to the paper it cites.` },
     const sum = mem.s.reduce((a, b) => a + b, 0);
     if (!Number.isFinite(sum)) return { ok: false, label: RANK_LABEL_E, message: 's holds a number that is not finite' };
     if (!(Math.abs(sum - 1) <= RANK_SUM_TOL_E)) {
-      return { ok: false, label: RANK_LABEL_E, message: `your shares sum to ${fmtMeasure(sum, 4)}; they must sum to 1, within 0.01` };
+      return { ok: false, label: RANK_LABEL_E, message: `your shares sum to ${fmtMeasure(sum, 4)}; they must sum to 1 within 0.01` };
     }
     let worst = 0, where = 0;
     for (let j = 0; j < n; j++) {
@@ -3516,7 +2921,7 @@ list once a round, adding each citing paper's part to the paper it cites.` },
   },
   views: [{
     kind: 'plot', title: 'Your shares',
-    about: 'The share in s of each paper, on a log scale. The dashed line is 0.15/n.',
+    about: 'Each paper\'s share in s, on a log scale. The dashed line is 0.15/n.',
     data(test, mem, info) {
       const n = info.loaded.rowstart.length - 1, sum = mem.s.reduce((a, b) => a + b, 0);
       return {
@@ -3525,7 +2930,7 @@ list once a round, adding each citing paper's part to the paper it cites.` },
       };
     },
   }],
-  par: { cycles: 438583, size: 19, error: 0.0081 },
+  par: { cycles: 438583, size: 20, error: 0.0081 },
   solutions: {
     intended: { sources: { shares: SHARES }, expect: 'pass' },
     naive: { sources: { shares: SHARES_LEAKY }, expect: 'fail', failsOn: 'papers citing nothing' },

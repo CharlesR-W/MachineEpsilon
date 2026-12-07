@@ -11,7 +11,7 @@ const sca = (name, mode, type = 'real') => ({ name, kind: 'scalar', type, mode }
 
 function job(over = {}) {
   return {
-    id: 'plat', precision: 4, features: ['vector'], dims: ['n'],
+    id: 'plat', precision: 4, features: [], dims: ['n'],
     routines: [{ name: 'f', params: [vec('x', 'inout')] }],
     tests: () => [{ name: 'd', dims: { n: 3 }, inputs: { x: [1, 2, 3] } }],
     check: () => true,
@@ -145,12 +145,12 @@ test('quotas: the call over the quota faults at the calling statement, before th
   const r = runJob(probe(), loop4);
   const [a, b] = r.decks;
   assert.equal(a.fault.kind, 'call-quota');
-  assert.equal(a.fault.message, 'call quota: apply may be called 3 times on this deck; this was call 4');
+  assert.equal(a.fault.message, 'call quota: apply may be called 3 times on this test; this was call 4');
   assert.equal(a.fault.routine, 'f');
   assert.equal(a.fault.line, 2);
   assert.deepEqual(a.calls, { apply: 4 });
   assert.deepEqual(a.quotas, { apply: 3 });
-  assert.equal(b.fault.message, 'call quota: apply may be called 1 time on this deck; this was call 2');
+  assert.equal(b.fault.message, 'call quota: apply may be called 1 time on this test; this was call 2');
   assert.deepEqual(b.quotas, { apply: 1 });
   // the denied call did nothing: no cost, no writes (three applies of 5 cycles, plus the copies)
   const s = new JobSession(probe(), loop4);
@@ -187,7 +187,7 @@ test('quotas and counts: validation, and the immediate line counts nothing', () 
 // -------------------------------------------------------------- disabling
 
 test("disabling '/': every form is a compile error, // and % stay, library and immediate line included", () => {
-  const j = job({ disabled: ['/', 'sqrt'], routines: [{ name: 'f', params: [vec('x', 'inout'), sca('k', 'in', 'int')] }], memory: [vec('x', 'inout'), sca('k', 'in', 'int')], features: ['vector', 'acc'] });
+  const j = job({ disabled: ['/', 'sqrt'], routines: [{ name: 'f', params: [vec('x', 'inout'), sca('k', 'in', 'int')] }], memory: [vec('x', 'inout'), sca('k', 'in', 'int')], features: ['acc'] });
   const msg = "'/' is disabled in this job: the machine has no divider (whole-number // and % still work)";
   for (const src of ['s = x[0] / 2\n', 'x[:] = x[:] / 2\n', 's = 1.0\ns /= 2\n', 'x[0] /= 2\n', 'x[:] /= 2\n', 'x[0:2] /= 2\n', 'acc = x[0] / 3\n', 'acc = x[0]\nacc /= 3\n', 's = 7 / 2\n']) {
     assert.deepEqual(errors(j, { f: src }), [msg], src);
@@ -195,7 +195,7 @@ test("disabling '/': every form is a compile error, // and % stay, library and i
   assert.deepEqual(errors(j, { f: 's = k // 2 + k % 2\n' }), []);
   assert.deepEqual(errors(j, { f: 's = sqrt(x[0])\n' }), ["'sqrt' is disabled in this job; compute it another way"]);
   // a library routine that divides makes the job fail to compile, even if nothing calls it
-  const lib = { id: 'lib', precision: 4, features: ['vector'], dims: ['n'], routines: [{ name: 'halve', params: [vec('v', 'inout')] }], tests: () => [{ dims: { n: 1 } }], check: () => true };
+  const lib = { id: 'lib', precision: 4, features: [], dims: ['n'], routines: [{ name: 'halve', params: [vec('v', 'inout')] }], tests: () => [{ dims: { n: 1 } }], check: () => true };
   const withLib = { ...j, library: ['halve'] };
   const e = new JobSession(withLib, { f: 'pass\n' }, { library: { halve: { source: 'v[:] = v[:] / 2\n', job: lib } } }).errors;
   assert.equal(e.length, 1);
@@ -211,10 +211,10 @@ test("disabling '/': every form is a compile error, // and % stay, library and i
 
 // ---------------------------------------------------------- register limit
 
-test('register limit: in scalars, every available dimension and every assigned name count', () => {
+test('register limit: in scalars and assigned names count; unused dimensions take no registers', () => {
   const j = job({ limits: { registers: 4 }, dims: ['n', 'm'], routines: [{ name: 'f', params: [vec('x', 'inout'), sca('a', 'in')] }], memory: [vec('x', 'inout'), sca('a', 'in')], tests: () => [{ dims: { n: 3, m: 1 }, inputs: { x: [1, 2, 3], a: 1 } }] });
-  assert.deepEqual(errors(j, { f: 's = a\n' }), []); // a, n, m, s
-  const e = new JobSession(j, { f: 's = a\nfor i in range(n):\n    x[i] = s\n' }).errors;
+  assert.deepEqual(errors(j, { f: 's = a\n' }), []); // only a and s
+  const e = new JobSession(j, { f: 'n = len(x)\nm = n\ns = a\nfor i in range(n):\n    x[i] = s\n' }).errors;
   assert.equal(e.length, 1);
   assert.equal(e[0].message, 'too many names: the machine has 4 registers, and this routine uses 5 names (a, n, m, s, i); reuse a name, or keep values in an array');
   assert.equal(e[0].line, 1);
@@ -232,7 +232,7 @@ test('unique names: duplicates and collisions are errors', () => {
   assert.match(validateJob(job({ natives: { f: nat } })).join(';'), /native f: a routine of this job has the same name/);
   assert.match(validateJob(job({ natives: { g: nat }, library: ['g'] })).join(';'), /job.library: 'g' is also a native/);
   // a library routine whose sibling has the name of this job's native
-  const lib = { id: 'three-probes', precision: 4, features: ['vector'], dims: ['n'], routines: [{ name: 'outer', params: [vec('v', 'inout')] }, { name: 'apply', params: [vec('v', 'inout')] }], tests: () => [{ dims: { n: 1 } }], check: () => true };
+  const lib = { id: 'three-probes', precision: 4, features: [], dims: ['n'], routines: [{ name: 'outer', params: [vec('v', 'inout')] }, { name: 'apply', params: [vec('v', 'inout')] }], tests: () => [{ dims: { n: 1 } }], check: () => true };
   const j = job({ natives: { apply: { params: [vec('v', 'inout')], cost: 0, run() {} } }, library: ['outer'] });
   const library = { outer: { source: 'apply(v)\n', job: lib }, apply: { source: 'pass\n', job: lib } };
   const e = new JobSession(j, { f: 'outer(x)\n' }, { library }).errors.map((x) => x.message);
@@ -251,14 +251,14 @@ test('allowance: over it fails with the check ERROR kept; the runaway ceiling is
   const [a, b, c] = run('for k in range(4):\n    x[:] += 1\n');
   assert.deepEqual([a.ok, a.allowance, a.overAllowance, a.error, a.message], [true, 30, false, 0.5, 'fine']);
   assert.deepEqual([b.ok, b.allowance, b.overAllowance, b.error], [false, 5, true, 0.5]);
-  assert.equal(b.message, "TIME 12 is over this deck's allowance of 5 cycles. fine");
+  assert.equal(b.message, "12 cycles, over this test's allowance of 5. fine");
   assert.equal(c.overAllowance, true);
   const [a2, b2, c2] = run('while 1 < 2:\n    x[0] += 1\n');
   assert.equal(a2.fault.kind, 'cycle-cap');
-  assert.equal(a2.fault.message, "stopped at the runaway ceiling: over 150 cycles, five times this deck's allowance of 30");
+  assert.equal(a2.fault.message, "stopped: over 150 cycles, five times this test's allowance of 30");
   assert.deepEqual([a2.error, a2.allowance, a2.overAllowance], [Infinity, 30, true]);
-  assert.equal(b2.fault.message, "stopped at the runaway ceiling: over 25 cycles, five times this deck's allowance of 5");
-  assert.equal(c2.fault.message, 'over the cycle limit: this deck allows at most 1000000 cycles');
+  assert.equal(b2.fault.message, "stopped: over 25 cycles, five times this test's allowance of 5");
+  assert.equal(c2.fault.message, 'over the cycle limit: at most 1000000 cycles on this test');
   assert.throws(() => new JobSession(job({ allowance: () => 0 }), { f: 'pass\n' }), /allowance must be a finite number > 0/);
 });
 
@@ -266,7 +266,7 @@ test('stated limits: the step cap as a rule of the job, and the caps on every de
   const j = job({ limits: { stepsPerTest: 50, stepsStated: true, cyclesStated: true, cyclesPerTest: 1000 } });
   const d = runJob(j, { f: 'while 1 < 2:\n    s = 1\n' }).decks[0];
   assert.equal(d.fault.kind, 'step-cap');
-  assert.equal(d.fault.message, 'over the step limit for this job: at most 50 steps on this deck');
+  assert.equal(d.fault.message, 'over the step limit for this job: at most 50 steps on this test');
   assert.deepEqual([d.stepCap, d.cycleCap], [50, 1000]);
 });
 

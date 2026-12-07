@@ -62,7 +62,7 @@ export class ViewPanel {
     this.legendEl = h('div', { class: 'view-legend' });
     this.sumEl = h('div', { class: 'view-sum' });
     this.footEl = h('div', { class: 'view-foot' }, this.legendEl, this.sumEl);
-    this.el = h('section', { class: 'panel view-panel', 'data-ui': 'views', 'data-ui-custom': '' },
+    this.el = h('section', { class: 'panel view-panel' },
       h('header', {}, this.tabsEl, h('span', { class: 'sp' }), this.sizeBtn, this.foldBtn), this.aboutEl, this.bodyEl, this.footEl);
     // shown again after changes it did not draw (it was folded, or behind memory): catch up; else repaint what there is
     this.ro = new ResizeObserver(() => { if (this.pending && this.shown()) this.refresh(true); else this.paint(); });
@@ -173,20 +173,20 @@ export class ViewPanel {
 
   /**
    * The machine or the screen changed. Recomputes the picture on show when the run moved on,
-   * unless the machine is running flat out (FAST, a check) or the data function is slow.
+   * unless a Run is under way or the data function is slow.
    */
   refresh(force = false) {
     if (!this.count) return;
     const s = this.s, run = s.run, view = this.view;
-    if (run && run.finished && s.mode !== 'check') this.record(run);
-    const busy = s.mode === 'fast' || s.mode === 'check' || s.mode === 'seek';
+    if (run && run.finished && s.mode === 'idle') this.record(run);
+    const busy = s.mode === 'running';
     this.el.classList.toggle('busy', busy);
     if (!this.shown() && !force) { this.pending = true; return; }
     const key = run ? `${s.stateKey()}:${this.tab}:${s.programId()}` : `none:${this.tab}`;
     if (key === this.key && !force) return;
     if (busy) return;
     const now = performance.now();
-    if (s.mode === 'run' && !force && (this.slow || now - this.lastT < RUN_REDRAW_MS)) return;
+    if (s.mode === 'continuing' && !force && (this.slow || now - this.lastT < RUN_REDRAW_MS)) return;
     this.key = key; this.lastT = now; this.pending = false;
     this.raw = this.compute(view);
     this.slow = this.raw.ms > SLOW_MS;
@@ -440,7 +440,7 @@ export class ViewPanel {
       fig('Lines fetched', fmtInt(m.misses)),
       fig(`Drum cycles (${fmtInt(m.miss)} a line)`, fmtInt(m.drum)),
       m.arithmetic != null ? fig('Arithmetic cycles', fmtInt(m.arithmetic)) : null,
-      m.cycles != null ? fig(m.allowance != null ? 'Cycles of allowance' : 'Cycles', m.allowance != null ? `${fmtInt(m.cycles)} of ${fmtInt(m.allowance)}` : fmtInt(m.cycles), m.over ? 'over' : '') : null));
+      m.cycles != null ? fig('Cycles', m.allowance != null ? `${fmtInt(m.cycles)} of ${fmtInt(m.allowance)} allowed` : fmtInt(m.cycles), m.over ? 'over' : '') : null));
     // the lines in the fast store, most recent first; or each array's lines by how often they were fetched
     const left = h('div', { class: 'store-left' });
     const head = h('div', { class: 'store-h' }, this.fetchView ? `Fetches of each line (1 to ${fmtInt(Math.max(1, m.top))})` : `Fast store: ${m.lines} lines of ${m.words} cells, newest first`,

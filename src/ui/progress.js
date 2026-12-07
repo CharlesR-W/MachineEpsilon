@@ -1,8 +1,7 @@
-// progress.js — the campaign: ordering, which jobs are open, which controls are unlocked,
-// library resolution, staleness.
+// progress.js — the campaign: ordering, tracks, library resolution, staleness, moving on.
 import * as store from './store.js';
 import { jobExports, jobReference } from '../engine/index.js';
-import { UNLOCK_BY_ID, uiVisible, unlocksThrough, unlocksForTrigger } from './unlocks.js';
+import { prefixes as migrationPrefixes, removed as migrationRemoved } from '../jobs/save-migration-info.js';
 
 export const campaign = { chapters: [], jobs: [], order: [], byId: new Map(), exporter: new Map(), fixture: false };
 
@@ -16,12 +15,13 @@ export function initCampaign(chapters, jobs, fixture = false) {
   for (const j of campaign.jobs) for (const name of exportsOf(j)) if (!campaign.exporter.has(name)) campaign.exporter.set(name, j);
 }
 
-/** What save-format.js needs to migrate an old save: job order and each job's syntax item ids. */
+/**
+ * What the version-3 migration needs (INTERFACES §5): { prefixes, removed }, the fixed table in
+ * src/jobs/save-migration-info.js. The test jobs and the demonstration tracks keep saves of their own,
+ * whose ids the table does not name.
+ */
 export function saveInfo() {
-  return {
-    order: campaign.order,
-    syntax: Object.fromEntries(campaign.jobs.map((j) => [j.id, ((j.notes && j.notes.syntax) || []).map((s) => s.id)])),
-  };
+  return { prefixes: migrationPrefixes, removed: migrationRemoved };
 }
 
 export const exportsOf = (job) => jobExports(job);
@@ -63,87 +63,21 @@ export const referenceSources = (job) => { const r = jobReference(job); return r
 /** Is the job finished? Accepted only: a job skipped in an older save is a job still to do. */
 export const isDone = (job) => store.jobRec(job.id).solved;
 
-// Every job of every chapter is open from the start (owner's decision, December 2026). These two
-// remain so callers and checks can ask; they no longer depend on progress.
-export const chapterOpen = () => true;
-export const jobOpen = () => true;
-
-// ------------------------------------------------------------ unlocked controls
-/** Is the control with this data-ui id shown (ONBOARDING §2)? */
-export const visible = (id) => uiVisible(id, store.ui(), store.settings());
-
-/** Unlock ids whose note has not been shown yet (none while every control is shown anyway). */
-function pendingNotes() {
-  const u = store.ui();
-  const ids = u.unlocked.filter((id) => !u.introduced.includes(id) && UNLOCK_BY_ID[id]);
-  if (store.settings().showAllControls) { store.introduce(ids); return []; }
-  return ids;
-}
-
-/**
- * The player opens a job: it becomes the furthest reached, and every control scheduled at or
- * before it unlocks. Returns the unlock ids to introduce on this visit (note and coach mark).
- */
-export function visit(job) {
-  const ids = scheduledFor(job);
-  if (job.natives && Object.keys(job.natives).length) ids.push(...unlocksForTrigger('natives-job'));
-  if (Array.isArray(job.views) && job.views.length) ids.push(...unlocksForTrigger('views-job'));
-  if (job.store) ids.push(...unlocksForTrigger('store-job'));
-  store.unlock(ids);
-  store.setReached(indexOf(job));
-  return pendingNotes();
-}
-
-const decls = (job) => job.memory || job.routines.flatMap((r) => r.params || []);
-const TRACK_ALWAYS = ['decks', 'hints', 'jobs', 'manual', 'skip', 'step', 'tape', 'deck-load', 'drift', 'error'];
-/** Controls a job needs whatever the schedule says, from its definition (INTERFACES §9.3). */
-export function neededBy(job) {
-  const ids = [...TRACK_ALWAYS], lim = job.limits || {}, mem = decls(job);
-  // a per-deck cap or allowance is stated on the card as its Limit line (INTERFACES §8.21)
-  const caps = typeof job.allowance === 'function' || lim.stepsStated || lim.calls || !!(job.brief && job.brief.budget);
-  if (lim.cycles != null || lim.size != null || caps || job.store) ids.push('cycles', 'figures');
-  if ((job.library || []).length) ids.push('library', 'callable', 'call-line');
-  if (job.routines.length > 1) ids.push('tabs');
-  if (mem.some((d) => d.kind !== 'scalar' && (d.type === 'int' || d.mode === 'scratch'))) ids.push('int-arrays');
-  if (mem.some((d) => d.mask)) ids.push('mask');
-  if (mem.some((d) => d.display && d.display.field)) ids.push('fields');
-  return ids;
-}
-/** The last core job a track job stands after in the unlock schedule, or null (no core chapter loaded). */
-export function horizonOf(job) {
-  const after = afterOf(job), upTo = after.length ? Math.max(...after) : 0;
-  const core = campaign.jobs.filter((j) => scopeOf(j) === CORE && j.chapter <= upTo);
-  return core.at(-1) || null;
-}
-/** Scheduled unlocks earned by opening a job: the index rule for the core, the track rule for a track. */
-export function scheduledFor(job) {
-  if (scopeOf(job) === CORE) return unlocksThrough(job.id, campaign.order);
-  const hz = horizonOf(job);
-  return [...new Set([...(hz ? unlocksThrough(hz.id, campaign.order) : []), ...neededBy(job)])].filter((id) => UNLOCK_BY_ID[id] && !UNLOCK_BY_ID[id].reserved);
-}
-/**
- * The jobs whose syntax notes count as "earlier" for a job: for the core, every job before it in
- * the core; for a track, the core up to its horizon and the track's own earlier jobs.
- */
-export function earlierJobs(job) {
-  const scope = scopeOf(job);
-  if (scope === CORE) return campaign.jobs.slice(0, Math.max(0, indexOf(job))).filter((j) => scopeOf(j) === CORE);
-  const hz = horizonOf(job), upTo = hz ? indexOf(hz) : -1;
-  const own = scopeJobs(scope);
-  return [...campaign.jobs.filter((j, i) => i <= upTo && scopeOf(j) === CORE), ...own.slice(0, own.indexOf(job))];
-}
-
-/** An event-driven unlock happened (UNLOCK_TRIGGERS). Returns the ids to introduce now. */
-export function trigger(name) {
-  const fresh = store.unlock(unlocksForTrigger(name));
-  return fresh.length ? pendingNotes().filter((id) => fresh.includes(id)) : [];
-}
-
 // ------------------------------------------------------------------ library
-/** Were these library versions ({jobId: version}) the current pins? */
-export function versionsCurrent(lv) {
-  // version 0 is the Bureau's routine standing in for a job with nothing pinned
-  for (const [jid, ver] of Object.entries(lv || {})) { const e = store.libEntry(jid); if ((e ? e.version : 0) !== ver) return false; }
+// Pins are replaced as a unit. Cache their source hash for repeated stale checks on the board.
+const pinHashes = new WeakMap();
+function pinHash(sources) {
+  if (!pinHashes.has(sources)) pinHashes.set(sources, store.hashSources(sources));
+  return pinHashes.get(sources);
+}
+
+/** Are the compiled pins still current? Old saves carry only the version number. */
+export function versionsCurrent({ libVersions, libHashes }) {
+  for (const [id, version] of Object.entries(libVersions || {})) {
+    const pin = store.libEntry(id);
+    if ((pin?.version ?? 0) !== version) return false;
+    if (pin && libHashes?.[id] && libHashes[id] !== pinHash(pin.sources)) return false;
+  }
   return true;
 }
 
@@ -151,14 +85,8 @@ export function versionsCurrent(lv) {
 export function isStale(job) {
   const acc = store.jobRec(job.id).accepted;
   if (!acc) return false;
-  return !!acc.stale || !versionsCurrent(acc.libVersions);
+  return !!acc.stale || acc.oldCode === true || !versionsCurrent(acc);
 }
-
-/** The accepted figures were measured on the old order code. Acceptance still counts. */
-export const isOldCode = (job) => store.jobRec(job.id).accepted?.oldCode === true;
-
-/** 'open' | 'solved' */
-export const jobState = (job) => (store.jobRec(job.id).solved ? 'solved' : 'open');
 
 /**
  * The routine behind a job in the library: the player's pinned version, or, while the player has
@@ -189,8 +117,11 @@ export function libraryFor(job) {
     const entry = owner ? libraryEntry(owner) : null;
     const source = entry && entry.sources ? entry.sources[name] : undefined;
     if (owner && typeof source === 'string') {
-      map[name] = { source, job: owner };
-      for (const r of owner.routines) if (r.name !== name && entry.sources[r.name] !== undefined && !map[r.name]) map[r.name] = { source: entry.sources[r.name], job: owner };
+      const pin = { job: owner, version: entry.version, from: entry.from, hash: pinHash(entry.sources) };
+      map[name] = { ...pin, source };
+      for (const r of owner.routines) {
+        if (!map[r.name] && typeof entry.sources[r.name] === 'string') map[r.name] = { ...pin, source: entry.sources[r.name] };
+      }
       for (const n of owner.library || []) queue.push(n);
     }
     if (direct.has(name)) info.push({ name, owner, from: entry ? entry.from : null, slot: entry ? entry.slot : null, available: typeof source === 'string', version: entry ? entry.version : null });
@@ -203,16 +134,15 @@ export function libraryFor(job) {
   return { map, info, unavailable };
 }
 
-/** {jobId: version} of the library jobs behind the routine names in `used`. */
-export function libVersions(used) {
-  const out = {};
-  for (const name of used || []) {
-    const owner = campaign.exporter.get(name);
-    if (!owner) continue;
-    const e = libraryEntry(owner);
-    if (e) out[owner.id] = e.version;
+/** Versions of the pins that supplied the compiled sources, including transitive calls. */
+export function compiledPins(session) {
+  const libVersions = {}, libHashes = {};
+  for (const name of session.libraryUsed) {
+    const entry = session.library[name];
+    libVersions[entry.job.id] = entry.version;
+    libHashes[entry.job.id] = entry.hash; // two tabs can independently pin different sources with the same version
   }
-  return out;
+  return { libVersions, libHashes };
 }
 
 /** Jobs whose accepted result depends on this job's library entry. */
@@ -267,29 +197,19 @@ export function continueTarget() {
   return j && !isDone(j) ? j : currentJob();
 }
 
-/**
- * Skip the introduction (ONBOARDING §4.1): every control shown, steps and tips off.
- * Returns the job to open.
- */
-export function skipIntroduction() {
-  store.setSetting('showAllControls', true);
-  store.setSetting('guidedSteps', false);
-  return campaign.byId.get('total') || currentJob() || campaign.jobs[0];
-}
-
 /** Record a full check of the current slot; returns what changed. */
-export function recordCheck(job, slot, sources, result) {
+export function recordCheck(job, slot, session, result) {
   const rec = store.jobRec(job.id);
-  const lv = libVersions(result.libraryUsed);
+  const sources = session.sources, pins = compiledPins(session);
   const r = {
-    passed: result.passed, time: result.time, size: result.size, error: result.error,
-    hash: store.hashSources(sources), libVersions: lv, at: Date.now(),
+    passed: result.passed, time: result.time, size: result.size, error: result.error, complete: result.complete !== false,
+    hash: store.hashSources(sources), ...pins, at: Date.now(),
   };
   store.setSlotResult(job.id, slot, r);
   const out = { firstSolve: false, pinned: false, canPin: false };
   if (!result.passed) return out;
   out.firstSolve = !rec.solved;
-  rec.accepted = { slot, time: r.time, size: r.size, error: r.error, libVersions: lv, at: r.at };
+  rec.accepted = { slot, time: r.time, size: r.size, error: r.error, ...pins, at: r.at };
   if (!rec.solved) store.markSolved(job.id);
   const entry = store.libEntry(job.id);
   const same = entry && entry.from === 'player' && store.hashSources(entry.sources) === r.hash;

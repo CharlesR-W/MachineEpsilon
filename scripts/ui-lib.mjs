@@ -35,7 +35,7 @@ export async function start({ width = 1366, height = 768, outDir = null, theme =
   const srv = await serve();
   const out = outDir ? resolve(ROOT, outDir) : null;
   if (out) mkdirSync(out, { recursive: true });
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/home/crw/.local/bin/chromium', headless: true });
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium', headless: true });
   const ctx = await browser.newContext({ viewport: { width, height }, colorScheme: theme, acceptDownloads: true });
   const page = await ctx.newPage();
   const errors = [];
@@ -79,9 +79,8 @@ export async function start({ width = 1366, height = 768, outDir = null, theme =
       for (const [r, text] of Object.entries(src)) await t.program(text, r);
     },
     idle: (ms = 60000) => page.waitForFunction(() => window.__app.screen.mode === 'idle' && !window.__app.screen.seeker, null, { timeout: ms }),
-    /** Is the control with this data-ui id drawn (present, not hidden, with a box)? */
-    shown: (id) => page.evaluate((i) => [...document.querySelectorAll(`[data-ui="${i}"]`)].some((el) => el.getClientRects().length > 0), id),
-    status: () => page.evaluate(() => { const el = document.querySelector('.console .status'); return { kind: el.className.replace('status ', ''), text: el.querySelector('.msg').textContent }; }),
+    /** The line beside Run: { kind: 'ok' | 'fail' | 'over' | 'paused' | '', text }. */
+    outcome: () => page.evaluate(() => { const el = document.querySelector('.outcome'); return { kind: el.className.replace('outcome', '').trim(), text: el.textContent.trim() }; }),
     clearSave: () => page.evaluate(() => { localStorage.clear(); }),
     async done() {
       for (const e of errors) console.log('page error:', e);

@@ -5,19 +5,15 @@ import assert from 'node:assert/strict';
 import { JobSession, runJob, ref } from '../src/engine/index.js';
 import { jobs as ALL } from '../src/jobs/index.js';
 import { referenceLibrary } from '../src/jobs/library.js';
-import { MANUAL_SECTION_IDS } from '../src/ui/manual-sections.js';
-import { checkPlayerText, calls } from './helpers-ch04.js';
+import { calls } from './helpers-ch04.js';
+import { methodNames } from './helpers-method-names.js';
 import {
   jobs as CH10, chapter, growth, bureauEliminationError, bureauSweepError, backwardError,
 } from '../src/jobs/ch10-drum.js';
 
 const byId = Object.fromEntries(CH10.map((j) => [j.id, j]));
-const METHOD_NAMES = [/\bgram\b/i, /schmidt/i, /\bCGS/i, /\bMGS/i, /orthogonali[sz]/i, /\bblock(ed|ing)?\b/i, /\btil(e|es|ing)\b/i,
-  /\bpanel/i, /\bstrips?\b/i, /cache/i, /\bBLAS/i, /LAPACK/i, /getrf/i, /crout/i, /(left|right)-looking/i, /loop (order|interchange)/i,
-  /intensity/i, /\bLU\b/, /transpos/i];
+const METHOD_NAMES = methodNames[10];
 
-/** Every text field of a card a player reads before acceptance (the accepted-panel note may name the method, EXPANSION §6 rule 5). */
-const cardBefore = (brief) => ['ret', 'budget', 'given', 'accept', 'acceptPlain', 'note', 'from', 'body'].map((k) => brief[k] || '').join('\n');
 const session = (job, sources = job.solutions.intended.sources) => new JobSession(job, sources, { library: referenceLibrary });
 /** Runs one deck of a job with a listed solution and returns the finished run. */
 function runDeck(job, label, deck) {
@@ -35,30 +31,15 @@ function fetchesOf(run, name) {
   return { lines: L.lines, total: f.reduce((a, b) => a + b, 0), max: Math.max(...f), min: Math.min(...f), f };
 }
 
-test('Track 10: no method named in a title, card (before acceptance), syntax box, tip or early memo', () => {
-  for (const job of CH10) for (const re of METHOD_NAMES) {
-    assert.ok(!re.test(job.title) && !re.test(cardBefore(job.brief)), `${job.id}: title or card names ${re}`);
-    job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${job.id}: memo ${i + 1} names ${re}`));
-  }
-  for (const re of METHOD_NAMES) assert.ok(!re.test(chapter.intro), `intro names ${re}`);
+test('Track 10: no method named in the chapter introduction', () => {
+  for (const re of METHOD_NAMES) assert.ok(!re.test(chapter.intro), `chapter introduction names ${re}`);
 });
 
-test('Track 10: player text (deck names, acceptPlain, notes, syntax compiles, method names)', () => checkPlayerText(CH10, METHOD_NAMES));
-
-test('Track 10: notes follow INTERFACES §2 (unique syntax ids, never an answer)', () => {
-  const ids = new Set(ALL.filter((j) => !CH10.includes(j)).flatMap((j) => (j.notes?.syntax || []).map((s) => s.id)));
-  for (const job of CH10) {
-    for (const item of job.notes?.syntax || []) {
-      assert.ok(!ids.has(item.id), `${job.id}: syntax id ${item.id} is taken`); ids.add(item.id);
-      assert.ok(item.id.startsWith(`${job.id}:`), `${job.id}: syntax id ${item.id}`);
-      assert.ok(MANUAL_SECTION_IDS.includes(item.manual), item.id);
-      const routine = item.routine ?? job.routines[0].name;
-      for (const sol of Object.values(job.solutions)) {
-        if (sol.expect === 'pass') assert.notEqual(item.code.trim(), (sol.sources[routine] || '').trim(), `${item.id} is an answer`);
-      }
-    }
-  }
-  assert.ok(byId['rows-or-columns'].notes.syntax.some((s) => s.manual === 'timing'), 'the first job explains the drum');
+test('Track 10: the first job introduces the drum, the store and the name limit; PRODUCT OF TABLES introduces eight', () => {
+  const intro = byId['rows-or-columns'].intro.map((it) => `${it.name} ${it.text}`).join('\n');
+  for (const re of [/100 cycles/, /lines of 8 numbers/, /32 lines/, /16 names/, /empty when a test starts/]) assert.match(intro, re);
+  assert.ok(byId['product-of-tables'].intro.some((it) => it.name.startsWith('eight(')));
+  assert.match(byId['rows-or-columns'].brief.limit, /keeps running \(up to 5 times it\), then fails/);
 });
 
 test('Track 10: every job has the drum, the register limit, an allowance and a store picture', () => {
@@ -66,7 +47,7 @@ test('Track 10: every job has the drum, the register limit, an allowance and a s
     assert.deepEqual(job.store, { lines: 32, words: 8, miss: 100 }, job.id);
     assert.equal(typeof job.allowance, 'function', job.id);
     assert.ok(job.views.some((v) => v.kind === 'store'), job.id);
-    assert.ok(/16 names/.test(job.brief.budget) && /32 lines of 8 numbers/.test(job.brief.given), `${job.id}: the card states the rule`);
+    assert.match(job.brief.limit, /^Allowance per test/, `${job.id}: the card states the allowance`);
   }
   assert.deepEqual(chapter.after, [1]);
   assert.deepEqual(byId['channel-by-channel'].after, [4]);
@@ -158,13 +139,16 @@ test('memo 1 of each job: the fetch counts are what the store picture shows', ()
 });
 
 test('the numbers on the cards: each allowance as the card works it out', () => {
-  const a = (id, dims) => byId[id].allowance(dims);
-  assert.equal(a('rows-or-columns', { m: 64, n: 16 }), 21524);
-  assert.equal(a('turn-the-table', { m: 64, n: 64 }), 164840);
-  assert.equal(a('eight-forecasts', { n: 24, k: 8 }), 34216);
-  assert.equal(a('product-of-tables', { n: 24 }), 104248);
-  assert.equal(a('the-frame', { n: 32 }), 126168);
-  assert.equal(a('channel-by-channel', { n: 128, k: 16 }), 2384872);
+  const a = (id, dims, figure) => {
+    assert.equal(byId[id].allowance(dims), figure, id);
+    assert.ok(byId[id].brief.limit.includes(figure.toLocaleString('en-GB')), `${id}: the card says ${figure}`);
+  };
+  a('rows-or-columns', { m: 64, n: 16 }, 21524);
+  a('turn-the-table', { m: 64, n: 64 }, 164840);
+  a('eight-forecasts', { n: 24, k: 8 }, 34216);
+  a('product-of-tables', { n: 24 }, 104248);
+  a('the-frame', { n: 32 }, 126168);
+  a('channel-by-channel', { n: 128, k: 16 }, 2384872);
 });
 
 // ---------------------------------------------------------------- the library edge

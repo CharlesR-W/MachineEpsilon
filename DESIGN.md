@@ -70,8 +70,9 @@ blocks, `#` comments, 0-based indexing. The player writes a routine's body; the
 screen shows its generated signature line above it.
 
 ```python
-def eliminate(A, b, x):      # given: n = len(b); changes A, b; writes x   (shown, not typed)
+def eliminate(A, b, x):      # (shown, not typed)
     # elimination without pivoting
+    n = len(b)
     for k in range(n - 1):
         for i in range(k + 1, n):
             m = A[i, k] / A[k, k]
@@ -84,7 +85,8 @@ def eliminate(A, b, x):      # given: n = len(b); changes A, b; writes x   (show
 Statements
 - assignment `lhs = expr`, and `+= -= *= /=`; lhs is a variable, `v[i]`, `A[i, j]`, or a slice
 - `for i in range(stop)` / `range(start, stop)` / `range(start, stop, step)`
-  (empty range runs zero times; arguments evaluated once)
+  (empty range runs zero times; arguments evaluated once); `for x in v`,
+  `for i, x in enumerate(v)`, `for a, b in zip(u, v)`
 - `while cond:`
 - `if cond:` / `elif cond:` / `else:`
 - swap `a, b = b, a`
@@ -97,17 +99,24 @@ Expressions
 - `+ - * /`, `//` and `%` (ints only, floored), unary `-`, parentheses
 - `sqrt(x)`, `abs(x)`, `sign(x)` (±1, `sign(0) == 1`), `max(a, b)`, `min(a, b)`, `len(v)`
 - comparisons `< <= > >= == !=`; `and`, `or`, `not`
-- predefined ints: the dimensions named by the job (`n`, `m`, ...)
+- sizes: none is predefined. `len(v)`, `len(A)` (rows) and `A.shape`
+  (`m, n = A.shape`) read them from the arguments; a size the arguments do not
+  determine (the grid side in Chapter 6) is an explicit `int` parameter
 
 Types: int ∘ int → int for `+ - * // %`; `/` is always real; mixed → real (the
 int is rounded to p digits). Index and `range` arguments must be ints.
 Variables are created on first assignment and are local to the routine.
 
-### 2.4 Vector unit (feature `vector`, unlocked at Chapter 2)
+### 2.4 Vector operations (always available)
+
+There is no `vector` feature gate: every job has them (`'acc'` is the only
+feature). The full list, including `A @ x`,
+`A.T`, `sum`/`max`/`min` over generators and comprehensions, is in API §6.
 
 - Slices, half-open and 0-based: `v[a:b]` is entries a … b−1; `A[i, a:b]`,
   `A[a:b, j]`; an omitted bound means the start or the end, so `:` alone is the
-  full range. A bound out of range faults (no clamping, no negative bounds).
+  full range. A negative index or bound counts from the end; a bound out of
+  range faults (no clamping).
   `A[a:b, c:d]` is allowed only as a call argument.
 - Vector expressions: `vec ± vec` (equal lengths or fault), `scalar * vec`,
   `vec * scalar`, `vec / scalar`, `-vec`.
@@ -118,7 +127,7 @@ Variables are created on first assignment and are local to the routine.
 - Cost is identical per element to the scalar loop. The unit buys SIZE and
   legibility, not TIME.
 
-### 2.5 Double-length accumulator (feature `acc`, unlocked at Chapter 4)
+### 2.5 Double-length accumulator (feature `acc`, from Chapter 3)
 
 The reserved register `acc` holds 2p digits. Any statement that assigns to `acc`
 (including `acc += ...`) is evaluated in 2p-digit arithmetic; products of two
@@ -132,8 +141,8 @@ it to p digits. This is what makes iterative refinement possible.
 - A routine has a declared parameter list (see §4). Array parameters bind by
   reference; `in` scalars by value; `out` scalars are the routine's results,
   handed back by `return s` and received by the caller as `s = name(...)`.
-  Dimension symbols are bound from the actual argument shapes; an inconsistent
-  shape is a fault. No recursion.
+  The engine checks argument shapes against each other at each call; an
+  inconsistent shape is a fault. No recursion.
 - `in` arrays are read-only inside the routine.
 - Faults: divide by zero, sqrt of a negative, non-finite value, index out of
   range, type error, shape mismatch, write to a read-only array, cycle cap
@@ -142,42 +151,21 @@ it to p digits. This is what makes iterative refinement possible.
 
 ## 3. Screen
 
-One screen, dark, monospace, amber-and-teal phosphor on near-black, thin
-technical-drawing rules. Original look; no borrowed assets.
+The screens are specified in `docs/redesign/PLAN.md` §2.3–§2.5; in short:
 
-```
-+-----------------+--------------------------+------------------------------+
-| JOB CARD        | ORDER CODE               | MEMORY                       |
-| brief           |  editor, one tab per     |  each array as a cell grid;  |
-| acceptance test |  routine; active line    |  numbers when cells are big, |
-| memos (hints,   |  highlighted when        |  heat map when small         |
-|  click to open) |  stepping                |  view: VALUE | ERROR | LOG   |
-| library in use  |                          |  read cells flash teal,      |
-|                 |  immediate line: run one |  written cells flash amber   |
-|                 |  statement now           |  registers, acc              |
-+-----------------+--------------------------+------------------------------+
-| ⏮ step ▶ run ⏩ fast  speed ━━━  | decks: ● ● ● ○ ✗ ○ | cycles  size  error  |
-+---------------------------------------------------------------------------+
-```
-
-- **Step / Run / Fast** on the selected test deck; **Verify** runs every deck
-  without animation and produces the score card (your value, the pass limit, and
-  the bureau's reference figures for each of TIME, SIZE, ERROR; personal bests).
-- A failed deck is selected automatically so the player can watch it fail.
-- **ERROR view** is the signature feature: cells shade from dark (exact) through
-  amber to red (no correct digits), log scale from 10^-p to 1.
-- **Immediate line**: executes one statement against the paused state, for
-  experiments by hand.
-- **Signature line**: above each routine's editor, a read-only line generated
-  from the job, such as `def eliminate(A, b, x):` with the note
-  `given: n = len(b); changes A, b; writes x` (§7.14).
-- **Job select**: a wall chart of chapters; solved jobs show their three figures;
-  lines show which library routines feed which jobs.
-- **Manual**: an in-fiction reference for the order code (the only place syntax
-  is taught), plus memos that accumulate as chapters open.
+- **Job screen**, three columns: the brief (task, acceptance, `intro` items, hints, tests as
+  dots that expand to names, cycle limits and results); the editor with one tab per routine,
+  the read-only signature line `def eliminate(A, b, x):` (§7.14), gutter breakpoints and
+  Run / Step / Reset; memory (VALUE / DRIFT, `int`/`real` on each variable, read and write
+  colours for the next statement) above the tabs Tape, Library, Try (the immediate line) and
+  any pictures.
+- **Run** runs every test at full speed and ends at a breakpoint, a fault, a rejected test,
+  an aggregate limit, or acceptance with the three figures. **Step** executes one statement
+  of the selected test. Nothing is unlocked gradually; everything is visible from the first job.
+- **Board**: the chapter list, then the selected chapter's jobs, one row each.
+- **Manual**: one sheet in three parts (machine, Python on this machine, rules).
 - Three save slots per job; everything in localStorage, with export/import of
   the whole save as JSON.
-- Small WebAudio ticks for step/fault/accept, off by default toggle.
 
 ## 4. Jobs
 
@@ -188,12 +176,13 @@ export default {
   id: 'back-substitution',
   chapter: 1, order: 1,
   title: 'TRIANGLE',
-  brief: `…html…`,                  // the what and the acceptance test
-  hints: ['…', '…'],                // memos, progressively stronger, opt-in
+  brief: card({ summary, task, accept }),   // src/jobs/card.js; docs/redesign/INTERFACES.md §3
+  intro: [{ name, text, code }],    // what this job first needs; optional
+  hints: ['…', '…'],                // at most 3 memos, progressively stronger, opt-in
   precision: 3,
-  features: [],                     // 'vector', 'acc'
-  library: ['dot'],                 // routines callable in this job
-  dims: ['n'],
+  features: [],                     // 'acc'; vector operations are always on
+  library: [],                      // library routines callable in this job
+  dims: ['n'],                      // deck sizes for memory shapes; not order-code names
   routines: [{
     name: 'backsolve',              // also the library name once solved
     params: [
@@ -231,13 +220,14 @@ tolerance).
 Each line: job — what is asked — what the tests force the player to find.
 (★ = optional hard job.)
 
-**Chapter 0 · Orientation (3 digits)**
-- 0.1 TOTAL — sum a vector — loops, the order code.
-- 0.2 PRODUCT — inner product of two vectors — exports `dot`.
-- 0.3 TABLE — y = A·x — exports `matvec`.
-- 0.4 SMALL DIFFERENCE — evaluate √(x²+1) − x for large x to 3 correct digits —
+**Chapter 0 · Rounding (3 digits)**
+(TOTAL, PRODUCT and TABLE were removed in the December 2026 redesign; their
+library routines `inner` and `matvec` went with them: callers write `dot(x, y)`
+or `x @ y`, and `y[:] = A @ x`.)
+- 0.1 ADD — sum four numbers — the rounding rule, shown on the tape.
+- 0.2 SMALL DIFFERENCE — evaluate √(x²+1) − x for large x to 3 correct digits —
   cancellation, and what a red cell means; rewrite as 1/(√(x²+1)+x).
-- 0.5 ★ LEDGER — sum a long vector of mixed magnitudes to full accuracy; the
+- 0.3 LEDGER — sum a long vector of mixed magnitudes to full accuracy; the
   data may not be reordered — compensated (Kahan) summation.
 
 **Chapter 1 · Triangles (3 digits)**
@@ -255,7 +245,7 @@ Each line: job — what is asked — what the tests force the player to find.
 - 1.7 ★ SCALE — rows of wildly different scale defeat partial pivoting —
   scaled pivoting / equilibration.
 
-**Chapter 2 · Structure (4 digits, vector unit)**
+**Chapter 2 · Structure (4 digits)**
 - 2.1 BAND — tridiagonal system, n = 40, budget far below dense elimination —
   the Thomas algorithm.
 - 2.2 ARROW — matrix dense in its first row, first column and diagonal; budget
@@ -323,12 +313,11 @@ relax.
   ‖A − σuvᵀ‖ against optimum — alternating power iteration.
 - 7.2 RANK K — best rank-k — deflation or block iteration with own QR.
 
-Jobs unlock chapter by chapter; within a chapter any job can be attempted once
-the previous non-★ job is solved. ★ jobs never gate.
+Every job is open from the start (§7.10). ★ jobs are optional.
 
 ### 4.3 Hints
 
-Each job has two or three memos from the senior analyst, closed by default,
+Each job has up to three memos, closed by default,
 progressively stronger. The first restates what the failing deck shows; the
 last names the idea in a sentence. None contains code. Opening a memo is
 recorded on the score card (no penalty).
@@ -372,7 +361,7 @@ Mark I–IV = 3, 4, 6, 7 digits.
 
 **7.3 Execution bounds.** Besides scored TIME there is an unscored step counter
 (every statement, loop iteration, call, and vector element) with a per-deck cap;
-exceeding it is the fault "machine stopped by operator". Run and Verify execute
+exceeding it is the fault "machine stopped by operator". Run executes
 in time-sliced chunks (≤ 8 ms per frame) and can always be stopped; editing the
 program stops the run. Loop counters are bounded to ±10^9.
 
@@ -385,9 +374,9 @@ NaN or infinite (for example sqrt of a negative shadow) is drawn hatched as
 the job's own acceptance quantity (residual, reconstruction error, ...) for the
 current deck, recomputed live when paused.
 
-**7.5 The tape.** A scrolling log of the last real operations with operands,
-exact result and stored result (`1.23 × 4.56 = 5.6088 → 5.61`), shown while
-stepping. With the immediate line this is the bench for small experiments by
+**7.5 The tape.** A log of the test's real operations with operands, exact
+result and stored result (`1.23 × 4.56 = 5.6088 → 5.61`), kept through Run and
+Step. With the immediate line this is the bench for small experiments by
 hand. Decks are deterministic and any deck can be re-run at will.
 
 **7.6 Complete contracts.** Every job states and checks a full numerical
@@ -421,13 +410,12 @@ routines. SIZE = statements in this job's own routines. ERROR = max over decks
 of (acceptance quantity / tolerance); ≤ 1 passes. The score card shows these
 for the current program and for each saved slot side by side; no synthetic
 "best of each". A library routine is a pinned accepted source. Re-pinning an
-improved routine marks downstream results "stale" until re-verified, and the
-wall chart shows it.
+improved routine marks downstream results "stale" until run again, and the
+board shows it.
 
-**7.10 No dead ends.** Any job may be *requisitioned*: marked skipped, the
-bureau reference routine issued to the library, the next job opened. The last
-memo of a job may give the derivation in words. Chapters open when the previous
-chapter's non-★ jobs are each solved or requisitioned.
+**7.10 No dead ends.** No job is locked. A library routine whose job is unsolved
+is the Bureau's sealed stand-in. The last memo of a job may give the derivation
+in words.
 
 **7.11 Build order.** First a vertical slice — engine, full UI, Chapters 0–1
 and job 4.5 MIRROR — played end to end in a browser before the remaining
@@ -448,8 +436,8 @@ the slice is what the user is asked to try first.
 
 **7.13 Engine-build amendments.** Maximum precision is 7 digits: wherever
 Chapters 5–7 say 8 digits read 7 (Mark IV). Underflow below 10^-300 flushes to
-zero; overflow above 10^300 faults. Job 0.2 exports `inner` (not `dot`, which
-is the vector unit's built-in). Library routines never allocate: a routine that
+zero; overflow above 10^300 faults. Job 0.2 exported `inner` (not `dot`, which
+is the vector built-in); the job and `inner` were removed in December 2026. Library routines never allocate: a routine that
 needs scratch takes it as a parameter. `sign(x)` is a machine-only integer
 observation with no shadow.
 
@@ -461,29 +449,30 @@ is the one of §2 and §7.2–§7.13: decimal arithmetic and rounding, costs, fa
 shadows, steps, scoring and every job's `par` are as before, and a faithful
 conversion of a program gives the same figures deck by deck (the test suite
 holds every listed solution and Bureau routine to figures frozen on the old
-code; API §6.15 lists what old programs in general may do differently). The
+code). The
 specification is `src/engine/API.md` §6; §2.3–§2.6 above have been converted
 to it.
 
 The main decisions:
 - The player writes only the body. A generated, read-only line above the editor
-  shows the signature with its dimensions (`def eliminate(A, b, x):`,
-  `given: n = len(b); changes A, b; writes x`); it is not saved, counted or numbered.
-- Scalar results are returned (`return s`) and received as `s = inner(x, y)`;
+  shows the signature, `def eliminate(A, b, x):` and nothing after it; it is not
+  saved, counted or numbered. (Until December 2026 it also listed dimensions,
+  `given: n = len(b); …`, which were predefined names in the body; now the body
+  takes sizes with `len` and `.shape`.)
+- Scalar results are returned (`return s`) and received as `s = name(x, y)`;
   a call is still a statement of its own. The final `return s` of a body is free
   (no step, no SIZE), so a converted routine costs what it did.
 - Indices count from 0 everywhere: in the order code, and in the JavaScript a job
   author writes (natives, drivers, deck data, memory inspection). Only source line
   and column numbers count from 1; line 1 is the body's first line.
 - Slices are half-open, `v[a:b]` with omitted bounds; a bound out of range faults
-  instead of being clamped, and a negative index or bound faults instead of
-  counting from the end.
+  instead of being clamped. Negative indices and bounds count from the end.
 - `//` and `%` are integer-only and floored, as in Python, and replace `div` and
   `mod`.
 - Where the machine deliberately differs from Python (`sign(0) == 1`, slices swap
   by value, no truth values, ints bounded to ±10⁹, …) the difference is listed in
   API §6.14 and in the manual, and every rejected Python habit has a message that
   says what to write.
-- Old saves are not converted: each old routine is kept as comments above an
-  empty body, its recorded figures marked as from the old code, and library pins
-  are set aside until the player pins again.
+- Saves are version 4 (`src/ui/save-migrate-v4.js`): a v3 save gets dimension
+  lines prepended to its programs, its pins cleared and its results marked stale;
+  older saves are discarded.

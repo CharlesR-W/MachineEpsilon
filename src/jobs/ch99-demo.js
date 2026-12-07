@@ -55,8 +55,8 @@ function stub(chapter, order, title, extra = {}) {
   const ch = chapters.find((c) => c.number === chapter);
   return {
     id: `demo-${chapter}-${order}`, chapter, order, title, precision: ch.precision, features: [], library: [], dims: [],
-    brief: card({ ret: 'Return <code>c</code> = a + b.', given: '<code>a</code> and <code>b</code>, two numbers.', accept: '|c &minus; (a + b)| &le; 0.01 &times; (|a| + |b|).',
-      from: 'Demonstration', body: '<p>A placeholder job. It stands where a job of this track will be.</p>' }),
+    brief: card({ summary: 'Placeholder: add two numbers', task: 'Return <code>c = a + b</code>.',
+      accept: '|c &minus; (a + b)| &le; 0.01 &times; (|a| + |b|).' }),
     hints: [],
     routines: [{ name: 'add', params: [S('a', 'in'), S('b', 'in'), S('c', 'out')], starter: '' }],
     tests() { return [{ name: 'two prices', dims: {}, inputs: { a: 1.25, b: 2.5 } }, { name: 'a debit', dims: {}, inputs: { a: 40.5, b: -3.25 } }]; },
@@ -66,7 +66,7 @@ function stub(chapter, order, title, extra = {}) {
       return { quantity: Math.abs(mem.c - (a + b)) / (Math.abs(a) + Math.abs(b)), tolerance: 0.01, label: 'relative error' };
     },
     limits: { cyclesPerTest: 1e3 },
-    par: { cycles: 2, size: 1, error: 0.2 },
+    par: { cycles: 2, size: 1, error: ch.precision === 3 ? 0.1143 : 0 },
     solutions: { intended: { sources: { add: 'c = a + b\nreturn c\n' }, expect: 'pass' } },
     ...extra,
   };
@@ -92,12 +92,11 @@ function plate(m) {          // the five-point matrix of an m × m grid, shifted
 const FILL = {
   id: 'demo-fill', chapter: 9, order: 1, title: 'FILL', precision: 6, features: [], library: [], dims: ['n'],
   brief: card({
-    ret: 'Overwrite <code>A</code> with its factors: the multipliers below the diagonal, the eliminated rows on and above it.',
-    given: '<code>A</code>, an <code>n</code> &times; <code>n</code> matrix whose diagonal entries are the largest in their rows. Most entries are zero. No row exchange is needed.',
+    summary: 'Factor a sparse matrix in place',
+    task: 'Overwrite <code>A</code> with its factors: the multipliers below the diagonal, the eliminated rows on and above it.',
+    inputs: 'Each diagonal entry is the largest in its row. Most entries are zero. No row exchange is needed.',
     accept: 'max |(L&middot;U &minus; A)[i, j]| &le; 10<sup>&minus;3</sup> &times; max |A[i, j]|.',
-    acceptPlain: 'The two factors, multiplied back together, must give the matrix that was sent.',
-    budget: 'Each deck has its own cycle limit, shown beside the deck.',
-    from: 'Demonstration', body: '<p>Three matrices with the same number of entries and very different factors.</p>',
+    limit: 'Each test has its own cycle limit, shown in the test list.',
   }),
   hints: [],
   routines: [{ name: 'factors', params: [M('A', 'inout')], starter: '' }],
@@ -132,11 +131,11 @@ const FILL = {
       } },
   ],
   limits: { cyclesPerTest: 2e4, cyclesStated: true },
-  par: { cycles: 6800, size: 7, error: 0.01 },
+  par: { cycles: 8911, size: 8, error: 0.0095 },
   solutions: {
-    intended: { sources: { factors: 'for k in range(n - 1):\n    for i in range(k + 1, n):\n        if A[i, k] != 0:\n            A[i, k] /= A[k, k]\n            for j in range(k + 1, n):\n                if A[k, j] != 0:\n                    A[i, j] -= A[i, k] * A[k, j]\n' }, expect: 'pass' },
+    intended: { sources: { factors: 'n = len(A)\nfor k in range(n - 1):\n    for i in range(k + 1, n):\n        if A[i, k] != 0:\n            A[i, k] /= A[k, k]\n            for j in range(k + 1, n):\n                if A[k, j] != 0:\n                    A[i, j] -= A[i, k] * A[k, j]\n' }, expect: 'pass' },
     // passes the first deck and goes over the cycle limit of the second
-    noSkip: { sources: { factors: 'for k in range(n - 1):\n    for i in range(k + 1, n):\n        A[i, k] /= A[k, k]\n        for j in range(k + 1, n):\n            A[i, j] -= A[i, k] * A[k, j]\n' }, expect: 'fail', failsOn: 'arrow, point last' },
+    noSkip: { sources: { factors: 'n = len(A)\nfor k in range(n - 1):\n    for i in range(k + 1, n):\n        A[i, k] /= A[k, k]\n        for j in range(k + 1, n):\n            A[i, j] -= A[i, k] * A[k, j]\n' }, expect: 'fail', failsOn: 'arrow, point last' },
   },
 };
 
@@ -153,11 +152,11 @@ function net(n) {            // a survey net: a band, a few long ties, sizes ove
 const WIDE = {
   id: 'demo-wide', chapter: 9, order: 2, title: 'WIDE', precision: 6, features: [], library: [], dims: ['n'],
   brief: card({
-    ret: 'Return <code>s</code>, the sum of the diagonal entries A[0, 0] + A[1, 1] + &hellip; + A[n &minus; 1, n &minus; 1].',
-    given: '<code>A</code>, an <code>n</code> &times; <code>n</code> matrix, <code>n</code> up to 330.',
+    summary: 'Sum the diagonal of a large matrix',
+    task: 'Return <code>s</code> = A[0, 0] + A[1, 1] + &hellip; + A[n &minus; 1, n &minus; 1].',
+    inputs: '<code>A</code> is square, up to 330 &times; 330.',
     accept: '|s &minus; exact sum| &le; 10<sup>&minus;4</sup> &times; |exact sum|.',
-    budget: 'At most 3 &times; <code>n</code> + 10 steps on each deck. A step is one statement run.',
-    from: 'Demonstration', body: '<p>A matrix too large to draw entry by entry.</p>',
+    limit: 'At most 3n + 10 steps per test.',
   }),
   hints: [],
   routines: [{ name: 'diagonal', params: [M('A', 'in'), S('s', 'out')], starter: '' }],
@@ -175,10 +174,10 @@ const WIDE = {
     { kind: 'heat', title: 'Size of entries', data(test, mem) { return { cells: mem.A, log: true }; } },
   ],
   limits: { cyclesPerTest: 2e5, stepsStated: true },
-  par: { cycles: 354, size: 3, error: 0.01 },
+  par: { cycles: 354, size: 4, error: 0 },
   solutions: {
-    intended: { sources: { diagonal: 's = 0\nfor i in range(n):\n    s += A[i, i]\nreturn s\n' }, expect: 'pass' },
-    everyEntry: { sources: { diagonal: 's = 0\nfor i in range(n):\n    for j in range(n):\n        if i == j:\n            s += A[i, j]\nreturn s\n' }, expect: 'fail', failsOn: 'survey net 24' },
+    intended: { sources: { diagonal: 'n = len(A)\ns = 0\nfor i in range(n):\n    s += A[i, i]\nreturn s\n' }, expect: 'pass' },
+    everyEntry: { sources: { diagonal: 'n = len(A)\ns = 0\nfor i in range(n):\n    for j in range(n):\n        if i == j:\n            s += A[i, j]\nreturn s\n' }, expect: 'fail', failsOn: 'survey net 24' },
   },
 };
 
@@ -197,18 +196,18 @@ function rayleigh(A, x) {
   return xx > 0 ? top / xx : null;
 }
 const POWER = {
-  id: 'demo-power', chapter: 8, order: 1, title: 'POWER', precision: 7, features: ['vector'], library: [], dims: ['n'],
+  id: 'demo-power', chapter: 8, order: 1, title: 'POWER', precision: 7, features: [], library: [], dims: ['n'],
   brief: card({
-    ret: 'Return <code>lam</code>, the largest eigenvalue of the matrix behind <code>apply</code>.',
-    given: '<code>x</code>, a starting vector of length 1, and scratch <code>y</code>. <code>apply(x, y)</code> sets y = A&middot;x for a symmetric A you cannot read.',
+    summary: 'Largest eigenvalue of a sealed operator',
+    task: 'Return <code>lam</code>, the largest eigenvalue of the matrix behind <code>apply</code>.',
+    inputs: '<code>x</code> has length 1. <code>apply(x, y)</code> sets y = A&middot;x for a symmetric A you cannot read.',
     accept: '|lam &minus; &lambda;<sub>1</sub>| &le; 10<sup>&minus;4</sup>.',
-    budget: '<code>apply</code> may be called at most 40 times on each deck.',
-    from: 'Demonstration', body: '<p>The second eigenvalue is 0.82 of the first, so each product gains less than one digit.</p>',
+    limit: 'At most 40 calls of <code>apply</code> per test.',
   }),
   hints: [],
   memory: [V('x', 'inout'), V('y', 'scratch'), S('lam', 'out')],
   routines: [{ name: 'largest', params: [V('x', 'inout'), V('y', 'scratch'), S('lam', 'out')], starter: '' }],
-  natives: { apply: operatorNative({ matrix: (t) => t.A, cost: ({ n }) => 3 * n }) },
+  natives: { apply: operatorNative({ matrix: (t) => t.A, cost: ({ cols }) => 3 * cols }) },
   tests() {
     return [12, 30].map((n) => {
       const { A, eig } = spectrum(n);
@@ -237,7 +236,7 @@ const POWER = {
       data(test, mem, info) { return { truth: test.eig.slice(0, 6), marks: info.samples.points.map((pt) => pt.y[2]).filter((v) => v !== null).slice(-6), scale: test.eig[0], window: [0.4, 1.05] }; } },
   ],
   limits: { cyclesPerTest: 2e5, calls: { apply: 40 } },
-  par: { cycles: 17100, size: 6, error: 0.3 },
+  par: { cycles: 17064, size: 5, error: 0.0280 },
   solutions: {
     intended: { sources: { largest: 'for it in range(36):\n    apply(x, y)\n    lam = dot(x, y)\n    s = sqrt(dot(y, y))\n    x[:] = y / s\nreturn lam\n' }, expect: 'pass' },
     tooManyCalls: { sources: { largest: 'for it in range(50):\n    apply(x, y)\n    lam = dot(x, y)\n    s = sqrt(dot(y, y))\n    x[:] = y / s\nreturn lam\n' }, expect: 'fail', failsOn: '12 unknowns' },
@@ -249,11 +248,11 @@ const DRUM = { lines: 8, words: 4, miss: 20 };
 const COLSUMS = {
   id: 'demo-colsums', chapter: 10, order: 1, title: 'COLUMN SUMS', precision: 4, features: [], library: [], dims: ['m', 'n'],
   brief: card({
-    ret: 'Set <code>c[j]</code> to the sum of column <code>j</code> of <code>A</code>, for every column.',
-    given: '<code>A</code>, <code>m</code> &times; <code>n</code>, stored by rows on the drum; <code>c</code>, <code>n</code> numbers, zero at the start.',
+    summary: 'Column sums of a matrix kept on the drum',
+    task: 'Set <code>c[j]</code> to the sum of column <code>j</code> of <code>A</code>, for every column.',
+    inputs: '<code>A</code> is stored by rows on the drum; <code>c</code> starts at zero. The store holds 8 lines of 4 cells; fetching a line costs 20 cycles.',
     accept: 'Every |c[j] &minus; exact sum| &le; 0.01 &times; (sum of the sizes of column j).',
-    budget: 'The store holds 8 lines of 4 cells, and fetching a line costs 20 cycles. Each deck allows <code>m</code> &times; <code>n</code> cycles of arithmetic, 20 for each line of <code>A</code> and <code>c</code> fetched once, and 100 more.',
-    from: 'Demonstration', body: '<p>Sixteen rows do not fit in a store of 8 lines. A pass down a column fetches a line for every entry; a pass along a row fetches a line for every 4.</p>',
+    limit: 'm &times; n cycles of arithmetic per test, 20 for each line of <code>A</code> and <code>c</code> fetched once, and 100 more.',
   }),
   hints: [],
   routines: [{ name: 'colsums', params: [M('A', 'in', ['m', 'n']), V('c', 'inout', ['n'])], starter: '' }],
@@ -269,10 +268,10 @@ const COLSUMS = {
   },
   views: [{ kind: 'store', title: 'Store', about: 'The lines in the fast store, and how many lines each array has had fetched from the drum.' }],
   limits: { cyclesPerTest: 1e5 },
-  par: { cycles: 3200, size: 3, error: 0.2 },
+  par: { cycles: 3192, size: 4, error: 0.0624 },
   solutions: {
-    intended: { sources: { colsums: 'for i in range(m):\n    for j in range(n):\n        c[j] += A[i, j]\n' }, expect: 'pass' },
-    downTheColumns: { sources: { colsums: 'for j in range(n):\n    for i in range(m):\n        c[j] += A[i, j]\n' }, expect: 'fail', failsOn: '16 rows, 8 columns' },
+    intended: { sources: { colsums: 'm, n = A.shape\nfor i in range(m):\n    for j in range(n):\n        c[j] += A[i, j]\n' }, expect: 'pass' },
+    downTheColumns: { sources: { colsums: 'm, n = A.shape\nfor j in range(n):\n    for i in range(m):\n        c[j] += A[i, j]\n' }, expect: 'fail', failsOn: '16 rows, 8 columns' },
   },
 };
 
@@ -281,11 +280,11 @@ const sweep = (m) => Array.from({ length: m }, (_, k) => Number((0.5 * 4 ** (k /
 const RECIP = {
   id: 'demo-recip', chapter: 12, order: 1, title: 'RECIPROCALS', precision: 4, features: [], library: [], dims: [],
   brief: card({
-    ret: 'Return <code>r</code> = 1 / a.',
-    given: '<code>a</code>, a number between 0.5 and 2. The routine is called once for each value on the deck.',
+    summary: 'Reciprocals over a range of values',
+    task: 'Return <code>r</code> = 1 / a.',
+    inputs: '0.5 &le; a &le; 2. The routine is called once for each value of the test.',
     accept: 'For every value, |r &times; a &minus; 1| &le; 0.003.',
-    budget: 'At most 12 cycles for each value.',
-    from: 'Demonstration', body: '<p>The picture shows the error at each value, so a method that is good in the middle and poor at the ends can be seen.</p>',
+    limit: 'At most 12 cycles for each value.',
   }),
   hints: [],
   routines: [{ name: 'recip', params: [S('a', 'in'), S('r', 'out')], starter: '' }],
@@ -306,7 +305,7 @@ const RECIP = {
       } },
   ],
   limits: { cyclesPerTest: 1e5 },
-  par: { cycles: 1700, size: 2, error: 0.2 },
+  par: { cycles: 1700, size: 1, error: 0.1493 },
   solutions: {
     intended: { sources: { recip: 'r = 1.0 / a\nreturn r\n' }, expect: 'pass' },
     twoTerms: { sources: { recip: 't = 1.0 - a\nr = 1.0 + t + t * t\nreturn r\n' }, expect: 'fail', failsOn: '25 values' },
@@ -317,17 +316,17 @@ const RECIP = {
 const PL = 12;
 const lap = (u, i, j) => { const g = (a, b) => (a < 0 || b < 0 || a >= PL || b >= PL ? 0 : u[a * PL + b]); return 4 * g(i, j) - g(i - 1, j) - g(i + 1, j) - g(i, j - 1) - g(i, j + 1); };
 const SMOOTH = {
-  id: 'demo-smooth', chapter: 15, order: 1, title: 'SMOOTH', precision: 7, features: ['vector'], library: [], dims: ['n'],
+  id: 'demo-smooth', chapter: 15, order: 1, title: 'SMOOTH', precision: 7, features: [], library: [], dims: ['n'],
   brief: card({
-    ret: 'Improve <code>u</code>, a rough solution of A&middot;u = f on a 12 &times; 12 plate, by 6 sweeps of u += (f &minus; A&middot;u) / 5.',
-    given: '<code>f</code>; <code>u</code>, the rough solution; scratch <code>r</code>. <code>apply(x, y)</code> sets y = A&middot;x.',
+    summary: 'Smooth a rough solution on a plate',
+    task: 'Improve <code>u</code>, a rough solution of A&middot;u = f on a 12 &times; 12 plate, by 6 sweeps of u += (f &minus; A&middot;u) / 5.',
+    inputs: '<code>apply(x, y)</code> sets y = A&middot;x.',
     accept: 'max |u &minus; exact| after the sweeps &le; 0.6 &times; max |u &minus; exact| before them.',
-    from: 'Demonstration', body: '<p>The rough solution is wrong in two ways: a fine checkerboard and one broad bump.</p>',
   }),
   hints: [],
   memory: [V('f', 'in'), V('u', 'inout', ['n'], { display: { field: [PL, PL] } }), V('r', 'scratch', ['n'], { display: { field: [PL, PL] } })],
   routines: [{ name: 'smooth', params: [V('f', 'in'), V('u', 'inout'), V('r', 'scratch')], starter: '' }],
-  natives: { apply: operatorNative({ apply: (t, x) => x.map((_, k) => lap(x, Math.floor(k / PL), k % PL)), cost: ({ n }) => 5 * n }) },
+  natives: { apply: operatorNative({ apply: (t, x) => x.map((_, k) => lap(x, Math.floor(k / PL), k % PL)), cost: ({ cols }) => 5 * cols }) },
   tests() {
     const exact = Array.from({ length: PL * PL }, (_, k) => { const i = Math.floor(k / PL), j = k % PL; return Math.sin((i + 1) * Math.PI / (PL + 1)) * Math.sin((j + 1) * Math.PI / (PL + 1)); });
     const f = exact.map((_, k) => lap(exact, Math.floor(k / PL), k % PL));
@@ -343,7 +342,7 @@ const SMOOTH = {
       data(test, mem) { return { cells: grid(PL, PL, (i, j) => mem.u[i * PL + j] - test.exact[i * PL + j]), scale: 0.65 }; } },
   ],
   limits: { cyclesPerTest: 1e6 },
-  par: { cycles: 6048, size: 4, error: 0.9 },
+  par: { cycles: 9504, size: 4, error: 0.6108 },
   solutions: { intended: { sources: { smooth: 'for it in range(6):\n    apply(u, r)\n    r[:] = f - r\n    u += r / 5.0\n' }, expect: 'pass' } },
 };
 // ------------------------------------------------------------------ 99.1 ODD DATA: every quiet state

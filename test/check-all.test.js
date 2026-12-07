@@ -1,4 +1,4 @@
-// Engine additions for RUN-checks-every-deck and the paused check (ONBOARDING §7.3, §6.2).
+// Engine additions for RUN-checks-every-deck and the paused check.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JobSession, runJob } from '../src/engine/index.js';
@@ -20,7 +20,7 @@ const JOB = {
     return { quantity: Math.abs(mem.s - want), tolerance: 0.05, label: 'error' };
   },
 };
-const GOOD = { total: 's = 0\nfor i in range(n):\n  s = s + v[i]\nreturn s\n' };
+const GOOD = { total: 's = 0\nfor i in range(len(v)):\n  s = s + v[i]\nreturn s\n' };
 const FOUR_ONLY = { total: 's = v[0] + v[1] + v[2] + v[3]\nreturn s\n' };
 
 test('verify with an order runs every deck and reports them by index', () => {

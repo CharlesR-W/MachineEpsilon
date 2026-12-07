@@ -9,7 +9,8 @@ import { referenceLibrary, bureauLibrary } from '../src/jobs/library.js';
 const MIN_SLOWDOWN = 1.3;   // Bureau cycles on its own job ≥ 1.3 × the intended solution's
 // Chapter 6 jobs whose intended solution already runs at 70–89 % of the per-deck cap on the hardest
 // plates the cards allow: a slowdown that is roughly uniform across decks leaves no room for 1.3×.
-const FLOOR = { relax: 1.2, 'in-place': 1.03, downhill: 1.1, precondition: 1.2 };
+// FAST now uses the same built-in row dots in both routines (13,497 vs 10,704 cycles).
+const FLOOR = { fast: 1.26, relax: 1.2, 'in-place': 1.03, downhill: 1.1, precondition: 1.2 };
 
 const describe = (r) => r.failures.join('\n') || r.errors.map((e) => `${e.routine}:${e.line} ${e.message}`).join('\n');
 

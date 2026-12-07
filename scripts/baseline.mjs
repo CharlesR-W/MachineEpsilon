@@ -1,14 +1,11 @@
-// baseline.mjs — per-deck figures of every listed solution and every Bureau reference source of
-// every job: TIME, SIZE, and per deck cycles, steps, acceptance, ERROR and fault kind.
-//
-// Written once on the old (1-based) order code, before the language migration, as
-// test/fixtures/order-code-baseline.json; test/migration-baseline.test.js compares the converted
-// sources against it. Each solution runs with the intended library, and the Bureau sources with
-// the Bureau library.
-//   node scripts/baseline.mjs > test/fixtures/order-code-baseline.json
+// Regenerate the post-redesign figures with node scripts/baseline.mjs.
+// The immutable pre-redesign figures in redesign-before.json were measured at 4813ec6.
 import { runJob, jobReference } from '../src/engine/index.js';
 import { jobs } from '../src/jobs/index.js';
+import { jobs as demoJobs } from '../src/jobs/ch99-demo.js';
 import { referenceLibrary, bureauLibrary } from '../src/jobs/library.js';
+
+export const baselineJobs = [...jobs, ...demoJobs];
 
 export function figures(r) {
   return {
@@ -19,7 +16,7 @@ export function figures(r) {
 
 export function baseline() {
   const out = {};
-  for (const job of jobs) {
+  for (const job of baselineJobs) {
     const rec = { par: job.par, solutions: {} };
     for (const [name, sol] of Object.entries(job.solutions || {})) rec.solutions[name] = figures(runJob(job, sol.sources, { library: referenceLibrary }));
     rec.bureau = figures(runJob(job, jobReference(job), { library: bureauLibrary }));

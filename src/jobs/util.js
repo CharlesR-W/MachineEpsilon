@@ -40,11 +40,8 @@ export function wellConditioned(rng, n, gen, kmax) {
   throw new Error('wellConditioned: no matrix found');
 }
 
-/**
- * Job cards are structured objects: see card.js and docs/rework/INTERFACES.md §1. The UI renders
- * them; cardToHtml() reproduces the old flattened markup, cardText() collects all card text.
- */
-export { card, cardToHtml, cardText, isCard } from './card.js';
+/** Job cards are structured objects (card.js, docs/redesign/INTERFACES.md §3). */
+export { card, cardText, isCard } from './card.js';
 
 export const scalar = (name, mode, type = 'real') => ({ name, kind: 'scalar', type, mode });
 export const vector = (name, mode, shape = ['n'], type = 'real') => ({ name, kind: 'vector', type, shape, mode });
@@ -69,18 +66,18 @@ export function fmtMeasure(x, sig = 2) {
 }
 
 /**
- * The clause that ties a deck's measure to the ERROR figure (ERROR = measure ÷ allowed; the
- * figure on the result panel is the largest over all decks).
+ * The clause that ties a test's measure to the ERROR figure (ERROR = measure ÷ allowed; the
+ * figure in the top bar is the largest over all tests): "2.7× the tolerance".
  */
 function errorClause(error) {
-  const ratio = error > 1 && Number(error.toPrecision(2)) <= 1 ? 'more than 1' : fmtMeasure(error);
-  const what = `ERROR for this deck (the measure ÷ the allowed amount) is ${ratio}`;
-  return error <= 1 ? `${what}; the ERROR figure is the largest over all decks` : `${what}; 1 or less passes`;
+  if (error > 1 && Number(error.toPrecision(2)) <= 1) return 'just over the tolerance';
+  const t = fmtMeasure(error);
+  return t.includes('×') ? `${t} times the tolerance` : `${t}× the tolerance`;
 }
 
 /**
  * A numeric verdict. The UI writes it as "<label> is <quantity>; allowed <tolerance>. <message>",
- * so `label` names the measure in the words of the card's acceptPlain ("the error in s, in % of
+ * so `label` names the measure in the words of the card's accept line ("the error in s, in % of
  * the exact sum,"). Options:
  *   percent: show quantity and tolerance in % (for cards that state the limit in %); ERROR is unchanged.
  *   explain: add the clause linking the measure to ERROR (default true; false for jobs before
@@ -208,7 +205,7 @@ export function operatorNative(opts = {}) {
   const { matrix: matrixOf, apply, transpose = false, cost, shape = ['n', 'n'], x = 'x', y = 'y' } = opts;
   if ((typeof matrixOf === 'function') === (typeof apply === 'function')) throw new Error('operatorNative: give exactly one of matrix(test) and apply(test, x)');
   if (transpose && !matrixOf) throw new Error('operatorNative: transpose needs matrix(test)');
-  if (!(finite(cost) && cost >= 0) && typeof cost !== 'function') throw new Error('operatorNative: cost must be a number ≥ 0 or a function (dims, test) → cycles');
+  if (!(finite(cost) && cost >= 0) && typeof cost !== 'function') throw new Error('operatorNative: cost must be a number ≥ 0 or a function ({ rows, cols }, test) → cycles');
   if (!Array.isArray(shape) || shape.length !== 2) throw new Error('operatorNative: shape must be [rows, cols]');
   if (typeof x !== 'string' || typeof y !== 'string' || x === y) throw new Error('operatorNative: x and y must be two different parameter names');
   const [R, C] = shape;
@@ -236,7 +233,9 @@ export function operatorNative(opts = {}) {
         if (io.args[x].length !== nin) io.fault(`${io.name}: the operator is ${rows} × ${cols}, but ${x} has ${io.args[x].length} entries`, 'shape');
         if (io.args[y].length !== nout) io.fault(`${io.name}: the operator is ${rows} × ${cols}, but ${y} has ${io.args[y].length} entries`, 'shape');
       }
-      return typeof cost === 'function' ? cost(io.dims, io.test) : cost;
+      if (typeof cost !== 'function') return cost;
+      const rows = io.args[transpose ? x : y].length, cols = io.args[transpose ? y : x].length;
+      return cost({ rows, cols }, io.test);
     },
     run(io) {
       const X = io.args[x], Y = io.args[y];

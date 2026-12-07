@@ -7,23 +7,21 @@ import assert from 'node:assert/strict';
 import { runJob, makeRng, jobReference } from '../src/engine/index.js';
 import { jobById } from '../src/jobs/index.js';
 import { referenceLibrary, bureauLibrary, libraryWith } from '../src/jobs/library.js';
-import { cardText } from '../src/jobs/card.js';
 import { round, machineOps, validateChapters } from '../src/jobs/util.js';
 
 const M4 = machineOps(4);
 import {
   jobs as CH12, chapter, grid, bothSigns, ROOT_KEEP, GROW_KEEP, TENK_KEEP, ANGLE_KEEP, evenPoly,
 } from '../src/jobs/ch12-small-routines.js';
-import { calls, checkPlayerText } from './helpers-ch04.js';
+import { calls } from './helpers-ch04.js';
+import { methodNames } from './helpers-method-names.js';
 
 /** Method names a player may meet only in a job's last memo or on its Accepted panel. */
-const METHOD_NAMES = [/newton/i, /raphson/i, /heron/i, /babylon/i, /taylor/i, /maclaurin/i, /geometric series/i,
-  /horner/i, /cody/i, /waite/i, /minimax/i, /chebyshev/i, /remez/i, /hastings/i, /pairwise/i, /cascade/i,
-  /kahan/i, /compensated/i, /\bfma\b/i, /fused/i, /frexp/i, /ldexp/i, /nrm2/i, /hypot/i, /range reduction/i,
-  /argument reduction/i, /bisection/i];
+const METHOD_NAMES = methodNames[12];
 
 const describe = (r) => r.failures.join('\n') || r.errors.map((e) => `${e.routine}:${e.line} ${e.message}`).join('\n');
 const run = (job, sources, library = referenceLibrary) => runJob(job, sources, { library });
+const cardTextOf = (id) => Object.values(jobById[id].brief).filter((v) => typeof v === 'string').join('\n');
 const decksOf = (job) => job.tests(makeRng(job.seed ?? job.id));
 
 test('chapter 12: the track, its order, and TWO ROOTS after the third job', () => {
@@ -37,20 +35,28 @@ test('chapter 12: the track, its order, and TWO ROOTS after the third job', () =
   for (const job of CH12.filter((j) => j.id !== 'two-roots')) assert.deepEqual([...job.disabled].sort(), ['/', 'sqrt'], job.id);
 });
 
-test('chapter 12: no method named in a title, card or early memo', () => {
-  // The Accepted panel's sentence (acceptedNote) is read only after the job is solved, so it may
-  // name the method; the rest of the card may not.
+test('chapter 12: no method named in a routine name or chapter introduction', () => {
   for (const job of CH12) {
-    const card = cardText({ ...job.brief, acceptedNote: undefined });
     for (const re of METHOD_NAMES) {
-      assert.ok(!re.test(job.title) && !re.test(card), `${job.id}: title or card names ${re}`);
-      job.hints.slice(0, -1).forEach((h, i) => assert.ok(!re.test(h), `${job.id}: memo ${i + 1} names ${re}`));
       for (const r of job.routines) assert.ok(!re.test(r.name), `${job.id}: routine ${r.name} names ${re}`);
     }
   }
+  for (const re of METHOD_NAMES) assert.ok(!re.test(chapter.intro), `chapter introduction names ${re}`);
 });
 
-test('chapter 12: player text', () => checkPlayerText(CH12, METHOD_NAMES));
+test('chapter 12: each library routine is introduced where it first becomes callable, and the last job introduces acc', () => {
+  const seen = new Set();
+  for (const job of CH12) {
+    const names = (job.intro || []).map((it) => it.name);
+    for (const r of job.library) {
+      if (!seen.has(r)) assert.ok(names.some((n) => n.includes(`${r}(`)), `${job.id}: ${r} is not introduced`);
+      seen.add(r);
+    }
+  }
+  assert.ok(jobById['near-one'].intro.some((it) => /sqrt<\/code> are compile errors/.test(it.text)));
+  assert.ok(jobById['two-roots'].intro.some((it) => it.name === 'acc'));
+  assert.match(cardTextOf('even-error'), /4 digits/, 'EVEN ERROR states how p is evaluated');
+});
 
 // ------------------------------------------------------------------ deck values
 

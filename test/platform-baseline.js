@@ -1,3 +1,6 @@
+// After reviewing an intentional change to core job results (including message wording),
+// regenerate test/fixtures/platform-baseline.json from the repository root with
+//   node test/platform-fingerprint.js > test/fixtures/platform-baseline.json
 // The track platform (API.md §10) is opt-in: for the core jobs, which set none of its fields, every
 // result must be exactly what it was before the platform was built. test/fixtures/
 // platform-baseline.json holds fingerprints of every listed solution's and every Bureau source's

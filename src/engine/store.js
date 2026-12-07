@@ -8,6 +8,22 @@
 
 const LAST_MAX = 2000;
 
+function lineOf(d, k, words) {
+  return d.isMatrix
+    ? d.base + Math.floor(k / d.cols) * d.perRow + Math.floor((k % d.cols) / words)
+    : d.base + Math.floor(k / words);
+}
+
+/** Mark this line most recently used. Return the evicted line, if any. */
+function visitLine(resident, line, capacity) {
+  resident.delete(line);
+  resident.set(line, true);
+  if (resident.size <= capacity) return null;
+  const oldest = resident.keys().next().value;
+  resident.delete(oldest);
+  return oldest;
+}
+
 export class Store {
   /**
    * cfg: { lines, words, miss }; vm: the deck's VM (misses add to vm.cycles); bufs: the memory
@@ -42,21 +58,17 @@ export class Store {
   touch(b, k, write) {
     const d = b.drum;
     if (!d) return; // not job memory (cannot happen for valid jobs)
-    const W = this.words;
-    const line = d.isMatrix ? d.base + Math.floor(k / d.cols) * d.perRow + Math.floor((k % d.cols) / W) : d.base + Math.floor(k / W);
+    const line = lineOf(d, k, this.words);
     const res = this.resident;
-    let hit, evicted = null;
+    const hit = res.has(line);
+    const evicted = visitLine(res, line, this.lines);
     this.touches++; d.stats.touches++;
-    if (res.has(line)) {
-      hit = true;
-      res.delete(line); res.set(line, true);
+    if (hit) {
       this.hits++; d.stats.hits++;
     } else {
-      hit = false;
       this.misses++; d.stats.misses++;
       this.fetches[line]++;
-      res.set(line, true);
-      if (res.size > this.lines) { evicted = res.keys().next().value; res.delete(evicted); this.evictions++; }
+      if (evicted !== null) this.evictions++;
       this.vm.cycles += this.miss;
     }
     const c = this.cur;
@@ -70,6 +82,18 @@ export class Store {
       if (this.last.length < LAST_MAX) this.last.push({ array: d.name, index: k, line, write, hit, evicted });
     }
     if (this.sink !== null) this.sink({ array: d.name, index: k, line, write, hit, evicted });
+  }
+
+  /** Private LRU for a paused statement's preview. Only costs are needed to check caps. */
+  previewCost() {
+    const resident = new Map(this.resident);
+    return (b, k) => {
+      if (!b.drum) return 0;
+      const line = lineOf(b.drum, k, this.words);
+      const cost = resident.has(line) ? 0 : this.miss;
+      visitLine(resident, line, this.lines);
+      return cost;
+    };
   }
 
   /** ctx.load(name): every line of that array leaves the store, free; the others keep their order. */

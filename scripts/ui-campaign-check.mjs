@@ -1,146 +1,144 @@
-// Plays the whole campaign through the UI from a fresh profile, with each job's intended
-// solution. On the way it checks which controls are on screen at the milestones of the unlock
-// schedule (ONBOARDING §2: 0.0, 0.1, 0.4, 1.1, 1.3, 1.6, Chapter 2, Chapter 3), that an
-// earlier job keeps the controls already earned, and at the end that pinning a new version of
-// a library routine marks the jobs that call it for checking again.
-//   node scripts/ui-campaign-check.mjs [outDir]     (a few screenshots; default: none)
+// UI check over the whole campaign and the demonstration tracks (?demo):
+// - every job opens without a page error, with a task, a def line, its tests as dots and its tabs;
+// - every chapter on the board lists its jobs as rows of one height, each summary on one line;
+// - a job with pictures gets a picture tab, and the console switches to it once per visit;
+// - Next job goes on in order, and the last job of a track sends the player to the board.
+//   node scripts/ui-campaign-check.mjs
 import { start } from './ui-lib.mjs';
 
-const t = await start({ outDir: process.argv[2] || null });
+const t = await start();
 const { page, ok, eq, S, wait } = t;
-const count = (sel) => page.evaluate((s) => document.querySelectorAll(s).length, sel);
-const text = (sel) => page.evaluate((s) => { const el = document.querySelector(s); return el ? el.textContent : null; }, sel);
+const count = (sel) => page.evaluate((s) => [...document.querySelectorAll(s)].filter((el) => el.getClientRects().length).length, sel);
+const run = async () => { await page.click('[data-act=run]'); await wait(60); await t.idle(); await wait(150); };
 
-// Controls with an element on the job screen, by data-ui id. `deck-load` has no element of its own.
-const DOM = ['decks', 'hints', 'jobs', 'step', 'tape', 'drift', 'error', 'cycles', 'figures', 'fast', 'slots', 'immediate', 'log'];
-// What must have appeared by the time each milestone job is open (cumulative).
-const MILESTONES = [
-  ['add', '0.0', []],
-  ['total', '0.1', ['decks', 'hints', 'jobs', 'manual', 'skip']],
-  ['small-difference', '0.4', ['step', 'tape', 'deck-load', 'drift', 'error']],
-  ['triangle', '1.1', ['cycles', 'library', 'mask']],
-  ['eliminate', '1.3', ['figures', 'fast', 'callable', 'call-line', 'board-lines']],
-  ['standing-order', '1.6', ['breakpoints', 'slots', 'immediate', 'log', 'tabs', 'int-arrays']],
-  ['band', 'Chapter 2', []],
-  ['residue', 'Chapter 3', []],
-];
-const EVENT_IDS = ['zoom', 'pin', 'natives'];        // unlocked by what happens, not by the schedule
+// A running caller keeps the library it compiled. Its next Run picks up a pin from another tab.
+await t.open('#job/eliminate');
+await t.solve();
+const callLine = await S(() => window.__app.screen.source.split('\n').findIndex((line) => line.includes('backsolve(')) + 1);
+const callerBreakpoint = `.CodeMirror-linenumber:text-is("${callLine}")`;
+await page.click(callerBreakpoint);
+await run();
+eq((await t.outcome()).kind, 'paused', 'ELIMINATE pauses with the Bureau routine compiled');
+const other = await t.ctx.newPage();
+await other.goto(t.base + 'index.html#job/triangle');
+await other.waitForFunction(() => window.__app?.screen?.job?.id === 'triangle');
+await other.evaluate(() => {
+  const screen = window.__app.screen;
+  screen.editor.cm.setValue('spare = 1.0 + 1.0\n' + screen.job.solutions.intended.sources.backsolve);
+});
+await other.click('[data-act=run]');
+await other.locator('.outcome.ok').waitFor();
+await other.evaluate(async () => (await import('./src/ui/store.js')).flush());
+await other.close();
+await page.waitForFunction(async () => (await import('./src/ui/store.js')).jobRec('triangle').solved);
+await page.click(callerBreakpoint);
+await page.click('[data-act=step]');
+ok(await S(() => {
+  const screen = window.__app.screen;
+  return screen.editor.current === 'backsolve' && screen.editor.text('backsolve') === screen.session.library.backsolve.source
+    && !screen.editor.text('backsolve').includes('spare =');
+}), 'stepping into the call shows the source compiled before the new pin');
+await run();
+const accepted = () => S(() => {
+  const result = window.__app.screen.rec.accepted;
+  return [result.time, result.libVersions.triangle];
+});
+eq(await accepted(), [627, 0], 'Continue credits the Bureau version the paused caller ran');
+await run();
+eq(await accepted(), [574, 1], 'a fresh Run in the same tab uses the new TRIANGLE pin');
+ok(await S(() => window.__app.screen.editor.text('backsolve').startsWith('spare =')), 'the open library tab follows the fresh Run');
 
-/** Compare what is on screen with what the schedule says for the job that is open. */
-async function checkVisibility(label, expected) {
-  const state = await S(async () => {
-    const P = await import('./src/ui/progress.js');
-    const { UI_IDS, ALWAYS_VISIBLE } = await import('./src/ui/unlocks.js');
-    return { visible: UI_IDS.filter((id) => P.visible(id) && !ALWAYS_VISIBLE.includes(id)), always: [...ALWAYS_VISIBLE] };
-  });
-  const want = new Set(expected);
-  const scheduled = state.visible.filter((id) => !EVENT_IDS.includes(id));
-  eq([...scheduled].sort(), [...want].sort(), `${label}: the unlocked controls are exactly those of the schedule`);
-  for (const id of state.always) if (id !== 'notes') ok(await t.shown(id), `${label}: ${id} is on screen`);
-  const wrong = [];
-  for (const id of DOM) {
-    const shown = await t.shown(id);
-    const applies = id !== 'hints' || await S(() => (window.__app.screen.job.hints || []).length > 0);
-    if (shown !== (want.has(id) && applies)) wrong.push(`${id} ${shown ? 'shown' : 'hidden'}`);
-  }
-  eq(wrong, [], `${label}: gated controls drawn or hidden as scheduled`);
-  eq(await count('.decklist li.can') > 0, want.has('deck-load'), `${label}: decks ${want.has('deck-load') ? 'can' : 'cannot yet'} be clicked to load them`);
-}
-
-async function runAndWait() {
-  const fast = await t.shown('fast');
-  if (!fast) await S(() => { window.__app.screen.speed = 9; });
-  await page.keyboard.press(fast ? 'F6' : 'F5');
-  await wait(50);
-  await t.idle(180000);
-  await wait(120);
-}
-
-// ---- every job is open from the start: a fresh profile goes straight to 6.6
-await t.open('');
-await t.clearSave();
-await t.open('#job/conjugate');
-eq(await S(() => window.__app.screen.job && window.__app.screen.job.id), 'conjugate', 'fresh profile: 6.6 CONJUGATE opens directly');
-{
-  const call = await S(async () => {
-    const P = await import('./src/ui/progress.js'), { signature } = await import('./src/engine/index.js');
-    const job = window.__app.screen.job, name = job.library[0], owner = P.campaign.exporter.get(name);
-    // a call as the order code writes it: the def line's parameters, and a variable for each result
-    const sig = signature(owner, name), targets = sig.results.map((r, k) => `t${k}`).join(', ');
-    return { name, owner: P.jobNo(owner), text: `${targets ? `${targets} = ` : ''}${name}(${sig.params.map((q) => q.name).join(', ')})\n` };
-  });
-  await t.program(call.text);
-  const sess = await S(() => { const s = window.__app.screen.session; return { errors: s.errors.map((e) => e.message), used: s.libraryUsed }; });
-  ok(sess.errors.length === 0 && sess.used.includes(call.name), `fresh profile: a call to ${call.name} (from unsolved ${call.owner}) compiles against the Bureau's routine${sess.errors.length ? `: ${sess.errors[0]}` : ''}`);
-  ok(new RegExp(`Bureau routine: you have not solved ${call.owner.replace('.', '\\.')}`).test(await text('.jobcard .lib') || ''), 'the card says whose routine stands in');
-  ok(await t.shown('decks') && await t.shown('fast') && await t.shown('drift') && await t.shown('immediate'), '6.6 opened first: the controls scheduled up to it are shown');
-  ok(await count('.notes [data-unlock]') <= 2 && await count('.notes [data-ui-fold="unlocks"]') === 1, 'their notes come two at a time, the rest folded');
-  await S(() => window.__app.openBoard());
-  await page.waitForSelector('.board');
-  ok(await count('.board .chapter') === await S(async () => (await import('./src/ui/progress.js')).campaign.chapters.length) && await count('.board [data-state="locked"]') === 0, 'board: every chapter is shown and no job is locked');
-  eq(await S(() => document.querySelector('.board .next')?.dataset.job), await S(async () => (await import('./src/ui/progress.js')).campaign.order[0]), 'board: the recommended job is the first unsolved one in order');
-  await t.shot('campaign-board-fresh-all-open');
-}
-
-await t.clearSave();
-await t.open('');
-await page.click('[data-title="start"]');
-await page.waitForSelector('.jobscreen .CodeMirror');
-
+await t.open('', { demo: true }); await t.clearSave(); await t.open('#board', { demo: true });
 const ids = await S(async () => (await import('./src/ui/progress.js')).campaign.order);
-const expected = [];
-let stage = 0;
+ok(ids.length > 50, `${ids.length} jobs`);
+
+// ---- every job opens
+const bad = [];
 for (const id of ids) {
   await t.job(id);
-  const m = MILESTONES.findIndex(([job]) => job === id);
-  if (m >= 0) {
-    for (let k = 0; k <= m; k++) for (const u of MILESTONES[k][2]) if (!expected.includes(u)) expected.push(u);
-    // a milestone job missing from this build of the campaign (0.0 ADD is added separately) is skipped
-    stage = m;
-    await checkVisibility(`${MILESTONES[m][1]} ${id}`, expected);
-    if (id === 'total') {
-      ok(await count('.notes [data-unlock="decks"]') === 1 && await count('.notes [data-unlock]') <= 2, '0.1: the new controls have their notes under "New in this job"');
-      ok(await count('.coach:not([hidden])') === 1, '0.1: one coach mark');
-    }
-    await t.shot(`campaign-${MILESTONES[m][1].replace(/\W+/g, '-')}-${id}`);
-  }
-  await t.solve();
-  await runAndWait();
-  const stamp = await text('.result-panel:not([hidden]) .stamp');
-  ok(/ACCEPTED/.test(stamp || ''), `${id}: intended solution accepted through the UI${stamp ? '' : ` (${(await t.status()).text})`}`);
-  if (id === 'eliminate') {
-    // going back keeps what has been earned (ONBOARDING §2.1)
-    await t.job(ids.includes('total') ? 'total' : ids[0]);
-    await checkVisibility('back at 0.1 after 1.3', expected);
-  }
-  if (id === 'mirror') await t.shot('campaign-mirror-accepted');
+  const v = await S(() => {
+    const s = window.__app.screen, q = (x) => document.querySelector(x);
+    return { task: (q('.brief .task') || {}).textContent || '', sig: (q('.sigline') || {}).textContent || '', dots: document.querySelectorAll('.tests .dots .dot').length,
+      decks: s.session ? s.session.decks.length : -1, tabs: document.querySelectorAll('.lower > header button').length, pics: s.job.views ? s.job.views.length : 0 };
+  });
+  const why = [];
+  if (!v.task.trim()) why.push('no task');
+  if (!/^def \w+\(/.test(v.sig.trim())) why.push(`def line "${v.sig}"`);
+  if (v.dots !== v.decks) why.push(`${v.dots} dots for ${v.decks} tests`);
+  if (v.tabs !== 3 + (v.pics ? 1 : 0)) why.push(`${v.tabs} tabs`);
+  if (why.length) bad.push(`${id}: ${why.join(', ')}`);
 }
-ok(stage === MILESTONES.length - 1, 'every milestone of the schedule was reached');
+ok(bad.length === 0, `every job opens with a task, a def line, its tests and its tabs${bad.length ? `: ${bad.slice(0, 6).join('; ')}` : ''}`);
 
-// ---- pin a different (still correct) version of backsolve from slot B
-const triId = await S(async () => { const P = await import('./src/ui/progress.js'); return P.campaign.exporter.get('backsolve')?.id; });
-if (ok(!!triId, 'a job exports backsolve')) {
-  await t.job(triId);
-  await page.click('.topbar .slots .seg button:nth-child(2)');
-  await wait(250);
-  const src = await t.solution();
-  await t.program(`# slot B variant\n${src.backsolve}`);
-  await runAndWait();
-  ok(/ACCEPTED/.test(await text('.result-panel:not([hidden]) .stamp') || ''), 'slot B: accepted');
-  ok(await count('.result-panel .pinbox [data-ui="pin"], .result-panel .pinbox') >= 1, 'the result panel offers to pin the new version');
-  ok(await count('.result-panel table') === 1, 'and compares it with the version in the library');
-  await t.shot('campaign-pin-offer');
-  await page.click('.result-panel .pinbox button');
-  await wait(300);
-  await S(() => window.__app.openBoard());
-  await page.waitForSelector('.board');
-  await wait(300);
-  const stale = await page.$$eval('.board [data-state="stale"]', (els) => els.map((e) => e.dataset.job));
-  ok(stale.length > 0, `jobs that call backsolve are marked for checking again (${stale.join(', ')})`);
-  ok(/Check again/i.test(await text('.board-head .key') || ''), 'the board legend explains the mark');
-  await page.hover(`.board [data-job="${stale[0]}"]`);
-  await wait(150);
-  ok(await count('.board .feeds') >= 1, 'pointing at a job tints the jobs whose routines it calls');
-  await t.shot('campaign-board-stale');
+// ---- the board
+await t.open('#board', { demo: true });
+const chapters = await page.evaluate(() => [...document.querySelectorAll('.chlist .ch')].map((b) => b.dataset.chapter));
+const boardBad = [];
+for (const n of chapters) {
+  await page.click(`.chlist [data-chapter="${n}"]`); await wait(60);
+  const v = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('.chpane .job')];
+    return { n: rows.length, heights: [...new Set(rows.map((r) => Math.round(r.getBoundingClientRect().height)))],
+      wrapped: rows.filter((r) => { const s = r.querySelector('.sum'); return s.scrollHeight > s.clientHeight + 2 || s.getClientRects().length > 1; }).map((r) => r.dataset.job) };
+  });
+  if (!v.n || v.heights.length !== 1 || v.wrapped.length) boardBad.push(`chapter ${n}: ${v.n} rows, heights ${v.heights}, wrapped ${v.wrapped}`);
 }
+ok(boardBad.length === 0, `every chapter: rows of one height, one line of summary${boardBad.length ? `: ${boardBad.join('; ')}` : ''}`);
+ok(await page.evaluate(() => document.querySelector('.chpane').scrollTop === 0), 'choosing a chapter does not scroll the page');
+
+// ---- pictures: a tab, and the console switches to it once per visit
+const withViews = await S(async () => (await import('./src/ui/progress.js')).campaign.jobs.find((j) => j.views && j.views.length && j.solutions && j.solutions.intended && j.chapter === 99 || (j.views && j.views.length && j.solutions && j.solutions.intended))?.id);
+if (withViews) {
+  await t.job(withViews);
+  ok(await count('[data-lower=pic]') === 1, `${withViews}: a picture tab`);
+  await t.solve(); await run();
+  eq(await S(() => window.__app.screen.lower), 'pic', 'the first Run with data switches to the picture');
+  await page.click('[data-lower=tape]'); await wait(80);
+  await page.click('[data-act=reset]'); await wait(80);
+  await run();
+  eq(await S(() => window.__app.screen.lower), 'tape', 'but only once per visit');
+}
+
+// ---- Next job, and the end of a track
+await t.job(ids[0]);
+await t.solve(); await run();
+await page.click('[data-next-job]'); await wait(300);
+eq(await S(() => window.__app.screen.job.id), ids[1], 'Next job opens the next one');
+const lastOfTrack = await S(async () => { const P = await import('./src/ui/progress.js'); const s = P.scopes()[1]; return s ? P.scopeJobs(s).at(-1).id : null; });
+if (lastOfTrack) {
+  await S(async (id) => { const P = await import('./src/ui/progress.js'); const store = await import('./src/ui/store.js'); for (const j of P.scopeJobs(P.scopeOf(P.campaign.byId.get(id)))) if (j.id !== id) store.markSolved(j.id); }, lastOfTrack);
+  await t.job(lastOfTrack);
+  await t.solve(); await run();
+  ok(await count('[data-board]') === 1 && await count('[data-next-job]') === 0, 'the last job of a track offers the board instead');
+}
+
+// ---- localStorage fills up after the game has opened: keep the edited source available
+await t.job('add');
+await S(async () => {
+  const store = await import('./src/ui/store.js');
+  store.flush();
+  // Fill this throwaway origin to within a few KiB of Chromium's quota.
+  for (const size of [1_000_000, 100_000, 10_000]) {
+    const chunk = 'x'.repeat(size);
+    for (let i = 0; i < 10; i++) {
+      try { localStorage.setItem(`padding-${size}-${i}`, chunk); }
+      catch (e) { if (e.name !== 'QuotaExceededError') throw e; break; }
+    }
+  }
+  store.setSlotSource('add', 2, 'add', '# my unsaved program\n' + ' '.repeat(20_000));
+  store.flush();
+});
+const notice = page.locator('.save-notice');
+ok(await notice.isVisible(), 'a failed write shows the save notice');
+await page.click('[data-nav=jobs]');
+await page.waitForSelector('.chpane');
+ok(await notice.isVisible(), 'the notice stays on screen when leaving the job');
+const [download] = await Promise.all([page.waitForEvent('download'), notice.getByRole('button', { name: 'Export save' }).click()]);
+const chunks = [];
+for await (const chunk of await download.createReadStream()) chunks.push(chunk);
+const exported = JSON.parse(Buffer.concat(chunks).toString());
+ok(exported.jobs.add.slots[2].sources.add === '# my unsaved program\n' + ' '.repeat(20_000), 'Export save downloads the current program after a failed write');
+await notice.getByRole('button', { name: 'Dismiss' }).click();
+ok(!(await notice.isVisible()), 'the player can dismiss the save notice');
+
 await t.done();

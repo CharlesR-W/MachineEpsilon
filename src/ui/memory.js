@@ -16,7 +16,7 @@ export function readTheme() {
   const cs = getComputedStyle(document.documentElement);
   const v = (name) => cs.getPropertyValue(name).trim();
   const T = { mono: v('--mono') || 'monospace', ui: v('--ui') || 'sans-serif' };
-  for (const k of ['paper-1', 'paper-2', 'paper-3', 'rule', 'rule-strong', 'ink', 'ink-2', 'ink-3', 'teal', 'teal-deep', 'teal-line', 'teal-tint', 'fail', 'brass', 'd1', 'd2', 'd3', 'd4', 'd5', 'd3-ink', 'd5-ink']) T[k] = hex(v(`--${k}`));
+  for (const k of ['paper-1', 'paper-2', 'paper-3', 'rule', 'rule-strong', 'ink', 'ink-2', 'ink-3', 'teal', 'teal-deep', 'teal-line', 'teal-tint', 'fail', 'brass', 'rd', 'wr', 'd1', 'd2', 'd3', 'd4', 'd5', 'd3-ink', 'd5-ink']) T[k] = hex(v(`--${k}`));
   T.drift = [[0, T.d1], [0.25, T.d2], [0.5, T.d3], [0.75, T.d4], [1, T.d5]];
   T.log = [[0, T['paper-2']], [1, T.teal]];
   return T;
@@ -187,6 +187,30 @@ export class MemoryPanel {
 
   request() { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.draw(); }); }
 
+  /**
+   * The width the widest array takes at full size (the others wrap below it): the job screen sizes
+   * the memory column from it. Large arrays (drawn as cell maps) ask for 14 px a cell, more than
+   * most screens give, and so get the widest column the screen allows.
+   */
+  naturalWidth() {
+    if (!this.arrays.length) return 0;
+    const ctx = this.ctx, T = this.T;
+    ctx.font = `500 16px ${T.mono}`;
+    const cw = ctx.measureText('0').width;
+    let w = 0;
+    for (const A of this.arrays) {
+      const isVec = A.kind === 'vector', field = A.decl && A.decl.display && A.decl.display.field;
+      const cell = Math.ceil(cw * textLen(A, this.p) + 16) + CELL_GAP;
+      let bw;
+      if (field && isVec && field[0] * field[1] === A.rows) bw = 28 * field[1];
+      else if (isVec) bw = A.rows <= VEC_NUMERIC_MAX ? cell : 14 * A.rows;
+      else bw = A.rows <= NUMERIC_MAX && A.cols <= NUMERIC_MAX ? cell * A.cols : 14 * A.cols;
+      ctx.font = `600 15px ${T.mono}`;
+      w = Math.max(w, bw, ctx.measureText(A.name).width + 90);
+    }
+    return Math.ceil(w + 2 * PAD);
+  }
+
   // ------------------------------------------------------------- layout
   layout() {
     const W = this.host.clientWidth, H = this.host.clientHeight;
@@ -288,8 +312,9 @@ export class MemoryPanel {
       const B = this.blocks.find((b) => b.A.name === key.slice(0, i));
       if (!B || B.mode === 'num') continue;
       const r = this.cellRect(B, +key.slice(i + 1));
-      ctx.strokeStyle = css(kind === 'r' ? T['teal-line'] : kind === 'w' ? T.ink : T.fail); ctx.lineWidth = 2;
-      ctx.strokeRect(r.x - 1, r.y - 1, Math.max(4, r.w + 2), Math.max(4, r.h + 2));
+      ctx.strokeStyle = css(kind === 'r' ? T.rd : kind === 'w' ? T.wr : T.fail); ctx.lineWidth = 2;
+      const g = kind === 'w' ? 2.5 : 1;            // a written cell's ring sits outside a read one's
+      ctx.strokeRect(r.x - g, r.y - g, Math.max(4, r.w + 2 * g), Math.max(4, r.h + 2 * g));
     }
     if (this.storeTele) this.drawStore();
     if (this.hover && this.blocks.includes(this.hover.B)) {
@@ -315,7 +340,7 @@ export class MemoryPanel {
     const A = B.A;
     const lab = this.opts.labels ? this.opts.labels() : { types: true, fields: true };
     const shape = A.kind === 'matrix' ? `${A.rows} × ${A.cols}` : B.field ? `${B.rows} × ${B.cols} plate` : `${A.rows}`;
-    const extra = [shape, lab.types && A.type === 'int' ? 'whole numbers' : null, lab.types && A.mode === 'scratch' ? 'scratch' : A.mode === 'out' ? 'out' : null,
+    const extra = [shape, lab.types && A.type === 'int' ? 'whole numbers' : null, lab.types && A.mode === 'scratch' ? 'scratch' : A.mode === 'out' ? 'out' : A.mode === 'in' ? 'read-only' : null,
       A.mask ? `${A.mask} triangle only` : null].filter(Boolean).join(' · ');
     const al = this.alias.get(A.name);
     return [A.name, extra, al ? `as ${al}` : ''];
@@ -395,10 +420,11 @@ export class MemoryPanel {
           ctx.fillStyle = css(ink); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + n, y); ctx.lineTo(x, y + n); ctx.closePath(); ctx.fill();
         }
       }
-      if (this.writes.has(key)) {                        // written: ink outline with a paper gap
-        ctx.strokeStyle = css(T.ink); ctx.lineWidth = 2.5; ctx.beginPath(); ctx.roundRect(x - 1.5, y - 1.5, w + 3, h + 3, 4); ctx.stroke();
-      } else if (this.reads.has(key)) {                  // read: teal outline
-        ctx.strokeStyle = css(T['teal-line']); ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(x + 1, y + 1, w - 2, h - 2, 3); ctx.stroke();
+      if (this.writes.has(key)) {                        // written: an outer ring with a paper gap
+        ctx.strokeStyle = css(T.wr); ctx.lineWidth = 2.5; ctx.beginPath(); ctx.roundRect(x - 1.5, y - 1.5, w + 3, h + 3, 4); ctx.stroke();
+      }
+      if (this.reads.has(key)) {                         // read: an inner ring (a cell can be both)
+        ctx.strokeStyle = css(T.rd); ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(x + 1, y + 1, w - 2, h - 2, 3); ctx.stroke();
       }
       const i = A.kind === 'matrix' ? r : k, j = A.kind === 'matrix' ? c : 0;     // 0-based; a vector lying flat runs along c
       ctx.fillStyle = css(ink);
@@ -499,7 +525,7 @@ export function cellRows(text, type, shadow, drift, p) {
   if (type === null) return '<div class="tt-note">No value yet.</div>';
   if (type !== 'real') return row('stored', text) + row('', 'whole number: never rounded');
   return row('stored', text.replace('-', '−'))
-    + row('unrounded run of your program', fmtShadow(shadow).replace('-', '−'))
+    + row('in double precision', fmtShadow(shadow).replace('-', '−'))
     + row('drift', Number.isNaN(drift) ? 'cannot be measured' : drift === 0 ? 'none' : fmtNum(drift, 2))
     + row('digits that agree', digitsOk(drift, p))
     + (Number.isNaN(drift) ? '<div class="tt-note">The unrounded run did not produce a number here, so there is nothing to compare with. The machine itself carried on.</div>' : '');

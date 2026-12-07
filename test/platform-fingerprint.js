@@ -3,9 +3,6 @@
 // Bureau source to them: the whole Verify result (every deck result field, messages and fault
 // records included, and the set of fields present), the result of each deck run separately with
 // tracing on, and the real memory each deck leaves behind.
-//
-// Regenerate (only for a stated, deliberate change):
-//   node test/platform-fingerprint.js > test/fixtures/platform-baseline.json
 import { createHash } from 'node:crypto';
 import { runJob, jobReference, JobSession, DeckRun, memoryDecls } from '../src/engine/index.js';
 import { jobs } from '../src/jobs/index.js';
@@ -35,7 +32,7 @@ export function fingerprintSources(job, sources, library) {
     const run = new DeckRun(session, i, { tracing: true });
     run.run({ ms: Infinity });
     out.runs.push(hash(run.result));
-    out.memory.push(hash(fingerprint(run, memoryDecls(job), {})));
+    out.memory.push(hash(fingerprint(run, memoryDecls(job))));
   });
   return out;
 }
@@ -48,6 +45,6 @@ export function fingerprintJob(job) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const all = {};
-  for (const job of jobs) all[job.id] = fingerprintJob(job);
+  for (const job of jobs.filter((j) => j.chapter <= 7)) all[job.id] = fingerprintJob(job);
   process.stdout.write(JSON.stringify(all, null, 1) + '\n');
 }
