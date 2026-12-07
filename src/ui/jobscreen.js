@@ -9,6 +9,7 @@
 import { JobSession, signature } from '../engine/index.js';
 import * as store from './store.js';
 import * as P from './progress.js';
+import { methodsOf } from '../jobs/methods.js';
 import { h, esc, fmtErr, fmtInt, fmtNum, toast, finiteOrNull } from './format.js';
 import { CodeEditor, stripComment } from './editor.js';
 import { MemoryPanel, driftLevel, scalarDrift, cellRows, placeTooltip } from './memory.js';
@@ -703,7 +704,11 @@ export class JobScreen {
       el.append(h('h4', {}, 'Your library'));
       for (const r of L.routines) {
         const whose = r.from === 'player' ? 'yours' : 'Bureau';
-        const ln = row(r.signature.replace(/^def /, '').replace(/:$/, ''), r.description, whose, { 'data-routine': r.name });
+        // Once its job is solved, a routine also shows the textbook name of what it does.
+        const owner = P.campaign.exporter.get(r.name);
+        const named = owner && solved.has(owner.id) ? methodsOf(owner.id) : [];
+        const desc = named.length ? `${r.description || ''}${r.description ? ' ' : ''}(${named.join(', ')})` : r.description;
+        const ln = row(r.signature.replace(/^def /, '').replace(/:$/, ''), desc, whose, { 'data-routine': r.name });
         if (r.source != null) { ln.classList.add('open'); ln.title = 'Show its source'; ln.addEventListener('click', () => this.openLib(r.name, r.source)); }
         else ln.title = 'Sealed until you solve its job';
         el.append(ln);

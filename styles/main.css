@@ -503,6 +503,11 @@ html[data-theme="dark"] .title-screen::after { background: linear-gradient(180de
 .chpane .meta { color: var(--ink-3); font-size: 14px; }
 .chintro { margin: 12px 0 18px; max-width: 76ch; font: 400 16px/25px var(--serif); color: var(--ink-2); }
 .chintro p + p { margin-top: 6px; }
+.syllabus { margin: -8px 0 18px; max-width: 76ch; font-size: 14.5px; color: var(--ink-3); }
+.syllabus summary { cursor: pointer; width: max-content; }
+.syllabus summary:hover { color: var(--ink-2); }
+.syllabus p { margin-top: 6px; line-height: 22px; color: var(--ink-2); }
+.jobs .job .meth { font-style: italic; }
 .jobs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .jobs .job { width: 100%; height: 64px; display: grid; align-items: center; column-gap: 14px; padding: 0 16px; text-align: left; font: inherit; color: var(--ink);
   grid-template-columns: 44px minmax(0, max-content) minmax(0, 1fr) auto; grid-template-areas: "no t adds st" "no sum sum st"; grid-template-rows: 26px 22px; align-content: center;

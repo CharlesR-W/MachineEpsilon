@@ -1,4 +1,4 @@
-// Chapter 7 · Compression (Mark IV, 7 digits, vector unit and accumulator).
+// Chapter 7 · Low-rank approximation (Mark IV, 7 digits, vector unit and accumulator).
 import { ref } from '../engine/index.js';
 import { card, round, verdict, scalar, vector, matrix } from './util.js';
 import { worstOf, randomOrthogonal, singularValues } from './ch04-right-angles.js';
@@ -7,8 +7,8 @@ const P = 7;
 const r7 = (x) => round(x, P);
 
 export const chapter = {
-  id: 'ch7', number: 7, title: 'Compression', machine: 'Mark IV', precision: P,
-  intro: `<p>Finding the few layers &sigma;&middot;u&middot;v&#7488; that come closest to an m &times; n matrix. Each layer takes m + n + 1 numbers instead of m&middot;n.</p>`,
+  id: 'ch7', number: 7, title: 'Low-rank approximation', machine: 'Mark IV', precision: P,
+  intro: `<p>The best rank-k approximation to an m &times; n matrix A is the matrix of rank at most k closest to A in the Frobenius norm (the square root of the sum of the squares of the entries). A's singular value decomposition writes A as a sum of rank-one terms &sigma;&middot;u&middot;v&#7488;, with singular values &sigma;<sub>1</sub> &ge; &sigma;<sub>2</sub> &ge; &hellip; &ge; 0 and orthonormal u's and v's, and the best rank-k approximation is the sum of the first k. Each term takes m + n + 1 numbers instead of m&middot;n.</p>`,
 };
 
 // ----------------------------------------------------------------------------- helpers
@@ -173,9 +173,9 @@ function rankOneCheck(test, mem, info) {
   if (sigma === undefined) return { ok: false, message: 'sigma was not returned: end with return sigma' };
   const [ex] = layerExcess(A, [{ s: sigma, u, v }]);
   return worstOf([
-    [Math.abs(ref.norm2(u) - 1), ONE_TOL, '||u| − 1|'],
-    [Math.abs(ref.norm2(v) - 1), ONE_TOL, '||v| − 1|'],
-    [ex, ONE_TOL, "the layer's distance from A beyond the best, as a fraction of |A|,"],
+    [Math.abs(ref.norm2(u) - 1), ONE_TOL, '|‖u‖ − 1|'],
+    [Math.abs(ref.norm2(v) - 1), ONE_TOL, '|‖v‖ − 1|'],
+    [ex, ONE_TOL, '√(‖A − σ·u·vᵀ‖_F² − best²) ÷ ‖A‖_F'],
   ]);
 }
 
@@ -185,17 +185,17 @@ const FIXED_ROUNDS = (n) => SRC.rankone.replace('for it in range(1000):', `for i
 export const rankOne = {
   id: 'rank-one', chapter: 7, order: 1, title: 'RANK ONE',
   brief: card({
-    summary: 'Find the single layer σ·u·vᵀ closest to a matrix',
-    task: `Set <code>u</code> and <code>v</code> to vectors of length 1 and return <code>sigma</code> so that the layer &sigma;&middot;u&middot;v&#7488; (entries &sigma;&middot;u[i]&middot;v[j]) is as close to A as any layer can be.`,
-    accept: `|u| and |v| within ${ONE_TOL} of 1, and |A &minus; &sigma;&middot;u&middot;v&#7488;|&sup2; at most best&sup2; + (${ONE_TOL} &times; |A|)&sup2;, where best is the least distance from A to a layer.`,
-    inputs: `A's strongest layer has a &sigma; at least 1/${ONE_GAP} times that of the next, and it has a part in every long row and column of A.`,
-    detail: `<p>|M| is &radic;(&Sigma; M[i, j]&sup2;). best is worked out in double precision for A as sent.</p>
-<p>Next layer: the closest layer whose u and v are at right angles to the strongest one's. Long: at least ${LONG} &times; |A|; in each such row or column, the strongest layer's part is at least ${SHARE} times its length.</p>`,
+    summary: 'Best rank-one approximation σ·u·vᵀ to a matrix',
+    task: `Set <code>u</code> and <code>v</code> to unit vectors and return <code>sigma</code> so that the rank-one matrix &sigma;&middot;u&middot;v&#7488; (entries &sigma;&middot;u[i]&middot;v[j]) is the best rank-one approximation to A: as close to A in the Frobenius norm as any rank-one matrix. That matrix is &sigma;<sub>1</sub>&middot;u<sub>1</sub>&middot;v<sub>1</sub>&#7488;, the leading term of A's singular value decomposition: &sigma;<sub>1</sub> is the largest singular value, and u<sub>1</sub> and v<sub>1</sub> its left and right singular vectors.`,
+    accept: `‖u‖ and ‖v‖ within ${ONE_TOL} of 1, and ‖A &minus; &sigma;&middot;u&middot;v&#7488;‖<sub>F</sub>&sup2; at most best&sup2; + (${ONE_TOL} &times; ‖A‖<sub>F</sub>)&sup2;, where best is the least distance from A to a rank-one matrix.`,
+    inputs: `&sigma;<sub>2</sub> &le; ${ONE_GAP}&middot;&sigma;<sub>1</sub>, and the term &sigma;<sub>1</sub>&middot;u<sub>1</sub>&middot;v<sub>1</sub>&#7488; has a part in every long row and column of A.`,
+    detail: `<p>‖M‖<sub>F</sub> is the Frobenius norm &radic;(&Sigma; M[i, j]&sup2;), and ‖y‖ the 2-norm (length) of a vector y. A's singular value decomposition writes A = &sigma;<sub>1</sub>&middot;u<sub>1</sub>&middot;v<sub>1</sub>&#7488; + &sigma;<sub>2</sub>&middot;u<sub>2</sub>&middot;v<sub>2</sub>&#7488; + &hellip; with singular values &sigma;<sub>1</sub> &ge; &sigma;<sub>2</sub> &ge; &hellip; &ge; 0 and orthonormal u<sub>i</sub> and v<sub>i</sub>. best = &radic;(&sigma;<sub>2</sub>&sup2; + &sigma;<sub>3</sub>&sup2; + &hellip;), worked out in double precision for A as sent.</p>
+<p>Long: at least ${LONG} &times; ‖A‖<sub>F</sub>. In each long column j, &sigma;<sub>1</sub>&middot;|v<sub>1</sub>[j]| is at least ${SHARE} times the column's length, and in each long row i, &sigma;<sub>1</sub>&middot;|u<sub>1</sub>[i]| is at least ${SHARE} times the row's length.</p>`,
   }),
   hints: [
-    `<p>On <em>exactly one layer</em> (rows 1, 2 and 3 times the row 2, 1, 0, &minus;1), v is that row scaled to length 1, u is (1, 2, 3) scaled to length 1, and &sigma; = |A|. In general, given v the best &sigma;&middot;u is A&middot;v, and given u the best &sigma;&middot;v is A&#7488;&middot;u.</p>`,
-    `<p>So alternate: v from u, then u from v, each time taking &sigma; as the new vector's length and scaling it to 1. Stop when |A&#7488;&middot;u &minus; &sigma;&middot;v| &le; 10<sup>&minus;5</sup>&middot;&sigma; for the v you have; &sigma; alone settles too early (on <em>two nearly equal layers</em>, &sigma; = 600 and 565, it settles long before u and v).</p>`,
-    `<p>A start with no part of the strongest layer never gains one: on <em>checkerboard</em>, a u with equal entries settles on the weaker layer. Start from the longest column of A scaled to length 1, which always has a part of it, and rescale every round (this is the power method on A&#7488;A and AA&#7488;).</p>`,
+    `<p>On <em>exactly one layer</em> (rows 1, 2 and 3 times the row 2, 1, 0, &minus;1), A has rank one: v is that row scaled to length 1, u is (1, 2, 3) scaled to length 1, and &sigma; = ‖A‖<sub>F</sub>. In general, given v the best &sigma;&middot;u is A&middot;v, and given u the best &sigma;&middot;v is A&#7488;&middot;u.</p>`,
+    `<p>So alternate: v from u, then u from v, each time taking &sigma; as the new vector's length and scaling it to 1. Stop when ‖A&#7488;&middot;u &minus; &sigma;&middot;v‖ &le; 10<sup>&minus;5</sup>&middot;&sigma; for the v you have; &sigma; alone settles too early (on <em>two nearly equal layers</em>, &sigma;<sub>1</sub> = 600 and &sigma;<sub>2</sub> = 565, it settles long before u and v).</p>`,
+    `<p>A start orthogonal to u<sub>1</sub> never gains a part of it: on <em>checkerboard</em>, a u with equal entries settles on &sigma;<sub>2</sub> and its singular vectors. Start from the longest column of A scaled to length 1, which always has a part along u<sub>1</sub>, and rescale every round. This is power iteration on A&#7488;A and AA&#7488;, which converges to the leading singular vectors.</p>`,
   ],
   precision: P, features: ['acc'], library: [], dims: ['m', 'n'],
   routines: [{ name: 'rankone', params: [matrix('A', 'in', ['m', 'n']), vector('u', 'out', ['m']), vector('v', 'out', ['n']), scalar('sigma', 'out')], starter: '' }],
@@ -302,30 +302,30 @@ function rankKCheck(test, mem, info) {
   const layers = Array.from({ length: k }, (_, j) => ({ s: S[j], u: U.map((r) => r[j]), v: V.map((r) => r[j]) }));
   const ex = layerExcess(A, layers);
   return worstOf([
-    [ref.orthogonalityError(U), K_ORTH, '|UᵀU − I|'],
-    [ref.orthogonalityError(V), K_ORTH, '|VᵀV − I|'],
-    [Math.max(...ex), K_TOL, "the first j layers' worst distance from A beyond the best, as a fraction of |A|,"],
+    [ref.orthogonalityError(U), K_ORTH, '‖UᵀU − I‖_F'],
+    [ref.orthogonalityError(V), K_ORTH, '‖VᵀV − I‖_F'],
+    [Math.max(...ex), K_TOL, 'the largest √(‖A − first j terms‖_F² − best_j²) ÷ ‖A‖_F over j'],
   ]);
 }
 
 export const rankK = {
   id: 'rank-k', chapter: 7, order: 2, title: 'RANK K',
   brief: card({
-    summary: 'Find the k layers that together come closest to a matrix',
-    task: `Put layer j's &sigma; in S[j] and its u and v in column j of U and V, strongest first, so that for every j &le; k = len(S) the sum of the first j layers is as close to A as any j layers can be. The columns of U must have length 1 and be at right angles, and so must those of V.`,
-    accept: `|U&#7488;U &minus; I| and |V&#7488;V &minus; I| at most ${K_ORTH}, and for every j, |A &minus; first j layers|&sup2; at most best<sub>j</sub>&sup2; + (${K_TOL} &times; |A|)&sup2;, where best<sub>j</sub> is the least distance from A to a sum of j layers.`,
-    detail: `<p>|M| is &radic;(&Sigma; M[i, j]&sup2;).</p>
-<p>For j &le; k, layer j + 1 has a &sigma; at most ${K_GAP} times that of layer j, and layer k at least ${K_RANGE} times that of layer 1. Once the best j &minus; 1 layers are subtracted, layer j has a part at least ${K_SHARE} times as long as each row and column of the remainder that is at least ${K_LONG} times as long as the remainder.</p>`,
+    summary: 'Best rank-k approximation from the k largest terms',
+    task: `Fill S, U and V with the k = len(S) leading terms of A's singular value decomposition, largest first: S[j]&middot;U[:, j]&middot;V[:, j]&#7488; = &sigma;<sub>j+1</sub>&middot;u<sub>j+1</sub>&middot;v<sub>j+1</sub>&#7488;, so that for every j &le; k the first j terms add up to a best rank-j approximation to A. U and V must each have orthonormal columns.`,
+    accept: `‖U&#7488;U &minus; I‖<sub>F</sub> and ‖V&#7488;V &minus; I‖<sub>F</sub> at most ${K_ORTH}, and for every j, ‖A &minus; first j terms‖<sub>F</sub>&sup2; at most best<sub>j</sub>&sup2; + (${K_TOL} &times; ‖A‖<sub>F</sub>)&sup2;, where best<sub>j</sub> is the least distance from A to a matrix of rank j.`,
+    detail: `<p>‖M‖<sub>F</sub> is the Frobenius norm &radic;(&Sigma; M[i, j]&sup2;). best<sub>j</sub> = &radic;(&sigma;<sub>j+1</sub>&sup2; + &sigma;<sub>j+2</sub>&sup2; + &hellip;).</p>
+<p>&sigma;<sub>j+1</sub> &le; ${K_GAP}&middot;&sigma;<sub>j</sub> for every j &le; k, and &sigma;<sub>k</sub> &ge; ${K_RANGE}&middot;&sigma;<sub>1</sub>. Once the best rank-(j &minus; 1) approximation is subtracted, the term &sigma;<sub>j</sub>&middot;u<sub>j</sub>&middot;v<sub>j</sub>&#7488; has a part at least ${K_SHARE} times as long as each row and column of the remainder that is at least ${K_LONG} times as long as the remainder (in the Frobenius norm).</p>`,
   }),
   intro: [
     { name: 'sigma = rankone(A, u, v)',
-      text: `The RANK ONE routine: sets u and v to A's strongest layer and returns its &sigma;. Columns of U and V can be passed as u and v.`,
+      text: `The RANK ONE routine: sets u and v to A's leading left and right singular vectors and returns the largest singular value &sigma;<sub>1</sub>. Columns of U and V can be passed as u and v.`,
       code: `s = rankone(A, U[:, 0], V[:, 0])` },
   ],
   hints: [
-    `<p>Calling <code>rankone</code> k times on the same A gives the strongest layer k times: on <em>exactly two layers</em> the columns of U come out equal, and |U&#7488;U &minus; I| is about 1.4. The best second layer is the strongest layer of A minus the first, and A may be overwritten.</p>`,
-    `<p>Subtracting each layer and calling <code>rankone</code> again still fails on <em>strong and faint layers</em> (first layer about 80 times the fourth): <code>dot(U[:, 0], U[:, 3])</code> is about 10<sup>&minus;5</sup>, more than the ${K_ORTH} allowed for the whole of U. Subtracting a layer in 7 digits leaves errors of about 10<sup>&minus;7</sup> of its strength, and a faint later layer picks them up.</p>`,
-    `<p>After <code>rankone</code> writes column j, for each i &lt; j in turn subtract dot(U[:, i], U[:, j])&middot;U[:, i] from U[:, j], as in NEARLY PARALLEL; do the same for V, and scale both to length 1. Then set S[j] and subtract S[j]&middot;U[:, j]&middot;V[:, j]&#7488; from A before the next layer.</p>`,
+    `<p>Calling <code>rankone</code> k times on the same A gives &sigma;<sub>1</sub> and its singular vectors k times: on <em>exactly two layers</em> the columns of U come out equal, and ‖U&#7488;U &minus; I‖<sub>F</sub> is about 1.4. The second rank-one term of A is the leading one of A &minus; &sigma;<sub>1</sub>&middot;u<sub>1</sub>&middot;v<sub>1</sub>&#7488;, and A may be overwritten.</p>`,
+    `<p>Subtracting each term and calling <code>rankone</code> again still fails on <em>strong and faint layers</em> (&sigma;<sub>1</sub> about 80 times &sigma;<sub>4</sub>): <code>dot(U[:, 0], U[:, 3])</code> is about 10<sup>&minus;5</sup>, more than the ${K_ORTH} allowed for the whole of U. Subtracting a term in 7 digits leaves errors of about 10<sup>&minus;7</sup> of its &sigma;, and a later term with a much smaller &sigma; picks them up.</p>`,
+    `<p>After <code>rankone</code> writes column j, for each i &lt; j in turn subtract dot(U[:, i], U[:, j])&middot;U[:, i] from U[:, j], by modified Gram&ndash;Schmidt as in NEARLY PARALLEL; do the same for V, and scale both to length 1. Then set S[j] and subtract S[j]&middot;U[:, j]&middot;V[:, j]&#7488; from A before the next term. This is deflation.</p>`,
   ],
   precision: P, features: ['acc'], library: ['rankone'], dims: ['m', 'n', 'k'],
   routines: [{ name: 'rankk', params: [matrix('A', 'inout', ['m', 'n']), matrix('U', 'out', ['m', 'k']), vector('S', 'out', ['k']), matrix('V', 'out', ['n', 'k'])], starter: '' }],

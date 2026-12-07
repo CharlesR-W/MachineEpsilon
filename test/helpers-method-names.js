@@ -1,31 +1,82 @@
-export const campaignMethods = [/gauss/i, /householder/i, /kahan/i, /compensated/i, /substitution/i, /\bLU\b/, /partial pivot/i,
-  /equilibrat/i, /parlett/i, /cholesky/i];
+// helpers-method-names.js — which method names a job's text may use (docs/redesign/TERMS.md).
+//
+// The registry (src/jobs/methods.js) lists only *methods*: the idea a job wants the player
+// to come up with, keyed to the job that teaches it. Ordinary vocabulary (sparse, tridiagonal,
+// orthonormal, least squares, condition number, Krylov subspace, ...) is not listed and is allowed
+// everywhere. A job's title, summary and its chapter's intro name no method at all; the rest of its
+// card, its intro and its memos but the last may name a method once the job has seen the teaching
+// job; its last memo may also name the job's own methods.
+import { chapters, jobs } from '../src/jobs/index.js';
+import { methods } from '../src/jobs/methods.js';
+import { cardText } from '../src/jobs/card.js';
 
-const chapter4 = [/gram/i, /schmidt/i, /householder/i, /givens/i, /normal equation/i, /\bQR\b/, /hessenberg/i,
-  /l[aä]uchli/i, /bj[oö]rck/i, /power (method|iteration)/i, /deflation/i, /singular value/i, /\bSVD\b/, /rayleigh/i,
-  /least.squares/i, /orthonormal/i, /orthogonali[sz]/i, /reflector/i, /rotation/i];
+export const registry = methods;
 
-export const methodNames = {
-  2: [/thomas/i, /\bLDL/i, /cholesky/i, /tridiagonal algorithm/i, /fill-in/i, /influence line/i],
-  3: [/hager/i, /iterative refinement/i, /condition estimat/i, /residual correction/i, /wilkinson/i],
-  4: chapter4,
-  5: [/power (method|iteration)/i, /rayleigh/i, /inverse iteration/i, /jacobi/i, /householder/i, /\bQR\b/,
-  /wilkinson/i, /sturm/i, /bisection/i, /givens/i, /lanczos/i, /hessenberg/i, /tridiagonal/i],
-  6: [/jacobi/i, /seidel/i, /gauss/i, /successive over/i, /\bSOR\b/, /richardson/i, /steepest/i,
-  /conjugate gradient/i, /hestenes/i, /stiefel/i, /krylov/i, /preconditioner/i],
-  7: chapter4,
-  8: [/krylov/i, /arnoldi/i, /lanczos/i, /gmres/i, /minres/i, /\bGCR\b/, /bicg/i, /conjugate/i, /\bCG\b/,
-  /rayleigh/i, /ritz/i, /\bgram\b/i, /schmidt/i, /reorthogonali[sz]/i, /residual replacement/i,
-  /saad/i, /paige/i, /greenbaum/i, /van der vorst/i, /elman/i],
-  9: [/compressed/i, /\bCSR\b/, /scatter/i, /skyline/i, /profile storage/i, /envelope storage/i,
-  /cholesky/i, /cuthill/i, /mckee/i, /\bRCM\b/, /minimum degree/i, /markowitz/i, /nested dissection/i,
-  /incomplete/i, /\bIC\(0\)/i, /precondition/i, /conjugate gradient/i, /threshold pivot/i,
-  /manteuffel/i, /curtis/i, /powell/i, /\breid\b/i, /colou?ring/i, /pagerank/i, /google/i],
-  10: [/\bgram\b/i, /schmidt/i, /\bCGS/i, /\bMGS/i, /orthogonali[sz]/i, /\bblock(ed|ing)?\b/i, /\btil(e|es|ing)\b/i,
-  /\bpanel/i, /\bstrips?\b/i, /cache/i, /\bBLAS/i, /LAPACK/i, /getrf/i, /crout/i, /(left|right)-looking/i, /loop (order|interchange)/i,
-  /intensity/i, /\bLU\b/, /transpos/i],
-  12: [/newton/i, /raphson/i, /heron/i, /babylon/i, /taylor/i, /maclaurin/i, /geometric series/i,
-  /horner/i, /cody/i, /waite/i, /minimax/i, /chebyshev/i, /remez/i, /hastings/i, /pairwise/i, /cascade/i,
-  /kahan/i, /compensated/i, /\bfma\b/i, /fused/i, /frexp/i, /ldexp/i, /nrm2/i, /hypot/i, /range reduction/i,
-  /argument reduction/i, /bisection/i],
-};
+const byId = new Map(jobs.map((j) => [j.id, j]));
+for (const m of registry) if (!byId.has(m.job)) throw new Error(`method-names: '${m.name}' names unknown job '${m.job}'`);
+
+const chapterOf = (n) => chapters.find((c) => c.number === n);
+const isTrack = (ch) => !!(ch && typeof ch.track === 'string' && ch.track && ch.track !== 'core');
+const nums = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]).filter(Number.isInteger);
+
+/** The highest core chapter a job comes after: its own chapter − 1 for the core, else max of its `after`s. */
+function coreBefore(job) {
+  const ch = chapterOf(job.chapter);
+  if (!isTrack(ch)) return job.chapter - 1;
+  const after = [...nums(ch.after), ...nums(job.after)];
+  return after.length ? Math.max(...after) : -1;
+}
+
+/** Has `job` seen the job (a required one) with id `teacherId`: does the teacher come before it in the suggested order? */
+export function hasSeen(job, teacherId) {
+  const t = byId.get(teacherId);
+  if (!t || t.id === job.id || t.optional) return false; // a player may skip an optional job
+  if (t.chapter === job.chapter) return (t.order ?? 0) < (job.order ?? 0);
+  return !isTrack(chapterOf(t.chapter)) && t.chapter <= coreBefore(job);
+}
+
+/** The registry entries `job`'s text of this kind may not match. kind: 'headline' | 'early' | 'last'. */
+export function bannedIn(job, kind) {
+  if (kind === 'headline') return registry;
+  return registry.filter((m) => !hasSeen(job, m.job) && !(kind === 'last' && m.job === job.id));
+}
+
+// Routine names are save keys; these predate the rule and stay.
+const KEPT_ROUTINE_NAMES = new Set(['precondition']);
+
+const strip = (s) => String(s ?? '').replace(/<[^>]+>/g, '').replace(/&ndash;|&#8211;/g, '–');
+const hintText = (h) => strip(typeof h === 'string' ? h : h?.text);
+
+/** Every violation in a job's player text, as strings: [] when it names nothing it may not. */
+export function methodViolations(job) {
+  const out = [];
+  const b = job.brief;
+  const headline = [job.title, b.summary].map(strip).join('\n');
+  const { summary, ...rest } = b;
+  const early = [strip(cardText({ ...rest, summary: '', task: rest.task ?? '' })),
+    ...(job.intro || []).map((i) => strip([i.name, i.text, i.code].join('\n'))),
+    ...(job.routines || []).map((r) => r.name).filter((n) => !KEPT_ROUTINE_NAMES.has(n)),
+    ...(job.views || []).map((v) => strip([v.title, v.about].join('\n'))),
+    ...(job.hints || []).slice(0, -1).map(hintText)].join('\n');
+  const last = (job.hints || []).length ? hintText(job.hints.at(-1)) : '';
+  for (const [kind, text] of [['headline', headline], ['early', early], ['last', last]]) {
+    const banned = bannedIn(job, kind), allowed = registry.filter((m) => !banned.includes(m));
+    // A match is excused when an allowed entry's match covers it: in SPECTRUM's last memo
+    // "Jacobi eigenvalue method" is its own method, though /jacobi/ alone is RELAX's.
+    const spans = allowed.flatMap((m) => [...text.matchAll(new RegExp(m.re.source, m.re.flags.replace('g', '') + 'g'))]
+      .map((h) => [h.index, h.index + h[0].length]));
+    for (const m of banned) {
+      for (const h of text.matchAll(new RegExp(m.re.source, m.re.flags.replace('g', '') + 'g'))) {
+        const [a, z] = [h.index, h.index + h[0].length];
+        if (spans.some(([x, y]) => x <= a && z <= y)) continue;
+        out.push(`${job.id} ${kind}: '${h[0]}' names ${m.name} (taught by ${m.job})`);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/** Violations in a chapter's intro (no method at all). */
+export const chapterViolations = (ch) =>
+  registry.filter((m) => m.re.test(strip(ch.intro))).map((m) => `chapter ${ch.number} intro names ${m.name}`);

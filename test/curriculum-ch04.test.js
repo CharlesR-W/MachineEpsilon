@@ -1,6 +1,6 @@
-// Chapter 4 · Right angles: stated families hold on every deck, the library routines are only
+// Chapter 4 · Least squares and QR: stated families hold on every deck, the library routines are only
 // ever handed what their own cards promise to handle, and no method is named too early.
-import { methodNames } from './helpers-method-names.js';
+import { chapterViolations } from './helpers-method-names.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JobSession, runJob, ref } from '../src/engine/index.js';
@@ -100,7 +100,7 @@ test('chapter 4: a mirror whose v[0] is zero or vanishingly small is refused, be
 });
 
 test('chapter 4: the chapter intro is at most two sentences', () => {
-  for (const re of methodNames[4]) assert.doesNotMatch(chapter.intro, re);
+  assert.deepEqual(chapterViolations(chapter), []);
   const sentences = chapter.intro.replace(/<[^>]+>/g, '').split(/[.!?](?:\s|$)/).filter((x) => x.trim());
   assert.ok(sentences.length <= 2, `chapter intro has ${sentences.length} sentences`);
 });

@@ -146,8 +146,12 @@ intro: [{ name: 'apply(x, y)',
 
 At most three, progressively stronger (STYLE §2.1 rule 9): memo 1 says what the failing deck
 shows and where to look; memo 2 says why; the last states the method in words, precise enough
-to code from, with no code. The method's textbook name appears in no title, card, `intro` or
-memo before the last; list your chapter's names in `test/helpers-method-names.js`. Memos do not
+to code from, with no code. Use standard mathematical vocabulary everywhere (sparse,
+tridiagonal, orthonormal, least squares, condition number, Krylov subspace, ...), defined on first
+use in the chapter. Only *method* names are held back (docs/redesign/TERMS.md): the last memo names
+the job's method by its textbook name; no title, summary or chapter intro names any method; the rest
+of the text may name a method once the job has seen the required job that teaches it. Register your
+chapter's methods in `src/jobs/methods.js`. Memos do not
 overclaim: say what the method prevents on these decks, not that it is safe in general. Every
 number in a memo ("about 14 cycles per row") must be what the engine produces (§5 checks).
 
@@ -492,7 +496,7 @@ Your chapter test file adds one test per job that every deck lies in the family 
 (symmetry, definiteness, sparsity pattern, κ bounds), and the `calls()` checks of §3.4. Card
 fields, hint length and test names, `intro` compiling, deck names and method names are checked
 for every job by `test/curriculum-text.test.js`; add your chapter's method names to
-`test/helpers-method-names.js`. Routine names appear on the card, so none may match them.
+`src/jobs/methods.js`. Routine names appear on the card, so none may match them.
 
 The shared suites check much of §1–3 campaign-wide: `test/curriculum.test.js` (index, decks,
 families, solutions, par and margins, composition), `test/curriculum-bureau.test.js` (§3.3),

@@ -131,7 +131,7 @@ test('Chapter 5: no deck is a zero table, and a zero plate demands exactly zero 
   assert.equal(zero('c = 0.8\ns = 0.6\nreturn c, s\n'), true, 'any turn leaves a zero plate unsheared');
 });
 
-test('Chapter 5: a MIRROR that only just meets its card still serves THREE DIAGONALS and SPECTRUM, LARGER', () => {
+test('Chapter 5: a MIRROR that only just meets its card still serves TRIDIAGONAL and SPECTRUM, LARGER', () => {
   // the length by bisection, stopped at 4e-5 and taking the upper end: MIRROR passes it at about 0.88 of its tolerance
   // (MIRROR's tolerance is now 5e-5); it is filed as MIRROR's 'length by halving' solution
   const rough = jobById.mirror.solutions['length by halving']?.sources.mirror;

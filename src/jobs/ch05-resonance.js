@@ -1,4 +1,4 @@
-// Chapter 5 · Resonance (Mark IV, 7 digits): eigenvalues.
+// Chapter 5 · Eigenvalues (Mark IV, 7 digits): eigenvalues.
 import { ref } from '../engine/index.js';
 import { card, round, verdict, fmtMeasure, scalar, vector, matrix } from './util.js';
 
@@ -6,8 +6,8 @@ const P = 7;
 const r7 = (x) => round(x, P);
 
 export const chapter = {
-  id: 'ch5', number: 5, title: 'Resonance', machine: 'Mark IV', precision: P,
-  intro: `<p>Eigenvalues and eigenvectors of symmetric matrices: numbers &lambda; and vectors v &ne; 0 with A&middot;v = &lambda;&middot;v. The machine now keeps 7 significant digits, and <code>acc</code> 14.</p>`,
+  id: 'ch5', number: 5, title: 'Eigenvalues', machine: 'Mark IV', precision: P,
+  intro: `<p>Eigenvalues and eigenvectors of symmetric matrices: numbers &lambda; and vectors v &ne; 0 with A&middot;v = &lambda;&middot;v, each such (&lambda;, v) an eigenpair. A symmetric n &times; n matrix has n real eigenvalues, its spectrum (a repeated eigenvalue counted as often as it repeats), and n orthonormal eigenvectors (each of length 1 and orthogonal to the others). The machine now keeps 7 significant digits, and <code>acc</code> 14.</p>`,
 };
 
 // ----------------------------------------------------------------------------- shared measures
@@ -138,16 +138,17 @@ const sci = (x) => {
   const [m, e] = x.toExponential().split('e');
   return `${m === '1' ? '' : `${m}&times;`}10<sup>${Number(e) < 0 ? '&minus;' : ''}${Math.abs(Number(e))}</sup>`;
 };
-const NORMS = `‖A‖ is the square root of the sum of the squares of all entries of A, and |x| is the
-length of a vector x.`;
+const NORMS = `‖A‖ is the Frobenius norm of A, the square root of the sum of the squares of its
+entries, and |x| is the length (2-norm) of a vector x.`;
 
 /** accept and detail for the eigenvalue jobs that measure all three errors against one tolerance. */
-const EIGEN_ACCEPT = (tol) => `v has length 1, A&middot;v = lam&middot;v, and lam is the eigenvalue
-asked for, each to within ${sci(tol)} (the last two relative to ‖A‖).`;
+const EIGEN_ACCEPT = (tol) => `v has length 1, the residual A&middot;v &minus; lam&middot;v is 0, and
+lam is the eigenvalue asked for, each to within ${sci(tol)} (the last two relative to the Frobenius
+norm ‖A‖).`;
 const EIGEN_DETAIL = (tol, which) => `<p>| |v| &minus; 1 | &le; ${sci(tol)}, |A&middot;v &minus;
 lam&middot;v| &le; ${sci(tol)}&middot;‖A‖ and |lam &minus; &lambda;| &le; ${sci(tol)}&middot;‖A‖,
 where &lambda; is ${which}. ${NORMS}</p>`;
-const SPECTRUM_DETAIL = `<p>‖A‖ is the square root of the sum of the squares of all entries of A.</p>`;
+const SPECTRUM_DETAIL = `<p>‖A‖ is the Frobenius norm of A, the square root of the sum of the squares of its entries.</p>`;
 
 /** Random-deck names: the number of the deck and its size. */
 const randName = (k, n) => `random ${k}, n = ${n}`;
@@ -155,21 +156,21 @@ const randName = (k, n) => `random ${k}, n = ${n}`;
 export const dominant = {
   id: 'dominant', chapter: 5, order: 1, title: 'DOMINANT',
   brief: card({
-    summary: 'Find the eigenvalue largest in absolute value',
-    task: `Return <code>lam</code>, the eigenvalue of A largest in absolute value (it can be
-negative), and write an eigenvector for it, of length 1, into <code>v</code>.`,
+    summary: 'Find the dominant eigenvalue and its eigenvector',
+    task: `Return <code>lam</code>, the dominant eigenvalue of A (the one largest in absolute value;
+it can be negative), and write an eigenvector for it, of length 1, into <code>v</code>.`,
     accept: EIGEN_ACCEPT(DOM_TOL),
-    inputs: `A is symmetric. In absolute value its largest eigenvalue is at least 1.25 times
-every other, and its eigenvector is within 80&deg; of (1, 2, &hellip;, n). <code>v</code> may hold
-old numbers.`,
-    detail: EIGEN_DETAIL(DOM_TOL, 'the eigenvalue of A largest in absolute value'),
+    inputs: `A is symmetric. Its dominant eigenvalue is at least 1.25 times every other in absolute
+value, and its eigenvector is within 80&deg; of (1, 2, &hellip;, n). <code>v</code> may hold old
+numbers.`,
+    detail: EIGEN_DETAIL(DOM_TOL, 'the dominant eigenvalue of A'),
   }),
   intro: [
     { name: '7 significant digits',
       text: `Reals now keep 7 significant digits. A statement that assigns to <code>acc</code> works to 14.`,
       code: `t = 1 / 3      # 0.3333333\nacc = 1 / 3    # 0.33333333333333` },
     { name: 'A @ x',
-      text: `Matrix times vector: entry i is <code>dot(A[i, :], x)</code>, 2n &minus; 1 cycles a row. The whole right side is worked out before anything is stored.`,
+      text: `The matrix&ndash;vector product: entry i is <code>dot(A[i, :], x)</code>, 2n &minus; 1 cycles a row. The whole right side is worked out before anything is stored.`,
       code: `w[:] = A @ v\nv[:] = A @ v   # uses the old v in every row` },
   ],
   hints: [
@@ -177,11 +178,11 @@ old numbers.`,
 and rescale it to length 1, again and again: v settles where A&middot;v = 3.41421&middot;v.</p>`,
     `<p>On <em>largest one negative</em> (eigenvalue &minus;4.16228) v flips sign every round, so take
 lam = v&middot;(A&middot;v), not |A&middot;v|. On <em>eigenvector (1, 0, -1)</em> a start of all 1s
-has no part along the wanted eigenvector; start from (1, 2, &hellip;, n).</p>`,
-    `<p>Each round: w = A&middot;v, lam = v&middot;w; stop when |w &minus; lam&middot;v| &le; about
-3&times;10<sup>&minus;6</sup>&middot;‖A‖, else v = w/|w| (the power method). Waiting for lam to
-settle fails on <em>close second eigenvalue</em>; a fixed threshold fails on
-<em>random ×0.001, n = 5</em>.</p>`,
+has no component along the wanted eigenvector; start from (1, 2, &hellip;, n).</p>`,
+    `<p>Each round: w = A&middot;v, lam = v&middot;w; stop when the residual |w &minus; lam&middot;v|
+is at most about 3&times;10<sup>&minus;6</sup>&middot;‖A‖, else set v = w/|w| (this is power
+iteration). Waiting for lam to settle fails on <em>close second eigenvalue</em>, and a fixed
+threshold fails on <em>random ×0.001, n = 5</em>.</p>`,
   ],
   precision: P, features: ['acc'], library: [], dims: ['n'],
   routines: [{
@@ -331,28 +332,28 @@ return lam
 export const quotient = {
   id: 'quotient', chapter: 5, order: 2, title: 'QUOTIENT',
   brief: card({
-    summary: 'The largest eigenvalue precisely, its eigenvector roughly',
-    task: `Return <code>lam</code>, the eigenvalue of A largest in absolute value, and write a rough
-eigenvector for it, of length 1, into <code>v</code>.`,
-    accept: `lam within ${sci(QUO_TOL)}&middot;‖A‖ and |v| = 1 within ${sci(QUO_TOL)}, but
-A&middot;v = lam&middot;v only within 1% of ‖A‖.`,
+    summary: 'The dominant eigenvalue precisely, its eigenvector roughly',
+    task: `Return <code>lam</code>, the dominant eigenvalue of A (the one largest in absolute
+value), and write a rough eigenvector for it, of length 1, into <code>v</code>.`,
+    accept: `lam within ${sci(QUO_TOL)}&middot;‖A‖ and |v| = 1 within ${sci(QUO_TOL)}, but the
+residual |A&middot;v &minus; lam&middot;v| only within 1% of ‖A‖.`,
     limit: `${n0(QUO_CAP)} cycles per test.`,
-    inputs: `A is symmetric. In absolute value its largest eigenvalue is at least 1.1 times
-every other, and its eigenvector is within 80&deg; of (1, 2, &hellip;, n). <code>v</code> may hold
+    inputs: `A is symmetric. Its dominant eigenvalue is at least 1.1 times every other in
+absolute value, and its eigenvector is within 80&deg; of (1, 2, &hellip;, n). <code>v</code> may hold
 old numbers.`,
     detail: `<p>| |v| &minus; 1 | &le; ${sci(QUO_TOL)}, |lam &minus; &lambda;| &le;
 ${sci(QUO_TOL)}&middot;‖A‖ and |A&middot;v &minus; lam&middot;v| &le; ${sci(QUO_SHAPE)}&middot;‖A‖,
-where &lambda; is the eigenvalue of A largest in absolute value. ${NORMS}</p>`,
+where &lambda; is the dominant eigenvalue of A. ${NORMS}</p>`,
   }),
   hints: [
     `<p>Your DOMINANT routine goes over ${n0(QUO_CAP)} cycles on <em>close second, n = 8</em>
 (second eigenvalue about 0.9 times the first in absolute value). Watch lam: its digits settle about twice as fast as
 v's.</p>`,
-    `<p>If v is off from the eigenvector by a small &epsilon; at right angles to it,
+    `<p>If v differs from the eigenvector by a small &epsilon; orthogonal to it,
 v&middot;(A&middot;v)/(v&middot;v) is off by about &epsilon;<sup>2</sup>&middot;‖A‖: when v has 3
 digits right, lam has 6.</p>`,
-    `<p>Stop when lam = v&middot;(A&middot;v) (the Rayleigh quotient) changes by less than
-10<sup>&minus;7</sup>&middot;|lam| between rounds, even though v is still rough;
+    `<p>Stop when the Rayleigh quotient lam = v&middot;(A&middot;v) changes by less than
+10<sup>&minus;7</sup>&middot;|lam| between rounds, even though v is still rough. A threshold of
 3&times;10<sup>&minus;5</sup>&middot;|lam| stops too early.</p>`,
   ],
   precision: P, features: ['acc'], library: ['dominant'], dims: ['n'],
@@ -518,8 +519,8 @@ const nearestParams = () => [matrix('A', 'in'), scalar('mu', 'in'), vector('v', 
 export const nearest = {
   id: 'nearest', chapter: 5, order: 3, title: 'NEAREST',
   brief: card({
-    summary: 'Find the eigenvalue nearest a given number',
-    task: `Return <code>lam</code>, the eigenvalue of A nearest <code>mu</code>, and write an
+    summary: 'Find the eigenvalue nearest a given shift',
+    task: `Return <code>lam</code>, the eigenvalue of A nearest the shift <code>mu</code>, and write an
 eigenvector for it, of length 1, into <code>v</code>.`,
     accept: EIGEN_ACCEPT(NEAR_TOL),
     limit: `${n0(NEAR_CAP)} cycles per test.`,
@@ -530,14 +531,16 @@ is within 80&deg; of (1, 2, &hellip;, n). <code>v</code> and <code>F</code> may 
   }),
   hints: [
     `<p>On <em>mu = 5.5, nearest is 6</em> (eigenvalues 3, 6 and 9) your DOMINANT routine finds 9.
-A &minus; mu&middot;I has the same eigenvectors as A, with eigenvalues &minus;2.5, 0.5 and 3.5: the
-one you want is now the smallest in size.</p>`,
+The shifted matrix A &minus; mu&middot;I has the same eigenvectors as A, with eigenvalues &minus;2.5,
+0.5 and 3.5: the one you want is now the smallest in absolute value.</p>`,
     `<p>So (A &minus; mu&middot;I)<sup>&minus;1</sup> has eigenvalues 1/(&lambda; &minus; mu), and the
-one you want, 1/0.5 = 2, is now the largest in absolute value. Multiplying v by that inverse means solving
+one you want, 1/0.5 = 2, is now the dominant one. Multiplying v by that inverse means solving
 (A &minus; mu&middot;I)&middot;w = v.</p>`,
-    `<p>Copy A into F, subtract mu from its diagonal and call <code>factor(F, p)</code> once; then,
-from v = (1, 2, &hellip;, n)/|(1, 2, &hellip;, n)|, each round <code>solve(F, p, v, w, t)</code>, v = w/|w|, lam = v&middot;(A&middot;v), until |A&middot;v &minus;
-lam&middot;v| &le; about 3&times;10<sup>&minus;6</sup>&middot;‖A‖ (inverse iteration). Do not wait
+    `<p>Copy A into F, subtract mu from its diagonal and call <code>factor(F, p)</code> once for the
+LU factors of A &minus; mu&middot;I; then, from v = (1, 2, &hellip;, n)/|(1, 2, &hellip;, n)|, each
+round call <code>solve(F, p, v, w, t)</code> and set v = w/|w| and lam = v&middot;(A&middot;v), until
+the residual |A&middot;v &minus; lam&middot;v| is at most about 3&times;10<sup>&minus;6</sup>&middot;‖A‖
+(this is inverse iteration). Do not wait
 for v to settle: when the eigenvalue is below mu, v flips sign every round (<em>mu = 6.8, nearest is
 6</em>).</p>`,
   ],
@@ -788,31 +791,32 @@ const shiftedNative = {
 export const fast = {
   id: 'fast', chapter: 5, order: 4, title: 'FAST', optional: true,
   brief: card({
-    summary: 'Correct a sketched eigenvector, in few solves',
+    summary: 'Refine a sketched eigenvector in few shifted solves',
     task: `Return <code>lam</code>, the eigenvalue whose eigenvector is nearest the sketch
 <code>s</code>, and write that eigenvector, of length 1, into <code>v</code>.`,
     accept: EIGEN_ACCEPT(FAST_TOL),
     limit: `${n0(FAST_CAP)} cycles per test.`,
     inputs: `A is symmetric, with distinct eigenvalues. s is within ${FAST_ANGLE}&deg; of the
-eigenvector of one eigenvalue &lambda;, and s&middot;(A&middot;s)/(s&middot;s) is at most
+eigenvector of one eigenvalue &lambda;, and its Rayleigh quotient s&middot;(A&middot;s)/(s&middot;s) is at most
 ${FAST_RATIO} times as far from &lambda; as from any other eigenvalue.`,
     detail: EIGEN_DETAIL(FAST_TOL, 'the eigenvalue whose eigenvector is nearest s'),
   }),
   intro: [
     { name: 'shifted(sigma, b, x)',
-      text: `Solves (A &minus; sigma&middot;I)&middot;x = b for this test's A and any sigma, in ${DESK} cycles. If that matrix is singular it first moves sigma by 10<sup>&minus;7</sup>&middot;‖A‖.`,
+      text: `Solves (A &minus; sigma&middot;I)&middot;x = b for this test's A and any shift sigma, in ${DESK} cycles. If that matrix is singular it first moves sigma by 10<sup>&minus;7</sup>&middot;‖A‖.`,
       code: `shifted(2.5, v, w)   # now (A - 2.5*I) w = v` },
   ],
   hints: [
-    `<p>With sigma fixed at the sketch's quotient s&middot;(A&middot;s)/(s&middot;s), as mu was in
-NEAREST, <em>sketch 22° off, n = 4</em> goes over ${n0(FAST_CAP)} cycles: each round shrinks v's
-error only by about 0.8. After one round, though, the quotient v&middot;(A&middot;v) is already
-nearer &lambda; than the sketch's.</p>`,
-    `<p>Use the newest quotient v&middot;(A&middot;v) as sigma every round: its error is about the
-square of v's, so the correct digits roughly triple each round.</p>`,
+    `<p>Inverse iteration with the shift fixed at the sketch's Rayleigh quotient
+s&middot;(A&middot;s)/(s&middot;s), as mu was fixed in NEAREST, goes over ${n0(FAST_CAP)} cycles on
+<em>sketch 22° off, n = 4</em>: each round shrinks v's error only by a factor of about 0.8. After one
+round, though, the Rayleigh quotient v&middot;(A&middot;v) is already nearer &lambda; than the
+sketch's.</p>`,
+    `<p>Use the newest Rayleigh quotient v&middot;(A&middot;v) as the shift every round: its error is
+about the square of v's, so the correct digits roughly triple each round.</p>`,
     `<p>From v = s/|s|, each round: w = A&middot;v, lam = v&middot;w; stop if |w &minus;
 lam&middot;v| &le; about 3&times;10<sup>&minus;6</sup>&middot;‖A‖, else
-<code>shifted(lam, v, w)</code> and v = w/|w| (Rayleigh quotient iteration). Check the residual
+<code>shifted(lam, v, w)</code> and v = w/|w| (this is Rayleigh quotient iteration). Check the residual
 before spending another ${DESK} cycles.</p>`,
   ],
   precision: P, features: ['acc'], library: [], dims: ['n'],
@@ -900,28 +904,30 @@ function axesFigure(a, b, d, c, s) {
 export const noShear = {
   id: 'no-shear', chapter: 5, order: 5, title: 'NO SHEAR',
   brief: card({
-    summary: 'Find the turn that makes a 2 × 2 symmetric matrix diagonal',
-    task: `Return <code>c, s</code> = cos &theta;, sin &theta; for a turn with |&theta;| &le; 45&deg;
-that makes the shear (c<sup>2</sup> &minus; s<sup>2</sup>)&middot;b + c&middot;s&middot;(d &minus; a)
-of [[a, b], [b, d]] zero.`,
+    summary: 'Find the rotation that diagonalizes a 2 × 2 symmetric matrix',
+    task: `Return <code>c, s</code> = cos &theta;, sin &theta;, with |&theta;| &le; 45&deg;, so that
+the rotation J = [[c, &minus;s], [s, c]] makes J<sup>T</sup>&middot;A&middot;J diagonal for
+A = [[a, b], [b, d]]. Its off-diagonal entry is (c<sup>2</sup> &minus; s<sup>2</sup>)&middot;b +
+c&middot;s&middot;(d &minus; a).`,
     accept: `c<sup>2</sup> + s<sup>2</sup> = 1 within 3&times;10<sup>&minus;6</sup>; |s| &le; c
-within 10<sup>&minus;6</sup>; shear within 10<sup>&minus;6</sup>&middot;‖A‖.`,
+within 10<sup>&minus;6</sup>; the off-diagonal entry within 10<sup>&minus;6</sup>&middot;‖A‖.`,
     inputs: `|a| and |d| are at most 10<sup>30</sup>; b is 0 or between 10<sup>&minus;30</sup> and
 10<sup>30</sup> in size.`,
-    detail: `<p>‖A‖ = &radic;(a<sup>2</sup> + 2b<sup>2</sup> + d<sup>2</sup>). The shear is the
-off-diagonal entry of J<sup>T</sup>&middot;A&middot;J with J = [[c, &minus;s], [s, c]].</p>`,
+    detail: `<p>‖A‖ = &radic;(a<sup>2</sup> + 2b<sup>2</sup> + d<sup>2</sup>) is the Frobenius norm
+of A. The off-diagonal entry of J<sup>T</sup>&middot;A&middot;J is (c<sup>2</sup> &minus;
+s<sup>2</sup>)&middot;b + c&middot;s&middot;(d &minus; a).</p>`,
   }),
   hints: [
     `<p>On <em>a = 3, b = 2, d = 0</em> the answer is c = 0.894427, s = 0.447214. Put t = s/c: the
-shear is zero when t<sup>2</sup> &minus; 2&tau;t &minus; 1 = 0 with &tau; = (d &minus; a)/(2b)
+off-diagonal entry is zero when t<sup>2</sup> &minus; 2&tau;t &minus; 1 = 0 with &tau; = (d &minus; a)/(2b)
 = &minus;0.75, whose root t = 0.5 gives c = 1/&radic;(1 + t<sup>2</sup>) and s = t&middot;c.</p>`,
     `<p>On <em>a = 3, b = 0.0003, d = 1</em>, &tau; = &minus;3333.33 and the small root
-&tau; + &radic;(&tau;<sup>2</sup> + 1) cancels to 0 in 7 digits, so the shear stays. On
-<em>b = 0</em>, computing &tau; divides by 0, but c = 1, s = 0 already clears the shear.</p>`,
+&tau; + &radic;(&tau;<sup>2</sup> + 1) cancels to 0 in 7 digits, so the off-diagonal entry stays. On
+<em>b = 0</em>, computing &tau; divides by 0, but c = 1, s = 0 already leaves A diagonal.</p>`,
     `<p>The two roots multiply to &minus;1, so take the small one as t = &minus;sign(&tau;) /
 (|&tau;| + &radic;(&tau;<sup>2</sup> + 1)), which never cancels and has |t| &le; 1 (here
 <code>sign(0)</code> is 1, not 0). Then
-c = 1/&radic;(1 + t<sup>2</sup>) and s = t&middot;c.</p>`,
+c = 1/&radic;(1 + t<sup>2</sup>) and s = t&middot;c: this is the Jacobi rotation.</p>`,
   ],
   precision: P, features: ['acc'], library: [], dims: [],
   routines: [{
@@ -954,7 +960,7 @@ c = 1/&radic;(1 + t<sup>2</sup>) and s = t&middot;c.</p>`,
     if (mem.c === undefined || mem.s === undefined) return { ok: false, message: 'c and s were not returned' };
     const f = axesFigure(a, b, d, mem.c, mem.s);
     return verdict(Math.max(f.norm / AXES_NORM_TOL, f.shear / AXES_TOL, f.wide / AXES_TOL), 1, 'the largest error ÷ its own limit',
-      `|c² + s² − 1| = ${fmt(f.norm)}, shear = ${fmt(f.shear)}·‖A‖, |s| − c = ${fmt(f.wide)}`);
+      `|c² + s² − 1| = ${fmt(f.norm)}, off-diagonal = ${fmt(f.shear)}·‖A‖, |s| − c = ${fmt(f.wide)}`);
   },
   limits: { cyclesPerTest: 500 },
   par: { cycles: 593, size: 8, error: 0.329 },
@@ -1067,9 +1073,9 @@ for i in range(n):
 export const spectrum = {
   id: 'spectrum', chapter: 5, order: 6, title: 'SPECTRUM',
   brief: card({
-    summary: 'Find every eigenvalue of a symmetric matrix',
-    task: `Write all n eigenvalues of the symmetric matrix A into <code>lam</code>, in any order,
-a repeated eigenvalue as often as it occurs.`,
+    summary: 'Find the spectrum of a symmetric matrix',
+    task: `Write the spectrum of the symmetric matrix A into <code>lam</code>: all n eigenvalues, in
+any order, a repeated eigenvalue as often as it occurs.`,
     accept: `With both lists sorted, each entry of lam is within ${sci(SPEC_TOL)}&middot;‖A‖ of the
 matching eigenvalue.`,
     limit: `${n0(12000)} cycles per test.`,
@@ -1077,21 +1083,22 @@ matching eigenvalue.`,
   }),
   intro: [
     { name: 'c, s = axes(a, b, d)',
-      text: `Your NO SHEAR routine: the turn of at most 45&deg; that clears b in [[a, b], [b, d]].`,
+      text: `Your NO SHEAR routine: the Jacobi rotation, of at most 45&deg;, that makes [[a, b], [b, d]] diagonal.`,
       code: `for q in range(1, len(A)):\n    c, s = axes(A[0, 0], A[0, q], A[q, q])` },
   ],
   hints: [
-    `<p>On <em>two by two</em> (A = [[3, 2], [2, 0]]), <code>axes(3, 2, 0)</code> gives the turn
+    `<p>On <em>two by two</em> (A = [[3, 2], [2, 0]]), <code>axes(3, 2, 0)</code> gives the rotation
 J = [[c, &minus;s], [s, c]] with J<sup>T</sup>&middot;A&middot;J = [[4, 0], [0, &minus;1]]: the
-eigenvalues are on the diagonal. Turns applied on both sides keep the eigenvalues, even 5 and
-&minus;5, which repeated multiplication by A cannot separate (<em>eigenvalues 5, -5 and 0</em>).</p>`,
-    `<p>For a pair p &lt; q, take c, s = axes(A[p, p], A[p, q], A[q, q]) first, then turn columns p
-and q (each pair A[k, p], A[k, q]) and rows p and q; A[p, q] becomes 0. A later turn refills it
-(<em>three by hand</em>), but each turn lowers the sum of squares off the diagonal by
+eigenvalues are on the diagonal. A similarity transform J<sup>T</sup>&middot;A&middot;J with J
+orthogonal keeps the eigenvalues, even 5 and &minus;5, which power iteration cannot separate
+(<em>eigenvalues 5, -5 and 0</em>).</p>`,
+    `<p>For a pair p &lt; q, take c, s = axes(A[p, p], A[p, q], A[q, q]) first, then rotate columns p
+and q (each pair A[k, p], A[k, q]) and rows p and q; A[p, q] becomes 0. A later rotation refills it
+(<em>three by hand</em>), but each rotation lowers the sum of squares of the off-diagonal entries by
 2&middot;A[p, q]<sup>2</sup>.</p>`,
-    `<p>Sweep over every pair (p, q), and repeat sweeps until the off-diagonal sum of squares is below
-about 10<sup>&minus;10</sup> times that of all of A; then copy the diagonal into lam (Jacobi's
-method). Skip pairs with |A[p, q]| below 10<sup>&minus;15</sup>&middot;‖A‖: <code>axes</code> is
+    `<p>Sweep over every pair (p, q), and repeat sweeps until the sum of squares of the off-diagonal
+entries is below about 10<sup>&minus;10</sup>&middot;‖A‖<sup>2</sup>; then copy the diagonal into lam
+(this is the Jacobi eigenvalue method). Skip pairs with |A[p, q]| below 10<sup>&minus;15</sup>&middot;‖A‖: <code>axes</code> is
 promised b = 0 or |b| &ge; 10<sup>&minus;30</sup>.</p>`,
   ],
   precision: P, features: ['acc'], library: ['dominant', 'axes'], dims: ['n'],
@@ -1222,11 +1229,12 @@ function blockTridiagonal() {
 }
 
 export const threeDiagonals = {
-  id: 'three-diagonals', chapter: 5, order: 7, title: 'THREE DIAGONALS', optional: true,
+  id: 'three-diagonals', chapter: 5, order: 7, title: 'TRIDIAGONAL', optional: true,
   brief: card({
-    summary: 'Reduce a symmetric matrix to three diagonals',
-    task: `Fill <code>d</code> and <code>e</code> so that T, the symmetric matrix with d on its
-diagonal, e just above and below it and zeros elsewhere, has the same eigenvalues as A.`,
+    summary: 'Reduce a symmetric matrix to tridiagonal form',
+    task: `Fill <code>d</code> and <code>e</code> so that the symmetric tridiagonal matrix T (nonzero
+only on the diagonal and the two next to it), with d on its diagonal and e just above and below it,
+has the same eigenvalues as A.`,
     accept: `With both lists sorted, each eigenvalue of T is within ${sci(TRI_TOL)}&middot;‖A‖ of the
 matching eigenvalue of A.`,
     limit: `${n0(TRI_CAP)} cycles per test.`,
@@ -1234,16 +1242,17 @@ matching eigenvalue of A.`,
     detail: SPECTRUM_DETAIL,
   }),
   hints: [
-    `<p>On <em>three by hand</em> a mirror H applied from the left only, as in TRIANGLE BY MIRRORS, changes the eigenvalues. H&middot;A&middot;H
-keeps them, because H<sup>&minus;1</sup> = H.</p>`,
-    `<p>Take the mirror that sends A[1:, 0] to (alpha, 0, &hellip;, 0), acting on rows and columns 1 to
+    `<p>On <em>three by hand</em> a Householder reflection H applied from the left only, as in
+TRIANGLE BY MIRRORS, changes the eigenvalues. The similarity transform H&middot;A&middot;H keeps them,
+because H<sup>&minus;1</sup> = H.</p>`,
+    `<p>Take the reflection that sends A[1:, 0] to (alpha, 0, &hellip;, 0), acting on rows and columns 1 to
 n &minus; 1: H&middot;A&middot;H has zeros in column 0 below row 1 and in row 0 right of column 1.
 Repeat on column 1 with rows 2 to n &minus; 1, and so on; where A[k + 2:, k] is already 0, set
-e[k] = A[k + 1, k] and call no mirror (<code>mirror</code> must not get a column of zeros).</p>`,
+e[k] = A[k + 1, k] and make no reflection (<code>mirror</code> must not get a column of zeros).</p>`,
     `<p>Without forming H: from alpha, beta = mirror(A[k + 1:, k], v[k + 1:]) and
 B = A[k + 1:, k + 1:], set w = beta&middot;B&middot;v, g = beta&middot;(w&middot;v)/2,
 w = w &minus; g&middot;v; then H&middot;B&middot;H = B &minus; v&middot;w<sup>T</sup> &minus;
-w&middot;v<sup>T</sup> (Householder's reduction). Set d[k] = A[k, k] and e[k] = alpha, and take
+w&middot;v<sup>T</sup> (this is Householder tridiagonalization). Set d[k] = A[k, k] and e[k] = alpha, and take
 d[n &minus; 2], d[n &minus; 1], e[n &minus; 2] from the last 2 by 2 block.</p>`,
   ],
   precision: P, features: ['acc'], library: ['mirror', 'axes', 'spectrum'], dims: ['n'],
@@ -1368,8 +1377,9 @@ for i in range(n):
 export const fullSpectrum = {
   id: 'spectrum-larger', chapter: 5, order: 8, title: 'SPECTRUM, LARGER', optional: true,
   brief: card({
-    summary: 'Every eigenvalue of matrices up to 11 by 11, cheaply',
-    task: `Write all n eigenvalues of the symmetric matrix A into <code>lam</code>, in any order.`,
+    summary: 'The spectrum of matrices up to 11 by 11, cheaply',
+    task: `Write the spectrum of the symmetric matrix A (all n eigenvalues) into <code>lam</code>, in
+any order.`,
     accept: `With both lists sorted, each entry of lam is within ${sci(BIG_TOL)}&middot;‖A‖ of the
 matching eigenvalue.`,
     limit: `${n0(BIG_CAP)} cycles per test.`,
@@ -1378,20 +1388,21 @@ matching eigenvalue.`,
   }),
   intro: [
     { name: 'tridiag(A, d, e, v, w)',
-      text: `Your THREE DIAGONALS routine: d and e get a matrix of three diagonals with the eigenvalues of A. It overwrites A.`,
+      text: `Your TRIDIAGONAL routine: d and e get a symmetric tridiagonal matrix with the eigenvalues of A. It overwrites A.`,
       code: `tridiag(A, d, e, v, w)` },
   ],
   hints: [
     `<p>Your SPECTRUM routine goes over ${n0(BIG_CAP)} cycles on <em>random 1, n = 11</em>, because
-each turn refills zeros made earlier. Call <code>tridiag</code> first and work on d and e only.</p>`,
-    `<p>Turn neighbouring axes from the top down to make T &minus; mu&middot;I upper triangular,
-apply the same turns on the right and add mu&middot;I back: the result has three diagonals and T's
-eigenvalues, and with mu the eigenvalue of the bottom 2 by 2 block nearer d[n &minus; 1],
-e[n &minus; 2] shrinks fast. Once |e[n &minus; 2]| &le; 10<sup>&minus;9</sup>&middot;(|d[n &minus; 2]| +
-|d[n &minus; 1]|), d[n &minus; 1] is an eigenvalue: go on with rows 0 to n &minus; 2.</p>`,
-    `<p>The turns need not be stored (Francis's implicit QR step with Wilkinson's shift): make the
-first turn from x = d[lo] &minus; mu and z = e[lo], apply it on both sides, and chase the extra
-entry it creates down the band with turns of the next pairs. Taking mu = d[n &minus; 1] itself
+each rotation refills zeros made earlier. Call <code>tridiag</code> first and work on d and e only.</p>`,
+    `<p>With a shift mu, factor T &minus; mu&middot;I = Q&middot;R by Givens rotations of neighbouring
+rows from the top down; then R&middot;Q + mu&middot;I is again tridiagonal with T's eigenvalues, and
+with mu the eigenvalue of the bottom 2 by 2 block nearer d[n &minus; 1], e[n &minus; 2] shrinks fast.
+Once |e[n &minus; 2]| &le; 10<sup>&minus;9</sup>&middot;(|d[n &minus; 2]| + |d[n &minus; 1]|),
+d[n &minus; 1] is an eigenvalue: go on with rows 0 to n &minus; 2 only.</p>`,
+    `<p>The rotations need not be stored (this is the shifted QR algorithm, as Francis's implicit QR
+step with Wilkinson's shift): on the bottom block rows lo to hi with no zero in e, make the first
+rotation from x = d[lo] &minus; mu and z = e[lo], apply it on both sides, and chase the bulge it
+creates (the extra entry below the off-diagonal) down with rotations of the next pairs. Taking mu = d[n &minus; 1] itself
 stalls on <em>two by two</em>.</p>`,
   ],
   precision: P, features: ['acc'], library: ['mirror', 'axes', 'spectrum', 'tridiag'], dims: ['n'],

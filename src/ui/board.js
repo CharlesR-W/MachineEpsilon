@@ -5,6 +5,7 @@ import * as store from './store.js';
 import * as P from './progress.js';
 import { h, fmtErr, fmtInt } from './format.js';
 import { summaryOf } from './brief.js';
+import { methodsOf, methodsAmong } from '../jobs/methods.js';
 
 /** "Chapter 3 · Trust" for the core, "Track 9 · Patterns" for a track. */
 export const chapterName = (ch) => `${P.isTrack(ch) ? 'Track' : 'Chapter'} ${ch.number} · ${ch.title}`;
@@ -63,6 +64,13 @@ export class Board {
     const pane = h('section', { class: 'chpane', 'data-chapter': String(ch.number) },
       h('header', {}, h('h1', {}, chapterName(ch)), h('span', { class: 'meta' }, meta)),
       ch.intro ? h('div', { class: 'chintro', html: firstPara(ch.intro) }) : null);
+    // The chapter's textbook methods, alphabetical so the list does not say which job teaches which.
+    const taught = methodsAmong(jobs.map((j) => j.id));
+    if (taught.length) {
+      pane.append(h('details', { class: 'syllabus' },
+        h('summary', {}, 'Methods in this chapter'),
+        h('p', {}, taught.join(' · '))));
+    }
     const rows = h('ol', { class: 'jobs' });
     for (const job of jobs) rows.append(this.row(job, job === cur));
     pane.append(rows);
@@ -82,11 +90,14 @@ export class Board {
     } else if (solved) state.append(h('i', {}, '✓'), 'done');
     else if (!started) state.append(h('span', { class: 'new' }, 'new'));
     const adds = P.exportsOf(job);
+    const named = solved ? methodsOf(job.id) : []; // the textbook name, shown only once the job is solved
     return h('li', {}, h('button', { class: `job${solved ? ' done' : ''}${stale ? ' stale' : ''}${next ? ' next' : ''}`, 'data-job': job.id, onclick: () => this.app.openJob(job.id) },
       h('span', { class: 'no' }, P.jobNo(job)),
       h('span', { class: 't' }, job.title, job.optional ? h('span', { class: 'opt', title: 'Optional' }, '★') : null),
       h('span', { class: 'sum' }, summaryOf(job)),
-      adds.length ? h('span', { class: 'adds', title: 'Later jobs can call it' }, 'adds ', ...adds.map((n, i) => [i ? ', ' : '', h('code', {}, n)])) : h('span', { class: 'adds' }),
+      h('span', { class: 'adds', title: adds.length ? 'Later jobs can call it' : null },
+        ...(adds.length ? ['adds ', ...adds.flatMap((n, i) => [i ? ', ' : '', h('code', {}, n)])] : []),
+        named.length ? h('span', { class: 'meth', title: 'Textbook name' }, `${adds.length ? ' · ' : ''}${named.join(', ')}`) : null),
       state));
   }
 }

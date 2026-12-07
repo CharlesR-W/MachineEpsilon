@@ -1,4 +1,4 @@
-// Track 10 · The drum: what the cards promise about the decks, what the memos say the store
+// Track 10 · Memory hierarchy (the drum): what the cards promise about the decks, what the memos say the store
 // picture shows, the library edge to `eight`, and the claims about digits and the views.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,13 +6,12 @@ import { JobSession, runJob, ref } from '../src/engine/index.js';
 import { jobs as ALL } from '../src/jobs/index.js';
 import { referenceLibrary } from '../src/jobs/library.js';
 import { calls } from './helpers-ch04.js';
-import { methodNames } from './helpers-method-names.js';
+import { chapterViolations } from './helpers-method-names.js';
 import {
   jobs as CH10, chapter, growth, bureauEliminationError, bureauSweepError, backwardError,
 } from '../src/jobs/ch10-drum.js';
 
 const byId = Object.fromEntries(CH10.map((j) => [j.id, j]));
-const METHOD_NAMES = methodNames[10];
 
 const session = (job, sources = job.solutions.intended.sources) => new JobSession(job, sources, { library: referenceLibrary });
 /** Runs one deck of a job with a listed solution and returns the finished run. */
@@ -32,10 +31,10 @@ function fetchesOf(run, name) {
 }
 
 test('Track 10: no method named in the chapter introduction', () => {
-  for (const re of METHOD_NAMES) assert.ok(!re.test(chapter.intro), `chapter introduction names ${re}`);
+  assert.deepEqual(chapterViolations(chapter), []);
 });
 
-test('Track 10: the first job introduces the drum, the store and the name limit; PRODUCT OF TABLES introduces eight', () => {
+test('Track 10: the first job introduces the drum, the store and the name limit; MATRIX PRODUCT introduces eight', () => {
   const intro = byId['rows-or-columns'].intro.map((it) => `${it.name} ${it.text}`).join('\n');
   for (const re of [/100 cycles/, /lines of 8 numbers/, /32 lines/, /16 names/, /empty when a test starts/]) assert.match(intro, re);
   assert.ok(byId['product-of-tables'].intro.some((it) => it.name.startsWith('eight(')));
@@ -58,7 +57,7 @@ test('Track 10: every job has the drum, the register limit, an allowance and a s
 const decksOf = (job) => session(job).decks;
 const decimals = (x, d) => Math.abs(Math.round(x * 10 ** d) - x * 10 ** d) < 1e-6;
 
-test('ROWS OR COLUMNS, TURN THE TABLE: sizes, two decimals, under 100', () => {
+test('ROWS OR COLUMNS, TRANSPOSE: sizes, two decimals, under 100', () => {
   for (const id of ['rows-or-columns', 'turn-the-table']) {
     for (const d of decksOf(byId[id])) {
       const A = d.inputs.A, m = A.length, n = A[0].length;
@@ -72,7 +71,7 @@ test('ROWS OR COLUMNS, TURN THE TABLE: sizes, two decimals, under 100', () => {
   assert.equal(r.decks.find((d) => d.name === 'long ledger').overAllowance, true);
 });
 
-test('EIGHT FORECASTS, PRODUCT OF TABLES: sizes, two decimals, at most 10', () => {
+test('EIGHT FORECASTS, MATRIX PRODUCT: sizes, two decimals, at most 10', () => {
   for (const id of ['eight-forecasts', 'product-of-tables']) {
     for (const d of decksOf(byId[id])) {
       const { n, k } = d.dims;
@@ -153,7 +152,7 @@ test('the numbers on the cards: each allowance as the card works it out', () => 
 
 // ---------------------------------------------------------------- the library edge
 
-test('PRODUCT OF TABLES hands eight only matrices within its card (n ≤ 24, k ≤ 8)', () => {
+test('MATRIX PRODUCT hands eight only matrices within its card (n ≤ 24, k ≤ 8)', () => {
   for (const { deck, args } of calls('product-of-tables', 'eight')) {
     const n = args.A.length, k = args.X[0].length;
     assert.ok(n <= 24 && k >= 1 && k <= 8 && args.X.length === n && args.Y[0].length === k, `'${deck}': n ${n}, k ${k}`);
@@ -184,7 +183,7 @@ test('THE FRAME: the check forms each residual exactly (huge factors that cancel
   assert.equal(run([[1, 2], [3, 4]], [[1, 2], [3, -2]]), 0);
 });
 
-test('PRODUCT OF TABLES: strips keep each sum in the same order, so the digits are the same', () => {
+test('MATRIX PRODUCT: strips keep each sum in the same order, so the digits are the same', () => {
   const job = byId['product-of-tables'];
   const finals = (label) => session(job, job.solutions[label].sources).decks.map((d, i) => {
     const run = session(job, job.solutions[label].sources).startDeck(i, { tracing: false });

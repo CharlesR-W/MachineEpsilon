@@ -1,4 +1,4 @@
-// Chapter 7 · Compression: stated families hold on every deck, rankone is only handed plates its
+// Chapter 7 · Low-rank approximation: stated families hold on every deck, rankone is only handed plates its
 // card covers, and no method is named too early.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

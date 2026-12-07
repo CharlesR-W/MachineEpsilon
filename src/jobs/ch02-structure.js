@@ -1,4 +1,4 @@
-// Chapter 2 · Structure (Mark II, 4 digits, vector unit).
+// Chapter 2 · Banded and symmetric systems (Mark II, 4 digits, vector unit).
 import { ref } from '../engine/index.js';
 import { card, round, verdict, vector, matrix } from './util.js';
 
@@ -6,9 +6,9 @@ const P = 4;
 const TOL = 0.02;
 /** The balance test shared by the Chapter 2 cards. */
 const BALANCE = `|b[i] &minus; A[i, :]&middot;x| &le; ${TOL} &times; (&Sigma;<sub>j</sub> |A[i, j]| &times; max<sub>j</sub> |x[j]| + |b[i]|)`;
-const BALANCE_LINE = `Each equation balances to within ${TOL * 100}% of its size.`;
+const BALANCE_LINE = `Each equation's residual (b[i] minus its left side) is at most ${TOL * 100}% of its size.`;
 const BALANCE_DETAIL = `<p>The size of equation i is &Sigma;<sub>j</sub> |A[i, j]| &times; max<sub>j</sub> |x[j]| + |b[i]|. For every row i: ${BALANCE}.</p>`;
-const LABEL = "the worst equation's imbalance, in % of its size,";
+const LABEL = "the worst equation's residual, in % of its size,";
 /** Name a random deck by its size; a repeated size gets a suffix so that names stay unique. */
 function randomName(decks, n) {
   const base = `random, n = ${n}`;
@@ -36,8 +36,8 @@ export function rowScaledError(A, x, b) {
 }
 
 export const chapter = {
-  id: 'ch2', number: 2, title: 'Structure', machine: 'Mark II', precision: P,
-  intro: `<p>Systems whose matrix is mostly zeros, or symmetric with only half of it stored. From here the machine keeps 4 significant digits.</p>`,
+  id: 'ch2', number: 2, title: 'Banded and symmetric systems', machine: 'Mark II', precision: P,
+  intro: `<p>Linear systems whose matrix is sparse (mostly zeros) with its nonzeros in a fixed pattern, such as a band about the diagonal, or symmetric with only its lower half stored. From here the machine keeps 4 significant digits.</p>`,
 };
 
 // ----------------------------------------------------------------------------- deck helpers
@@ -55,8 +55,8 @@ const coupling = (rng, hi, zeroChance) => (rng.next() < zeroChance ? 0 : sgn(rng
 
 /** Each diagonal is nonzero and at least DOM times the sum of the sizes of the rest of its row. */
 export const DOM = 1.1;
-const DOMINANT_CORE = `each A[i, i] is nonzero and at least ${DOM} times the sum of the other |A[i, j]| in row i, in size`;
-const DOMINANT = `Each A[i, i] is nonzero, and |A[i, i]| is at least ${DOM} times the sum of the other |A[i, j]| in row i.`;
+const DOMINANT_CORE = `A is diagonally dominant: each |A[i, i]| is nonzero and at least ${DOM} times the sum of the other |A[i, j]| in row i`;
+const DOMINANT = `${DOMINANT_CORE}.`;
 export function rowDominant(A, f = DOM) {
   return A.every((row, i) => row[i] !== 0 && Math.abs(row[i]) >= f * row.reduce((s, v, j) => (j === i ? s : s + Math.abs(v)), 0));
 }
@@ -237,8 +237,8 @@ const PER_UNKNOWN = 25;
 export const band = {
   id: 'band', chapter: 2, order: 1, title: 'BAND',
   brief: card({
-    summary: 'Solve A·x = b when A has only three nonzero diagonals',
-    task: `Solve A&middot;x = b for <code>x</code>. A[i, j] = 0 whenever |i &minus; j| &gt; 1.`,
+    summary: 'Solve A·x = b with A tridiagonal',
+    task: `Solve A&middot;x = b for <code>x</code>. A is tridiagonal: nonzero only on the diagonal and the two next to it, so A[i, j] = 0 whenever |i &minus; j| &gt; 1.`,
     accept: BALANCE_LINE,
     limit: `${PER_UNKNOWN} cycles per unknown: 1,000 for n = 40.`,
     inputs: DOMINANT,
@@ -249,13 +249,13 @@ export const band = {
       text: `A slice such as <code>A[i, a:b]</code> can be read, written and combined with another of the same length in one statement. Each entry costs the same cycles as in a loop, zeros included.`,
       code: `A[1, :] -= 0.5 * A[0, :]   # 2 cycles per entry of row 1\nx[:] = 0                   # free` },
     { name: 'gsolve(A, b, x)',
-      text: `The SMALL PIVOT routine: solves A&middot;x = b for a square A, exchanging rows as it goes. It can overwrite A and b.`,
+      text: `The SMALL PIVOT routine: solves A&middot;x = b for a square A by Gaussian elimination with partial pivoting. It can overwrite A and b.`,
       code: `gsolve(A, b, x)` },
   ],
   hints: [
-    `<p>On <em>random, n = 40</em> a call to <code>gsolve</code> goes over the 1,000-cycle limit. Only 118 of A's 1,600 entries are nonzero, and arithmetic on a zero costs as much as on any other number.</p>`,
+    `<p>On <em>random, n = 40</em> a call to <code>gsolve</code> goes over the 1,000-cycle limit. A is sparse: only 118 of its 1,600 entries are nonzero, and arithmetic on a zero costs as much as on any other number.</p>`,
     `<p>Row i&minus;1 is zero to the right of A[i&minus;1, i], so removing A[i, i&minus;1] with a multiple of it changes only A[i, i] and b[i]. Working back up, x[i] needs only x[i+1].</p>`,
-    `<p>For i = 1 to n&minus;1: m = A[i, i&minus;1] / A[i&minus;1, i&minus;1], A[i, i] &minus;= m&middot;A[i&minus;1, i], b[i] &minus;= m&middot;b[i&minus;1]. Then x[n&minus;1] = b[n&minus;1] / A[n&minus;1, n&minus;1], and for i = n&minus;2 down to 0, x[i] = (b[i] &minus; A[i, i+1]&middot;x[i+1]) / A[i, i]: about 14 cycles per row.</p>`,
+    `<p>This is the Thomas algorithm, Gaussian elimination restricted to the three diagonals. For i = 1 to n&minus;1: m = A[i, i&minus;1] / A[i&minus;1, i&minus;1], A[i, i] &minus;= m&middot;A[i&minus;1, i], b[i] &minus;= m&middot;b[i&minus;1]. Then x[n&minus;1] = b[n&minus;1] / A[n&minus;1, n&minus;1], and for i = n&minus;2 down to 0, x[i] = (b[i] &minus; A[i, i+1]&middot;x[i+1]) / A[i, i]: about 14 cycles per row.</p>`,
   ],
   precision: P, features: [], library: ['gsolve', 'backsolve'], dims: ['n'],
   routines: [{ name: 'bandsolve', params: systemParams(), starter: '' }],
@@ -315,17 +315,17 @@ for i in range(n - 2, -1, -1):
 export const arrow = {
   id: 'arrow', chapter: 2, order: 2, title: 'ARROW',
   brief: card({
-    summary: 'Solve A·x = b when A is zero off row 0, column 0, diagonal',
-    task: `Solve A&middot;x = b for <code>x</code>. A[i, j] = 0 unless i = 0, j = 0 or i = j.`,
+    summary: 'Solve A·x = b with A an arrowhead matrix',
+    task: `Solve A&middot;x = b for <code>x</code>. A is an arrowhead matrix: A[i, j] = 0 unless i = 0, j = 0 or i = j.`,
     accept: BALANCE_LINE,
     limit: `${PER_UNKNOWN} cycles per unknown: 1,000 for n = 40.`,
     inputs: DOMINANT,
     detail: BALANCE_DETAIL,
   }),
   hints: [
-    `<p>On <em>random, n = 40</em> a call to <code>gsolve</code> goes over the 1,000-cycle limit. Step through it on <em>four lines</em>: clearing column 0 with row 0 fills rows 1 to 3 with nonzeros.</p>`,
+    `<p>On <em>random, n = 40</em> a call to <code>gsolve</code> goes over the 1,000-cycle limit. Step through it on <em>four lines</em>: clearing column 0 with row 0 turns the zeros of rows 1 to 3 into nonzeros (fill-in).</p>`,
     `<p>Row j &ge; 1 is zero except for A[j, 0] and A[j, j]. Using it to remove x[j] from row 0 changes only A[0, 0] and b[0].</p>`,
-    `<p>For j = 1 to n&minus;1: m = A[0, j] / A[j, j], A[0, 0] &minus;= m&middot;A[j, 0], b[0] &minus;= m&middot;b[j]. Then x[0] = b[0] / A[0, 0], and x[i] = (b[i] &minus; A[i, 0]&middot;x[0]) / A[i, i] for each i &ge; 1.</p>`,
+    `<p>Eliminate x[1] to x[n&minus;1] from row 0 and leave x[0] for last, which causes no fill-in. For j = 1 to n&minus;1: m = A[0, j] / A[j, j], A[0, 0] &minus;= m&middot;A[j, 0], b[0] &minus;= m&middot;b[j]. Then x[0] = b[0] / A[0, 0], and x[i] = (b[i] &minus; A[i, 0]&middot;x[0]) / A[i, i] for each i &ge; 1.</p>`,
   ],
   precision: P, features: [], library: ['gsolve', 'backsolve', 'bandsolve'], dims: ['n'],
   routines: [{ name: 'arrowsolve', params: systemParams(), starter: '' }],
@@ -425,7 +425,7 @@ function halfCheck(test, mem, info) {
   const A = fromLower(info.loaded.A);
   let worst = 0;
   info.result.forEach((x, k) => { worst = Math.max(worst, halfError(A, x, test.rhs[k].map(r4))); });
-  return verdict(worst, TOL, "the worst rescaled equation's imbalance, in % of its size,", '', { percent: true });
+  return verdict(worst, TOL, "the worst rescaled equation's residual, in % of its size,", '', { percent: true });
 }
 
 const symParams = (factor, solve) => [
@@ -445,7 +445,7 @@ export const half = {
   brief: card({
     summary: 'Solve A·x = b for one symmetric A and three vectors b',
     task: `<code>symfactor(A)</code> runs once and may leave anything in A. Then <code>symsolve(A, b, x)</code> gets that A with each of ${HALF_RHS} vectors b in turn and sets x to the solution of A&middot;x = b, for A as sent.`,
-    accept: `Each equation balances to within ${TOL * 100}% of its size, after rescaling A to have 1s on its diagonal.`,
+    accept: `Each equation's residual (b[i] minus its left side) is at most ${TOL * 100}% of its size, after rescaling A to have 1s on its diagonal.`,
     inputs: `A is symmetric and positive definite (v&middot;A&middot;v &gt; 0 for every v &ne; 0). Only its lower half exists: reading A[i, j] with j &gt; i faults.`,
     detail: `<p>Rescaling: row i and column i of A, and b[i], are divided by &radic;A[i, i], and x[i] is multiplied by it. Then, for every b and row i: ${BALANCE}.</p>
 <p>After the same rescaling, &Vert;A&Vert;&middot;&Vert;A<sup>&minus;1</sup>&Vert; &le; ${SPD_KMAX}, where &Vert;M&Vert; is the largest column sum of |M[i, j]|.</p>`,
@@ -458,7 +458,7 @@ export const half = {
   hints: [
     `<p>If the run stops on A[i, j] with j &gt; i, read A[j, i] instead: it holds the same number. On <em>three by three</em> (A = [[4, 2, 2], [2, 5, 3], [2, 3, 6]]), removing x[0] leaves [[4, 2], [2, 5]], which is symmetric again.</p>`,
     `<p>Look for a lower triangular L with L&middot;L&#7488; = A, stored over the lower half of A. For two rows: L[0, 0]&sup2; = A[0, 0], L[1, 0]&middot;L[0, 0] = A[1, 0], L[1, 0]&sup2; + L[1, 1]&sup2; = A[1, 1].</p>`,
-    `<p>For each k: A[k, k] = &radic;A[k, k], divide A[k+1:n, k] by it, then subtract A[j, k]&middot;A[j:n, k] from A[j:n, j] for every j &gt; k. <code>symsolve</code> solves L&middot;y = b from the top down, then L&#7488;&middot;x = y from the bottom up, reading L&#7488;[i, j] as L[j, i]; y can be kept in x.</p>`,
+    `<p>This is the Cholesky factorization. For each k: A[k, k] = &radic;A[k, k], divide A[k+1:n, k] by it, then subtract A[j, k]&middot;A[j:n, k] from A[j:n, j] for every j &gt; k. <code>symsolve</code> solves L&middot;y = b from the top down, then L&#7488;&middot;x = y from the bottom up, reading L&#7488;[i, j] as L[j, i]; y can be kept in x.</p>`,
   ],
   precision: P, features: [], library: ['lowersolve', 'backsolve'], dims: ['n'],
   routines: symParams('symfactor', 'symsolve'),
@@ -537,9 +537,9 @@ export const noRoots = {
     detail: `<p>For every b: ${BALANCE}.</p>`,
   }),
   hints: [
-    `<p>With HALF's square roots, <em>first diagonal negative</em> (A = [[&minus;4, 1], [1, 3]]) stops with <em>square root of a negative</em> on &radic;&minus;4.</p>`,
+    `<p>With HALF's Cholesky factorization, <em>first diagonal negative</em> (A = [[&minus;4, 1], [1, 3]]) stops with <em>square root of a negative</em> on &radic;&minus;4.</p>`,
     `<p>Elimination divides by each pivot A[k, k] and never needs its square root. Keep each pivot whole on the diagonal and store the multipliers A[j, k] / A[k, k] below it.</p>`,
-    `<p>For each k and each j &gt; k: m = A[j, k] / A[k, k], A[j:n, j] &minus;= m&middot;A[j:n, k], and only then A[j, k] = m. To solve, go down, <code>x[i] = b[i] - dot(A[i, :i], x[:i])</code>, then up, <code>x[i] = x[i] / A[i, i] - dot(A[i+1:n, i], x[i+1:n])</code>.</p>`,
+    `<p>This is the LDL&#7488; factorization: D (the pivots) on the diagonal, L (the multipliers) below it. For each k and each j &gt; k: m = A[j, k] / A[k, k], A[j:n, j] &minus;= m&middot;A[j:n, k], and only then A[j, k] = m. To solve, go down, <code>x[i] = b[i] - dot(A[i, :i], x[:i])</code>, then up, <code>x[i] = x[i] / A[i, i] - dot(A[i+1:n, i], x[i+1:n])</code>.</p>`,
   ],
   precision: P, features: [], library: ['symfactor', 'symsolve', 'lowersolve', 'backsolve'], dims: ['n'],
   routines: symParams('signfactor', 'signsolve'),
@@ -598,17 +598,17 @@ const PER_FIGURE = 12;
 export const inverse = {
   id: 'inverse', chapter: 2, order: 5, title: 'INVERSE',
   brief: card({
-    summary: 'Find the inverse of a matrix with three nonzero diagonals',
+    summary: 'Find the inverse of a tridiagonal matrix',
     task: `Set <code>X</code> to A<sup>&minus;1</sup>: column j of X is the solution of A&middot;x = e<sub>j</sub>, where e<sub>j</sub> has 1 in entry j and 0 elsewhere.`,
-    accept: `Each column of X balances A&middot;x = e<sub>j</sub> to within ${TOL * 100}% of each equation's size.`,
+    accept: `For each column x of X, each equation of A&middot;x = e<sub>j</sub> has a residual at most ${TOL * 100}% of its size.`,
     limit: `${PER_FIGURE} cycles per entry of X: 19,200 for n = 40.`,
-    inputs: `A is as in BAND: A[i, j] = 0 whenever |i &minus; j| &gt; 1, and ${DOMINANT_CORE}.`,
+    inputs: `A is tridiagonal, as in BAND (A[i, j] = 0 whenever |i &minus; j| &gt; 1). ${DOMINANT}`,
     detail: `<p>For every column j, with x = X[:, j] and b = e<sub>j</sub>: ${BALANCE}.</p>`,
   }),
   hints: [
     `<p>On <em>two supports</em> (A = [[2, 1], [1, 2]]), a first call of <code>bandsolve</code> changes A[1, 1] from 2 to 1.5, so a second call solves different equations. Each column needs the A that was sent.</p>`,
-    `<p>Eliminate once, keeping each multiplier in A[i, i&minus;1], then repeat only the right-hand side's part for each column, as <code>factor</code> and <code>solve</code> do. Those two treat A as full and go over the limit on <em>random, n = 40</em>.</p>`,
-    `<p>For i = 1 to n&minus;1: A[i, i&minus;1] = A[i, i&minus;1] / A[i&minus;1, i&minus;1], A[i, i] &minus;= A[i, i&minus;1]&middot;A[i&minus;1, i]. For each column j: e = e<sub>j</sub>, e[i] = &minus;A[i, i&minus;1]&middot;e[i&minus;1] for i = j+1 to n&minus;1, X[n&minus;1, j] = e[n&minus;1] / A[n&minus;1, n&minus;1], and X[i, j] = (e[i] &minus; A[i, i+1]&middot;X[i+1, j]) / A[i, i] for i = n&minus;2 down to 0.</p>`,
+    `<p>Eliminate once, keeping each multiplier in A[i, i&minus;1], then repeat only the right-hand side's part for each column, as <code>factor</code> and <code>solve</code> do with the LU factors. Those two treat A as full and go over the limit on <em>random, n = 40</em>.</p>`,
+    `<p>This is the LU factorization of a tridiagonal A, then forward and back substitution for each column. For i = 1 to n&minus;1: A[i, i&minus;1] = A[i, i&minus;1] / A[i&minus;1, i&minus;1], A[i, i] &minus;= A[i, i&minus;1]&middot;A[i&minus;1, i]. For each column j: e = e<sub>j</sub>, e[i] = &minus;A[i, i&minus;1]&middot;e[i&minus;1] for i = j+1 to n&minus;1, X[n&minus;1, j] = e[n&minus;1] / A[n&minus;1, n&minus;1], and X[i, j] = (e[i] &minus; A[i, i+1]&middot;X[i+1, j]) / A[i, i] for i = n&minus;2 down to 0.</p>`,
   ],
   precision: P, features: [], library: ['bandsolve', 'factor', 'solve', 'lowersolve', 'backsolve'], dims: ['n'],
   routines: [{
@@ -640,7 +640,7 @@ export const inverse = {
       const e = Array.from({ length: n }, (_, i) => (i === j ? 1 : 0));
       worst = Math.max(worst, rowScaledError(A, x, e));
     }
-    return verdict(worst, TOL, "over all columns of X, the worst equation's imbalance, in % of its size,", '', { percent: true });
+    return verdict(worst, TOL, "over all columns of X, the worst equation's residual, in % of its size,", '', { percent: true });
   },
   par: { cycles: 35020, size: 12, error: 0.015 },
   reference: {

@@ -14,10 +14,9 @@ import {
   jobs as CH12, chapter, grid, bothSigns, ROOT_KEEP, GROW_KEEP, TENK_KEEP, ANGLE_KEEP, evenPoly,
 } from '../src/jobs/ch12-small-routines.js';
 import { calls } from './helpers-ch04.js';
-import { methodNames } from './helpers-method-names.js';
+import { chapterViolations, registry } from './helpers-method-names.js';
 
 /** Method names a player may meet only in a job's last memo or on its Accepted panel. */
-const METHOD_NAMES = methodNames[12];
 
 const describe = (r) => r.failures.join('\n') || r.errors.map((e) => `${e.routine}:${e.line} ${e.message}`).join('\n');
 const run = (job, sources, library = referenceLibrary) => runJob(job, sources, { library });
@@ -37,11 +36,11 @@ test('chapter 12: the track, its order, and TWO ROOTS after the third job', () =
 
 test('chapter 12: no method named in a routine name or chapter introduction', () => {
   for (const job of CH12) {
-    for (const re of METHOD_NAMES) {
-      for (const r of job.routines) assert.ok(!re.test(r.name), `${job.id}: routine ${r.name} names ${re}`);
+    for (const m of registry) {
+      for (const r of job.routines) assert.ok(!m.re.test(r.name), `${job.id}: routine ${r.name} names ${m.name}`);
     }
   }
-  for (const re of METHOD_NAMES) assert.ok(!re.test(chapter.intro), `chapter introduction names ${re}`);
+  assert.deepEqual(chapterViolations(chapter), []);
 });
 
 test('chapter 12: each library routine is introduced where it first becomes callable, and the last job introduces acc', () => {

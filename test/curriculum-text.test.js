@@ -4,7 +4,7 @@ import { JobSession, runJob, signature } from '../src/engine/index.js';
 import { jobs } from '../src/jobs/index.js';
 import { referenceLibrary } from '../src/jobs/library.js';
 import { cardText, isCard } from '../src/jobs/card.js';
-import { campaignMethods, methodNames } from './helpers-method-names.js';
+import { methodViolations, chapterViolations } from './helpers-method-names.js';
 
 const fields = new Set(['summary', 'task', 'accept', 'limit', 'inputs', 'detail', 'reference']);
 const options = { library: referenceLibrary };
@@ -37,14 +37,7 @@ function checkJob(job) {
   assert.ok([...b.summary].length <= 60 && !/\.\s*$/.test(b.summary), `${job.id}: ${b.summary}`);
   assert.ok(b.task.trim(), `${job.id}: empty task`);
   assert.ok(Array.isArray(job.hints) && job.hints.length <= 3, `${job.id}: hints`);
-  const early = [job.title, cardText(b), ...job.hints.slice(0, -1)].join('\n');
-  for (const re of campaignMethods) assert.doesNotMatch(early, re, job.id);
-  for (const re of methodNames[job.chapter] || []) {
-    assert.doesNotMatch(early, re, job.id);
-    for (const item of job.intro || []) {
-      assert.doesNotMatch([item.name, item.text, item.code].join('\n'), re, `${job.id}: intro ${item.name}`);
-    }
-  }
+  assert.deepEqual(methodViolations(job), [], job.id);
   assert.ok(!('notes' in job), job.id);
   const track = [10, 12].includes(job.chapter);
   if (track) {

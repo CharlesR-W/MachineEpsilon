@@ -1,6 +1,6 @@
 // Track 8 · Subspaces (Mark IV, 7 digits). The design is docs/expansion/track-08.md.
 //
-// The operator is sealed: every job reaches it only through the native `apply(x, y)`, which writes
+// The operator is matrix-free: every job reaches it only through the native `apply(x, y)`, which writes
 // y = A·x and costs 9 cycles per entry of x. Jobs 1–4 work on symmetric operators A = W·diag(λ)·Wᵀ
 // with W an explicit random orthogonal matrix (float64 Gram–Schmidt, twice, of a Gaussian matrix);
 // jobs 5–8 on Chapter 6's 12 × 12 plates, whose cells reach the player in a hidden order fixed per
@@ -13,8 +13,8 @@ const P = 7;
 const PER_ENTRY = 9;                                   // apply: cycles per entry of x
 
 export const chapter = {
-  id: 'ch8', number: 8, title: 'Subspaces', machine: 'Mark IV', precision: P, track: 'subspaces', after: [4, 5],
-  intro: `<p>Eigenvalues of A and solutions of A&middot;u = f when A is sealed: you reach it only through <code>apply(x, y)</code>, which writes A&middot;x into y.</p>`,
+  id: 'ch8', number: 8, title: 'Krylov methods', machine: 'Mark IV', precision: P, track: 'subspaces', after: [4, 5],
+  intro: `<p>Eigenvalues of A and solutions of A&middot;u = f when A is matrix-free: available only through <code>apply(x, y)</code>, which writes A&middot;x into y. Each routine builds its answer in a Krylov subspace span{b, A&middot;b, A<sup>2</sup>&middot;b, &hellip;}, the vectors that repeated calls of <code>apply</code> reach from a start vector b.</p>`,
 };
 
 // ============================================================================= float64 helpers
@@ -417,15 +417,15 @@ export function spanMeasures(A, b, Q, m, k) {
     if (j <= m - 2) rec.push(zero ? 0 : n64(outside(Aq, basisOf(cols.slice(0, j + 2)))) / a);
   }
   let stop = null;
-  for (let j = 0; j <= m - 2; j++) if (!(fresh[j] >= SPAN_NEW)) { stop = `A·Q[:, ${j}] has only ${fmtMeasure(fresh[j])} of its length outside columns 0 to ${j}, under 10⁻³, so m should be ${j + 1}, not ${m}`; break; }
-  if (!stop && m < k && fresh[m - 1] > SPAN_NEW) stop = `A·Q[:, ${m - 1}] has ${fmtMeasure(fresh[m - 1])} of its length outside columns 0 to ${m - 1}, over 10⁻³, so m = ${m} stops too early`;
+  for (let j = 0; j <= m - 2; j++) if (!(fresh[j] >= SPAN_NEW)) { stop = `A·Q[:, ${j}] has only ${fmtMeasure(fresh[j])} of its length orthogonal to columns 0 to ${j}, under 10⁻³, so m should be ${j + 1}, not ${m}`; break; }
+  if (!stop && m < k && fresh[m - 1] > SPAN_NEW) stop = `A·Q[:, ${m - 1}] has ${fmtMeasure(fresh[m - 1])} of its length orthogonal to columns 0 to ${m - 1}, over 10⁻³, so m = ${m} stops too early`;
   return { orth, start, rec, recMax: Math.max(0, ...rec), fresh, stop };
 }
 
 const SPAN_LABELS = {
-  orth: '‖QᵀQ − I‖ over columns 0 to m − 1',
+  orth: '‖QᵀQ − I‖_F over columns 0 to m − 1',
   start: 'the sine of the angle between Q[:, 0] and b',
-  rec: 'the largest part of A·Q[:, j] outside columns 0 to j + 1, as a fraction of |A·Q[:, j]|,',
+  rec: 'the largest part of A·Q[:, j] orthogonal to columns 0 to j + 1, as a fraction of |A·Q[:, j]|,',
 };
 
 function spanCheck(test, mem, info) {
@@ -494,22 +494,26 @@ return k
 export const span = {
   id: 'span', chapter: 8, order: 1, title: 'SPAN',
   brief: card({
-    summary: 'Orthonormal columns spanning b, A·b, A·A·b, …',
-    task: `Fill columns 0 to m &minus; 1 of <code>Q</code> with orthonormal vectors, Q[:, 0] along b
-and each A&middot;Q[:, j], j &lt; m &minus; 1, a combination of columns 0 to j + 1. Return <code>m</code>: k, the number
-of columns of Q, or fewer when A&middot;Q[:, m &minus; 1] has nothing new.`,
-    accept: `Orthonormal to 10<sup>&minus;3</sup>, Q[:, 0] along b to 10<sup>&minus;5</sup>, and each
-A&middot;Q[:, j], j &lt; m &minus; 1, within 10<sup>&minus;4</sup> of its length of columns 0 to j + 1.`,
-    inputs: `Without rounding, each new response has either at least 5% or less than
-10<sup>&minus;9</sup> of its length outside the columns before it.`,
+    summary: 'An orthonormal basis of the Krylov subspace of A and b',
+    task: `Fill columns 0 to m &minus; 1 of <code>Q</code> with an orthonormal basis (each column has
+length 1 and is orthogonal to the others) of the Krylov subspace span{b, A&middot;b, &hellip;,
+A<sup>m&minus;1</sup>&middot;b}: Q[:, 0] along b, and each A&middot;Q[:, j], j &lt; m &minus; 1, a combination
+of columns 0 to j + 1. Return <code>m</code>: k, the number of columns of Q, or fewer when
+A&middot;Q[:, m &minus; 1] lies in the span of columns 0 to m &minus; 1.`,
+    accept: `&Vert;Q<sub>m</sub><sup>T</sup>Q<sub>m</sub> &minus; I&Vert;<sub>F</sub> &le; 10<sup>&minus;3</sup> for Q<sub>m</sub>, the first m columns of Q, Q[:, 0] along b to
+10<sup>&minus;5</sup>, and each A&middot;Q[:, j], j &lt; m &minus; 1, within 10<sup>&minus;4</sup> of its length of
+the span of columns 0 to j + 1.`,
+    inputs: `Without rounding, each new product A&middot;Q[:, j] has either at least 5% or less than
+10<sup>&minus;9</sup> of its length orthogonal to the columns before it.`,
     detail: `<p>With Q<sub>m</sub> = columns 0 to m &minus; 1: &Vert;Q<sub>m</sub><sup>T</sup>Q<sub>m</sub>
-&minus; I&Vert; &le; 10<sup>&minus;3</sup> (root of the sum of squared entries); the sine of the angle
-between Q[:, 0] and b is at most 10<sup>&minus;5</sup>; for j &le; m &minus; 2, the part of
-A&middot;Q[:, j] outside columns 0 to j + 1 is at most 10<sup>&minus;4</sup>&middot;|A&middot;Q[:, j]|.</p>
+&minus; I&Vert;<sub>F</sub> &le; 10<sup>&minus;3</sup>, in the Frobenius norm (the square root of the sum
+of squares of the entries); the sine of the angle between Q[:, 0] and b is at most 10<sup>&minus;5</sup>;
+for j &le; m &minus; 2, the part of A&middot;Q[:, j] orthogonal to columns 0 to j + 1 has length at most
+10<sup>&minus;4</sup>&middot;|A&middot;Q[:, j]|.</p>
 <p>The stop: for j &le; m &minus; 2, A&middot;Q[:, j] must have at least
-10<sup>&minus;3</sup> of its length outside columns 0 to j; if m &lt; k, A&middot;Q[:, m &minus; 1]
-must have at most 10<sup>&minus;3</sup> of its length outside columns 0 to m &minus; 1. A response
-of length 0 has nothing new.</p>`,
+10<sup>&minus;3</sup> of its length orthogonal to columns 0 to j; if m &lt; k, A&middot;Q[:, m &minus; 1]
+must have at most 10<sup>&minus;3</sup> of its length orthogonal to columns 0 to m &minus; 1. A product
+of length 0 adds no new direction.</p>`,
   }),
   intro: [
     { name: 'apply(x, y)',
@@ -520,17 +524,18 @@ of length 0 has nothing new.</p>`,
       code: `Q[:, 0] = b / sqrt(dot(b, b))   # Step past this line: the pictures redraw` },
   ],
   hints: [
-    `<p>On <em>bridge, k = 10 (40)</em> the picture <i>Part outside the next column</i> climbs from
-about 10<sup>&minus;7</sup> at j = 0 to 0.15 at j = 8. Before cleaning, A<sup>8</sup>&middot;b has
-only 4&middot;10<sup>&minus;5</sup> of its length outside b, A&middot;b, &hellip;, A<sup>7</sup>&middot;b,
+    `<p>On <em>bridge, k = 10 (40)</em> the picture <i>Recurrence residual</i> climbs from
+about 10<sup>&minus;7</sup> at j = 0 to 0.15 at j = 8. Before orthogonalisation, A<sup>8</sup>&middot;b has
+only 4&middot;10<sup>&minus;5</sup> of its length orthogonal to b, A&middot;b, &hellip;, A<sup>7</sup>&middot;b,
 and rounding has already changed that part by a few percent.</p>`,
-    `<p>On these tests each call of <code>apply</code> turns a vector toward A's top eigenvector, so
-the powers line up and their new parts are lost to rounding before you clean them. Clean each response
-against the columns so far before you apply A to it again.</p>`,
-    `<p>For j = 1, 2, &hellip;: <code>apply(Q[:, j - 1], w)</code>, save a = |w|, and remove from w its
-part along each earlier column (<code>w[:] = w - dot(Q[:, i], w) * Q[:, i]</code>) in two passes. If
-|w| &le; 10<sup>&minus;3</sup>&middot;a, return j (on <em>no new direction</em>, A = 2I, at j = 1);
-else store w / |w| as Q[:, j]; this is the Arnoldi process.</p>`,
+    `<p>On these tests each call of <code>apply</code> turns a vector toward A's top eigenvector, as in
+power iteration, so the powers become nearly parallel and rounding loses their new directions before you
+orthogonalise them. Orthogonalise each product against the columns so far before you
+apply A to it again.</p>`,
+    `<p>For j = 1, 2, &hellip;: <code>apply(Q[:, j - 1], w)</code>, save a = |w|, and subtract from w its
+projection on each earlier column (<code>w[:] = w - dot(Q[:, i], w) * Q[:, i]</code>), in two passes of
+modified Gram&ndash;Schmidt. If |w| &le; 10<sup>&minus;3</sup>&middot;a, return j (on <em>no new
+direction</em>, A = 2I, at j = 1); else store w / |w| as Q[:, j]; this is the Arnoldi process.</p>`,
   ],
   precision: P, features: ['acc'], library: [], exports: [], dims: ['n', 'k'],
   routines: [{ name: 'span', params: [vector('b', 'in'), matrix('Q', 'out', ['n', 'k']), vector('v', 'scratch'), vector('w', 'scratch'), scalar('m', 'out', 'int')], starter: '' }],
@@ -565,8 +570,8 @@ else store w / |w| as Q[:, j]; this is the Arnoldi process.</p>`,
   },
   check: spanCheck,
   views: [
-    { kind: 'plot', title: 'Part outside the next column',
-      about: 'For each j up to m − 2: the part of A·Q[:, j] outside columns 0 to j + 1, over |A·Q[:, j]|. Dashed: the 10⁻⁴ allowed.',
+    { kind: 'plot', title: 'Recurrence residual',
+      about: 'For each j up to m − 2: the length of the part of A·Q[:, j] orthogonal to columns 0 to j + 1, over |A·Q[:, j]|. Dashed: the 10⁻⁴ allowed.',
       data(test, mem) {
         const { A } = operatorOf(test), k = test.dims.k, m = Number.isInteger(mem.m) ? Math.max(1, Math.min(k, mem.m)) : k;
         const cols = Array.from({ length: m }, (_, j) => col(mem.Q, j));
@@ -577,8 +582,8 @@ else store w / |w| as Q[:, j]; this is the Arnoldi process.</p>`,
         }
         return { x, series: [{ label: 'part outside', y }], logy: true, floor: 1e-10, points: true, lines: [{ y: SPAN_REC, label: 'allowed' }], xlabel: 'column j' };
       } },
-    { kind: 'heat', title: 'Right angles, QᵀQ − I',
-      about: 'Entry (i, j) is |Q[:, i]·Q[:, j]| off the diagonal and |Q[:, i]·Q[:, i] − 1| on it, for columns 0 to m − 1.',
+    { kind: 'heat', title: 'Loss of orthogonality',
+      about: 'Entry (i, j) of |QᵀQ − I|: |Q[:, i]·Q[:, j]| off the diagonal and |Q[:, i]·Q[:, i] − 1| on it, for columns 0 to m − 1.',
       data(test, mem) {
         const k = test.dims.k, m = Number.isInteger(mem.m) ? Math.max(1, Math.min(k, mem.m)) : k;
         const cols = Array.from({ length: m }, (_, j) => col(mem.Q, j));
@@ -731,8 +736,8 @@ export const bestInSpan = {
     inputs: `A is symmetric with eigenvalues from 0 to &lambda;<sub>1</sub>. On the 10-call tests the
 next eigenvalue is at most 0.8&middot;&lambda;<sub>1</sub>, and b has 0.12 to 0.3 of its length
 along the eigenvector of &lambda;<sub>1</sub>.`,
-    detail: `<p>On the 10-call tests, without rounding: each of the first 9 responses, cleaned
-against the vectors before it, keeps at least 5% of its length.</p>`,
+    detail: `<p>On the 10-call tests, without rounding: in the Arnoldi process from b, each of the
+first 9 products A&middot;Q[:, j], orthogonalised against columns 0 to j, keeps at least 5% of its length.</p>`,
   }),
   intro: [
     { name: 'Call limits',
@@ -740,17 +745,17 @@ against the vectors before it, keeps at least 5% of its length.</p>`,
       code: `for j in range(Q.shape[1]):\n    apply(Q[:, j], w)    # k calls: all this test allows` },
   ],
   hints: [
-    `<p>On <em>in the plane</em> (A = [[2, 1, 0], [1, 2, 0], [0, 0, 0.5]], b = (1, 0, 0)) the quotient
+    `<p>On <em>in the plane</em> (A = [[2, 1, 0], [1, 2, 0], [0, 0, 0.5]], b = (1, 0, 0)) the Rayleigh quotient
 x&middot;A&middot;x / x&middot;x is 2 for x = b and 2.8 for x = A&middot;b, and &lambda;<sub>1</sub> = 3.
 Its eigenvector, (1, 1, 0), is a combination of b and A&middot;b = (2, 1, 0), which you already have.</p>`,
     `<p>For x = Q&middot;y with orthonormal columns Q, x&middot;A&middot;x / x&middot;x =
-y&middot;S&middot;y / y&middot;y with S = Q<sup>T</sup>AQ, k by k, so the best x in the span gives
-S's largest eigenvalue. S costs no extra calls: for i &le; j, S[i, j] is what cleaning removes along
-Q[:, i] from A&middot;Q[:, j], as in SPAN.</p>`,
+y&middot;S&middot;y / y&middot;y with S = Q<sup>T</sup>AQ, k by k, so the best x in the Krylov subspace
+gives S's largest eigenvalue. S costs no extra calls: for i &le; j, S[i, j] is the coefficient that the
+Arnoldi process of SPAN subtracts along Q[:, i] from A&middot;Q[:, j].</p>`,
     `<p>Clear S, set Q[:, 0] = b / |b|, and for j = 0 to k &minus; 1: <code>apply(Q[:, j], w)</code>,
-clean w against columns 0 to j in two passes adding <code>S[i, j] += dot(Q[:, i], w)</code>, and if
-j + 1 &lt; k store w / |w| in Q[:, j + 1]. Then copy S[i, j] into S[j, i] for i &lt; j, run power steps
-on S and return the last quotient; this is the Rayleigh&ndash;Ritz method.</p>`,
+orthogonalise w against columns 0 to j in two passes adding <code>S[i, j] += dot(Q[:, i], w)</code>, and
+if j + 1 &lt; k store w / |w| in Q[:, j + 1]. Then copy S[i, j] into S[j, i] for i &lt; j, run power
+iteration on S and return the last Rayleigh quotient; this is the Rayleigh&ndash;Ritz method.</p>`,
   ],
   precision: P, features: ['acc'], library: [], exports: [], dims: ['n', 'k'],
   routines: [{ name: 'best', params: [vector('b', 'in'), matrix('Q', 'scratch', ['n', 'k']), matrix('S', 'scratch', ['k', 'k']), vector('v', 'scratch'), vector('w', 'scratch'), scalar('lam', 'out')], starter: '' }],
@@ -899,14 +904,15 @@ export const threeVectors = {
   id: 'three-vectors', chapter: 8, order: 3, title: 'THREE VECTORS',
   brief: card({
     summary: 'A tridiagonal T with the largest eigenvalue of A',
-    task: `Write into <code>d</code> and <code>e</code> a k by k matrix T, with T[i, i] = d[i] and
-T[i, i + 1] = T[i + 1, i] = e[i], whose largest eigenvalue is &lambda;<sub>1</sub>, the largest of A.`,
+    task: `Write into <code>d</code> and <code>e</code> a k by k symmetric tridiagonal matrix T (nonzero
+only on the diagonal and the two next to it), with T[i, i] = d[i] and T[i, i + 1] = T[i + 1, i] = e[i],
+whose largest eigenvalue is &lambda;<sub>1</sub>, the largest of A.`,
     accept: `T's largest eigenvalue within 10<sup>&minus;5</sup>&middot;&lambda;<sub>1</sub> of &lambda;<sub>1</sub>.`,
     limit: `30 calls of <code>apply</code>. u, v and w are the only scratch vectors; 16 scalar names.`,
     inputs: `A is symmetric with eigenvalues from 0 to &lambda;<sub>1</sub>, the next at most
 0.95&middot;&lambda;<sub>1</sub>. b has at least 0.05 of its length along the eigenvector of &lambda;<sub>1</sub>.`,
-    detail: `<p>Without rounding: starting from b / |b|, each of the first 29 responses, cleaned against
-the vectors before it, keeps at least 5% of its length.</p>`,
+    detail: `<p>Without rounding: in the Arnoldi process from b, each of the first 29 products
+A&middot;Q[:, j], orthogonalised against columns 0 to j, keeps at least 5% of its length.</p>`,
   }),
   intro: [
     { name: '16 registers',
@@ -914,12 +920,13 @@ the vectors before it, keeps at least 5% of its length.</p>`,
       code: `k = len(d)    # 1 name of 16` },
   ],
   hints: [
-    `<p>On <em>three 47</em>, 30 power steps from b (each response normalised and fed back) end about
-1% below &lambda;<sub>1</sub>. BEST IN SPAN's program needs Q of 150 by 30, which this job does not
-have, but its picture <i>QᵀAQ on your columns</i> shows only three diagonals that are not tiny.</p>`,
-    `<p>For symmetric A, A&middot;Q[:, j] has no part along columns 0 to j &minus; 2 (without
-rounding), so BEST IN SPAN's S = Q<sup>T</sup>AQ is tridiagonal and each new column needs only the last two. Its
-diagonal is d and the entries beside it are e.</p>`,
+    `<p>On <em>three 47</em>, 30 steps of power iteration from b end about 1% below
+&lambda;<sub>1</sub>. BEST IN SPAN's program needs Q of 150 by 30, which this job does not have, but its
+picture <i>QᵀAQ on your columns</i> shows that Q<sup>T</sup>AQ is nearly tridiagonal: only three
+diagonals are not tiny.</p>`,
+    `<p>For symmetric A, A&middot;Q[:, j] is orthogonal to columns 0 to j &minus; 2 (without
+rounding), so BEST IN SPAN's S = Q<sup>T</sup>AQ is tridiagonal and each new column needs only the last
+two. Its diagonal is d and its off-diagonal is e.</p>`,
     `<p>Start with v = b / |b|, u = 0. At step j: <code>apply(v, w)</code>, subtract e[j &minus; 1]&middot;u
 if j &gt; 0, set d[j] = v&middot;w and subtract d[j]&middot;v; if j + 1 &lt; k, set e[j] = |w|,
 <code>u[:] = v</code> and <code>v[:] = w / e[j]</code>; this is the Lanczos process.</p>`,
@@ -1006,30 +1013,30 @@ export const copies = {
   id: 'copies', chapter: 8, order: 4, title: 'COPIES',
   brief: card({
     summary: 'A tridiagonal T with the four largest eigenvalues of A',
-    task: `Write into <code>d</code> and <code>e</code> a k by k matrix T, with T[i, i] = d[i] and
-T[i, i + 1] = T[i + 1, i] = e[i], whose four largest eigenvalues are the four largest of A.`,
-    accept: `T's four largest, counted with repeats, each within 10<sup>&minus;5</sup>&middot;&lambda;<sub>1</sub>
+    task: `Write into <code>d</code> and <code>e</code> a k by k symmetric tridiagonal matrix T, with
+T[i, i] = d[i] and T[i, i + 1] = T[i + 1, i] = e[i], whose four largest eigenvalues are the four largest of A.`,
+    accept: `T's four largest, counted with multiplicity, each within 10<sup>&minus;5</sup>&middot;&lambda;<sub>1</sub>
 of A's (&lambda;<sub>1</sub> the largest).`,
     limit: `40 calls of <code>apply</code>.`,
     inputs: `A is symmetric with distinct eigenvalues from 0 to &lambda;<sub>1</sub>; the top five are
 at least 0.03&middot;&lambda;<sub>1</sub> apart. b has at least 0.02 of its length along each of the
 top four eigenvectors.`,
     detail: `<p>&lambda;<sub>2</sub> is 0.6 to 0.7 of &lambda;<sub>1</sub>; every eigenvalue below the
-fifth is at least 0.03&middot;&lambda;<sub>1</sub> below it. Without rounding: starting from b / |b|,
-each of the first 39 responses, cleaned against the vectors before it, keeps at least 5% of its
-length.</p>`,
+fifth is at least 0.03&middot;&lambda;<sub>1</sub> below it. Without rounding: in the Arnoldi process
+from b, each of the first 39 products A&middot;Q[:, j], orthogonalised against columns 0 to j, keeps at
+least 5% of its length.</p>`,
   }),
   hints: [
-    `<p>On <em>copies 1</em> THREE VECTORS' program gives T four eigenvalues equal to
+    `<p>On <em>copies 1</em> the Lanczos process of THREE VECTORS gives T four eigenvalues equal to
 &lambda;<sub>1</sub> to five digits, while A's second is 0.66&middot;&lambda;<sub>1</sub>. The picture
-<i>Inputs at right angles</i> shows that the late inputs to <code>apply</code> are not at right angles
-to the early ones.</p>`,
-    `<p>Once T's top eigenvalue has settled, rounding puts a little of A's top eigenvector back into
-each new column and A magnifies it, so the run finds &lambda;<sub>1</sub> again. The picture <i>Part
-along the top direction</i> shows that part falling to about 10<sup>&minus;3</sup> and growing back to
-about 0.7, three times.</p>`,
-    `<p>Keep every column in Q. After subtracting THREE VECTORS' two terms, remove from w its part
-along every stored column, the current one included, and only then set e[j] = |w| and the next column
+<i>Orthogonality of the inputs</i> shows that the late inputs to <code>apply</code> are far
+from orthogonal to the early ones.</p>`,
+    `<p>Once T's top eigenvalue has converged, rounding puts a little of A's top eigenvector back into
+each new column and A magnifies it, so the run finds &lambda;<sub>1</sub> again. The picture
+<i>Top eigenvector component</i> shows that component falling to about 10<sup>&minus;3</sup>
+and growing back to about 0.7, three times.</p>`,
+    `<p>Keep every column in Q. After the two subtractions of THREE VECTORS, orthogonalise w against
+every stored column, the current one included, and only then set e[j] = |w| and the next column
 w / e[j]; this is the Lanczos process with full reorthogonalisation.</p>`,
   ],
   precision: P, features: ['acc'], library: [], exports: [], dims: ['n', 'k'],
@@ -1067,15 +1074,15 @@ w / e[j]; this is the Lanczos process with full reorthogonalisation.</p>`,
         const top = topOf(test, 6);
         return { truth: top.map((x) => x / top[0]), marks: checkedNotes(mem.d, mem.e, 1e-7 * top[0]).map((x) => x / top[0]), window: [0.4, 1.05], stack: true };
       } },
-    { kind: 'heat', title: 'Inputs at right angles',
+    { kind: 'heat', title: 'Orthogonality of the inputs',
       about: 'Entry (i, j) is |xi·xj| for the inputs x of calls i and j of apply, each scaled to length 1. The diagonal is 0, or 1 for an input of zeros.',
       data(test, mem, info) {
         const X = (info.diag && info.diag.X) || [];
         const U = X.map((x) => { const s = n64(x); return s > 0 ? x.map((t) => t / s) : x; });
         return { cells: U.map((a, i) => U.map((c, j) => Math.abs(d64(a, c) - (i === j ? 1 : 0)))), log: true, floor: 1e-8 };
       } },
-    { kind: 'plot', title: 'Part along the top direction',
-      about: 'For each call of apply: the part of its input x along the eigenvector of λ1, over |x|.',
+    { kind: 'plot', title: 'Top eigenvector component',
+      about: 'For each call of apply: the component of its input x along the eigenvector of λ1, over |x|.',
       data(test, mem, info) {
         const pts = ((info.samples && info.samples.points) || []).filter((p) => p.kind === 'before' && p.y[0] !== null);
         return { x: pts.map((p) => p.calls.apply), series: [{ label: 'part along the top', y: pts.map((p) => p.y[0]) }], logy: true, floor: 1e-9, xlabel: 'calls of apply before' };
@@ -1302,15 +1309,15 @@ export const claimedAndTrue = {
 3&middot;10<sup>&minus;6</sup>&middot;|f|.</p>`,
   }),
   hints: [
-    `<p>On <em>strips 1/10000, rivet</em> (heat put into one cell), Chapter 6's steps stopped at
+    `<p>On <em>strips 1/10000, rivet</em> (heat put into one cell), conjugate gradients stopped at
 |r| &le; 4&middot;10<sup>&minus;6</sup>&middot;|f| end with |r| = 2.9&middot;10<sup>&minus;6</sup>&middot;|f|
-but |f &minus; A&middot;u| = 3.9&middot;10<sup>&minus;5</sup>&middot;|f|. The picture <i>Your r and the
+but the true residual |f &minus; A&middot;u| = 3.9&middot;10<sup>&minus;5</sup>&middot;|f|. The picture <i>Your r and the
 true residual</i> shows the two lines parting near call 77 of <code>apply</code>.</p>`,
     `<p>The updates <code>u += a * p</code> and <code>r -= a * w</code> are rounded separately, so r
 drifts away from f &minus; A&middot;u, and A, with conductances up to 10<sup>4</sup>, magnifies the
 rounding in u. Aiming r 100 times lower does not close the gap.</p>`,
     `<p>When r says done, <code>apply(u, w)</code> and set <code>r[:] = f - w</code>; stop if
-|r| &le; 10<sup>&minus;5</sup>&middot;|f|, else restart the directions from it (<code>p[:] = r</code>,
+|r| &le; 10<sup>&minus;5</sup>&middot;|f|, else restart the search directions from it (<code>p[:] = r</code>,
 rr = r&middot;r) and carry on. Aim r a little below 10<sup>&minus;5</sup>&middot;|f|, as the measured r
 cannot go far below a floor set by rounding; this is residual replacement.</p>`,
   ],
@@ -1476,12 +1483,12 @@ while rr > goal:
 `,
 };
 
-const FLOW_INPUTS = `${PLATE_INPUTS} A stream carries heat across it, so A is not symmetric, but
-x&middot;A&middot;x &gt; 0 for every x &ne; 0.`;
+const FLOW_INPUTS = `${PLATE_INPUTS} A stream carries heat across it, so A is nonsymmetric; its
+symmetric part (A + A<sup>T</sup>) / 2 is positive definite: x&middot;A&middot;x &gt; 0 for every x &ne; 0.`;
 
 const flowPlot = (max, label) => ({
   kind: 'plot', title: 'True residual by calls',
-  about: `Before each call of apply and at the end: |f − A·u| / |f| for u as it is in memory. Faint (${label}): the least residual of any u made from f, A·f, …, A^(j−1)·f after j calls, without rounding.`,
+  about: `Before each call of apply and at the end: |f − A·u| / |f| for u as it is in memory. Faint (${label}): the least residual of any u in the Krylov subspace span{f, A·f, …, A^(j−1)·f} after j calls, without rounding.`,
   data(test, mem, info) {
     const ref0 = krylovOf(test, info.loaded.f, max);
     const pts = ((info.samples && info.samples.points) || []).filter((p) => p.y[0] !== null);
@@ -1505,17 +1512,18 @@ export const oneWayFlow = {
     inputs: FLOW_INPUTS,
   }),
   hints: [
-    `<p>On <em>stream 3, edge</em> the faint line shows that, without rounding, some u made from f,
-A&middot;f, &hellip;, A<sup>25</sup>&middot;f has |f &minus; A&middot;u| = 3&middot;10<sup>&minus;5</sup>&middot;|f|.
+    `<p>On <em>stream 3, edge</em> the faint line shows that, without rounding, some u in the Krylov subspace
+span{f, A&middot;f, &hellip;, A<sup>25</sup>&middot;f} has |f &minus; A&middot;u| = 3&middot;10<sup>&minus;5</sup>&middot;|f|.
 Your u's residual climbs instead, to 6&middot;|f| after 25 calls.</p>`,
-    `<p>CLAIMED AND TRUE's step sizes assume A is symmetric, so here they do not bring u closer. Its
-inputs to <code>apply</code> also drift: the best u made from the first 26 of them leaves
-0.12&middot;|f|.</p>`,
-    `<p>Build Q as in SPAN from Q[:, 0] = f / |f|, storing the parts you remove from
-A&middot;Q[:, j] in H[0:j + 1, j] and the length left in H[j + 1, j]; then u = Q&middot;y leaves the
-residual |g &minus; H&middot;y| with g = (|f|, 0, &hellip;, 0). Turn H triangular with 2 by 2 rotations
-as in STAIRCASE, applying each to g as well, stop when |g[j + 1]| is small enough, back-solve the
-triangle for y and add up u = &Sigma; y[i]&middot;Q[:, i]; this is GMRES.</p>`,
+    `<p>Conjugate gradients chooses its step sizes assuming A is symmetric, so here they do not bring
+u closer. Its inputs to <code>apply</code> also drift: the best u in the span of the first 26 of them
+leaves 0.12&middot;|f|.</p>`,
+    `<p>Build Q with the Arnoldi process of SPAN from Q[:, 0] = f / |f|, storing the coefficients you
+subtract from A&middot;Q[:, j] in H[0:j + 1, j] and the length left in H[j + 1, j] (so H is upper
+Hessenberg: zero below the first subdiagonal); then u = Q&middot;y leaves the residual
+|g &minus; H&middot;y| with g = (|f|, 0, &hellip;, 0). Make H upper triangular with Givens rotations as in
+TURN, applying each to g as well, stop when |g[j + 1]| is small enough, solve the triangular system for
+y by back substitution and add up u = &Sigma; y[i]&middot;Q[:, i]; this is GMRES.</p>`,
   ],
   precision: P, features: ['acc'], library: [], exports: [], dims: ['n'],
   routines: [{ name: 'flow', params: [vector('f', 'in'), vector('u', 'out'), matrix('Q', 'scratch', ['n', 101]), matrix('H', 'scratch', [101, 100]), vector('y', 'scratch', [101]), vector('z', 'scratch', [101]), vector('t', 'scratch', [101])], starter: '' }],
@@ -1603,15 +1611,16 @@ names.`,
     inputs: FLOW_INPUTS,
   }),
   hints: [
-    `<p>ONE-WAY FLOW's program needs Q, which this job does not have. On <em>eddy 2, rivet</em>,
+    `<p>GMRES as in ONE-WAY FLOW needs Q, which this job does not have. On <em>eddy 2, rivet</em>,
 stepping along r by the amount that makes the new residual smallest uses all 200 calls and still
 leaves about 10<sup>&minus;3</sup>&middot;|f|, while the faint line is below 10<sup>&minus;4</sup> after 44 calls.</p>`,
-    `<p>From r = f &minus; A&middot;u, five clean columns give the correction c in their span that makes
+    `<p>From r = f &minus; A&middot;u, five orthonormal Arnoldi columns give the correction c in their span that makes
 |r &minus; A&middot;c| smallest, at least as good as a step along r alone. Add c to u, measure the new
 r, and reuse the five columns for the next round.</p>`,
-    `<p>Repeat: r = f &minus; A&middot;u (one call), five columns of F from r / |r| and their 6 by 5
-staircase in H as in ONE-WAY FLOW, then add the best correction to u. As x&middot;A&middot;x &gt; 0,
-each restart reduces the residual in exact arithmetic; this is restarted GMRES.</p>`,
+    `<p>Repeat: r = f &minus; A&middot;u (one call), five Arnoldi columns of F from r / |r| and their
+6 by 5 upper Hessenberg H as in ONE-WAY FLOW, then add the best correction to u. As the symmetric part
+of A is positive definite, each restart reduces the residual in exact arithmetic; this is restarted
+GMRES, GMRES(5).</p>`,
   ],
   precision: P, features: ['acc'], library: [], exports: [], dims: ['n'],
   routines: [{ name: 'short', params: [vector('f', 'in'), vector('u', 'out'), matrix('F', 'scratch', ['n', 6]), matrix('H', 'scratch', [8, 8])], starter: '' }],
@@ -1727,18 +1736,18 @@ export const manyShifts = {
 positive.`,
   }),
   hints: [
-    `<p>Six separate runs of CLAIMED AND TRUE's steps use up the 65 calls on <em>uniform, rivet</em>
+    `<p>Six separate runs of conjugate gradients use up the 65 calls on <em>uniform, rivet</em>
 before U is finished. On <em>halves 1/3, rivet</em> they would need about 175 calls, and starting each
 from the previous shift's solution saves only about 30.</p>`,
-    `<p>f, (A + s&middot;I)&middot;f, (A + s&middot;I)<sup>2</sup>&middot;f, &hellip; span the same space
-for every s, so one set of clean columns serves all six. On them A + s&middot;I has A's small matrix
-with s added to its diagonal.</p>`,
-    `<p>Run THREE VECTORS' recurrence once from f / |f|, keeping the columns in Q and d, e in columns of
+    `<p>The Krylov subspace span{f, (A + s&middot;I)&middot;f, (A + s&middot;I)<sup>2</sup>&middot;f,
+&hellip;} is the same for every s, so one set of orthonormal columns Q serves all six. On them
+Q<sup>T</sup>(A + s&middot;I)Q is A's tridiagonal T = Q<sup>T</sup>AQ with s added to its diagonal.</p>`,
+    `<p>Run the Lanczos process of THREE VECTORS once from f / |f|, keeping the columns in Q and d, e in columns of
 T; after column j, solve the tridiagonal system with d on the diagonal and e beside it, right side
-(|f|, 0, &hellip;, 0), as in BAND, and stop once e[j]&middot;|y[j]| is below about
+(|f|, 0, &hellip;, 0), with the Thomas algorithm of BAND, and stop once e[j]&middot;|y[j]| is below about
 4&middot;10<sup>&minus;5</sup>&middot;|f|. Then for each k solve the same system with d + s[k] on the
-diagonal and set U[:, k] = &Sigma; y[i]&middot;Q[:, i] over columns 0 to j; this is the Lanczos method
-for shifted systems.</p>`,
+diagonal and set U[:, k] = &Sigma; y[i]&middot;Q[:, i] over columns 0 to j; this is the multi-shift Lanczos
+method.</p>`,
   ],
   precision: P, features: ['acc'], library: [], exports: [], dims: ['n'],
   routines: [{ name: 'shifts', params: [vector('f', 'in'), vector('s', 'in', [6]), matrix('U', 'out', ['n', 6]), matrix('Q', 'scratch', ['n', 66]), matrix('T', 'scratch', [66, 4])], starter: '' }],

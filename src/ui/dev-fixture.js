@@ -8,9 +8,9 @@ import { card } from '../jobs/card.js';
 export const chapters = [
   { id: 'ch0', number: 0, title: 'Rounding', machine: 'Mark I', precision: 3,
     intro: '<p>Test chapter. The campaign is in <code>src/jobs/</code>.</p>' },
-  { id: 'ch1', number: 1, title: 'Triangles', machine: 'Mark I', precision: 3,
+  { id: 'ch1', number: 1, title: 'Linear systems', machine: 'Mark I', precision: 3,
     intro: '<p>Test chapter 1: triangular systems and elimination.</p>' },
-  { id: 'ch6', number: 6, title: 'Fields', machine: 'Mark IV', precision: 7,
+  { id: 'ch6', number: 6, title: 'Iterative methods', machine: 'Mark IV', precision: 7,
     intro: '<p>Test chapter 6: a field job and a large array.</p>' },
 ];
 

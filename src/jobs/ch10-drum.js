@@ -14,8 +14,8 @@ const lines = (rows, cols) => rows * Math.ceil(cols / W);   // a vector of n is 
 const n0 = (x) => x.toLocaleString('en-GB');
 
 export const chapter = {
-  id: 'ch10', number: 10, title: 'The drum', machine: 'Mark II', precision: P, track: 'drum', after: [1],
-  intro: `<p>Every array is kept on a drum, and a fetch from it costs far more than arithmetic, so the order in which a program touches memory sets its time. The fast store holds 32 lines, and a routine may use at most 16 names.</p>`,
+  id: 'ch10', number: 10, title: 'Memory hierarchy', machine: 'Mark II', precision: P, track: 'drum', after: [1],
+  intro: `<p>Every array is kept on a drum, the machine's main memory. Between the drum and the arithmetic sits the fast store, a cache of 32 lines of 8 numbers. Reading a number whose line is not in the cache is a cache miss: the line is fetched from the drum, at 100 cycles, so the order in which a routine touches memory sets its time. A routine may use at most 16 names.</p>`,
 };
 
 const r4 = (x) => round(x, P);
@@ -23,7 +23,7 @@ const r4 = (x) => round(x, P);
 const randMat = (rng, r, c, lo, hi, dec = 2) => Array.from({ length: r }, () => Array.from({ length: c },
   () => r4(Math.round(rng.uniform(lo, hi) * 10 ** dec) / 10 ** dec)));
 const filled = (r, c, x) => Array.from({ length: r }, () => new Array(c).fill(x));
-const storeView = (about) => ({ kind: 'store', title: 'The drum', about });
+const storeView = (about) => ({ kind: 'store', title: 'Fast store', about });
 const deepCopy = (x) => JSON.parse(JSON.stringify(x));
 
 // ============================================================================ 10.1 ROWS OR COLUMNS
@@ -111,20 +111,20 @@ export const rowsOrColumns = {
     inputs: `A has up to 64 rows and 24 columns. <code>c</code> starts with old numbers in it.`,
   }),
   intro: [
-    { name: 'Fetch: 100 cycles',
-      text: `Arrays are on the drum in lines of 8 numbers; each vector and each row of a matrix starts a new line. Reading or writing a number whose line is not in the store first fetches the line: 100 cycles.`,
+    { name: 'Cache miss: 100 cycles',
+      text: `Arrays are on the drum in lines of 8 numbers, matrices in row-major order (row 0, then row 1, and so on); each vector and each row of a matrix starts a new line. Reading or writing a number whose line is not in the fast store is a cache miss: the line is fetched from the drum, 100 cycles.`,
       code: `s = A[0, 0]      # fetches A[0, 0:8]: 100 cycles\ns = s + A[0, 0]  # line in the store: 1 cycle, for the +` },
-    { name: 'Store: 32 lines',
-      text: `The store is empty when a test starts and holds 32 lines. When it is full, the line unused for longest goes back to the drum, free.`,
+    { name: 'Fast store: 32 lines',
+      text: `The fast store is a cache of 32 lines, empty when a test starts. When it is full, the least recently used line goes back to the drum, free.`,
       code: `for i in range(len(A)):\n    s = A[i, 0]      # one fetch per row\ns = A[0, 0]          # with over 32 rows, row 0 has left: fetched again` },
     { name: '16 names',
-      text: `A routine may use at most 16 names: number parameters and every variable it assigns, loop variables included. Arrays do not count.`,
+      text: `A routine may use at most 16 names, the machine's registers: number parameters and every variable it assigns, loop variables included. Arrays do not count.`,
       code: `m, n = A.shape   # 2 names of the 16` },
   ],
   hints: [
-    `<p>On <em>long ledger</em> (64 rows of 16), walking down each column takes 105,024 cycles: the drum picture counts 1,024 fetches of A's 128 lines, 8 per line. On <em>short ledger</em> (8 rows of 24) A fits in the store and each line comes once.</p>`,
-    `<p>A walk down a column uses one number of each line it fetches. Before it comes back to that row for the next column, 63 other rows have gone through a store of 32 lines.</p>`,
-    `<p>Go along the rows instead: set <code>c[:] = 0</code>, then <code>c[:] += A[i, :]</code> for each row i. Every line of A then comes from the drum once.</p>`,
+    `<p>On <em>long ledger</em> (64 rows of 16), walking down each column takes 105,024 cycles: the Fast store view counts 1,024 fetches of A's 128 lines, 8 per line. On <em>short ledger</em> (8 rows of 24) A fits in the cache and each line comes once.</p>`,
+    `<p>A walk down a column uses one number of each line it fetches. Before it comes back to that row for the next column, 63 other rows have gone through a cache of 32 lines.</p>`,
+    `<p>Interchange the loops so that the inner one goes along a row, the order A is stored in: set <code>c[:] = 0</code>, then <code>c[:] += A[i, :]</code> for each row i. This is loop interchange, and every line of A then comes from the drum once.</p>`,
   ],
   precision: P, features: [], library: [], dims: ['m', 'n'], exports: [],
   routines: [{ name: 'totals', params: [matrix('A', 'in', ['m', 'n']), vector('c', 'out', ['n'])], starter: '' }],
@@ -172,8 +172,8 @@ function copyCheck(test, mem, info) {
   for (let i = 0; i < m; i++) for (let j = 0; j < n; j++) {
     if (mem.B[j][i] !== A[i][j]) { bad++; if (!first) first = `B[${j}, ${i}]`; }
   }
-  const label = 'entries of B that differ from A,';
-  if (bad) return { ok: false, label, message: `${bad === 1 ? '1 entry of B differs' : `${bad} entries of B differ`} from A; the first is ${first}` };
+  const label = 'entries of B that differ from Aᵀ,';
+  if (bad) return { ok: false, label, message: `${bad === 1 ? '1 entry of B differs' : `${bad} entries of B differ`} from Aᵀ; the first is ${first}` };
   return verdict(0, 1, label);
 }
 
@@ -251,17 +251,17 @@ for i0 in range(0, m, 8):
 };
 
 export const turnTheTable = {
-  id: 'turn-the-table', chapter: 10, order: 2, title: 'TURN THE TABLE',
+  id: 'turn-the-table', chapter: 10, order: 2, title: 'TRANSPOSE',
   brief: card({
-    summary: 'Copy a matrix with its rows and columns exchanged',
-    task: `Set <code>B[j, i] = A[i, j]</code> for every i and j.`,
+    summary: 'Write the transpose of a matrix kept on the drum',
+    task: `Set <code>B</code> to the transpose A&#7488;: <code>B[j, i] = A[i, j]</code> for every i and j.`,
     limit: `Allowance per test: 160 per line of A and B + 1,000 cycles; 164,840 for 64 by 64.`,
     inputs: `A is m by n, each from 1 to 64. <code>B</code> starts with old numbers in it.`,
   }),
   hints: [
-    `<p>On <em>square, 64</em>, copying along the rows of A takes 460,800 cycles: the drum picture shows each line of A fetched once and each of B's 512 lines 8 times. Going along the rows of B turns that round.</p>`,
-    `<p>Whichever matrix you go along, the other is walked down its columns, one number for each line fetched. Its lines leave the store before their next number is wanted.</p>`,
-    `<p>Take A in bands of 8 rows (the last may be shorter), and for each column j copy the band's part of it into row j of B: <code>B[j, i0:i1] = A[i0:i1, j]</code>. The band's 8 lines and one line of B stay in the store while they are used.</p>`,
+    `<p>On <em>square, 64</em>, copying along the rows of A takes 460,800 cycles: the Fast store view shows each line of A fetched once and each of B's 512 lines 8 times. Going along the rows of B turns that round.</p>`,
+    `<p>Whichever matrix you go along, the other is walked down its columns, one number for each line fetched. Its lines leave the cache before their next number is wanted.</p>`,
+    `<p>Take A in bands of 8 rows (the last may be shorter), and for each column j copy the band's part of it into row j of B: <code>B[j, i0:i1] = A[i0:i1, j]</code>. This is cache blocking, also called loop tiling: the band's 8 lines and one line of B stay in the cache while they are used.</p>`,
   ],
   precision: P, features: [], library: [], dims: ['m', 'n'], exports: [],
   routines: [{ name: 'crosscopy', params: [matrix('A', 'in', ['m', 'n']), matrix('B', 'out', ['n', 'm']), vector('w', 'scratch', ['m'])], starter: '' }],
@@ -449,15 +449,15 @@ export const eightForecasts = {
   id: 'eight-forecasts', chapter: 10, order: 3, title: 'EIGHT FORECASTS',
   brief: card({
     summary: 'Multiply a matrix by a matrix of up to 8 columns',
-    task: `Set <code>Y</code> = A&middot;X.`,
+    task: `Set <code>Y</code> to the matrix&ndash;matrix product A&middot;X.`,
     accept: `Each Y[i, t] within ${TOL3} &times; &Sigma;<sub>j</sub> |A[i, j]&middot;X[j, t]| of the exact value; exactly 0 when every term is 0.`,
     limit: `Allowance per test: 2&middot;n&sup2;&middot;k + 200 per line of A, X and Y + 1,000 cycles; 34,216 for n = 24, k = 8.`,
     inputs: `A is n by n with n up to 24; X is n by k with k up to 8, so a row of X or Y is one line. <code>Y</code> starts with old numbers in it.`,
   }),
   hints: [
-    `<p>On <em>full size, 24</em> (k = 8), computing one column of Y at a time takes 88,416 cycles: the drum picture counts 576 fetches of A's 72 lines, one per line for each column of X. On <em>one column, 24</em> it counts 72.</p>`,
-    `<p>A is 72 lines and does not fit in the store, so each column of X sends all of A through it again. Yet A[i, j] multiplies X[j, t] for every t.</p>`,
-    `<p>Go through A once, a row at a time: <code>Y[i, :] = 0</code>, then <code>Y[i, :] += A[i, j] * X[j, :]</code> for each j. X (at most 24 lines) stays in the store beside the row of A.</p>`,
+    `<p>On <em>full size, 24</em> (k = 8), computing one column of Y at a time takes 88,416 cycles: the Fast store view counts 576 fetches of A's 72 lines, one per line for each column of X. On <em>one column, 24</em> it counts 72.</p>`,
+    `<p>Computing each column of Y is a matrix&ndash;vector product that sends all 72 lines of A through a cache of 32 again, so each number of A fetched does 2 operations: an arithmetic intensity (operations per number fetched, counting A's fetches only) of 2. Yet A[i, j] multiplies X[j, t] for every t.</p>`,
+    `<p>Go through A once, a row at a time: <code>Y[i, :] = 0</code>, then <code>Y[i, :] += A[i, j] * X[j, :]</code> for each j, so that X (at most 24 lines) stays in the cache beside the row of A and each number of A fetched does 2k operations. This is the Level-3 BLAS approach: one matrix&ndash;matrix product in place of k matrix&ndash;vector products (Level 2).</p>`,
   ],
   precision: P, features: [], library: [], dims: ['n', 'k'],
   routines: [{ name: 'eight', params: [matrix('A', 'in', ['n', 'n']), matrix('X', 'in', ['n', 'k']), matrix('Y', 'out', ['n', 'k']), vector('w', 'scratch', ['n'])], starter: '' }],
@@ -680,7 +680,7 @@ function registerBlock(r) {
 }
 
 export const productOfTables = {
-  id: 'product-of-tables', chapter: 10, order: 4, title: 'PRODUCT OF TABLES',
+  id: 'product-of-tables', chapter: 10, order: 4, title: 'MATRIX PRODUCT',
   brief: card({
     summary: 'Multiply two square matrices kept on the drum',
     task: `Set <code>C</code> = A&middot;B.`,
@@ -690,13 +690,13 @@ export const productOfTables = {
   }),
   intro: [
     { name: 'eight(A, X, Y, w)',
-      text: `Your routine from EIGHT FORECASTS: Y = A&middot;X for an n by n A (n &le; 24) and k &le; 8 columns in X and Y. A matrix argument can be part of a matrix, such as <code>B[:, a:b]</code>; the routine reads and writes that part in place.`,
+      text: `Your routine from EIGHT FORECASTS: Y = A&middot;X for an n by n A (n &le; 24) and k &le; 8 columns in X and Y. A matrix argument can be a submatrix, such as <code>B[:, a:b]</code>; the routine reads and writes that part in place.`,
       code: `eight(A, B[:, 0:1], C[:, 0:1], w)   # column 0 of C = A·B[:, 0]` },
   ],
   hints: [
-    `<p>On <em>full size, 24</em>, going through A once a row at a time, as in EIGHT FORECASTS, takes 214,848 cycles: the drum picture counts 1,728 fetches of B's 72 lines, one per line for every row of A.</p>`,
-    `<p>Each row of A needs all of B, 72 lines, and the store holds 32. In EIGHT FORECASTS, X had at most 8 columns, 24 lines, and stayed.</p>`,
-    `<p>Take B eight columns at a time and give each strip to <code>eight</code> with the matching columns of C (the last strip may be narrower). A strip of B is at most 24 lines and stays in the store while <code>eight</code> works on it.</p>`,
+    `<p>On <em>full size, 24</em>, going through A once a row at a time, as in EIGHT FORECASTS, takes 214,848 cycles: the Fast store view counts 1,728 fetches of B's 72 lines, one per line for every row of A.</p>`,
+    `<p>Each row of A needs all of B, 72 lines, and the cache holds 32. In EIGHT FORECASTS, X had at most 8 columns, 24 lines, and stayed.</p>`,
+    `<p>Take B eight columns at a time and give each strip to <code>eight</code> with the matching columns of C (the last strip may be narrower); a strip of B is at most 24 lines and stays in the cache while <code>eight</code> works on it. This is blocked matrix multiplication, the cache blocking of TRANSPOSE applied to the product.</p>`,
   ],
   precision: P, features: [], library: ['eight'], dims: ['n'], exports: [],
   routines: [{ name: 'product', params: [matrix('A', 'in'), matrix('B', 'in'), matrix('C', 'out'), vector('w', 'scratch')], starter: '' }],
@@ -1057,16 +1057,16 @@ export const theFrame = {
   id: 'the-frame', chapter: 10, order: 5, title: 'THE FRAME', optional: true,
   brief: card({
     summary: 'Factor a 32 by 32 matrix on the drum, with row exchanges',
-    task: `Overwrite <code>A</code> with L below the diagonal (its unit diagonal not stored) and U on and above it, and set <code>p</code> so that row i of L&middot;U is row p[i] of the original A.`,
-    accept: `Every entry of L&middot;U within ${TOL5 * 100}% of the largest |entry| of A, against the original rows in the order p lists them.`,
+    task: `Overwrite <code>A</code> with its LU factors, the unit lower triangular L below the diagonal (its diagonal of 1s not stored) and the upper triangular U on and above it, and set <code>p</code> so that row i of L&middot;U is row p[i] of the original A.`,
+    accept: `Backward error: every entry of L&middot;U within ${TOL5 * 100}% of the largest |entry| of A, against the original rows in the order p lists them.`,
     limit: `Allowance per test: n&sup3; + 700 per line of A and p + 1,000 cycles; 126,168 for n = 32.`,
     inputs: `n is up to 32. <code>p</code> starts with old numbers in it.`,
-    detail: `<p>|A<sub>0</sub>[p[i], j] &minus; (L&middot;U)[i, j]| &le; ${TOL5} &times; max |A<sub>0</sub>| for every i and j, where A<sub>0</sub> is A as sent, and p lists each of 0 to n &minus; 1 once. Entries are below 10 in size. On every test, elimination one column at a time with the largest pivot in the column comes within half of this.</p>`,
+    detail: `<p>|A<sub>0</sub>[p[i], j] &minus; (L&middot;U)[i, j]| &le; ${TOL5} &times; max |A<sub>0</sub>| for every i and j, where A<sub>0</sub> is A as sent, and p lists each of 0 to n &minus; 1 once. Entries are below 10 in size. On every test, Gaussian elimination with partial pivoting (at step k, the pivot is the entry of largest absolute value in column k among rows k to n &minus; 1) comes within half of this.</p>`,
   }),
   hints: [
-    `<p>On <em>full size, 32</em>, elimination one column at a time takes 213,912 cycles. The drum picture counts 1,867 fetches of A's 128 lines: row 0's lines once each, the lower rows' up to 28 times, about once for every step that changes them.</p>`,
-    `<p>Each step changes every row below it, and those rows do not fit in the store. As in EIGHT FORECASTS, use each row you fetch for several steps.</p>`,
-    `<p>Take 8 columns at a time: for each column k of the 8, choose the pivot and exchange rows as before, but update only the 8 columns in the rows below; then finish the 8 rows to the right. Then bring in each lower row i once and apply the 8 steps in order, <code>A[i, k1:] -= A[i, k] * A[k, k1:]</code> for each k of the 8, where k1 is the first column after them; this gives the same digits as before.</p>`,
+    `<p>On <em>full size, 32</em>, Gaussian elimination with partial pivoting, one column at a time, takes 213,912 cycles. The Fast store view counts 1,867 fetches of A's 128 lines: row 0's lines once each, the lower rows' up to 28 times, about once for every step that changes them.</p>`,
+    `<p>Each step changes every row below it, and those rows do not fit in the cache. As in EIGHT FORECASTS, use each row you fetch for several steps.</p>`,
+    `<p>Use blocked LU factorization, 8 columns (a panel) at a time: for each column k of the panel, choose the pivot and exchange rows as before, but update only the panel's 8 columns in the rows below; then finish the panel's 8 rows to the right. Then bring in each lower row i once and apply the 8 steps in order, <code>A[i, k1:] -= A[i, k] * A[k, k1:]</code> for each k of the panel, where k1 is the first column after it; this gives the same digits as before (LAPACK's <code>getrf</code> uses the same panels, with the update of the rows below done as one matrix product).</p>`,
   ],
   precision: P, features: [], library: [], dims: ['n'], exports: [],
   routines: [{ name: 'drumfactor', params: [matrix('A', 'inout'), vector('p', 'out', ['n'], 'int'), vector('w', 'scratch')], starter: '' }],
@@ -1305,17 +1305,17 @@ let channelDecks = null;
 export const channelByChannel = {
   id: 'channel-by-channel', chapter: 10, order: 6, title: 'CHANNEL BY CHANNEL', after: [4],
   brief: card({
-    summary: 'Make each new channel at right angles to the earlier ones',
-    task: `Overwrite <code>v</code> with a vector of length 1 at right angles to columns 0 to j&minus;1 of <code>Q</code>, and set c[0], &hellip;, c[j] so that the v sent equals Q[:, 0]&middot;c[0] + &hellip; + Q[:, j&minus;1]&middot;c[j&minus;1] + v&middot;c[j].`,
+    summary: 'Extend an orthonormal basis by one channel per call',
+    task: `Overwrite <code>v</code> with a unit vector (length 1) orthogonal to columns 0 to j&minus;1 of <code>Q</code> (dot product 0 with each), so that the columns stay orthonormal, and set c[0], &hellip;, c[j] so that the v sent equals Q[:, 0]&middot;c[0] + &hellip; + Q[:, j&minus;1]&middot;c[j&minus;1] + v&middot;c[j]: c is column j of R in the QR factorization of the channels.`,
     accept: `After every call: each entry of Q&#7488;Q &minus; I within ${TOL6}, and the channels so far, rebuilt from Q and c, within ${TOL6 * 100}% of their largest |entry|.`,
     limit: `Allowance per test, all calls together: 54&middot;n&middot;k&sup2; + 300&middot;n&middot;k + 1,000 cycles; 2,384,872 for n = 128, k = 16.`,
     inputs: `Each test calls your routine for j = 0, 1, &hellip;, k&minus;1 in turn (k &le; 16, n &le; 128); on call j, Q[:, :j] holds the columns returned so far.`,
-    detail: `<p>After call j, with Q<sub>j</sub> the j+1 columns returned, R<sub>j</sub> the c's as the columns of an upper triangle and A<sub>j</sub> the first j+1 channels: max |Q<sub>j</sub>&#7488;Q<sub>j</sub> &minus; I| &le; ${TOL6} and max |A<sub>j</sub> &minus; Q<sub>j</sub>R<sub>j</sub>| &le; ${TOL6} &times; max |A<sub>j</sub>|. Entries are at most 10 in size, and those other than 0 at least 0.000001. The channels are independent, some nearly parallel; the Bureau's routine comes within half of the tolerance after every call. <code>c</code> starts with old numbers in it; entries past c[j] are not read.</p>`,
+    detail: `<p>After call j, with Q<sub>j</sub> the j+1 columns returned, R<sub>j</sub> the upper triangular matrix whose columns are the c's and A<sub>j</sub> the first j+1 channels: max |Q<sub>j</sub>&#7488;Q<sub>j</sub> &minus; I| &le; ${TOL6} and max |A<sub>j</sub> &minus; Q<sub>j</sub>R<sub>j</sub>| &le; ${TOL6} &times; max |A<sub>j</sub>|. Entries are at most 10 in size, and those other than 0 at least 0.000001. The channels are linearly independent, some nearly parallel; the Bureau's routine comes within half of the tolerance after every call. <code>c</code> starts with old numbers in it; entries past c[j] are not read.</p>`,
   }),
   hints: [
-    `<p>Taking off one earlier column at a time, <em>well apart</em> (128 by 16) fetches Q's 256 lines 30,720 times over the 16 calls; the last call alone fetches 4,336 lines. On <em>nearly parallel</em> the Q&#7488;Q &minus; I picture is dark along the last columns: ERROR 26.</p>`,
-    `<p>One column at a time needs two walks down a column of Q for each earlier column, and a walk down a column uses one number of each line it fetches. At 4 digits, one round of taking off also leaves the new column leaning when the channels are nearly parallel.</p>`,
-    `<p>In one walk along the rows of Q, measure every earlier column at once, <code>h[:j] += v[r] * Q[r, :j]</code>; in a second, take them all off, <code>v[r] -= dot(Q[r, :j], h[:j])</code>. Do both walks twice (clearing h each time), adding the second measurements into c; then set c[j] to the length of v and divide v by it.</p>`,
+    `<p>With modified Gram&ndash;Schmidt as in NEARLY PARALLEL, one earlier column at a time, <em>well apart</em> (128 by 16) fetches Q's 256 lines 30,720 times over the 16 calls; the last call alone fetches 4,336 lines. On <em>nearly parallel</em> (channels whose condition number, the most the channel matrix stretches a unit vector over the least, is about 1000) the Q&#7488;Q &minus; I view is dark along the last columns: ERROR 26.</p>`,
+    `<p>One column at a time needs two walks down a column of Q for each earlier column, and Q is stored by rows, so a walk down a column uses one number of each line it fetches. At 4 digits, one round of projections also leaves the new column far from orthogonal to the earlier ones when the channels are nearly parallel.</p>`,
+    `<p>Use classical Gram&ndash;Schmidt with reorthogonalization (CGS2), which measures every earlier column before taking any off: in one walk along the rows of Q, measure every earlier column at once, <code>h[:j] += v[r] * Q[r, :j]</code>; in a second, take them all off, <code>v[r] -= dot(Q[r, :j], h[:j])</code>. Do both walks twice (clearing h each time), adding the second measurements into c; then set c[j] to the length of v and divide v by it.</p>`,
   ],
   precision: P, features: [], library: [], dims: ['n', 'k'], exports: [],
   memory: sweepParams().slice(0, 5),

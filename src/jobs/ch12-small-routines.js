@@ -1,4 +1,4 @@
-// Track 12 · Small routines (Mark II, 4 digits). The approximations inside real numerical
+// Track 12 · Elementary functions (Mark II, 4 digits). The approximations inside real numerical
 // subroutines: reciprocal and root without a divider, scaling, argument reduction, even error,
 // summing in a tree. Design: docs/expansion/track-12.md.
 //
@@ -20,7 +20,7 @@ const P = 4;
 const NO_UNITS = ['/', 'sqrt'];
 
 export const chapter = {
-  id: 'ch12', number: 12, title: 'Small routines', machine: 'Mark II', precision: P, track: 'small-routines', after: [0],
+  id: 'ch12', number: 12, title: 'Elementary functions', machine: 'Mark II', precision: P, track: 'small-routines', after: [0],
   intro: `<p>Reciprocals, square roots, exponentials and sines from +, &minus; and &times; alone: <code>/</code> and <code>sqrt</code> are switched off until the last job.</p>`,
 };
 
@@ -153,7 +153,7 @@ export const nearOne = {
   brief: card({
     summary: 'Reciprocal of a number near 1, without dividing',
     task: `Return <code>x</code> = 1/a, for 0.9 &le; a &le; 1.1.`,
-    accept: `Within ${NEAR_TOL * 100}% of 1/a, for every a on the test.`,
+    accept: `Relative error (|x &minus; 1/a| as a fraction of 1/a) at most ${NEAR_TOL * 100}%, for every a on the test.`,
     limit: `${NEAR_C} cycles and ${NEAR_S} steps per value of a; SIZE 20.`,
     inputs: `Each test calls your routine once for each of its values of a.`,
   }),
@@ -164,13 +164,13 @@ export const nearOne = {
   ],
   hints: [
     `<p>On <em>a = 1.1</em>, x = 2 &minus; a gives 0.9; 1/a = 0.9091. In the picture for <em>every a</em> the error is 0 at a = 1 and grows on both sides.</p>`,
-    `<p>2 &minus; a touches 1/a at a = 1 and bends away from it: (2 &minus; a)&middot;a = 1 &minus; (a &minus; 1)&sup2;. You need terms that follow the curve.</p>`,
-    `<p>With t = 1 &minus; a, 1/a = 1/(1 &minus; t) = 1 + t + t&sup2; + t&sup3; + &hellip;, and for |t| &le; 0.1 each term is at most a tenth of the one before. Four terms are enough, nested: <code>1.0 + t * (1.0 + t * (1.0 + t))</code>.</p>`,
+    `<p>2 &minus; a is the tangent line to 1/a at a = 1, and (2 &minus; a)&middot;a = 1 &minus; (a &minus; 1)&sup2;, so it falls short of 1/a by the fraction (a &minus; 1)&sup2;. A polynomial in a &minus; 1 with higher powers follows 1/a more closely.</p>`,
+    `<p>With t = 1 &minus; a, 1/a = 1/(1 &minus; t) = 1 + t + t&sup2; + t&sup3; + &hellip;, the geometric series (the Taylor series of 1/(1 &minus; t) at t = 0), and for |t| &le; 0.1 each term is at most a tenth of the one before. Four terms are enough, evaluated by Horner's rule (nested multiplication): <code>1.0 + t * (1.0 + t * (1.0 + t))</code>.</p>`,
   ],
   precision: P, features: [], disabled: NO_UNITS, library: [], dims: [],
   routines: [{ name: 'near', params: [scalar('a', 'in'), scalar('x', 'out')], starter: '' }],
   ...sweep({ routine: 'near', exact: (a) => 1 / a, tol: NEAR_TOL, perCycles: NEAR_C, perSteps: NEAR_S, unit: '1/a',
-    label: 'the worst error, in % of 1/a,',
+    label: 'the worst relative error, in % of 1/a,',
     explain: (r) => `Worst at a = ${fmtValue(r.at)}: x = ${fmtValue(r.value)}, 1/a = ${fmtValue(1 / r.at)}` }),
   tests() {
     const d = (name, values) => tdeck(name, values, NEAR_C, NEAR_S);
@@ -218,23 +218,23 @@ export const noDivider = {
   brief: card({
     summary: 'Reciprocal of any number from 1 to 10',
     task: `Return <code>x</code> = 1/a, for 1 &le; a &le; 10.`,
-    accept: `Within ${RECIP_TOL * 100}% of 1/a, for every a on the test.`,
+    accept: `Relative error at most ${RECIP_TOL * 100}%, for every a on the test.`,
     limit: `${RECIP_C} cycles and ${RECIP_S} steps per value of a; SIZE 30.`,
   }),
   intro: [
     { name: 'y = near(u)',
-      text: `Your routine from NEAR ONE: 1/u within 0.3% for 0.9 &le; u &le; 1.1. A call goes on a line of its own, not inside an expression.`,
+      text: `Your routine from NEAR ONE: 1/u with relative error at most 0.3% for 0.9 &le; u &le; 1.1. A call goes on a line of its own, not inside an expression.`,
       code: `y = near(a)     # 1/a, for a near 1\nreturn y` },
   ],
   hints: [
     `<p>On <em>a = 2</em>, NEAR ONE's series returns 0: with t = 1 &minus; a = &minus;1 its terms are 1, &minus;1, 1, &minus;1. It only works for a near 1.</p>`,
-    `<p>If x is a fair guess at 1/a, then a&middot;x is near 1 and 1/a = x &middot; 1/(a&middot;x). Two terms of the series for 1/(a&middot;x) give the better guess x&middot;(2 &minus; a&middot;x), with about twice as many correct digits.</p>`,
-    `<p>Start from a guess within 50% of 1/a everywhere on [1, 10], such as 0.5466 &minus; 0.04969&middot;a (0.1 works too, with more steps), then repeat <code>x = x * (2.0 - a * x)</code> a fixed number of times, enough for the worst a. Do not stop when x stops changing: on <em>a = 2.699</em> the last digit alternates for ever.</p>`,
+    `<p>If a&middot;x = 1 &minus; e, so that x misses 1/a by the fraction e, then 1/a = x &middot; 1/(a&middot;x). Two terms of the geometric series for 1/(a&middot;x) give x&middot;(2 &minus; a&middot;x), and a&middot;x&middot;(2 &minus; a&middot;x) = 1 &minus; e&sup2;: the number of correct digits doubles.</p>`,
+    `<p>Start from a guess with relative error at most 51% everywhere on [1, 10], such as 0.5466 &minus; 0.04969&middot;a (0.1 works too, with more steps), then repeat <code>x = x * (2.0 - a * x)</code>, Newton's method for f(x) = 1/x &minus; a, a fixed number of times, enough for the worst a. Do not stop when x stops changing: on <em>a = 2.699</em> the last digit alternates for ever.</p>`,
   ],
   precision: P, features: [], disabled: NO_UNITS, library: ['near'], dims: [],
   routines: [{ name: 'recip', params: [scalar('a', 'in'), scalar('x', 'out')], starter: '' }],
   ...sweep({ routine: 'recip', exact: (a) => 1 / a, tol: RECIP_TOL, perCycles: RECIP_C, perSteps: RECIP_S, unit: '1/a',
-    label: 'the worst error, in % of 1/a,',
+    label: 'the worst relative error, in % of 1/a,',
     explain: (r) => `Worst at a = ${fmtValue(r.at)}: x = ${fmtValue(r.value)}, 1/a = ${fmtValue(1 / r.at)}` }),
   tests() {
     const d = (name, values) => tdeck(name, values, RECIP_C, RECIP_S);
@@ -301,26 +301,26 @@ export const root = {
   brief: card({
     summary: 'Square root of any number the machine holds',
     task: `Return <code>r</code> = &radic;a, for a = 0 or 10<sup>&minus;300</sup> &le; a &le; 9.999 &times; 10<sup>300</sup>.`,
-    accept: `Within ${ROOT_TOL * 100}% of &radic;a, for every a on the test; r = 0 for a = 0.`,
+    accept: `Relative error at most ${ROOT_TOL * 100}%, for every a on the test; r = 0 for a = 0.`,
     limit: `1,000 cycles and 3,000 steps per value of a; SIZE 40.`,
   }),
   intro: [
     { name: 'w = recip(y)',
-      text: `Your routine from NO DIVIDER: 1/y within 0.3% for 1 &le; y &le; 10. Outside that range it promises nothing.`,
+      text: `Your routine from NO DIVIDER: 1/y with relative error at most 0.3% for 1 &le; y &le; 10. Outside that interval it promises nothing.`,
       code: `w = recip(4.0)    # about 0.25\nreturn w` },
-    { name: 'Range',
-      text: `Reals run from 10<sup>&minus;300</sup> to 9.999 &times; 10<sup>300</sup> in size. A larger result is an overflow fault; a smaller one becomes 0.`,
+    { name: 'Overflow and underflow',
+      text: `Nonzero reals run from 10<sup>&minus;300</sup> to 9.999 &times; 10<sup>300</sup> in magnitude. A larger result is an overflow fault; a smaller one underflows to 0.`,
       code: `r = a * 1e200     # a = 3e111: overflow\nreturn r` },
   ],
   hints: [
-    `<p>On <em>a = 3e111</em> a routine built for 1 to 100 overflows or runs out of cycles. The picture for <em>large a</em> (one a per power of ten up to 10<sup>300</sup>) shows where the error or the cycles leave the band.</p>`,
-    `<p>&radic;(100&middot;b) = 10&middot;&radic;b, and multiplying by 100 or 0.01 changes no digit on this machine. So any positive a can be brought into [1, 100) without losing accuracy.</p>`,
-    `<p>Test for 0 first; then multiply a by 0.01 (or 100) until it lies in [1, 100), counting a factor 10 (or 0.1) each time, and multiply the root by those factors at the end. For &radic;b, start above it and repeat <code>w = recip(x)</code>, <code>x = 0.5 * (x + b * w)</code> a fixed number of times, keeping what you pass to <code>recip</code> between 1 and 10.</p>`,
+    `<p>On <em>a = 3e111</em> a routine built for 1 to 100 overflows or runs out of cycles. The picture for <em>large a</em> (one a per power of ten up to 10<sup>300</sup>) shows where the error or the cycles cross the dashed line.</p>`,
+    `<p>&radic;(100&middot;b) = 10&middot;&radic;b, and multiplying by 100 or 0.01 changes no digit on this machine. So any positive a can be brought into the interval [1, 100) with no rounding error.</p>`,
+    `<p>Test for 0 first; then do range reduction: multiply a by 0.01 (or 100) until it lies in [1, 100), counting a factor 10 (or 0.1) each time, and multiply the root by those factors at the end. For &radic;b use Heron's method (Newton's method for x&sup2; = b): start above &radic;b and repeat <code>w = recip(x)</code>, <code>x = 0.5 * (x + b * w)</code> a fixed number of times, keeping what you pass to <code>recip</code> between 1 and 10.</p>`,
   ],
   precision: P, features: [], disabled: NO_UNITS, library: ['recip'], dims: [],
   routines: [{ name: 'root', params: [scalar('a', 'in'), scalar('r', 'out')], starter: '' }],
   ...sweep({ routine: 'root', exact: Math.sqrt, tol: ROOT_TOL, perCycles: ROOT_C, perSteps: ROOT_S, unit: '√a', plot: { logx: true },
-    label: 'the worst error, in % of √a,',
+    label: 'the worst relative error, in % of √a,',
     explain: (r) => `Worst at a = ${fmtValue(r.at)}: r = ${fmtValue(r.value)}, √a = ${fmtValue(Math.sqrt(r.at))}` }),
   tests(rng) {
     const d = (name, values) => tdeck(name, values, ROOT_C, ROOT_S);
@@ -376,20 +376,20 @@ export function lengthExact(v) {
 export const length = {
   id: 'length', chapter: 12, order: 4, title: 'LENGTH',
   brief: card({
-    summary: 'Length of a vector whose entries can be huge or tiny',
-    task: `Return <code>s</code> = &radic;(v[0]&sup2; + &hellip; + v[n&minus;1]&sup2;).`,
-    accept: `Within ${LEN_TOL * 100}% of the exact length; s = 0 when every entry is 0.`,
-    inputs: `n is 1 to 10; each entry is 0 or between 10<sup>&minus;200</sup> and 10<sup>200</sup> in size.`,
+    summary: 'The 2-norm of a vector whose entries can be huge or tiny',
+    task: `Return <code>s</code> = &Vert;v&Vert;<sub>2</sub> = &radic;(v[0]&sup2; + &hellip; + v[n&minus;1]&sup2;), the 2-norm (Euclidean length) of v.`,
+    accept: `Relative error at most ${LEN_TOL * 100}% against the exact 2-norm; s = 0 when every entry is 0.`,
+    inputs: `n is 1 to 10; each entry is 0 or between 10<sup>&minus;200</sup> and 10<sup>200</sup> in magnitude.`,
   }),
   intro: [
     { name: 'r = root(a)',
-      text: `Your routine from ROOT: &radic;a within 0.3% for any a &ge; 0.`,
+      text: `Your routine from ROOT: &radic;a with relative error at most 0.3% for any a &ge; 0.`,
       code: `r = root(2.0)     # about 1.414\nreturn r` },
   ],
   hints: [
-    `<p>On <em>huge</em> (v = [3 &times; 10<sup>199</sup>, 4 &times; 10<sup>199</sup>]) the first square, 9 &times; 10<sup>398</sup>, overflows. On <em>tiny</em> every square becomes 0, though the answers, 5 &times; 10<sup>199</sup> and 5 &times; 10<sup>&minus;199</sup>, are in range.</p>`,
-    `<p>The length is at most &radic;n times the largest |v[i]|, so only the squares leave the range. Multiplying every entry by a power of ten scales the length by that power and changes no digit, except that entries far below the largest may become 0, which does not matter here.</p>`,
-    `<p>Test for the zero vector first. Find the largest |v[i]| and the power of ten that brings it into [1, 10); scale each entry by it as you square and add, take <code>root</code> of the sum, and scale back.</p>`,
+    `<p>On <em>huge</em> (v = [3 &times; 10<sup>199</sup>, 4 &times; 10<sup>199</sup>]) the first square, 9 &times; 10<sup>398</sup>, overflows. On <em>tiny</em> every square underflows to 0, though the answers, 5 &times; 10<sup>199</sup> and 5 &times; 10<sup>&minus;199</sup>, are in range.</p>`,
+    `<p>The 2-norm is at most &radic;n times the largest |v[i]|, so only the squares and their sum overflow or underflow. Multiplying every entry by a power of ten scales the 2-norm by that power and changes no digit, except that entries far below the largest may underflow to 0, which changes the sum of squares by far less than one ulp (unit in the last place: the gap between neighbouring machine numbers there).</p>`,
+    `<p>Test for the zero vector first, then find the largest |v[i]| and the power of ten that brings it into [1, 10). Scale each entry by it as you square and add, take <code>root</code> of the sum and scale back: this is the scaled 2-norm of the BLAS routine nrm2 and of C's hypot.</p>`,
   ],
   precision: P, features: [], disabled: NO_UNITS, library: ['root', 'recip'], dims: ['n'], exports: [],
   routines: [{ name: 'length', params: [vector('v', 'in'), scalar('s', 'out')], starter: '' }],
@@ -413,11 +413,11 @@ export const length = {
     return decks;
   },
   check(test, mem, info) {
-    const label = 'the error in s, in % of the exact length,';
+    const label = 'the relative error in s, in % of the exact 2-norm,';
     if (mem.s === undefined) return { ok: false, label, message: 'the routine did not return s' };
     const t = lengthExact(info.loaded.v);
     if (t === 0) return mem.s === 0 ? verdict(0, LEN_TOL, label, '', { percent: true }) : { ok: false, label, message: `every entry is 0, so s must be 0; it is ${fmtValue(mem.s)}` };
-    return verdict(Math.abs(mem.s - t) / t, LEN_TOL, label, `The exact length is ${fmtValue(t)}`, { percent: true });
+    return verdict(Math.abs(mem.s - t) / t, LEN_TOL, label, `The exact 2-norm is ${fmtValue(t)}`, { percent: true });
   },
   limits: { size: 40 },
   par: { cycles: 8075, size: 22, error: 0.3598 },
@@ -457,19 +457,19 @@ export const growth = {
   brief: card({
     summary: 'The exponential eˣ for −10 ≤ x ≤ 10',
     task: `Return <code>y</code> = e<sup>x</sup>, for &minus;10 &le; x &le; 10.`,
-    accept: `Within ${GROW_TOL * 100}% of e<sup>x</sup>, for every x on the test.`,
+    accept: `Relative error at most ${GROW_TOL * 100}%, for every x on the test.`,
     limit: `${GROW_C} cycles and ${GROW_S} steps per value of x; SIZE 30.`,
-    inputs: `<code>c[k]</code> is 1/k! to 4 digits, k = 0 to 40, so e<sup>x</sup> &asymp; &Sigma; c[k]&middot;x<sup>k</sup>.`,
+    inputs: `<code>c[k]</code> is 1/k! to 4 digits, k = 0 to 40: the coefficients of the Taylor series e<sup>x</sup> = &Sigma; x<sup>k</sup>/k!.`,
   }),
   hints: [
-    `<p>On <em>x = -5</em> the series summed term by term gives &minus;0.002135; e<sup>&minus;5</sup> = 0.006738. Its terms 5&#8308;/4! and 5&#8309;/5! are both 26.04, with opposite signs.</p>`,
-    `<p>Terms near 26 held to 4 digits are each off by up to 0.005, as much as the answer they cancel down to. For positive x no term cancels.</p>`,
-    `<p>For x &lt; 0, sum the series for &minus;x and take the reciprocal: e<sup>x</sup> = 1/e<sup>&minus;x</sup>. <code>recip</code> takes 1 to 10, so multiply the sum by 0.1 until it is below 10, call <code>recip</code>, and multiply the result by 0.1 as many times.</p>`,
+    `<p>On <em>x = -5</em> the Taylor series summed term by term gives &minus;0.002135; e<sup>&minus;5</sup> = 0.006738. Its terms 5&#8308;/4! and 5&#8309;/5! are both 26.04, with opposite signs.</p>`,
+    `<p>Terms near 26 held to 4 digits each carry a rounding error of up to 0.005 (half an ulp), as large as the answer: this is cancellation, where subtracting nearly equal numbers leaves mostly their rounding errors. For positive x every term is positive and nothing cancels.</p>`,
+    `<p>For x &lt; 0, sum the Taylor series for &minus;x by Horner's rule and take the reciprocal: e<sup>x</sup> = 1/e<sup>&minus;x</sup>. <code>recip</code> takes 1 to 10, so multiply the sum by 0.1 until it is below 10, call <code>recip</code>, and multiply the result by 0.1 as many times.</p>`,
   ],
   precision: P, features: [], disabled: NO_UNITS, library: ['recip'], dims: [], exports: [],
   routines: [{ name: 'grow', params: [scalar('x', 'in'), vector('c', 'in', [41]), scalar('y', 'out')], starter: '' }],
   ...sweep({ routine: 'grow', input: 'x', args: (x) => [x, 'c'], exact: Math.exp, tol: GROW_TOL, perCycles: GROW_C, perSteps: GROW_S, unit: 'eˣ',
-    label: 'the worst error, in % of eˣ,',
+    label: 'the worst relative error, in % of eˣ,',
     explain: (r) => `Worst at x = ${fmtValue(r.at)}: y = ${fmtValue(r.value)}, eˣ = ${fmtValue(Math.exp(r.at))}` }),
   tests() {
     const d = (name, values) => tdeck(name, values, GROW_C, GROW_S, { inputs: { c: FACT } });
@@ -518,19 +518,19 @@ export const tenToTheK = {
   brief: card({
     summary: 'The exponential eˣ for −100 ≤ x ≤ 100',
     task: `Return <code>y</code> = e<sup>x</sup>, for &minus;100 &le; x &le; 100.`,
-    accept: `Within ${TENK_TOL * 100}% of e<sup>x</sup>, for every x on the test.`,
+    accept: `Relative error at most ${TENK_TOL * 100}%, for every x on the test.`,
     limit: `${TENK_C} cycles and 1,000 steps per value of x; SIZE 40.`,
     inputs: `<code>c[k]</code> is 1/k! to 4 digits, k = 0 to 40.`,
   }),
   hints: [
     `<p>On <em>x = 100</em> the GROWTH routine returns 2.021 &times; 10<sup>32</sup>; e<sup>100</sup> = 2.688 &times; 10<sup>43</sup>.</p>`,
-    `<p>The series for e<sup>100</sup> needs about a hundred terms, and c has 41. But e<sup>x</sup> = 10<sup>k</sup>&middot;e<sup>x &minus; k&middot;ln 10</sup>, and multiplying by 10 changes no digit.</p>`,
-    `<p>Write x = k&middot;ln 10 + r with |r| below about 1.3, and sum nine terms for e<sup>r</sup>. ln 10 = 2.302585&hellip; needs more than 4 digits, since k multiplies its error: subtract 2.3 in the loop that counts k (exact), then subtract k &times; 0.002585 once.</p>`,
+    `<p>The Taylor series for e<sup>100</sup> needs about a hundred terms, and c has 41. But e<sup>x</sup> = 10<sup>k</sup>&middot;e<sup>x &minus; k&middot;ln 10</sup>, and multiplying by 10 changes no digit.</p>`,
+    `<p>Reduce the argument: write x = k&middot;ln 10 + r with |r| below about 1.3, and sum nine terms of the Taylor series for e<sup>r</sup>. Since k multiplies the error in ln 10 = 2.302585&hellip;, hold it in two parts (Cody&ndash;Waite reduction): subtract 2.3 in the loop that counts k (exact), then subtract k &times; 0.002585 once.</p>`,
   ],
   precision: P, features: [], disabled: NO_UNITS, library: ['recip'], dims: [], exports: [],
   routines: [{ name: 'expo', params: [scalar('x', 'in'), vector('c', 'in', [41]), scalar('y', 'out')], starter: '' }],
   ...sweep({ routine: 'expo', input: 'x', args: (x) => [x, 'c'], exact: Math.exp, tol: TENK_TOL, perCycles: TENK_C, perSteps: TENK_S, unit: 'eˣ',
-    label: 'the worst error, in % of eˣ,',
+    label: 'the worst relative error, in % of eˣ,',
     explain: (r) => `Worst at x = ${fmtValue(r.at)}: y = ${fmtValue(r.value)}, eˣ = ${fmtValue(Math.exp(r.at))}` }),
   tests() {
     const d = (name, values) => tdeck(name, values, TENK_C, TENK_S, { inputs: { c: FACT } });
@@ -589,9 +589,9 @@ export const angle = {
   brief: card({
     summary: 'Sine of an angle of up to 100 radians',
     task: `Return <code>s</code> = sin x, for |x| &le; 100 (radians).`,
-    accept: `Within ${ANGLE_TOL * 100}% of sin x, or within 0.00003 where |sin x| &lt; 0.01.`,
+    accept: `Relative error at most ${ANGLE_TOL * 100}%; where |sin x| &lt; 0.01, absolute error |s &minus; sin x| at most 0.00003.`,
     limit: `${ANGLE_C} cycles and 1,000 steps per value of x; SIZE 40.`,
-    inputs: `<code>c[k]</code> is 1/k! to 4 digits, so sin x = x &minus; c[3]&middot;x&sup3; + c[5]&middot;x&#8309; &minus; &hellip;, and &pi; = 3.14159265&hellip;`,
+    inputs: `<code>c[k]</code> is 1/k! to 4 digits, so the Taylor series is sin x = x &minus; c[3]&middot;x&sup3; + c[5]&middot;x&#8309; &minus; &hellip;, and &pi; = 3.14159265&hellip;`,
   }),
   intro: [
     { name: 'k // 2, k % 2',
@@ -599,9 +599,9 @@ export const angle = {
       code: `k = 7\nh = k % 2       # 1, and k // 2 is 3\ns = x * h\nreturn s` },
   ],
   hints: [
-    `<p>On <em>x = 10</em> the series returns 0.4551; sin 10 = &minus;0.544. Its terms grow to 2,756 (10&#8313;/9!) before they shrink.</p>`,
-    `<p>sin(x &minus; k&pi;) = &plusmn;sin x brings x near 0 first, but watch <em>x = 81.68</em> = 26&pi; &minus; 0.0014. With &pi; held as 3.142 and subtracted 26 times the routine returns 0.03199, against sin x = &minus;0.001409.</p>`,
-    `<p>Split &pi; so that the only rounded step is tiny: subtract 3.14 in the loop that counts k (exact for a 4-digit x), then subtract k &times; 0.001593 once. That product is rounded only in its 4th digit, about 10<sup>&minus;6</sup>.</p>`,
+    `<p>On <em>x = 10</em> the Taylor series returns 0.4551; sin 10 = &minus;0.544. Its terms grow to 2,756 (10&#8313;/9!) before they shrink.</p>`,
+    `<p>Argument reduction with sin(x &minus; k&pi;) = &plusmn;sin x brings x near 0 first, but watch <em>x = 81.68</em> = 26&pi; &minus; 0.0014. With &pi; held as 3.142 and subtracted 26 times the routine returns 0.03199, against sin x = &minus;0.001409.</p>`,
+    `<p>Use Cody&ndash;Waite reduction as in TEN TO THE K, with &pi; split so that the only rounded step is tiny: subtract 3.14 in the loop that counts k (exact for a 4-digit x), then subtract k &times; 0.001593 once. That product is rounded only in its 4th digit, about 10<sup>&minus;6</sup>.</p>`,
   ],
   precision: P, features: [], disabled: NO_UNITS, library: [], dims: [], exports: [],
   routines: [{ name: 'sine', params: [scalar('x', 'in'), vector('c', 'in', [41]), scalar('s', 'out')], starter: '' }],
@@ -650,15 +650,15 @@ const EVEN_SRC = {
 export const evenError = {
   id: 'even-error', chapter: 12, order: 8, title: 'EVEN ERROR',
   brief: card({
-    summary: 'Three coefficients for the sine of a quarter turn',
-    task: `Set <code>k[0]</code>, <code>k[1]</code>, <code>k[2]</code> so that p(x) = x&middot;(k[0] + x&sup2;&middot;(k[1] + x&sup2;&middot;k[2])) is within ${EVEN_TOL * 100}% of sin x for 0.001 &le; x &le; 1.571.`,
-    accept: `At every x on the test, p(x) worked out at 4 digits (x&middot;x, then the brackets from the inside out, each step rounded) is within ${EVEN_TOL * 100}% of sin x.`,
-    inputs: `<code>k</code> starts with old numbers in it. sin x = x &minus; x&sup3;/3! + x&#8309;/5! &minus; &hellip;`,
+    summary: 'Three coefficients for sin x on [0, π/2]',
+    task: `Set <code>k[0]</code>, <code>k[1]</code>, <code>k[2]</code> so that p(x) = x&middot;(k[0] + x&sup2;&middot;(k[1] + x&sup2;&middot;k[2])) has relative error at most ${EVEN_TOL * 100}% against sin x on the interval 0.001 &le; x &le; 1.571.`,
+    accept: `At every x on the test, p(x) evaluated at 4 digits (x&middot;x, then the brackets from the inside out, each step rounded) has relative error at most ${EVEN_TOL * 100}%.`,
+    inputs: `<code>k</code> starts with old numbers in it. The Taylor series is sin x = x &minus; x&sup3;/3! + x&#8309;/5! &minus; &hellip;`,
   }),
   hints: [
-    `<p>With the series' coefficients (1, &minus;0.1667, 0.008333), p(1.571) = 1.004. In the picture for <em>x from 0.001 to 1.571</em> the error stays within rounding (about 0.05%) up to x &asymp; 1, then climbs.</p>`,
-    `<p>The series' coefficients are right near x = 0. The terms it leaves out add up to about 0.4% at x = 1.571, and the test takes the worst x.</p>`,
-    `<p>Spread the error: lower k[2] a little and the error at the end drops while a dip appears in the middle. The best set makes the peaks about equal in size and alternating in sign; edit, run, and watch the picture.</p>`,
+    `<p>With the Taylor coefficients (1, &minus;0.1667, 0.008333), p(1.571) = 1.004. In the picture for <em>x from 0.001 to 1.571</em> the error stays within rounding (about 0.05%) up to x &asymp; 1, then climbs.</p>`,
+    `<p>The Taylor polynomial is most accurate near x = 0. The terms it leaves out add up to about 0.4% at x = 1.571, and the test takes the worst x on the interval.</p>`,
+    `<p>Spread the error: lower k[2] a little and the error at the end drops while a dip appears in the middle. The best set, the minimax polynomial, makes the error peaks about equal in size and alternating in sign (Chebyshev's equioscillation); edit, run, and watch the picture.</p>`,
   ],
   precision: P, features: [], disabled: NO_UNITS, library: [], dims: [], exports: [],
   routines: [{ name: 'coeffs', params: [vector('k', 'out', [3])], starter: '' }],
@@ -677,7 +677,7 @@ export const evenError = {
   },
   table: { by: 'error', limit: 2000 },
   check(test, mem, info) {
-    const label = 'the worst error of p, in % of sin x,';
+    const label = 'the worst relative error of p, in % of sin x,';
     let worst = -1, at = null;
     for (const r of info.table) { const e = Number.isNaN(r.error) ? Infinity : Math.abs(r.error); if (e > worst) { worst = e; at = r; } }
     if (!Number.isFinite(worst)) return { ok: false, label, message: `At x = ${fmtValue(at.at)} p overflowed` };
@@ -685,7 +685,7 @@ export const evenError = {
   },
   views: [
     { kind: 'plot', title: 'error at each x',
-      about: 'The error of p at each x on the test, in % of sin x. Dashed: the 0.15 % allowed.',
+      about: 'The relative error of p at each x on the test, in % of sin x. Dashed: the 0.15 % allowed.',
       data(test, mem, info) {
         const rows = info.table;
         if (!rows.length) return null;
@@ -750,14 +750,14 @@ export const takings = {
   brief: card({
     summary: 'Sum up to 1024 readings to within 0.8%',
     task: `Return <code>s</code> = v[0] + &hellip; + v[n&minus;1].`,
-    accept: `Within ${TAKE_TOL * 100}% of the exact sum.`,
+    accept: `Relative error at most ${TAKE_TOL * 100}% against the exact sum.`,
     limit: `1.6&middot;n + 4 cycles per test, rounded down; SIZE 30.`,
     inputs: `n is up to 1024; 0 &lt; v[i] &le; 1000. <code>w</code> (n entries) starts with old numbers in it.`,
   }),
   hints: [
     `<p>On <em>steady takings</em> (1024 readings of 0.7777) a plain loop returns 816.6 instead of 796.4. On <em>one large, then pence</em> (999.9, then 1000 readings of 0.04999) it returns 999.9: each 999.9 + 0.04999 rounds back to 999.9.</p>`,
-    `<p>Late in a long loop the total is far larger than each reading, so small readings vanish and equal readings round the same way a thousand times. LEDGER's correction fixes that but costs 4 cycles a reading.</p>`,
-    `<p>Add in pairs, then the pair sums in pairs, and so on: each reading then passes through about 10 additions, each between partial sums of about the same number of readings. In one pass, keep one partial sum per level in <code>w</code>, and after reading number i (counting from 1) merge once for each time 2 divides i.</p>`,
+    `<p>Late in a long loop the total is far larger than each reading: a reading below half an ulp of the total is lost, and equal readings round the same way a thousand times. LEDGER's compensated summation fixes that but costs 4 cycles a reading.</p>`,
+    `<p>Add in pairs, then the pair sums in pairs, and so on (pairwise summation): each reading then passes through about 10 additions, each between partial sums of about the same number of readings. In one pass, keep one partial sum per level in <code>w</code>, and after reading number i (counting from 1) merge once for each time 2 divides i.</p>`,
   ],
   precision: P, features: [], disabled: NO_UNITS, library: [], dims: ['n'], exports: [],
   routines: [{ name: 'takings', params: [vector('v', 'in'), vector('w', 'scratch'), scalar('s', 'out')], starter: '' }],
@@ -785,7 +785,7 @@ export const takings = {
     return decks;
   },
   check(test, mem, info) {
-    const label = 'the error in s, in % of the exact sum,';
+    const label = 'the relative error in s, in % of the exact sum,';
     if (mem.s === undefined) return { ok: false, label, message: 'the routine did not return s' };
     const t = exactSum(info.loaded.v);
     return verdict(Math.abs(mem.s - t) / t, TAKE_TOL, label, `The exact sum is ${fmtValue(t)}`, { percent: true });
@@ -836,7 +836,7 @@ export const twoRoots = {
   brief: card({
     summary: 'Both roots of a quadratic, each to 0.3%',
     task: `Return <code>x1</code> &le; <code>x2</code>, the two real roots of a&middot;x&sup2; + b&middot;x + c = 0 (a double root twice).`,
-    accept: `Each within ${QUAD_TOL * 100}% of the exact root; a root that is exactly 0 must be 0.`,
+    accept: `Each root with relative error at most ${QUAD_TOL * 100}%; a root that is exactly 0 must be 0.`,
     inputs: `a &ne; 0 and b&sup2; &ge; 4ac; each of |a|, |b|, |c| is 0 or between 10<sup>&minus;50</sup> and 10<sup>50</sup>.`,
   }),
   intro: [
@@ -848,9 +848,9 @@ export const twoRoots = {
       code: `acc = a * b\nacc += c * c      # to 8 digits\nu = acc           # rounded to 4\nreturn u, u` },
   ],
   hints: [
-    `<p>On <em>one large, one small</em> (x&sup2; &minus; 1000x + 1, roots 0.001 and 999.999), (&minus;b &plusmn; &radic;(b&sup2; &minus; 4ac))/2a gives 0 and 1000. The large root is right; one of the two subtractions has lost every digit of the small one.</p>`,
-    `<p>With D = b&sup2; &minus; 4ac, here &minus;b &minus; &radic;D subtracts two numbers that agree in every digit; the product of the roots is c/a, so the small root can come from the large one. On <em>nearly equal roots</em>, D itself has no correct digit.</p>`,
-    `<p>Take q = &minus;(b + sign(b)&middot;&radic;D)/2, which adds numbers of the same sign, and the roots q/a and c/q (both 0 if q is 0). Form D in <code>acc</code>, which keeps 8 digits, so the cancellation in b&sup2; &minus; 4ac loses only digits the answer does not need.</p>`,
+    `<p>On <em>one large, one small</em> (x&sup2; &minus; 1000x + 1, roots 0.001 and 999.999), the quadratic formula (&minus;b &plusmn; &radic;(b&sup2; &minus; 4ac))/2a gives 0 and 1000. The large root is right; one of the two subtractions has lost every digit of the small one.</p>`,
+    `<p>With the discriminant D = b&sup2; &minus; 4ac, here &minus;b &minus; &radic;D is a cancellation: it subtracts two numbers that agree in every digit; the product of the roots is c/a, so the small root can come from the large one. On <em>nearly equal roots</em>, D itself has no correct digit.</p>`,
+    `<p>Use the stable form of the quadratic formula: take q = &minus;(b + sign(b)&middot;&radic;D)/2, which adds numbers of the same sign, and the roots q/a and c/q (both 0 if q is 0). Form D in <code>acc</code>, which keeps 8 digits, so the cancellation in b&sup2; &minus; 4ac loses only digits the answer does not need.</p>`,
   ],
   precision: P, features: ['acc'], library: [], dims: [], exports: [],
   routines: [{ name: 'roots', params: [scalar('a', 'in'), scalar('b', 'in'), scalar('c', 'in'), scalar('x1', 'out'), scalar('x2', 'out')], starter: '' }],
@@ -876,7 +876,7 @@ export const twoRoots = {
     return decks;
   },
   check(test, mem, info) {
-    const label = 'the larger error of the two roots, in % of that root,';
+    const label = 'the larger relative error of the two roots, in % of that root,';
     if (mem.x1 === undefined || mem.x2 === undefined) return { ok: false, label, message: 'the routine did not return x1 and x2' };
     if (!(mem.x1 <= mem.x2)) return { ok: false, label, message: `x1 = ${fmtValue(mem.x1)} is larger than x2 = ${fmtValue(mem.x2)}; the smaller root comes first` };
     const { a, b, c } = info.loaded;

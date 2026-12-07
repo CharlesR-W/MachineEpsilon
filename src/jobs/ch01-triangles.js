@@ -1,19 +1,19 @@
-// Chapter 1 · Triangles (Mark I, 3 digits).
+// Chapter 1 · Linear systems (Mark I, 3 digits).
 import { ref } from '../engine/index.js';
 import { card, round, rowError, upperOf, unitLowerOf, verdict, vector, matrix } from './util.js';
 
 const P = 3;
 /** One acceptance figure for every solve in the chapter. */
 const TOL = 0.03;
-const ACCEPT = `Each equation balances to within 3% of the size of its terms.`;
+const ACCEPT = `Each equation's residual (b[i] minus its left side) is at most 3% of the size of its terms.`;
 /** The exact acceptance rule, with M the matrix's name. */
 const balanceDetail = (M = 'A', extra = '') => `<p>For every row i: |b[i] &minus; ${M}[i, :]&middot;x| &le; 0.03 &times;
 (|b[i]| + &Sigma;<sub>j</sub> |${M}[i, j]&middot;x[j]|)${extra}.</p>`;
-const LABEL = 'the worst equation\'s imbalance, in % of the size of its terms,';
+const LABEL = 'the worst equation\'s residual, in % of the size of its terms,';
 
 export const chapter = {
-  id: 'ch1', number: 1, title: 'Triangles', machine: 'Mark I', precision: P,
-  intro: `<p>Solving A&middot;x = b, starting with triangular A. Later jobs call the routines you write here, so their cycles and their errors carry over.</p>`,
+  id: 'ch1', number: 1, title: 'Linear systems', machine: 'Mark I', precision: P,
+  intro: `<p>Solving the linear system A&middot;x = b for a square matrix A, starting with A triangular. Later jobs call the routines you write here, so their cycles and their errors carry over.</p>`,
 };
 
 // ----------------------------------------------------------------------------- deck helpers
@@ -341,7 +341,7 @@ export const triangle = {
     summary: 'Solve U·x = b with U upper triangular',
     task: `Solve U&middot;x = b for <code>x</code>.`,
     accept: ACCEPT,
-    inputs: `U stores only its entries on and above the diagonal (U[1, 0] faults), and no U[i, i] is 0. <code>x</code> may hold old numbers at the start.`,
+    inputs: `U is upper triangular (zero below the diagonal) and stores only its entries on and above the diagonal (U[1, 0] faults). No U[i, i] is 0. <code>x</code> may hold old numbers at the start.`,
     detail: balanceDetail('U'),
   }),
   intro: [
@@ -355,7 +355,7 @@ export const triangle = {
   hints: [
     `<p>On <em>two rows</em> (U = [[2, 3], [0, 4]], b = [8, 8]) the last equation is 4&middot;x[1] = 8, so x[1] = 2. Then 2&middot;x[0] + 3&middot;2 = 8 gives x[0] = 1.</p>`,
     `<p>Going up from the last row, each row has one unknown left: x[i] = (b[i] &minus; &Sigma;<sub>j&gt;i</sub> U[i, j]&middot;x[j]) / U[i, i].</p>`,
-    `<p>For i from n &minus; 1 down to 0 (<code>range(n - 1, -1, -1)</code>): <code>s = b[i]</code>, subtract U[i, j]&middot;x[j] for j &gt; i, then <code>x[i] = s / U[i, i]</code>. Starting from b[i], not x[i], matters on <em>old numbers in x</em>, where x starts as [5, 5, 5].</p>`,
+    `<p>This is back substitution: for i from n &minus; 1 down to 0 (<code>range(n - 1, -1, -1)</code>), <code>s = b[i]</code>, subtract U[i, j]&middot;x[j] for j &gt; i, then <code>x[i] = s / U[i, i]</code>. Starting from b[i], not x[i], matters on <em>old numbers in x</em>, where x starts as [5, 5, 5].</p>`,
   ],
   precision: P, features: [], library: [], dims: ['n'],
   routines: [{ name: 'backsolve', params: [matrix('U', 'in', ['n', 'n'], { mask: 'upper' }), vector('b', 'in'), vector('x', 'out')], starter: '' }],
@@ -404,15 +404,15 @@ export const triangle = {
 export const lower = {
   id: 'lower', chapter: 1, order: 2, title: 'LOWER',
   brief: card({
-    summary: 'Solve L·x = b with L lower triangular, 1s on its diagonal',
-    task: `Solve L&middot;x = b for <code>x</code>, taking every diagonal entry of L as 1.`,
+    summary: 'Solve L·x = b with L unit lower triangular',
+    task: `Solve L&middot;x = b for <code>x</code>, where L is unit lower triangular: zero above the diagonal, and every diagonal entry taken as 1.`,
     accept: ACCEPT,
     inputs: `<code>x</code> may hold old numbers at the start.`,
     detail: balanceDetail('L', ', with each L[i, i] taken as 1'),
   }),
   hints: [
     `<p>On <em>two rows</em> the stored L[0, 0] and L[1, 1] are 0, so dividing by them stops with <em>division by zero</em>. Equation i is L[i, 0]&middot;x[0] + &hellip; + L[i, i&minus;1]&middot;x[i&minus;1] + x[i] = b[i].</p>`,
-    `<p>Solve from the top: x[0] = b[0], then x[i] = b[i] &minus; &Sigma;<sub>j&lt;i</sub> L[i, j]&middot;x[j]. Start each sum from b[i]: on <em>old numbers in x</em>, x starts as [4, 4, 4].</p>`,
+    `<p>This is forward substitution, solving from the top: x[0] = b[0], then x[i] = b[i] &minus; &Sigma;<sub>j&lt;i</sub> L[i, j]&middot;x[j]. Start each sum from b[i]: on <em>old numbers in x</em>, x starts as [4, 4, 4].</p>`,
   ],
   precision: P, features: [], library: [], dims: ['n'],
   routines: [{ name: 'lowersolve', params: [matrix('L', 'in', ['n', 'n'], { mask: 'lower' }), vector('b', 'in'), vector('x', 'out')], starter: '' }],
@@ -456,21 +456,21 @@ export const lower = {
 export const eliminate = {
   id: 'eliminate', chapter: 1, order: 3, title: 'ELIMINATE',
   brief: card({
-    summary: 'Solve A·x = b when each diagonal entry dominates its row',
+    summary: 'Solve A·x = b with A diagonally dominant',
     task: `Solve A&middot;x = b for <code>x</code>.`,
     accept: ACCEPT,
-    inputs: `In each row, |A[i, i]| is larger than the sum of the other |A[i, j]|.`,
+    inputs: `A is strictly diagonally dominant: in each row, |A[i, i]| is larger than the sum of the other |A[i, j]|.`,
     detail: balanceDetail('A'),
   }),
   intro: [
     { name: 'backsolve(U, b, x)',
-      text: `Solves U&middot;x = b as in TRIANGLE; call it on a line of its own. It reads only U's entries on and above the diagonal.`,
+      text: `Solves U&middot;x = b by back substitution, as in TRIANGLE; call it on a line of its own. It reads only U's entries on and above the diagonal.`,
       code: `backsolve(A, b, x)` },
   ],
   hints: [
     `<p>On <em>two equations</em> (2&middot;x[0] + x[1] = 3 and x[0] + 3&middot;x[1] = 4; x = [1, 1]), subtracting &frac12; &times; the first equation from the second leaves 2.5&middot;x[1] = 2.5. That system is upper triangular, so <code>backsolve</code> can finish it.</p>`,
     `<p>Make the same subtraction in b: b[1] becomes 4 &minus; &frac12;&middot;3 = 2.5. Subtracting a multiple of one equation from another does not change the solution.</p>`,
-    `<p>For k from 0 to n &minus; 2 and each row i &gt; k: <code>m = A[i, k] / A[k, k]</code>, subtract m &times; row k from row i (columns k + 1 on) and m&middot;b[k] from b[i]. Then call <code>backsolve(A, b, x)</code>; what is left below the diagonal is not read.</p>`,
+    `<p>This is Gaussian elimination: for k from 0 to n &minus; 2 and each row i &gt; k, compute the multiplier <code>m = A[i, k] / A[k, k]</code> and subtract m &times; row k from row i (columns k + 1 on) and m&middot;b[k] from b[i]. Then call <code>backsolve(A, b, x)</code>; what is left below the diagonal is not read.</p>`,
   ],
   precision: P, features: [], library: ['backsolve'], dims: ['n'],
   routines: [{ name: 'eliminate', params: systemParams(), starter: '' }],
@@ -508,7 +508,7 @@ export const zero = {
   id: 'zero', chapter: 1, order: 4, title: 'ZERO',
   brief: card({
     summary: 'Solve A·x = b when a diagonal entry can be 0',
-    task: `Solve A&middot;x = b for <code>x</code>. A diagonal entry can be 0, at the start or after some elimination steps.`,
+    task: `Solve A&middot;x = b for <code>x</code>. The pivot A[k, k] (the entry step k of Gaussian elimination divides by) can be 0, at the start or after some steps.`,
     accept: ACCEPT,
     detail: `${balanceDetail('A')}<p>On these tests a zero pivot is always an exact 0, never a rounded near-zero, so <code>A[k, k] == 0</code> is a safe test.</p>`,
   }),
@@ -520,7 +520,7 @@ export const zero = {
   hints: [
     `<p>On <em>zero in the corner</em> (A = [[0, 1], [1, 1]]) the first step divides by A[0, 0] = 0. Row 1 has a nonzero entry in column 0.</p>`,
     `<p>Swapping two rows of A, with the same two entries of b, does not change the solution.</p>`,
-    `<p>At each step k, find the first row q &ge; k with A[q, k] &ne; 0 and swap rows k and q in A and b. It can be needed at any step: on <em>zero appears later</em>, A[1, 1] becomes 0 after step 0.</p>`,
+    `<p>This is pivoting by row exchange: at each step k, find the first row q &ge; k with A[q, k] &ne; 0 and swap rows k and q in A and b. It can be needed at any step: on <em>zero appears later</em>, A[1, 1] becomes 0 after step 0.</p>`,
   ],
   precision: P, features: [], library: ['backsolve'], dims: ['n'],
   routines: [{ name: 'zsolve', params: systemParams(), starter: '' }],
@@ -564,16 +564,16 @@ export const zero = {
 export const smallPivot = {
   id: 'small-pivot', chapter: 1, order: 5, title: 'SMALL PIVOT',
   brief: card({
-    summary: 'Solve A·x = b when a diagonal entry can be tiny',
+    summary: 'Solve A·x = b when a pivot can be tiny',
     task: `Solve A&middot;x = b for <code>x</code>.`,
     accept: ACCEPT,
-    inputs: `Small changes in A or b change x only a little, and no row's largest entry is more than 10 times another row's.`,
+    inputs: `A is well-conditioned (small changes in A or b change x only a little), and no row's largest entry is more than 10 times another row's.`,
     detail: balanceDetail('A'),
   }),
   hints: [
     `<p>On <em>tiny corner</em> (A = [[0.0001, 1], [1, 1]], b = [1, 2]; x &asymp; [1, 1]) the multiplier is 1 / 0.0001 = 10000, and 1 &minus; 10000 and 2 &minus; 10000 are both stored as &minus;10000. Row 1's own 1 and 2 are rounded away, and x comes out [0, 1].</p>`,
     `<p>A fixed threshold such as |A[k, k]| &lt; 0.01 fails: every entry of <em>tiny everywhere</em> is 0.001 or less, and every entry of <em>large everywhere</em> is 10 or more. What matters is |A[k, k]| next to the entries below it in column k.</p>`,
-    `<p>At each step k, swap row k with the row q &ge; k that has the largest |A[q, k]|, in A and b. Then no multiplier is larger than 1 in size.</p>`,
+    `<p>This is partial pivoting: at each step k, swap row k with the row q &ge; k that has the largest |A[q, k]|, in A and b. Then no multiplier is larger than 1 in size.</p>`,
   ],
   precision: P, features: [], library: ['backsolve'], dims: ['n'],
   routines: [{ name: 'gsolve', params: systemParams(), starter: '' }],
@@ -635,13 +635,13 @@ export const standingOrder = {
       text: `Working space for <code>solve</code>, which cannot create arrays.`,
       code: `w[:] = b` },
     { name: 'lowersolve(L, b, x)',
-      text: `Solves L&middot;x = b as in LOWER. It reads only the entries below L's diagonal and takes the diagonal as 1s.`,
+      text: `Solves L&middot;x = b by forward substitution, as in LOWER. It reads only the entries below L's diagonal and takes the diagonal as 1s.`,
       code: `lowersolve(A, x, w)` },
   ],
   hints: [
     `<p>On <em>random, n = 7</em>, eliminating afresh for each b takes 3,192 cycles; the limit is ${WEEK.toLocaleString('en-GB')}. The subtractions on A are the same for every b; only b's share changes.</p>`,
     `<p><code>solve</code> needs every multiplier and every row exchange. Store each multiplier m = A[i, k] / A[k, k] in A[i, k], the entry it makes zero, and record the exchanges in p: start with p[k] = k and swap p[k] with p[q] when you swap rows.</p>`,
-    `<p>Swap whole rows of A, stored multipliers included; A then holds L below the diagonal and U on and above it, and L&middot;U equals, up to rounding, A's rows in the order p lists them. In <code>solve</code>: <code>x[i] = b[p[i]]</code> for each i, then <code>lowersolve(A, x, w)</code> and <code>backsolve(A, w, x)</code>.</p>`,
+    `<p>This is the LU factorization: swap whole rows of A, stored multipliers included, and A then holds L below the diagonal and U on and above it, with L&middot;U equal, up to rounding, to A's rows in the order p lists them. In <code>solve</code>: <code>x[i] = b[p[i]]</code> for each i, then <code>lowersolve(A, x, w)</code> and <code>backsolve(A, w, x)</code>.</p>`,
   ],
   precision: P, features: [], library: ['backsolve', 'lowersolve'], dims: ['n'],
   routines: [
@@ -719,13 +719,13 @@ export const scale = {
   }),
   intro: [
     { name: 'gsolve(A, b, x)',
-      text: `Solves A&middot;x = b as in SMALL PIVOT.`,
+      text: `Solves A&middot;x = b by Gaussian elimination with partial pivoting, as in SMALL PIVOT.`,
       code: `gsolve(A, b, x)` },
   ],
   hints: [
     `<p>On <em>different units</em> (A = [[2, 20000], [1, 1]], b = [20000, 2]) the largest entry of column 0 is the 2 in row 0, and using it gives x = [0, 1], so the second equation sums to 1 instead of 2. Next to the 20000 in its own row, that 2 is tiny.</p>`,
     `<p>Multiplying an equation by 10,000 does not change x but makes its entries look large. Measured against its own row, the 2 is 2 / 20000 = 0.0001 and the 1 is 1 / 1 = 1.</p>`,
-    `<p>Divide each row of A, and b[i], by the largest |A[i, j]| in that row, then call <code>gsolve</code>. Or pick each pivot by its size relative to the largest entry of its own row.</p>`,
+    `<p>Divide each row of A, and b[i], by the largest |A[i, j]| in that row (row equilibration), then call <code>gsolve</code>. Or pick each pivot by its size relative to the largest entry of its own row (scaled partial pivoting).</p>`,
   ],
   precision: P, features: [], library: ['backsolve', 'gsolve'], dims: ['n'],
   routines: [{ name: 'ssolve', params: systemParams(), starter: '' }],

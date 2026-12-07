@@ -1,6 +1,5 @@
 // Track 9 · Patterns: the claims its cards and memos make, every deck inside the family its card
 // states, and the player-facing text rules (docs/JOB-AUTHORING.md §2).
-import { methodNames } from './helpers-method-names.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JobSession, runJob } from '../src/engine/index.js';
@@ -12,7 +11,6 @@ import * as ch9 from '../src/jobs/ch09-patterns.js';
 const CH9 = ch9.jobs;
 const byId = Object.fromEntries(CH9.map((j) => [j.id, j]));
 /** Method names that may appear only in a job's last memo and its accepted-panel note. */
-const METHOD_NAMES = methodNames[9];
 
 const session = (job, sources = job.solutions.intended.sources) => new JobSession(job, sources, { library: referenceLibrary });
 const decksOf = (job) => session(job).decks;
@@ -157,7 +155,7 @@ test('LISTS: the empty row and old numbers in y catch both half-repairs', () => 
 
 test('chapter introduction: the Mark III\'s digits, and not every matrix comes as lists', () => {
   assert.equal(ch9.chapter.precision, 6);   // the board's meta line shows the digits; the intro need not
-  assert.match(ch9.chapter.intro, /most of them sent as lists/);
+  assert.match(ch9.chapter.intro, /compressed sparse row \(CSR\) form/);
   if (byId['three-probes']) assert.ok(!('rowstart' in decksOf(byId['three-probes'])[0].inputs), 'THREE PROBES sends no lists');
 });
 
@@ -420,13 +418,6 @@ test('FEWEST NEW ENTRIES: a p that is not a numbering stops bureausolve before a
   }
 });
 
-test('RENUMBER, FEWEST NEW ENTRIES: no ordering method named before the last hint', () => {
-  const extra = [/tinney/i, /min(imum)?[ -]fill/i, /\bAMD\b/, /pseudo-?peripheral/i, /level structure/i, /gibbs/i, /stockmeyer/i, /\bGPS\b/, /bandwidth/i];
-  for (const job of [byId.renumber, byId.fewest]) for (const re of [...METHOD_NAMES, ...extra]) {
-    earlyText(job).forEach((t) => assert.ok(!re.test(t), `${job.id}: names ${re}`));
-    for (const v of job.views || []) assert.ok(!re.test(v.title) && !re.test(v.about || ''), `${job.id}: view ${v.title} names ${re}`);
-  }
-});
 // ============================================================================ end of SECTION B tests
 
 // ============================================================================ SECTION C tests (9.6)
@@ -524,20 +515,6 @@ test('WEAK LINKS: a coherent arrow of 49 identical stations (inside the card) pa
 
 // ============================================================================ SECTION D tests (9.7–9.9)
 import { ref as refSecD } from '../src/engine/index.js';
-
-/** Section D's own method names (beyond METHOD_NAMES): allowed only in the last memo and the accepted-panel note. */
-const SECD_NAMES = [/\bshift/i, /jacobi/i, /gauss.?seidel/i, /meijerink/i, /vorst/i, /breakdown/i, /\bM-matri/i];
-const SECD_IDS = ['helper-solve', 'partial-factor', 'breakdown'].filter((id) => byId[id]);
-
-test('Section D: no method of its own named in a card, intro or early hint', () => {
-  for (const id of SECD_IDS) {
-    const job = byId[id];
-    for (const re of SECD_NAMES) {
-      if (re.source === 'breakdown' && id === 'breakdown') continue; // the job's title is the word itself
-      earlyText(job).slice(1).forEach((t) => assert.ok(!re.test(t), `${id}: names ${re}`));
-    }
-  }
-});
 
 /** κ of an SPD matrix, from 300 steps of power and inverse iteration (dense Cholesky); a close estimate from below. */
 function secdKappa(A) {
@@ -823,17 +800,6 @@ test('BREAKDOWN: hint 2 claims only what is true of a heavier diagonal; room for
 // ============================================================================ end of SECTION D tests
 
 // ============================================================================ SECTION E tests (9.10–9.12)
-
-/** Method names of section E's jobs, beyond METHOD_NAMES: only in the last memo and the accepted-panel note. */
-const METHOD_NAMES_E = [/jacobian/i, /graph/i, /greedy/i, /dangling/i, /power (method|iteration)/i, /brin/i, /\bpage\b/i, /damping/i, /teleport/i];
-
-test('section E: no method named in a title, card, intro or early hint', () => {
-  for (const id of ['three-probes', 'probes-by-pattern', 'ranking']) {
-    const job = byId[id];
-    const early = earlyText(job);
-    for (const re of METHOD_NAMES_E) early.forEach((text, k) => assert.ok(!re.test(text), `${id}: text ${k} names ${re}`));
-  }
-});
 
 test('THREE PROBES: every deck is inside the card (2 ≤ n ≤ 90, three nonzero diagonals in 1e-3..1e3, not symmetric)', () => {
   const job = byId['three-probes'];

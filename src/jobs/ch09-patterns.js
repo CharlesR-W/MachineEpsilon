@@ -9,8 +9,8 @@ export const r6 = (x) => round(x, P);
 const n0 = (x) => x.toLocaleString('en-US');
 
 export const chapter = {
-  id: 'ch9', number: 9, title: 'Patterns', machine: 'Mark III', precision: P, track: 'patterns', after: [2],
-  intro: `<p>Sparse matrices, most of them sent as lists of their nonzero entries. Some jobs also limit steps or calls.</p>`,
+  id: 'ch9', number: 9, title: 'Sparse matrices', machine: 'Mark III', precision: P, track: 'patterns', after: [2],
+  intro: `<p>Most matrices in this chapter are sparse (most of their entries are zero) and arrive in compressed sparse row (CSR) form: their nonzero entries, listed row by row. Some jobs also limit steps or calls.</p>`,
 };
 
 // ============================================================================ shared helpers
@@ -203,19 +203,19 @@ for i in range(n):
 export const lists = {
   id: 'lists', chapter: 9, order: 1, title: 'LISTS',
   brief: card({
-    summary: 'Multiply a matrix stored as row lists by a vector',
-    task: `Set <code>y</code> = A&middot;x, where A is n &times; n and given as row lists.`,
+    summary: 'Multiply a sparse matrix in CSR form by a vector',
+    task: `Set <code>y</code> = A&middot;x, where A is n &times; n and given in CSR form.`,
     accept: `The error in each y[i] is at most 0.001 &times; &Sigma;<sub>j</sub> |A[i, j]&middot;x[j]|, so y[i] is exactly 0 where every product in row i is 0.`,
     inputs: `<code>y</code> arrives holding old numbers. A row of A can have no entries.`,
   }),
   intro: [
-    { name: 'Row lists',
-      text: `Row i of A is entries k = rowstart[i] to rowstart[i + 1] &minus; 1, with A[i, col[k]] = val[k]. Entries not listed are 0, and a row's columns come in any order.`,
+    { name: 'CSR form',
+      text: `In compressed sparse row (CSR) form, row i of A is entries k = rowstart[i] to rowstart[i + 1] &minus; 1, with A[i, col[k]] = val[k]. Entries not listed are 0, and a row's columns come in any order.`,
       code: `# A = [[2, 0, 1], [0, 0, 0], [4, 5, 0]] can arrive as\n# rowstart = [0, 2, 2, 4], col = [2, 0, 1, 0], val = [1., 2., 5., 4.]\nfor k in range(rowstart[2], rowstart[3]):    # row 2\n    a = val[k]                               # A[2, col[k]]` },
   ],
   hints: [
     `<p>On <em>old numbers in y</em>, y arrives holding 7 in every entry, and row 2 of A has no entries. Adding products into y[i] leaves y[2] = 7 where it should be 0.</p>`,
-    `<p>For each row i, start a sum at 0, add val[k]&middot;x[col[k]] over the row's entries, then store the sum in y[i]. That is 2 cycles per listed entry.</p>`,
+    `<p>This is the CSR matrix&ndash;vector product: for each row i, start a sum at 0, add val[k]&middot;x[col[k]] over the row's entries, then store the sum in y[i]. That is 2 cycles per listed entry.</p>`,
   ],
   precision: P, features: [], library: [], dims: [],
   routines: [{ name: 'listmul', params: [...LIST_PARAMS(), vector('x', 'in'), vector('y', 'out')], starter: '' }],
@@ -312,8 +312,8 @@ const GATHER_SEARCH = `for j in range(len(x)):
 export const otherWay = {
   id: 'other-way', chapter: 9, order: 2, title: 'OTHER WAY',
   brief: card({
-    summary: 'Multiply by the transpose of a matrix stored as row lists',
-    task: `Set <code>y</code> = A<sup>T</sup>&middot;x, that is y[j] = &Sigma;<sub>i</sub> A[i, j]&middot;x[i], where A is given as row lists.`,
+    summary: 'Multiply by the transpose of a matrix in CSR form',
+    task: `Set <code>y</code> = A<sup>T</sup>&middot;x, that is y[j] = &Sigma;<sub>i</sub> A[i, j]&middot;x[i], where A is given in CSR form.`,
     accept: `The error in each y[j] is at most 0.001 &times; &Sigma;<sub>i</sub> |A[i, j]&middot;x[i]|, so y[j] is exactly 0 where every product in column j is 0.`,
     limit: `${STEPS_PER}&middot;(n + nz) steps per test, nz = len(col): ${n0(1900)} on <em>random, n = 20</em>, which lists 75 entries.`,
     inputs: `<code>y</code> arrives holding old numbers. A need not be symmetric, and a column can have no entries.`,
@@ -326,7 +326,7 @@ export const otherWay = {
   hints: [
     `<p>Searching every list for the entries of column j, once for each j, stops at the limit on <em>random, n = 20</em> (20 rows, 75 entries, ${n0(1900)} steps). It reads all nz entries for each of the n columns: ${n0(1500)} reads here, over 900,000 on <em>random, n = 400</em>.</p>`,
     `<p>y[j] needs column j of A, which is spread over many rows. Entry k of row i is A[i, col[k]], so val[k]&middot;x[i] (not x[col[k]]) is part of y[col[k]].</p>`,
-    `<p>Set y to 0, then read the lists once, row by row, adding val[k]&middot;x[i] into y[col[k]]. That is about 2.5 steps per listed entry.</p>`,
+    `<p>This is the transpose product by scattering: set y to 0, then read the lists once, row by row, adding val[k]&middot;x[i] into y[col[k]]. That is about 2.5 steps per listed entry.</p>`,
   ],
   precision: P, features: [], library: [], dims: [],
   routines: [{ name: 'othermul', params: [...LIST_PARAMS(), vector('x', 'in'), vector('y', 'out')], starter: '' }],
@@ -603,23 +603,23 @@ function envCheck(test, mem, info) {
 export const envelope = {
   id: 'envelope', chapter: 9, order: 3, title: 'ENVELOPE',
   brief: card({
-    summary: 'Factor A = L·Lᵀ into a short vector, then solve A·x = b',
-    task: `<code>envfactor</code>: store in <code>w</code> the lower triangular L with positive diagonal and L&middot;L<sup>T</sup> = A. <code>envsolve</code>: set <code>x</code> so that A&middot;x = b, using only <code>w</code>, <code>iw</code>, <code>jw</code> and <code>b</code>.`,
+    summary: 'Factor A = L·Lᵀ in envelope storage, then solve A·x = b',
+    task: `<code>envfactor</code>: store in <code>w</code> the Cholesky factor of A, the lower triangular L with positive diagonal and L&middot;L<sup>T</sup> = A. <code>envsolve</code>: set <code>x</code> so that A&middot;x = b, using only <code>w</code>, <code>iw</code>, <code>jw</code> and <code>b</code>.`,
     accept: `Every entry of L&middot;L<sup>T</sup> &minus; A within 0.01&middot;&radic;(A[i, i]&middot;A[j, j]), and each solve within 1% (see details).`,
     limit: `Each test's cycle limit covers one <code>envfactor</code> call and three <code>envsolve</code> calls: ${n0(SMALL_CAP)} when n &le; 10, ${n0(68700)} on <em>plate 10 × 12</em>.`,
-    inputs: `A is symmetric and positive definite. <code>w</code> has at least &Sigma;<sub>i</sub> (i &minus; f<sub>i</sub> + 1) places, where f<sub>i</sub> is the first column of row i with a nonzero entry; on <em>no room to spare</em> it has exactly that many.`,
+    inputs: `A is symmetric positive definite. Its envelope (or profile) is, in each row i, the entries from f<sub>i</sub>, the first column with a nonzero entry, to the diagonal. <code>w</code> has at least &Sigma;<sub>i</sub> (i &minus; f<sub>i</sub> + 1) places, the size of the envelope; on <em>no room to spare</em> it has exactly that many.`,
     detail: `<p>On the other tests with n &le; 10, w has room for the whole lower triangle, n(n + 1)/2 places. On the larger ones it has less: ${n0(1547)} places on <em>plate 10 × 12</em>, where the triangle needs ${n0(7260)}. <code>w</code>, <code>iw</code> and <code>jw</code> start at 0. The machine calls envfactor once, then envsolve with three different b.</p>
 <p>L is read from w in the layout of the intro, over the stored rows and A's nonzero entries. Each solve passes when |b &minus; A&middot;x|<sub>max</sub> &le; 0.01 &times; (|A|<sub>&infin;</sub>&middot;|x|<sub>max</sub> + |b|<sub>max</sub>).</p>`,
   }),
   intro: [
     { name: 'Rows of L in w',
-      text: `Row i of L is stored from column iw[i] to the diagonal, starting at w[jw[i]]. Entries left of column iw[i] are 0.`,
+      text: `In envelope storage, row i of L is stored from column iw[i] to the diagonal, starting at w[jw[i]]. Entries left of column iw[i] are 0.`,
       code: `for i in range(len(iw)):\n    f = iw[i]\n    a = w[jw[i]]            # L[i, f], the row's first entry\n    d = w[jw[i] + i - f]    # L[i, i], its last; L[i, j] is w[jw[i] + j - f]` },
   ],
   hints: [
-    `<p>Storing the whole lower triangle stops on <em>plate 10 × 12</em> with an index out of range for w: w has ${n0(1547)} places and the triangle needs ${n0(7260)}. In the picture "Pattern of A", each row's nonzero entries lie within 12 columns of the diagonal.</p>`,
-    `<p>L[i, j] = (A[i, j] &minus; &Sigma;<sub>k&lt;j</sub> L[i, k]&middot;L[j, k]) / L[j, j], so where A[i, j] and everything left of it in row i of L is 0, L[i, j] is 0 too. Row i of L needs room only from A's first nonzero column in row i to the diagonal.</p>`,
-    `<p>In envfactor, set iw[i] to that first column and put the rows end to end in w (jw[0] = 0, and each row starts where the one before ended), copy row i of A into its span (0 elsewhere), then work each row left to right, summing over k from max(iw[i], iw[j]) to j &minus; 1, with L[i, i] = sqrt(A[i, i] &minus; &Sigma; L[i, k]<sup>2</sup>). In envsolve, solve L&middot;y = b going down, then L<sup>T</sup>&middot;x = y going up: once x[i] is known, subtract x[i]&middot;L[i, k] from entry k for each earlier column k in row i's span.</p>`,
+    `<p>Storing the whole lower triangle stops on <em>plate 10 × 12</em> with an index out of range for w: w has ${n0(1547)} places and the triangle needs ${n0(7260)}. In the picture "Pattern of A", A has bandwidth 12: every nonzero entry lies within 12 columns of the diagonal.</p>`,
+    `<p>L[i, j] = (A[i, j] &minus; &Sigma;<sub>k&lt;j</sub> L[i, k]&middot;L[j, k]) / L[j, j], so where A[i, j] and everything left of it in row i of L is 0, L[i, j] is 0 too. Fill-in (entries of L where A is 0) appears only inside the envelope, so row i of L needs room only from A's first nonzero column in row i to the diagonal.</p>`,
+    `<p>This is Cholesky factorization in envelope (skyline) storage: in envfactor, set iw[i] to that first column and put the rows end to end in w (jw[0] = 0, and each row starts where the one before ended), copy row i of A into its span (0 elsewhere), then work each row left to right, summing over k from max(iw[i], iw[j]) to j &minus; 1, with L[i, i] = sqrt(A[i, i] &minus; &Sigma; L[i, k]<sup>2</sup>). In envsolve, solve L&middot;y = b by forward substitution, then L<sup>T</sup>&middot;x = y by back substitution: once x[i] is known, subtract x[i]&middot;L[i, k] from entry k for each earlier column k in row i's span.</p>`,
   ],
   precision: P, features: [], library: [], dims: [],
   routines: [
@@ -674,7 +674,7 @@ export const envelope = {
   check: envCheck,
   views: [
     spyOfA(),
-    { kind: 'spy', title: 'Your factor L', about: 'L as read from w through iw and jw. Entries where A is 0 are in the warning colour; cells outside the stored rows are hatched.',
+    { kind: 'spy', title: 'Your factor L', about: 'L as read from w through iw and jw. Fill-in (entries where A is 0) is in the warning colour; cells outside the stored rows are hatched.',
       data(test, mem, info) {
         const { rowstart, col, val } = info.loaded, n = rowstart.length - 1;
         const lay = readLayout(mem.w, mem.iw, mem.jw, n);
@@ -1091,21 +1091,21 @@ function rnCheck(test, mem, info) {
   return verdict(ref.scaledResidual(fromCSR(rowstart, col, val, n), mem.x, b), RN_TOL, RN_LABEL);
 }
 
-const RN_ABOUT = 'Hatched cells, left of a row\'s first entry, are not stored by envfactor. Entries the factor creates are in the warning colour.';
+const RN_ABOUT = 'Hatched cells, left of a row\'s first entry, are not stored by envfactor. Fill-in (entries the factor creates where A is 0) is in the warning colour.';
 
 export const renumber = {
   id: 'renumber', chapter: 9, order: 4, title: 'RENUMBER',
   brief: card({
     summary: 'Renumber the unknowns so the factor fits, then solve',
-    task: `Set <code>p</code> to a numbering of the unknowns (p[r] is the old number of the unknown numbered r) for which the factor fits in <code>w</code>, and set <code>x</code> so that A&middot;x = b.`,
+    task: `Set <code>p</code> to a numbering of the unknowns, a permutation with p[r] the old number of the unknown numbered r, for which the Cholesky factor fits in <code>w</code>, and set <code>x</code> so that A&middot;x = b.`,
     accept: `p lists 0 to n &minus; 1 once each, the envelope of A renumbered by p is at most len(w), and the residual is within 1% (see details).`,
     limit: `${RN_PER_PLACE} cycles per place of w (${n0(RN_PER_PLACE * 40)} on <em>a chain</em>, where w has 40), and ${n0(RN_STEPS)} steps per test, counting those inside envfactor and envsolve.`,
-    inputs: `A is symmetric, positive definite and connected (no group of unknowns is cut off from the rest). Some numbering has an envelope of at most len(w) / 1.7 places. <code>x</code> and <code>p</code> arrive holding old numbers.`,
+    inputs: `A is symmetric, positive definite and connected: in the graph of A (the unknowns, with an edge between i and j wherever A[i, j] &ne; 0) every unknown can be reached from every other. Some numbering has an envelope of at most len(w) / 1.7 places. <code>x</code> and <code>p</code> arrive holding old numbers.`,
     detail: `<p>A renumbered by p is B with B[r, s] = A[p[r], p[s]]. Its envelope is &Sigma;<sub>r</sub> (r &minus; f<sub>r</sub> + 1), where f<sub>r</sub> is the first column of row r of B with a nonzero entry: the places envfactor needs in w. The check works it out from p alone. The residual passes when |b &minus; A&middot;x|<sub>max</sub> &le; 0.01 &times; (|A|<sub>&infin;</sub>&middot;|x|<sub>max</sub> + |b|<sub>max</sub>).</p>`,
   }),
   intro: [
     { name: 'envfactor(rowstart, col, val, w, iw, jw)',
-      text: `Your ENVELOPE routine: stores in w, iw and jw the factor of the matrix whose row lists it is given. It faults if w is too short.`,
+      text: `Your ENVELOPE routine: stores in w, iw and jw the Cholesky factor of the matrix whose CSR lists it is given. It faults if w is too short.`,
       code: `envfactor(ia, ja, va, w, iw, jw)` },
     { name: 'envsolve(w, iw, jw, b, x)',
       text: `Your ENVELOPE routine: solves the system of the matrix envfactor last stored, for one right-hand side.`,
@@ -1113,8 +1113,8 @@ export const renumber = {
   ],
   hints: [
     `<p>Called on A as given, <em>a chain</em> (12 unknowns in a line, numbered at random) stops in envfactor with w out of range: its envelope is 48 places, and w has 40. In the picture "A as given", some rows reach back 7 or 8 columns, though each unknown has at most two neighbours.</p>`,
-    `<p>Row r of the factor reaches back to the smallest of r and the new numbers of r's neighbours (the unknowns j with A[r, j] &ne; 0), so neighbours need close numbers, and an unknown with many neighbours should come after them. Numbering outward from one unknown, level by level, makes each row reach back about one level's width, so a start at the edge of the network does better than one in the middle.</p>`,
-    `<p>Find a far start: list the unknowns breadth-first from unknown 0 (in ka), move to an unknown of the last level (the farthest) with fewest neighbours, and repeat while the number of levels grows; then list breadth-first from there and number in reverse, p[r] = ka[n &minus; 1 &minus; r]. Build row r of the renumbered lists in ia, ja, va from old row p[r] with each column renumbered, set u[r] = b[p[r]], call envfactor and envsolve, and set x[p[r]] = v[r].</p>`,
+    `<p>Row r of the factor reaches back to the smallest of r and the new numbers of r's neighbours (the unknowns j with A[r, j] &ne; 0), so neighbours need close numbers, and an unknown with many neighbours should come after them. Numbering outward from one unknown, level by level, makes each row reach back about one level's width, so a start on the outside of the graph does better than one in the middle.</p>`,
+    `<p>This is the reverse Cuthill&ndash;McKee ordering from a pseudo-peripheral start. Find the start: list the unknowns breadth-first from unknown 0 (in ka, adding each unknown's unlisted neighbours in order of fewest neighbours first), move to an unknown of the last level (the farthest) with fewest neighbours, and repeat while the number of levels grows; then list breadth-first from there and number in reverse, p[r] = ka[n &minus; 1 &minus; r], and build row r of the renumbered lists in ia, ja, va from old row p[r] with each column renumbered, set u[r] = b[p[r]], call envfactor and envsolve, and set x[p[r]] = v[r].</p>`,
   ],
   precision: P, features: [], library: ['envfactor', 'envsolve'], dims: [], exports: [],
   routines: [{ name: 'rsolve', starter: '', params: [...LIST_PARAMS(), vector('b', 'in'), vector('x', 'out'), vector('p', 'out', ['n'], 'int'),
@@ -1323,9 +1323,9 @@ for r in range(n):
 `;
 
 export const fewest = {
-  id: 'fewest', chapter: 9, order: 5, title: 'FEWEST NEW ENTRIES',
+  id: 'fewest', chapter: 9, order: 5, title: 'LEAST FILL-IN',
   brief: card({
-    summary: 'Choose an elimination order that keeps the factor small',
+    summary: 'Choose an elimination order that keeps fill-in small',
     task: `Set <code>p</code> to an order of elimination: p[t] is the unknown eliminated at step t. The machine then calls <code>bureausolve</code>, which charges by the entries of the factor in that order.`,
     accept: `p lists 0 to n &minus; 1 once each, and the residual of bureausolve's x is within 0.01% (see details).`,
     limit: `Each test's cycle limit, from ${n0(588)} on <em>wheel of 8</em> to ${n0(158554)} on <em>survey net 18 × 18</em>, covers the Bureau's charge plus your routine's real arithmetic. At most ${n0(FW_STEPS)} steps per test.`,
@@ -1338,9 +1338,9 @@ export const fewest = {
       code: `# wheel of 8, hub first: column 0 has c = 8 entries\n# 8 + 32 + 72 to factor, 32 + 8 to solve: 152 cycles` },
   ],
   hints: [
-    `<p>RENUMBER's numbering goes over on <em>survey net 14 × 14</em>: ${n0(68066)} cycles against ${n0(55708)}. In the picture "Your factor", ${n0(2066)} of L's ${n0(2599)} entries below the diagonal are new (0 in A), and "New entries per step" shows them created at 144 of the 196 steps.</p>`,
-    `<p>Eliminating an unknown joins all its remaining neighbours to each other, and a column with c entries costs about c<sup>2</sup>. On <em>wheel of 8</em> (a hub joined to 8 rim stations, each also joined to the two beside it) eliminating the hub first creates 20 new entries (8&middot;7/2 = 28 pairs, 8 of them joined already); a rim station first creates 1.</p>`,
-    `<p>Choose one unknown at a time: keep g[i, j] = 1 for joined pairs and deg[i] = the number of remaining unknowns joined to i, and at each step take a remaining unknown with the smallest deg. Join each pair of its remaining neighbours not yet joined (set g both ways, add 1 to both deg), and subtract 1 from the deg of each of its remaining neighbours.</p>`,
+    `<p>RENUMBER's numbering goes over on <em>survey net 14 × 14</em>: ${n0(68066)} cycles against ${n0(55708)}. In the picture "Your factor", ${n0(2066)} of L's ${n0(2599)} entries below the diagonal are new (fill-in: 0 in A), and "Fill-in per step" shows them created at 144 of the 196 steps.</p>`,
+    `<p>In the graph of A, eliminating an unknown joins all its remaining neighbours to each other, and a column with c entries costs about c<sup>2</sup>. On <em>wheel of 8</em> (a hub joined to 8 rim stations, each also joined to the two beside it) eliminating the hub first creates 20 new entries (8&middot;7/2 = 28 pairs, 8 of them joined already); a rim station first creates 1.</p>`,
+    `<p>This is the minimum degree ordering, built one unknown at a time: keep g[i, j] = 1 for joined pairs and deg[i] = the degree of i (the number of remaining unknowns joined to i), and at each step take a remaining unknown with the smallest deg. Join each pair of its remaining neighbours not yet joined (set g both ways, add 1 to both deg), and subtract 1 from the deg of each of its remaining neighbours.</p>`,
   ],
   precision: P, features: [], library: [], dims: [], exports: [],
   routines: [{ name: 'order', starter: '', params: [...LIST_PARAMS(), vector('p', 'out', ['n'], 'int'),
@@ -1375,18 +1375,18 @@ export const fewest = {
     return verdict(ref.scaledResidual(fromCSR(rowstart, col, val, b.length), mem.x, b), FW_TOL, FW_LABEL);
   },
   views: [
-    { kind: 'spy', title: 'Your factor', about: 'The lower half of the factor L of A renumbered by p, drawn when p lists each unknown once. Entries that are 0 in A but not in L are in the warning colour.',
+    { kind: 'spy', title: 'Your factor', about: 'The lower half of the factor L of A renumbered by p, drawn when p lists each unknown once. Fill-in (entries that are 0 in A but not in L) is in the warning colour.',
       data(test, mem, info) {
         if (numberingProblem(mem.p, info.loaded.b.length)) return null;
         const s = lowerSpy(info.loaded, mem.p, { hatch: false });
         return { cells: s.cells, base: s.base, caption: `the Bureau charges ${n0(tariff(columnCounts(s.rows)))} cycles for this order; this test allows ${n0(test.cycleCap)}` };
       } },
-    { kind: 'plot', title: 'New entries per step', about: 'The new entries created at each step t, when unknown p[t] is eliminated. The faint line is RENUMBER\'s numbering, for comparison.',
+    { kind: 'plot', title: 'Fill-in per step', about: 'The fill-in created at each step t, when unknown p[t] is eliminated. The faint line is RENUMBER\'s numbering, for comparison.',
       data(test, mem, info) {
         const n = info.loaded.b.length, x = netIdentity(n);
         const series = [{ label: 'RENUMBER\'s numbering', y: [...test.bandFresh], faint: true }];
         if (!numberingProblem(mem.p, n)) series.push({ label: 'your order', y: freshPerStep(info.loaded, mem.p) });
-        return { x, series, xlabel: 'step t', ylabel: 'new entries' };
+        return { x, series, xlabel: 'step t', ylabel: 'fill-in' };
       } },
   ],
   par: { cycles: 139152, size: 29, error: 0.0053 },
@@ -1543,17 +1543,17 @@ b[q], b[0] = b[0], b[q]
 export const weakLinks = {
   id: 'weak-links', chapter: 9, order: 6, title: 'WEAK LINKS',
   brief: card({
-    summary: 'Solve an arrow-shaped system whose diagonal can be tiny',
-    task: `Solve A&middot;x = b for <code>x</code>. A is stored in full and is zero except on the diagonal, in the last row and in the last column.`,
+    summary: 'Solve an arrowhead system whose diagonal can be tiny',
+    task: `Solve A&middot;x = b for <code>x</code>. A is stored in full and is an arrowhead matrix: zero except on the diagonal, in the last row and in the last column.`,
     accept: `Each equation balances to within 0.3% of its size.`,
     limit: `${WL_PER}&middot;n cycles per test (80 on <em>two by two</em>).`,
-    inputs: `For a station j &lt; n &minus; 1, |A[j, j]| can be as small as 10<sup>&minus;6</sup>&middot;|A[n &minus; 1, j]|, but at most three stations have |A[j, j]| &lt; 0.2&middot;|A[n &minus; 1, j]|. <code>x</code> arrives holding old numbers.`,
-    detail: `<p>Equation i balances when |b[i] &minus; A[i, :]&middot;x| &le; 0.003 &times; (&Sigma;<sub>j</sub> |A[i, j]| &times; max<sub>j</sub> |x[j]| + |b[i]|). For each station j, |A[j, n&minus;1]| and |A[n&minus;1, j]| are 0.5 to 5, |A[j, j]| is at most 3&middot;|A[n&minus;1, j]|, and |A[n&minus;1, n&minus;1]| is 1.5 &times; &Sigma;<sub>j</sub> |A[n&minus;1, j]|. In exact arithmetic, eliminating every station without exchanges leaves |A[n&minus;1, n&minus;1]| at least 1% of the sizes of the numbers it is made of, and |A|<sub>1</sub>&middot;|A<sup>&minus;1</sup>|<sub>1</sub> &le; 10<sup>7</sup>. A test may multiply such a matrix through by a number from 10<sup>&minus;4</sup> to 10<sup>5</sup>. <em>two by two</em> (A = [[0.000001, 2], [3, 1]]) is outside these bounds.</p>`,
+    inputs: `For a station j (an unknown j &lt; n &minus; 1), |A[j, j]| can be as small as 10<sup>&minus;6</sup>&middot;|A[n &minus; 1, j]|, but at most three stations have |A[j, j]| &lt; 0.2&middot;|A[n &minus; 1, j]|. <code>x</code> arrives holding old numbers.`,
+    detail: `<p>Equation i balances when |b[i] &minus; A[i, :]&middot;x| &le; 0.003 &times; (&Sigma;<sub>j</sub> |A[i, j]| &times; max<sub>j</sub> |x[j]| + |b[i]|). For each station j, |A[j, n&minus;1]| and |A[n&minus;1, j]| are 0.5 to 5, |A[j, j]| is at most 3&middot;|A[n&minus;1, j]|, and |A[n&minus;1, n&minus;1]| is 1.5 &times; &Sigma;<sub>j</sub> |A[n&minus;1, j]|. In exact arithmetic, eliminating every station without exchanges leaves |A[n&minus;1, n&minus;1]| at least 1% of the sizes of the numbers it is made of, and the condition number |A|<sub>1</sub>&middot;|A<sup>&minus;1</sup>|<sub>1</sub> is at most 10<sup>7</sup>. A test may multiply such a matrix through by a number from 10<sup>&minus;4</sup> to 10<sup>5</sup>. <em>two by two</em> (A = [[0.000001, 2], [3, 1]]) is outside these bounds.</p>`,
   }),
   hints: [
     `<p>Without row exchanges, <em>two by two</em> (b = [2, 4], exact x near [1, 1]) gives x = [0, 1]: the multiplier is 3,000,000, and both 1 &minus; 6,000,000 and 4 &minus; 6,000,000 are stored as &minus;6,000,000. Station 2 of <em>one cut off, n = 40</em> is like that: A[39, 39] goes from &minus;180.039 to 4,967,300, and x[2] comes out 4.18 where it should be 0.104.</p>`,
     `<p>An exchange moves the full last row up into row j; eliminating with it fills the new last row, and going back up then needs all of row j. Exchanging whenever |A[j, j]| &lt; |A[n &minus; 1, j]| takes 39 exchanges and ${n0(3553)} cycles on <em>weaker down the line</em> (|A[j, j]| / |A[n &minus; 1, j]| falls from 0.9 to 0.2), where the limit is ${n0(1600)} and no exchanges at all pass in 550 cycles.</p>`,
-    `<p>Exchange rows j and n &minus; 1 (and b[j], b[n &minus; 1]) only when |A[j, j]| &lt; 0.1&middot;|A[n &minus; 1, j]|, and set k[j] = 1: such a row is full to the right of column j, so eliminate with all of it, while any other row changes only A[n &minus; 1, n &minus; 1] and b[n &minus; 1]. Going back up, x[j] = (b[j] &minus; dot(A[j, j + 1:n], x[j + 1:n])) / A[j, j] where k[j] = 1, and (b[j] &minus; A[j, n &minus; 1]&middot;x[n &minus; 1]) / A[j, j] elsewhere.</p>`,
+    `<p>This is threshold pivoting with threshold 0.1: exchange rows j and n &minus; 1 (and b[j], b[n &minus; 1]) only when |A[j, j]| &lt; 0.1&middot;|A[n &minus; 1, j]|, and set k[j] = 1: such a row is full to the right of column j, so eliminate with all of it, while any other row changes only A[n &minus; 1, n &minus; 1] and b[n &minus; 1]. Going back up, x[j] = (b[j] &minus; dot(A[j, j + 1:n], x[j + 1:n])) / A[j, j] where k[j] = 1, and (b[j] &minus; A[j, n &minus; 1]&middot;x[n &minus; 1]) / A[j, j] elsewhere.</p>`,
   ],
   precision: P, features: [], library: [], dims: [], exports: [],
   routines: [{ name: 'linksolve', params: [matrix('A', 'inout'), vector('b', 'inout'), vector('x', 'out'), vector('k', 'scratch', ['n'], 'int')], starter: '' }],
@@ -1863,27 +1863,27 @@ export const helperSolve = {
   id: 'helper-solve', chapter: 9, order: 7, title: 'HELPER', after: [6],
   brief: card({
     summary: 'Solve a large sparse system with four spare vectors',
-    task: `Solve A&middot;x = b for <code>x</code>, where A is symmetric positive definite and given as row lists.`,
+    task: `Solve A&middot;x = b for <code>x</code>, where A is symmetric positive definite and given in CSR form.`,
     accept: `|b &minus; A&middot;x| &le; 0.1% of |b| plus 0.001% of |u|, where u[i] = &Sigma;<sub>j</sub> |A[i, j]&middot;x[j]| and |v| is the length of v.`,
     limit: `${n0(HELP_PER)}&middot;n cycles per test (${n0(HELP_PER * 144)} on <em>even plate 12 × 12</em>).`,
     inputs: `A is a plate's conduction matrix, at most 5 entries a row. L (lstart, lcol, lval) is close to a factor of A: L&middot;L<sup>T</sup> &asymp; A. <code>x</code> arrives holding old numbers.`,
-    detail: `<p>L has a positive diagonal, and wherever L has an entry, (L&middot;L<sup>T</sup>)[i, j] is within 2&middot;10<sup>&minus;5</sup>&middot;&radic;(A[i, i]&middot;A[j, j]) of A[i, j]. The conductances are 0.1 to 100, and A's largest eigenvalue is at most ${n0(11000)} times its smallest.</p>`,
+    detail: `<p>L has a positive diagonal, and wherever L has an entry, (L&middot;L<sup>T</sup>)[i, j] is within 2&middot;10<sup>&minus;5</sup>&middot;&radic;(A[i, i]&middot;A[j, j]) of A[i, j]. The conductances are 0.1 to 100, and A's condition number (its largest eigenvalue over its smallest) is at most ${n0(11000)}.</p>`,
   }),
   intro: [
     { name: 'lstart, lcol, lval',
-      text: `A lower triangular L in row lists, as A is, but each row's columns increase, so its last entry is L[i, i]. L has an entry wherever the lower half of A has one.`,
+      text: `A lower triangular L in CSR form, as A is, but each row's columns increase, so its last entry is L[i, i]. L has an entry wherever the lower half of A has one.`,
       code: `for i in range(len(r)):\n    d = lval[lstart[i + 1] - 1]                    # L[i, i]\n    for k in range(lstart[i], lstart[i + 1] - 1):\n        a = lval[k]                                # L[i, lcol[k]]` },
     { name: 'helper(lstart, lcol, lval, r, z)',
-      text: `A sealed Bureau routine: sets z to the solution of L&middot;L<sup>T</sup>&middot;z = r. It costs 4&middot;(nl &minus; n) + 8&middot;n cycles; r and z must be different vectors.`,
+      text: `A Bureau routine: sets z to the solution of L&middot;L<sup>T</sup>&middot;z = r. It costs 4&middot;(nl &minus; n) + 8&middot;n cycles; r and z must be different vectors.`,
       code: `helper(lstart, lcol, lval, r, z)    # z solves L·Lt·z = r` },
     { name: 'listmul(rowstart, col, val, x, y)',
       text: `Your LISTS routine: sets y = A&middot;x.`,
       code: `listmul(rowstart, col, val, p, w)    # w = A·p` },
   ],
   hints: [
-    `<p>CONJUGATE's method with listmul for A&middot;p hits the limit on <em>copper inlay 16 × 16</em> (a 6 &times; 6 patch of conductance 100 in a plate of 1): in the 61 steps that fit in ${n0(307200)} cycles, with a listmul of 2 cycles per entry, b &minus; A&middot;x falls only to 24% of b. One call of helper(lstart, lcol, lval, b, x) costs ${n0(3968)} cycles and leaves b &minus; A&middot;x at 21% of b.</p>`,
-    `<p>Repeating x &larr; x + z, with z from helper applied to r = b &minus; A&middot;x, gains less each round: the 41 rounds that fit leave b &minus; A&middot;x at 6.8% of b on the inlay. CONJUGATE's method needs 170 steps there to bring r to 5&middot;10<sup>&minus;4</sup> of b; build each new direction from helper's z where it uses r.</p>`,
-    `<p>Start x = 0, r = b, z from helper applied to r, and p = z (this is the preconditioned conjugate gradient method). Each step: w = A&middot;p by listmul, t = (r&middot;z) / (p&middot;w), x &larr; x + t&middot;p, r &larr; r &minus; t&middot;w, z from helper applied to r, &beta; = (new r&middot;z) / (old r&middot;z), p &larr; z + &beta;&middot;p; stop when r&middot;r &le; 2.5&middot;10<sup>&minus;7</sup> b&middot;b, which is |r| &le; half the 0.1% of |b| allowed, because the updated r drifts from b &minus; A&middot;x (the inlay needs 13 steps).</p>`,
+    `<p>Conjugate gradients (CONJUGATE's method) with listmul for A&middot;p hits the limit on <em>copper inlay 16 × 16</em> (a 6 &times; 6 patch of conductance 100 in a plate of 1): in the 61 steps that fit in ${n0(307200)} cycles, with a listmul of 2 cycles per entry, b &minus; A&middot;x falls only to 24% of b. One call of helper(lstart, lcol, lval, b, x) costs ${n0(3968)} cycles and leaves b &minus; A&middot;x at 21% of b.</p>`,
+    `<p>Repeating x &larr; x + z, with z from helper applied to r = b &minus; A&middot;x, gains less each round: the 41 rounds that fit leave b &minus; A&middot;x at 6.8% of b on the inlay. Conjugate gradients needs 170 steps there to bring r to 5&middot;10<sup>&minus;4</sup> of b; build each new direction from helper's z where it uses r.</p>`,
+    `<p>This is the preconditioned conjugate gradient method, with L&middot;L<sup>T</sup> as the preconditioner: start x = 0, r = b, z from helper applied to r, and p = z. Each step: w = A&middot;p by listmul, t = (r&middot;z) / (p&middot;w), x &larr; x + t&middot;p, r &larr; r &minus; t&middot;w, z from helper applied to r, &beta; = (new r&middot;z) / (old r&middot;z), p &larr; z + &beta;&middot;p; stop when r&middot;r &le; 2.5&middot;10<sup>&minus;7</sup> b&middot;b, which is |r| &le; half the 0.1% of |b| allowed, because the updated r drifts from b &minus; A&middot;x (the inlay needs 13 steps).</p>`,
   ],
   precision: P, features: [], library: ['listmul'], dims: [],
   routines: [{ name: 'helpsolve', params: [...LIST_PARAMS(), ...L_PATTERN_SECD(), vector('lval', 'in', ['nl']), vector('b', 'in'), vector('x', 'out'),
@@ -2046,15 +2046,15 @@ function partialCheck(test, mem, info) {
 export const partialFactor = {
   id: 'partial-factor', chapter: 9, order: 8, title: 'PARTIAL FACTOR', after: [6],
   brief: card({
-    summary: 'Find L on the pattern of A with L·Lᵀ = A there',
-    task: `Set <code>lval</code> so that the L it lists on the pattern <code>lstart</code>, <code>lcol</code> has a positive diagonal and (L&middot;L<sup>T</sup>)[i, j] = A[i, j] at every entry (i, j) of the pattern.`,
+    summary: 'Find L on the sparsity pattern of A with L·Lᵀ = A there',
+    task: `Set <code>lval</code> so that the L it lists on the sparsity pattern <code>lstart</code>, <code>lcol</code> (the positions of A's nonzero entries on and below the diagonal) has a positive diagonal and (L&middot;L<sup>T</sup>)[i, j] = A[i, j] at every entry (i, j) of the pattern.`,
     accept: `|(L&middot;L<sup>T</sup> &minus; A)[i, j]| &le; 10<sup>&minus;4</sup>&middot;&radic;(A[i, i]&middot;A[j, j]) on the pattern.`,
-    inputs: `The pattern is A's entries on and below the diagonal. A is symmetric, A[i, i] &gt; 0, every other entry is 0 or negative, and A[i, i] &ge; 1.01 &times; &Sigma;<sub>j&ne;i</sub> |A[i, j]|; for such an A this L exists. <code>lval</code> arrives holding old numbers.`,
+    inputs: `A is symmetric, A[i, i] &gt; 0, every other entry is 0 or negative, and A[i, i] &ge; 1.01 &times; &Sigma;<sub>j&ne;i</sub> |A[i, j]| (strictly diagonally dominant). Such an A is an M-matrix, and for it this L exists. <code>lval</code> arrives holding old numbers.`,
   }),
   hints: [
     `<p>L[i, j] = A[i, j] / &radic;A[j, j] and L[i, i] = &radic;A[i, i] fails <em>three by three plate</em> (4.04 on the diagonal, &minus;1 between neighbours): the picture "L·Lᵀ − A" shows 0.061 or 0.12 on each diagonal entry after the first, where 0.0001 is allowed. Row 4 of L has entries in columns 1, 3 and 4: work out (L&middot;L<sup>T</sup>)[4, 4] from them.</p>`,
     `<p>(L&middot;L<sup>T</sup>)[i, j] = &Sigma;<sub>k</sub> L[i, k]&middot;L[j, k] over the columns where both rows have an entry, so on the diagonal the squares of row i's other entries add on: in row 4, 2 &times; 1/4.04 = 0.495, which is 0.12 of 4.04. Off the diagonal, earlier columns shared by rows i and j count too; <em>three in a ring</em> (3 unknowns, each tied to both others) is the smallest case.</p>`,
-    `<p>Fill L row by row, left to right, only at the entries of the pattern: s = A[i, j] &minus; &Sigma; L[i, k]&middot;L[j, k] over the columns k &lt; j that rows i and j share (walk the two rows' increasing columns together), then L[i, j] = s / L[j, j], or L[i, i] = &radic;s. Entries outside the pattern count as 0: this is the incomplete factor with no fill, IC(0).</p>`,
+    `<p>Fill L row by row, left to right, only at the entries of the pattern: s = A[i, j] &minus; &Sigma; L[i, k]&middot;L[j, k] over the columns k &lt; j that rows i and j share (walk the two rows' increasing columns together), then L[i, j] = s / L[j, j], or L[i, i] = &radic;s. Entries outside the pattern count as 0: this is incomplete Cholesky factorization with no fill-in, IC(0).</p>`,
   ],
   precision: P, features: [], library: [], dims: [],
   routines: [{ name: 'partial', params: [...LIST_PARAMS(), ...L_PATTERN_SECD(), vector('lval', 'out', ['nl'])], starter: '' }],
@@ -2279,7 +2279,7 @@ export const breakdown = {
   id: 'breakdown', chapter: 9, order: 9, title: 'BREAKDOWN', after: [6],
   brief: card({
     summary: 'Solve truss systems whose factor on the pattern can fail',
-    task: `Solve A&middot;x = b for <code>x</code>, where A is symmetric positive definite and given as row lists.`,
+    task: `Solve A&middot;x = b for <code>x</code>, where A is symmetric positive definite and given in CSR form.`,
     accept: `Each equation balances to within 10<sup>&minus;4</sup> of its size.`,
     limit: `Each test has its own cycle limit: ${n0(BREAK_CAPS['check case 1'])} on <em>check case 1</em>, ${n0(BREAK_CAPS['check case 2'])} on <em>check case 2</em>, and ${n0(BREAK_CAPS['truss 4'])} to ${n0(BREAK_CAPS['wide truss 6 × 14'])} on the trusses.`,
     inputs: `<code>lval</code> is room for one L on the pattern lstart, lcol (A's entries on and below the diagonal). Entries off the diagonal can be positive or negative. <code>x</code> arrives holding old numbers.`,
@@ -2287,13 +2287,13 @@ export const breakdown = {
   }),
   intro: [
     { name: 'partial(rowstart, col, val, lstart, lcol, lval)',
-      text: `Your PARTIAL FACTOR routine: sets lval to L on the pattern with L&middot;L<sup>T</sup> = A there, where such an L exists.`,
+      text: `Your PARTIAL FACTOR routine: sets lval to the incomplete Cholesky factor, L on the pattern with L&middot;L<sup>T</sup> = A there, where such an L exists.`,
       code: `partial(rowstart, col, val, lstart, lcol, lval)` },
   ],
   hints: [
-    `<p>Calling partial (built as in PARTIAL FACTOR's last hint) and then HELPER's loop stops on <em>check case 1</em> with "square root of a negative number: sqrt(-0.167830)". Its A = [[4.7, 4, 1, &minus;1], [4, 4.7, 0, &minus;3], [1, 0, 4.7, 2], [&minus;1, &minus;3, 2, 4.7]] is positive definite (smallest eigenvalue 0.14), but the numbers under the roots are 4.7, 1.29575, 4.48724 and &minus;0.16783.</p>`,
-    `<p>Rounding is not the cause: with every digit kept the last is &minus;0.167853, because the pattern leaves out L[2, 1] = &minus;0.748; the full factor, which has it, has 0.760 under its last root. Taking each A[i, i] as (1 + c)&middot;A[i, i] shrinks what is subtracted, but a small c need not be enough (on <em>check case 1</em>, c = 0.004 still leaves &minus;0.067 and c = 0.008 gives 0.030), and the L of that nearby matrix is still close enough for helper.</p>`,
-    `<p>Compute as partial does, with each A[i, i] taken as (1 + c)&middot;A[i, i]: start with c = 0, and when a number under a root comes out &le; 0, set c to 0.001 (or double it) and start again from row 0. Then run HELPER's loop with that L, stopping at r&middot;r &le; 10<sup>&minus;8</sup> b&middot;b; <em>check case 1</em> needs c = 0.008, <em>check case 2</em> needs 0.256, and the trusses that break need 0.008 to 0.032.</p>`,
+    `<p>Calling partial (incomplete Cholesky, built as in PARTIAL FACTOR) and then preconditioned conjugate gradients as in HELPER stops on <em>check case 1</em> with "square root of a negative number: sqrt(-0.167830)". Its A = [[4.7, 4, 1, &minus;1], [4, 4.7, 0, &minus;3], [1, 0, 4.7, 2], [&minus;1, &minus;3, 2, 4.7]] is positive definite (smallest eigenvalue 0.14), but the pivots (the numbers under the square roots) are 4.7, 1.29575, 4.48724 and &minus;0.16783.</p>`,
+    `<p>Rounding is not the cause: with every digit kept the last is &minus;0.167853, because the pattern leaves out L[2, 1] = &minus;0.748; the full factor, which has it, has 0.760 under its last root. Taking each A[i, i] as (1 + c)&middot;A[i, i] shrinks what is subtracted, but a small c need not be enough (on <em>check case 1</em>, c = 0.004 still leaves &minus;0.067 and c = 0.008 gives 0.030), and L&middot;L<sup>T</sup> from that nearby matrix is still a good enough preconditioner.</p>`,
+    `<p>This is shifted incomplete Cholesky (Manteuffel's diagonal shift): compute as partial does, with each A[i, i] taken as (1 + c)&middot;A[i, i], starting with c = 0, and when a pivot comes out &le; 0, set c to 0.001 (or double it) and start again from row 0. Then run preconditioned conjugate gradients as in HELPER with that L, stopping at r&middot;r &le; 10<sup>&minus;8</sup> b&middot;b; <em>check case 1</em> needs c = 0.008, <em>check case 2</em> needs 0.256, and the trusses that break need 0.008 to 0.032.</p>`,
   ],
   precision: P, features: [], library: ['listmul', 'partial'], dims: [], exports: [],
   routines: [{ name: 'trusssolve', params: [...LIST_PARAMS(), ...L_PATTERN_SECD(), vector('b', 'in'), vector('x', 'out'), vector('lval', 'scratch', ['nl']),
@@ -2325,7 +2325,7 @@ const FAMILY_D = { 'helper-solve': [1920, 1e-3, 1e4], 'partial-factor': [1920, 1
 import { operatorNative as sealedOperatorE } from './util.js';
 
 const PROBE_TOL_E = 1e-6;
-const PROBE_LABEL_E = 'the worst entry\'s error, as a fraction of the sealed entry,';
+const PROBE_LABEL_E = 'the worst entry\'s error, as a fraction of the true entry,';
 
 /** A sealed number for a pattern deck: ±10^u with u uniform in [−spread, spread], 6 digits. */
 const sealedNumberE = (rng, spread) => r6((rng.next() < 0.5 ? -1 : 1) * 10 ** rng.uniform(-spread, spread));
@@ -2402,15 +2402,15 @@ else:
 export const threeProbes = {
   id: 'three-probes', chapter: 9, order: 10, title: 'THREE PROBES',
   brief: card({
-    summary: 'Read a sealed three-diagonal matrix with three products',
-    task: `Set <code>d</code>, <code>lo</code> and <code>up</code> to the diagonals of the sealed matrix T: d[i] = T[i, i], lo[i] = T[i, i &minus; 1], up[i] = T[i, i + 1].`,
+    summary: 'Recover a tridiagonal matrix from three products',
+    task: `Set <code>d</code>, <code>lo</code> and <code>up</code> to the diagonals of the matrix T, which is available only through products with <code>apply</code>: d[i] = T[i, i], lo[i] = T[i, i &minus; 1], up[i] = T[i, i + 1].`,
     accept: `Each entry within one millionth of the entry of T it stands for. lo[0] and up[n &minus; 1] are not checked.`,
     limit: `3 calls of <code>apply</code> per test.`,
-    inputs: `T is zero off its three middle diagonals, and every entry on them is nonzero. T is not symmetric.`,
+    inputs: `T is tridiagonal (zero except on the diagonal and the two diagonals next to it), and every entry on those three diagonals is nonzero. T is not symmetric.`,
   }),
   intro: [
     { name: 'apply(v, y)',
-      text: `A sealed Bureau routine: sets y = T&middot;v, each entry worked out exactly and rounded once to 6 digits. It costs 5&middot;n cycles; v and y must be different vectors.`,
+      text: `A Bureau routine, the only access to T: sets y = T&middot;v, each entry worked out exactly and rounded once to 6 digits. It costs 5&middot;n cycles; v and y must be different vectors.`,
       code: `v[:] = 0\nv[1] = 1\napply(v, y)    # y is now column 1 of T` },
     { name: 'Call quota',
       text: `A job can limit the calls of a routine on each test. The test shows the count, and the call over the quota stops the machine.`,
@@ -2418,12 +2418,12 @@ export const threeProbes = {
   ],
   hints: [
     `<p>One call per column passes <em>two</em> and <em>three</em>, but on <em>four</em> the fourth call stops with "call quota: apply may be called 3 times on this test; this was call 4". After the first call (v[0] = 1) only y[0] and y[1] are nonzero, because column 0 of T has entries only in rows 0 and 1.</p>`,
-    `<p>y = T&middot;v is the sum of T's columns, each times its v[j]. Columns 0 and 3 share no row, so with v[0] = v[3] = 1 and every other v[j] = 0, each y[i] is one entry of T: y[0] = T[0, 0], y[1] = T[1, 0], y[2] = T[2, 3], y[3] = T[3, 3].</p>`,
-    `<p>For k = 0, 1, 2: set v[j] = 1 for j = k, k + 3, k + 6, &hellip; and 0 elsewhere, call apply(v, y), and for each such j copy d[j] = y[j], up[j &minus; 1] = y[j &minus; 1] and lo[j + 1] = y[j + 1] where they exist. Each copied entry is one entry of T times 1, so nothing is lost to rounding.</p>`,
+    `<p>y = T&middot;v is the sum of T's columns, each times its v[j]. Columns 0 and 3 share no row (they are structurally orthogonal), so with v[0] = v[3] = 1 and every other v[j] = 0, each y[i] is one entry of T: y[0] = T[0, 0], y[1] = T[1, 0], y[2] = T[2, 3], y[3] = T[3, 3].</p>`,
+    `<p>This is the Curtis&ndash;Powell&ndash;Reid method for a tridiagonal matrix: for k = 0, 1, 2, set v[j] = 1 for j = k, k + 3, k + 6, &hellip; and 0 elsewhere, call apply(v, y), and for each such j copy d[j] = y[j], up[j &minus; 1] = y[j &minus; 1] and lo[j + 1] = y[j + 1] where they exist. Each copied entry is one entry of T times 1, so nothing is lost to rounding.</p>`,
   ],
   precision: P, features: [], library: [], dims: [], exports: [],
   routines: [{ name: 'recover', params: [vector('lo', 'out'), vector('d', 'out'), vector('up', 'out'), vector('v', 'scratch'), vector('y', 'scratch')], starter: '' }],
-  natives: { apply: { ...sealedOperatorE({ matrix: tridiagDenseE, cost: ({ cols }) => 5 * cols, x: 'v', y: 'y' }), description: 'Sets y = T·v for the sealed matrix T.', costText: '5·n cycles' } },
+  natives: { apply: { ...sealedOperatorE({ matrix: tridiagDenseE, cost: ({ cols }) => 5 * cols, x: 'v', y: 'y' }), description: 'Sets y = T·v; T is available only through this product.', costText: '5·n cycles' } },
   limits: { calls: { apply: 3 } },
   tests(rng) {
     const deck = (name, t, extra = {}) => ({ name, dims: { n: t.td.length }, inputs: { ...extra }, ...t });
@@ -2623,16 +2623,16 @@ export const PBP_QUOTAS = { 'three diagonals, n = 12': 3, 'five diagonals, n = 2
 export const probesByPattern = {
   id: 'probes-by-pattern', chapter: 9, order: 11, title: 'PROBES BY PATTERN', optional: true,
   brief: card({
-    summary: 'Read a sealed sparse matrix in as few products as allowed',
-    task: `Set val[k] = A[i, col[k]] for every entry k listed in row i of the sealed matrix A. <code>apply(v, y)</code> sets y = A&middot;v.`,
+    summary: 'Recover a sparse matrix from as few products as allowed',
+    task: `Set val[k] = A[i, col[k]] for every entry k listed in row i of A, which is available only through products: <code>apply(v, y)</code> sets y = A&middot;v.`,
     accept: `Each entry within one millionth of the entry of A it stands for.`,
     limit: `Each test has its own quota of <code>apply</code> calls: 3 on <em>three diagonals, n = 12</em>, up to 11 on <em>net 10 × 10</em>.`,
-    inputs: `rowstart and col list where A's nonzero entries are. Every A[i, i] is listed, and A[i, j] is listed exactly when A[j, i] is, though the two differ. <code>group</code> starts at &minus;1; once every group[j] &ge; 0, the picture "Your probes" colours column j by group[j].`,
+    inputs: `rowstart and col give A's sparsity pattern (where its nonzero entries are) in CSR form. Every A[i, i] is listed, and the pattern is symmetric (A[i, j] is listed exactly when A[j, i] is), though the two entries differ. <code>group</code> starts at &minus;1; once every group[j] &ge; 0, the picture "Your probes" colours column j by group[j].`,
   }),
   hints: [
-    `<p>Grouping columns 2w + 1 apart, where rows reach at most w columns from the diagonal, passes the first two tests. On <em>plate 10 × 10</em> (each of 100 cells tied to up to 4 neighbours, at most 10 columns away) that stride is 21, and the eighth call stops the machine: the quota is 7, and row 11 has entries only in columns 1, 10, 11, 12 and 21.</p>`,
-    `<p>Two columns can share a probe when no row has entries in both, and that depends only on which entries are listed. On the plate, column 0 shares rows only with columns 1, 2, 10, 11 and 20, so column 3 or column 30 could join its probe.</p>`,
-    `<p>Take the columns in order j = 0, 1, &hellip;: mark the groups of the other columns listed in every row that lists column j, and give j the smallest unmarked group (the number of groups is each test's quota). Then for each group g, set v[j] = 1 on its columns and 0 elsewhere, call apply(v, y), and set val[k] = y[i] for every entry k of row i whose column is in group g.</p>`,
+    `<p>Grouping columns 2w + 1 apart, as THREE PROBES does for w = 1, where w is the bandwidth (rows reach at most w columns from the diagonal), passes the first two tests. On <em>plate 10 × 10</em> (each of 100 cells tied to up to 4 neighbours, at most 10 columns away) that stride is 21, and the eighth call stops the machine: the quota is 7, and row 11 has entries only in columns 1, 10, 11, 12 and 21.</p>`,
+    `<p>Two columns can share a probe when no row has entries in both (they are structurally orthogonal), and that depends only on the sparsity pattern. On the plate, column 0 shares rows only with columns 1, 2, 10, 11 and 20, so column 3 or column 30 could join its probe.</p>`,
+    `<p>This is greedy graph colouring, the Curtis&ndash;Powell&ndash;Reid grouping for any pattern (colour the graph whose nodes are columns, joined when some row has entries in both): take the columns in order j = 0, 1, &hellip;, and for each mark the groups of the other columns listed in every row that lists column j, and give j the smallest unmarked group (the number of groups is each test's quota). Then for each group g, set v[j] = 1 on its columns and 0 elsewhere, call apply(v, y), and set val[k] = y[i] for every entry k of row i whose column is in group g.</p>`,
   ],
   precision: P, features: [], library: [], dims: [], exports: [],
   limits: { stepsStated: true, stepsPerTest: PBP_STEPS_E },
@@ -2644,7 +2644,7 @@ export const probesByPattern = {
         matrix: (test) => { const { rowstart, col } = test.inputs; return fromCSR(rowstart, col, test.sealed); },
         cost: ({ cols }) => 5 * cols, x: 'v', y: 'y',
       }),
-      description: 'Sets y = A·v for the sealed matrix A.', costText: '5·n cycles',
+      description: 'Sets y = A·v; A is available only through this product.', costText: '5·n cycles',
     },
   },
   tests(rng) {
@@ -2876,7 +2876,7 @@ export const ranking = {
   hints: [
     `<p>Repeating t[j] = 0.15/n + 0.85&middot;(the share passed to j), then s = t, from s[j] = 1/n, fails <em>papers citing nothing</em> (6 papers; 0 and 4 cite nothing): the shares sum to 0.2818, not 1. The total, shown under "Your shares", is 0.7167, 0.4959 and 0.3253 after the first three rounds, then 0.2818 from the fourth round on.</p>`,
     `<p>A paper that cites nothing passes its share to no one, so each round loses 0.85 times those papers' shares: 0.85 &times; 2/6 = 0.2833 in the first round, which leaves 0.7167. The task allows adding the same amount to every paper.</p>`,
-    `<p>In each round, add up the shares of the papers that cite nothing into L, set every t[j] = (0.15 + 0.85&middot;L)/n, add 0.85&middot;s[i]/c[i] into t[col[k]] for each citation, then copy t into s. The total stays 1, and the errors added up over all papers shrink each round to at most 0.85 of what they were; stop when no share changes by more than 1/10,000 of itself (10 to 57 rounds on these tests).</p>`,
+    `<p>This is PageRank with damping factor 0.85, computed by power iteration: in each round, add up the shares of the papers that cite nothing into L, set every t[j] = (0.15 + 0.85&middot;L)/n, add 0.85&middot;s[i]/c[i] into t[col[k]] for each citation, then copy t into s. The total stays 1, and the errors added up over all papers shrink each round to at most 0.85 of what they were; stop when no share changes by more than 1/10,000 of itself (10 to 57 rounds on these tests).</p>`,
   ],
   precision: P, features: [], library: [], dims: [], exports: [],
   limits: { stepsStated: true, stepsPerTest: RANK_STEPS_E },

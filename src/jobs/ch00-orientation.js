@@ -5,7 +5,7 @@ const P = 3;
 
 export const chapter = {
   id: 'ch0', number: 0, title: 'Rounding', machine: 'Mark I', precision: P,
-  intro: `<p>How rounding every result to 3 significant digits changes a sum or a difference, and how to keep the damage small.</p>`,
+  intro: `<p>How rounding every result to 3 significant digits puts rounding error into a sum or a difference, and how to keep that error small.</p>`,
 };
 
 /**
@@ -35,7 +35,7 @@ export const add = {
   }),
   intro: [
     { name: '3 significant digits',
-      text: `Every real result is rounded to 3 significant digits before anything else uses it. A tie (exactly halfway) keeps the last digit even.`,
+      text: `Every real result is rounded to 3 significant digits before anything else uses it. A tie (exactly halfway) is rounded half to even: the last digit kept is even.`,
       code: `s = 7.50 + 100      # 107.5   → 108\ns = 104 + 2.50      # 106.5   → 106\ns = 1000 + 4.56     # 1004.56 → 1000\ns = 0.01 + 0.00456  # 0.01456 → 0.0146` },
     { name: 'Tape',
       text: `Lists each real operation as exact result → stored result. Press Step to run one line at a time.`,
@@ -92,8 +92,8 @@ export const smallDifference = {
   ],
   hints: [
     `<p>On <em>x = 40</em> the Tape shows 1600 + 1.00 = 1601 &rarr; 1600, then &radic;1600 = 40 and 40.0 &minus; 40.0 = 0. The 1 is rounded away before the subtraction, so e = 0 instead of 0.0125.</p>`,
-    `<p>Splitting the formula into more lines rounds in the same places, so you need a form of e that does not subtract two nearly equal numbers. Try multiplying e by (&radic;(x&sup2; + 1) + x) / (&radic;(x&sup2; + 1) + x).</p>`,
-    `<p>(&radic;(x&sup2; + 1) &minus; x)&middot;(&radic;(x&sup2; + 1) + x) = (x&sup2; + 1) &minus; x&sup2; = 1, so e = 1 / (&radic;(x&sup2; + 1) + x), which has no subtraction.</p>`,
+    `<p>Splitting the formula into more lines rounds in the same places, so you need a form of e that does not subtract two nearly equal numbers (cancellation). Try multiplying e by (&radic;(x&sup2; + 1) + x) / (&radic;(x&sup2; + 1) + x).</p>`,
+    `<p>This is rationalizing the numerator: (&radic;(x&sup2; + 1) &minus; x)&middot;(&radic;(x&sup2; + 1) + x) = (x&sup2; + 1) &minus; x&sup2; = 1, so e = 1 / (&radic;(x&sup2; + 1) + x), which has no subtraction.</p>`,
   ],
   precision: P, features: [], library: [], dims: [],
   routines: [{
@@ -157,9 +157,9 @@ export const ledger = {
   brief: card({
     summary: 'Sum a long list without losing the small entries',
     task: `Return the sum of <code>v</code>.`,
-    accept: `Within 2 units in the 3rd digit: for a sum of 1.48, within 0.02.`,
+    accept: `Within 2 ulps (units in the last place, here the 3rd significant digit): for a sum of 1.48, within 0.02.`,
     limit: `6 cycles per entry of <code>v</code>.`,
-    detail: `<p>The unit is the 3rd digit of T = max(|exact sum|, &Sigma;|v[i]| / 10), so when the entries cancel the result is measured against a tenth of their total size.</p>`,
+    detail: `<p>The ulp is one unit in the 3rd digit of T = max(|exact sum|, &Sigma;|v[i]| / 10), so when the entries cancel the result is measured against a tenth of their total size.</p>`,
   }),
   intro: [
     { name: 'Cycles',
@@ -172,7 +172,7 @@ export const ledger = {
   hints: [
     `<p>On <em>pence after pounds</em> (1, then 120 entries of 0.004; exact sum 1.48) each addition is 1.00 + 0.004 = 1.004 &rarr; 1.00, so a plain loop returns 1.00. Adding in reverse order fails on <em>pence either side</em>.</p>`,
     `<p>After <code>t = s + y</code>, <code>(t - s) - y</code> recovers the rounding error of that addition: here (1.00 &minus; 1.00) &minus; 0.004 = &minus;0.004.</p>`,
-    `<p>Keep a correction <code>c = 0</code> beside <code>s</code>. For each entry <code>a</code>: <code>y = a - c</code>, <code>t = s + y</code>, <code>c = (t - s) - y</code>, <code>s = t</code>; that is 4 cycles per entry.</p>`,
+    `<p>This is compensated (Kahan) summation: keep a correction <code>c = 0</code> beside <code>s</code>. For each entry <code>a</code>: <code>y = a - c</code>, <code>t = s + y</code>, <code>c = (t - s) - y</code>, <code>s = t</code>; that is 4 cycles per entry.</p>`,
   ],
   precision: P, features: [], library: [], dims: ['n'],
   routines: [{
@@ -207,7 +207,7 @@ export const ledger = {
     if (mem.s === undefined) return { ok: false, message: unsetMessage('s') };
     const exact = v.reduce((a, b) => a + b, 0);
     const size = v.reduce((a, b) => a + Math.abs(b), 0);
-    const label = 'the error in s, in units of the 3rd significant digit,';
+    const label = 'the error in s, in ulps (units of the 3rd significant digit),';
     if (size === 0) return mem.s === 0 ? verdict(0, LEDGER_TOL, label) : { ok: false, label, message: 'every entry is 0, so s must be 0' };
     return verdict(Math.abs(mem.s - exact) / unit3(Math.max(Math.abs(exact), size / 10)), LEDGER_TOL, label);
   },
