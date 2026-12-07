@@ -5,7 +5,7 @@
 // - Run accepts a correct program (figures, Next job); a wrong one names the failing test;
 // - a breakpoint set in the gutter stops Run, with the test's earlier operations on the tape;
 //   Continue and Step go on from there; Reset clears; Try works on a finished run;
-// - Step on a fresh test stops before its first statement, then goes one statement at a time;
+// - a fresh test previews its first statement, and Step executes it;
 // - tests collapse to dots and expand to a list with each test's cycle limit; variables show int / real;
 // - the Try, Library and Tape tabs; hints opened survive a reload; slots keep separate programs;
 // - the manual opens on F1 in three parts; a clicked tab gets no focus ring back when it closes.
@@ -90,12 +90,19 @@ await page.click('[data-act=reset]'); await wait(150);
 ok(await disabled('reset') && (await outcome()).text === '', 'Reset clears the run and the outcome');
 
 // ---- Step on a fresh test
+await page.click('.CodeMirror-linenumber:text-is("1")');
+await run();
+eq((await outcome()).kind, 'paused', 'the first test pauses at its first line');
 await page.click('.tests .dots .dot[data-test="1"]'); await wait(100);
+eq((await outcome()).text, '', 'selecting another test clears the paused outcome');
+eq(await text('[data-act=run]'), 'Run', 'the selected test starts fresh');
+eq(await S(() => window.__app.screen.run.index), 1, 'memory shows the selected test');
+eq(await execLine(), 1, 'its first statement is ready before Step');
+eq(await S(() => window.__app.screen.run.statements), 0, 'previewing a fresh test executes no statements');
+ok(await count('.line-exec') === 1 && await count('.CodeMirror .tok-wr') > 0, 'the first line and its access preview are highlighted');
+await page.click('.CodeMirror-linenumber:text-is("1")');
 await page.click('[data-act=step]'); await wait(150);
-eq(await execLine(), 1, 'the first Step stops before the first statement of the selected test');
-eq(await S(() => window.__app.screen.run.index), 1, 'of the selected test');
-await page.click('[data-act=step]'); await wait(150);
-ok(await execLine() !== null && await S(() => window.__app.screen.run.vm.steps) > 0, 'the next Step runs one statement');
+eq(await S(() => window.__app.screen.run.statements), 1, 'the first Step executes one statement');
 const types = await page.evaluate(() => [...document.querySelectorAll('.vars .var small')].map((el) => el.textContent));
 ok(types.length > 0 && types.every((x) => x === 'int' || x === 'real' || x === ''), `variables show int or real (${types.join(' ')})`);
 
@@ -137,5 +144,21 @@ ok(await count('.chlist .ch') > 5 && await count('.chpane .jobs .job') > 0, 'the
 await page.click('.chlist [data-chapter="2"]'); await wait(150);
 await t.open('#board'); await wait(200);
 eq(await S(() => document.querySelector('.chpane').dataset.chapter), '2', 'the board remembers the chapter');
+
+// ---- a long statement can span many frames while continuing a stepped test
+await t.job('small-difference');
+await t.program('return x');
+ok(await count('.line-exec') === 1, 'a sole final return is highlighted even though its size is zero');
+await t.program('a = x + 1.0\ne = sum(0 for i in range(1500000))\nreturn e');
+await page.click('.CodeMirror-linenumber:text-is("2")');
+await page.click('.CodeMirror-linenumber:text-is("3")');
+await page.click('[data-act=step]');
+eq(await execLine(), 2, 'Step reaches the long statement');
+ok(await count('.tape tbody tr') > 0, 'the first Step writes the real addition to the tape');
+await run();
+eq(await execLine(), 3, 'Continue passes the breakpoint once and runs the entire reduction to the next breakpoint');
+eq(await S(() => window.__app.screen.run.statements), 2, 'each statement was executed once');
+await page.click('.tests .dots .dot[data-test="1"]');
+eq((await outcome()).text, '', 'switching tests also clears the outcome of a stepped run');
 
 await t.done();

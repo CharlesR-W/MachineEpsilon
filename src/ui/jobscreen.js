@@ -20,9 +20,6 @@ import { limitRows, cycleCapOf, rowText, usedBy, limitReason, runCalls, runStore
 
 const TAPE_MAX = 400;
 const FRAME_MS = 8;
-/** Stops a fresh DeckRun before its first statement (vm.run checks breakpoints first). */
-const ENTER = Object.freeze({ has: () => true, size: 1 });
-const posKey = (pos) => (pos ? `${pos.routine}:${pos.line}` : null);
 
 export class JobScreen {
   constructor(app, job) {
@@ -63,8 +60,8 @@ export class JobScreen {
   get source() { return this.job.routines.map((r) => this.sources[r.name]).join('\n'); }
   /** No routine has any code (only blank or comment lines). */
   get blank() { return !/\S/.test(this.source.split('\n').map(stripComment).join('\n')); }
-  /** Paused inside a routine (a breakpoint, or Step): the next statement is known. */
-  get paused() { const r = this.run; return this.mode === 'idle' && !!r && !this.display && !r.finished && !!r.vm.active && (r !== this.fresh || r === this.stepRun); }
+  /** A compiled test is at a statement, including its first one before Step. */
+  get paused() { const r = this.run; return this.mode === 'idle' && !this.compileTimer && !!r && !this.display && !r.finished && !!r.vm.active; }
 
   // ================================================================= DOM
   build() {
@@ -378,10 +375,8 @@ export class JobScreen {
     if (this.mode === 'continuing') {
       const run = this.stepRun;
       run.run({ ms: FRAME_MS, breakpoints: this.bps.size ? this.bps : null });
-      if (run.ran > 0) this.passKey = null;
-      const k = !run.finished && run.vm.active ? posKey(run.vm.position()) : null;
       if (run.finished) { this.mode = 'idle'; this.testDone(run, false); return; }
-      if (k && this.bps.has(k) && k !== this.passKey) { this.mode = 'idle'; this.showTape(run); this.setOutcome('paused', this.pausedText()); this.afterPause(); return; }
+      if (run.breakpointHit) { this.mode = 'idle'; this.showTape(run); this.setOutcome('paused', this.pausedText()); this.afterPause(); return; }
       this.render(); this.loop();
     }
   }
@@ -468,11 +463,8 @@ export class JobScreen {
       if (this.ctl && this.ctl.status === 'breakpoint') { this.ctl.stop(); this.outcome = null; }
       this.stepRun = run; this.fresh = null; this.ctlShown = false;
       this.clearTape();
-      // stop before the first statement: Step shows where it starts. A new test usually stands there already;
-      // a job whose driver works before its first call runs up to that call's first statement.
-      if (!run.vm.active) run.run({ breakpoints: ENTER });
-      if (!run.finished) { this.setOutcome('paused', this.pausedText()); this.afterPause(); return; }
-    } else this.execOne(run);
+    }
+    if (!run.finished) this.execOne(run);
     if (run.finished) this.testDone(run, true);
     else { this.setOutcome('paused', this.pausedText()); this.afterPause(); }
   }
@@ -489,8 +481,6 @@ export class JobScreen {
   /** Run a stepped test on at full speed, to its end or the next breakpoint. */
   continueStep() {
     this.syncBps();
-    const run = this.stepRun;
-    this.passKey = posKey(run.vm.position());
     this.mode = 'continuing';
     this.outcome = null;
     this.loop();
@@ -520,16 +510,17 @@ export class JobScreen {
     if (this.mode !== 'idle') this.abort();
     this.clearRun();
     this.loadFresh();
-    this.render();
+    this.render(true);
   }
 
   selectTest(i) {
     if (!this.session || i < 0 || i >= this.session.decks.length || this.mode !== 'idle') return;
     this.sel = i;
-    if (this.ctl && this.ctl.status === 'breakpoint') { this.ctl.stop(); this.ctl = null; this.outcome = null; }
+    if (this.ctl && this.ctl.status === 'breakpoint') { this.ctl.stop(); this.ctl = null; }
+    if (this.outcome?.kind === 'paused') { this.outcome = null; this.renderOutcome(); }
     this.stepRun = null; this.ctlShown = false; this.frameDepth = null;
     this.loadFresh();
-    this.render();
+    this.render(true);
   }
 
   afterPause() {
@@ -724,7 +715,7 @@ export class JobScreen {
   }
 
   // ================================================================= render
-  render() {
+  render(reveal) {
     if (!this.mem) return;
     if (this.frameDepth !== null && (!this.run || this.frameDepth >= this.run.vm.stack.length - 1)) this.frameDepth = null;
     this.acc = this.paused && this.frameDepth === null ? accessesOf(this.run) : null;
@@ -734,7 +725,7 @@ export class JobScreen {
     this.legendEl.hidden = !this.acc || !(this.acc.cellReads.length + this.acc.cellWrites.length + this.acc.scalarReads.length + this.acc.scalarWrites.length);
     this.renderMemory();
     this.renderVars();
-    this.paintExec();
+    this.paintExec(reveal);
     if (this.views && this.lower === 'pic') this.views.refresh();
   }
 
@@ -895,17 +886,17 @@ export class JobScreen {
   }
 
   /** The line about to run (or the faulting one), and the names in it the next statement reads and writes. */
-  paintExec(reveal = true) {
+  paintExec(reveal = this.run !== this.fresh) {
     const ed = this.editor, before = ed.current;
     ed.clearLines();
     const run = this.run;
     this.sealedEl.hidden = true;
-    if (run && !this.display && this.session && this.session.size > 0) {
+    if (run && !this.display && this.session && (this.session.size > 0 || !this.blank)) {
       if (run.fault && run.finished) {
         const f = run.fault, st = run.vm.callStack();
         for (let d = 0; d < st.length - 1; d++) { this.ensureLibTab(st[d].routine); ed.markLine(st[d].routine, st[d].line, 'line-caller', false); }
         if (f.line) { this.ensureLibTab(f.routine); ed.markLine(f.routine, f.line, 'line-fault', reveal && this.mode === 'idle'); }
-      } else if (this.mode === 'idle' && run.vm.active && (this.paused)) {
+      } else if (this.paused) {
         const st = run.vm.callStack(), depth = this.frameDepth ?? st.length - 1;
         for (let d = 0; d < st.length; d++) {
           const fr = st[d];

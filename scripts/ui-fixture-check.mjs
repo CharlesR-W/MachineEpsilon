@@ -57,21 +57,15 @@ ok(/apply\(x, y\)/.test(await text('.lib-list')) && /This job/i.test(await text(
 // ---- access colours of the next statement
 await t.job('total');
 await t.solve();
-await page.click('[data-act=step]'); await wait(100);
 for (let k = 0; k < 4; k++) { await page.click('[data-act=step]'); await wait(80); }
-const hasPreview = await S(() => typeof window.__app.screen.run.accesses === 'function');
-if (hasPreview) {
-  const line = await S(() => window.__app.screen.run.vm.position().line);
-  if (line === 3) {          // s += x[i]: reads s and x[i], writes s; i only as an index
-    ok(await count('.vars .var.rd[data-var="s"]') === 1 && await count('.vars .var.wr[data-var="s"]') === 1, 's is outlined as read and written');
-    ok(await count('.CodeMirror .tok-rd') >= 1, 'the names are tinted in the line');
-    ok(await count('.acc-legend') === 1, 'the legend shows');
-    ok(await count('.vars .var.rd[data-var="i"]') === 0, 'i, used only as an index, is not marked');
-    await page.click('[data-indices]'); await wait(100);
-    ok(await count('.vars .var.rd[data-var="i"]') === 1, 'with "indices" on it is');
-    await page.click('[data-indices]'); await wait(100);
-  } else ok(true, `paused on line ${line}: access colours not checked`);
-} else console.log('note: this engine has no access preview yet (DeckRun.accesses); access colours not checked');
+eq(await S(() => window.__app.screen.run.vm.position().line), 3, 'four statements bring the loop back to s += x[i]');
+ok(await count('.vars .var.rd[data-var="s"]') === 1 && await count('.vars .var.wr[data-var="s"]') === 1, 's is outlined as read and written');
+ok(await count('.CodeMirror .tok-rd') >= 1, 'the names are tinted in the line');
+ok(await count('.acc-legend') === 1, 'the legend shows');
+ok(await count('.vars .var.rd[data-var="i"]') === 0, 'i, used only as an index, is not marked');
+await page.click('[data-indices]'); await wait(100);
+ok(await count('.vars .var.rd[data-var="i"]') === 1, 'with "indices" on it is');
+await page.click('[data-indices]'); await wait(100);
 const types = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.vars .var')].map((v) => [v.dataset.var, v.querySelector('small').textContent])));
 eq([types.i, types.s], ['int', 'real'], 'i is int, s is real');
 ok(!('n' in types), 'the test\'s sizes are not shown as variables');
