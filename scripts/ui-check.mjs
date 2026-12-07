@@ -219,4 +219,43 @@ eq(await S((key) => JSON.parse(localStorage.getItem(key)).jobs.add.slots[0].sour
 ok(await page.getByText(/Both tabs edited ADD slot A/).isVisible(), 'the editor says where to find the other version');
 await other.close();
 
+// Fill the origin exactly. The compact v3 fits but its normalized v4 needs more room.
+const legacyKey = 'machine-epsilon.demo-save.v3';
+const currentKey = 'machine-epsilon.demo-save.v4';
+const legacy = JSON.stringify({ version: 3, jobs: { triangle: { slots: [{ sources: { backsolve: 'x = 0' } }, {}, {}] } } });
+await page.goto(t.base + 'src/ui/save-format.js');
+await S(([key, raw]) => {
+  localStorage.clear();
+  localStorage.setItem(key, raw);
+  let low = 0, high = 8 * 1024 * 1024;
+  while (high - low > 1) {
+    const n = Math.floor((low + high) / 2);
+    try { localStorage.setItem('padding', 'x'.repeat(n)); low = n; }
+    catch (error) { if (error.name !== 'QuotaExceededError') throw error; high = n; }
+  }
+}, [legacyKey, legacy]);
+const peer = await t.ctx.newPage();
+peer.on('pageerror', (e) => t.errors.push(e.message));
+await t.open('', { demo: true });
+await peer.goto(t.base + 'index.html?demo');
+await peer.locator('.save-notice').waitFor();
+ok(await page.locator('.save-notice').isVisible() && await S(key => !localStorage.getItem(key), currentKey),
+  'both tabs keep the v3 save when migration runs out of space');
+await peer.evaluate(async () => {
+  localStorage.removeItem('padding');
+  const store = await import('./src/ui/store.js');
+  store.setSlotSource('triangle', 0, 'backsolve', 'x = 1');
+  await store.flush();
+});
+await S(async () => {
+  const store = await import('./src/ui/store.js');
+  store.setSlotSource('add', 0, 'add', 'a = 2');
+  await store.flush();
+});
+eq(await S(key => {
+  const { jobs } = JSON.parse(localStorage.getItem(key));
+  return [jobs.triangle.slots[0].sources.backsolve, jobs.add.slots[0].sources.add];
+}, currentKey), ['x = 1', 'a = 2'], 'retrying the migration keeps the other tab’s TRIANGLE edit and the local ADD edit');
+await peer.close();
+
 await t.done();

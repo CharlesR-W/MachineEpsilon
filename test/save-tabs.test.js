@@ -66,3 +66,22 @@ test('a routine conflict keeps local code active and includes the other text as 
   b.syncFromStorage();
   assert.equal(b.jobRec('add').slots[0].sources.add, saved);
 });
+
+test('a failed migration retries against the v4 another tab committed', async () => {
+  const legacy = JSON.stringify({ version: 3, jobs: { triangle: { slots: [{ sources: { backsolve: 'x = 0' } }, {}, {}] } } });
+  const key3 = 'machine-epsilon.save.v3';
+  data.set(key3, legacy);
+  quota = legacy.length;
+  const a = await tab(), b = await tab();
+  assert.equal(data.get(key3), legacy);
+  assert.equal(data.has(key), false);
+  quota = Infinity;
+  b.setSlotSource('triangle', 0, 'backsolve', 'x = 1');
+  await b.flush();
+  a.setSlotSource('add', 0, 'add', 'a = 2');
+  await a.flush();
+  const { jobs } = JSON.parse(data.get(key));
+  assert.equal(jobs.triangle.slots[0].sources.backsolve, 'x = 1');
+  assert.equal(jobs.add.slots[0].sources.add, 'a = 2');
+  assert.equal(data.has(key3), false);
+});

@@ -120,18 +120,21 @@ function mergePending(base, local, next, conflicts) {
 
 /** Read the latest committed pins and progress, retaining edits still waiting for flush(). */
 export function syncFromStorage() {
-  if (writesBlocked || migrating !== null || replacing) return true;
+  if (writesBlocked || replacing) return true;
   try {
     const raw = localStorage.getItem(KEY);
     if (raw === storedText) return true;
     const next = raw === null ? blank() : normalize(JSON.parse(raw), info);
     const conflicts = [];
     if (dirty) {
-      const base = storedText === null ? blank() : normalize(JSON.parse(storedText), info);
+      // A failed migration started from v3. Only changes since that baseline belong to us.
+      const baseline = storedText ?? migrating;
+      const base = baseline === null ? blank() : normalize(JSON.parse(baseline), info);
       mergePending(base, save, next, conflicts);
     }
     save = next;
     storedText = raw;
+    migrating = null;
     for (const fn of listeners) fn({ conflicts });
     return true;
   } catch (e) {
