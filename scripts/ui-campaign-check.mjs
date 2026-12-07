@@ -116,7 +116,7 @@ if (lastOfTrack) {
 await t.job('add');
 await S(async () => {
   const store = await import('./src/ui/store.js');
-  store.flush();
+  await store.flush();
   // Fill this throwaway origin to within a few KiB of Chromium's quota.
   for (const size of [1_000_000, 100_000, 10_000]) {
     const chunk = 'x'.repeat(size);
@@ -126,7 +126,7 @@ await S(async () => {
     }
   }
   store.setSlotSource('add', 2, 'add', '# my unsaved program\n' + ' '.repeat(20_000));
-  store.flush();
+  await store.flush();
 });
 const notice = page.locator('.save-notice');
 ok(await notice.isVisible(), 'a failed write shows the save notice');

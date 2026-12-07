@@ -161,4 +161,139 @@ eq(await S(() => window.__app.screen.run.statements), 2, 'each statement was exe
 await page.click('.tests .dots .dot[data-test="1"]');
 eq((await outcome()).text, '', 'switching tests also clears the outcome of a stepped run');
 
+// Hold the save lock until both tabs have queued an edit from the same revision.
+await t.job('triangle');
+const other = await t.ctx.newPage();
+other.on('pageerror', (e) => t.errors.push(e.message));
+await other.goto(t.base + 'index.html#job/triangle');
+await other.waitForFunction(() => window.__app?.screen?.editor);
+const saveKey = 'machine-epsilon.save.v4';
+const flush = (tab) => tab.evaluate(async () => (await import('./src/ui/store.js')).flush());
+await Promise.all([flush(page), flush(other)]);
+async function holdSaveLock() {
+  await page.evaluate((key) => new Promise((ready) => {
+    navigator.locks.request(key, () => new Promise((release) => {
+      window.releaseSaveLock = release;
+      ready();
+    }));
+  }), saveKey);
+}
+await holdSaveLock();
+const edits = [page, other].map((tab, slot) => tab.evaluate(async (slot) => {
+  const store = await import('./src/ui/store.js');
+  window.__app.screen.setSlot(slot);
+  window.__app.screen.editor.cm.setValue('x = ' + (slot + 1));
+  await store.flush();
+}, slot));
+await page.waitForFunction(async (key) => (await navigator.locks.query()).pending.filter(l => l.name === key).length >= 2, saveKey);
+await page.evaluate(() => window.releaseSaveLock());
+await Promise.all(edits);
+eq(await S((key) => JSON.parse(localStorage.getItem(key)).jobs.triangle.slots.slice(0, 2).map(s => s.sources.backsolve), saveKey),
+  ['x = 1', 'x = 2'], 'both TRIANGLE slots survive simultaneous saves in two tabs');
+await t.job('add');
+await t.program('a = 1\nb = 2');
+await flush(page);
+await other.goto(t.base + 'index.html#job/add');
+await other.waitForFunction(() => window.__app?.screen?.editor?.cm.getValue() === 'a = 1\nb = 2');
+await other.evaluate(() => window.__app.screen.editor.cm.replaceRange('3', { line: 0, ch: 4 }, { line: 0, ch: 5 }));
+await flush(other);
+await page.waitForFunction(() => window.__app.screen.editor.cm.getValue() === 'a = 3\nb = 2');
+await S(() => window.__app.screen.editor.cm.replaceRange('4', { line: 1, ch: 4 }, { line: 1, ch: 5 }));
+await flush(page);
+eq(await S((key) => JSON.parse(localStorage.getItem(key)).jobs.add.slots[0].sources.add, saveKey),
+  'a = 3\nb = 4', 'editing line two in a clean tab keeps the change from the other tab on line one');
+
+await other.waitForFunction(() => window.__app.screen.editor.cm.getValue() === 'a = 3\nb = 4');
+await holdSaveLock();
+await other.evaluate(() => window.__app.screen.editor.cm.setValue('a = 5'));
+const first = flush(other);
+await page.waitForFunction(async (key) => (await navigator.locks.query()).pending.some(l => l.name === key), saveKey);
+await S(() => window.__app.screen.editor.cm.setValue('a = 6'));
+const second = flush(page);
+await page.evaluate(() => window.releaseSaveLock());
+await Promise.all([first, second]);
+const conflict = await S(() => window.__app.screen.editor.cm.getValue());
+ok(conflict.startsWith('a = 6\n') && conflict.endsWith('# a = 5'), 'the diverged editor keeps both versions');
+eq(await S((key) => JSON.parse(localStorage.getItem(key)).jobs.add.slots[0].sources.add, saveKey), conflict,
+  'the recovery comments survive on disk');
+ok(await page.getByText(/Both tabs edited ADD slot A/).isVisible(), 'the editor says where to find the other version');
+await other.close();
+
+// Fill the origin exactly. The compact v3 fits but its normalized v4 needs more room.
+const legacyKey = 'machine-epsilon.demo-save.v3';
+const currentKey = 'machine-epsilon.demo-save.v4';
+const legacy = JSON.stringify({ version: 3, jobs: { triangle: { slots: [{ sources: { backsolve: 'x = 0' } }, {}, {}] } } });
+const setup = t.base + 'quota-setup';
+await page.route(setup, route => route.fulfill({ contentType: 'text/html', body: '<link rel="icon" href="data:,">' }));
+async function fillQuota(key, raw = null) {
+  await page.goto(setup);
+  await S(([key, raw]) => {
+    localStorage.clear();
+    if (raw !== null) localStorage.setItem(key, raw);
+    const fill = raw === null ? key : 'padding';
+    let low = 0, high = 8 * 1024 * 1024;
+    while (high - low > 1) {
+      const n = Math.floor((low + high) / 2);
+      try { localStorage.setItem(fill, '!'.repeat(n)); low = n; }
+      catch (error) { if (error.name !== 'QuotaExceededError') throw error; high = n; }
+    }
+  }, [key, raw]);
+}
+await fillQuota(legacyKey, legacy);
+const peer = await t.ctx.newPage();
+peer.on('pageerror', (e) => t.errors.push(e.message));
+await t.open('', { demo: true });
+await peer.goto(t.base + 'index.html?demo');
+await peer.locator('.save-notice').waitFor();
+ok(await page.locator('.save-notice').isVisible() && await S(key => !localStorage.getItem(key), currentKey),
+  'both tabs keep the v3 save when migration runs out of space');
+await peer.evaluate(async () => {
+  localStorage.removeItem('padding');
+  const store = await import('./src/ui/store.js');
+  store.setSlotSource('triangle', 0, 'backsolve', 'x = 1');
+  await store.flush();
+});
+await S(async () => {
+  const store = await import('./src/ui/store.js');
+  store.setSlotSource('add', 0, 'add', 'a = 2');
+  await store.flush();
+});
+eq(await S(key => {
+  const { jobs } = JSON.parse(localStorage.getItem(key));
+  return [jobs.triangle.slots[0].sources.backsolve, jobs.add.slots[0].sources.add];
+}, currentKey), ['x = 1', 'a = 2'], 'retrying the migration keeps the other tab’s TRIANGLE edit and the local ADD edit');
+await peer.close();
+
+// An unreadable v3 occupies the whole quota. Test both recovery actions through their UI.
+for (const action of ['import', 'erase']) {
+  await fillQuota(legacyKey);
+  await t.open('', { demo: true });
+  const warning = page.locator('.save-notice');
+  ok(await warning.isVisible(), `${action}: the unreadable save shows a warning`);
+  const [download] = await Promise.all([page.waitForEvent('download'), warning.getByText('Export save').click()]);
+  const chunks = [];
+  for await (const chunk of await download.createReadStream()) chunks.push(chunk);
+  await S(() => window.__app.showSettings());
+  if (action === 'import') {
+    const importFile = async (buffer) => {
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByText('Load from file…').click()]);
+      await chooser.setFiles({ name: 'save.json', mimeType: 'application/json', buffer });
+    };
+    const large = JSON.parse(Buffer.concat(chunks));
+    large.last = 'x'.repeat(6 * 1024 * 1024);
+    await importFile(Buffer.from(JSON.stringify(large)));
+    await page.getByText('Could not save that file in this browser.', { exact: true }).waitFor();
+    ok(await S(([old, key]) => localStorage.getItem(old)?.length > 5_000_000 && localStorage.getItem(key) === null,
+      [legacyKey, currentKey]), 'a failed import reports failure and restores the unreadable save');
+    await importFile(Buffer.concat(chunks));
+    await page.getByText('Save loaded.', { exact: true }).waitFor();
+  } else {
+    await page.click('[data-reset]');
+    await page.getByText('Erase everything', { exact: true }).click();
+    await page.getByText('Progress erased.', { exact: true }).waitFor();
+  }
+  ok(await S(([old, key]) => localStorage.getItem(old) === null && JSON.parse(localStorage.getItem(key))?.version === 4,
+    [legacyKey, currentKey]), `${action}: the reported success persisted v4 and reclaimed the full v3 key`);
+}
+
 await t.done();

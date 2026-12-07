@@ -99,7 +99,7 @@ test('migration frees space occupied by v1–v3, and later edits survive a reloa
   quota = 5_000_000;
   reads.length = 0; writes.length = 0;
   store.init(info);
-  assert.deepEqual(reads, [KEY, KEY3]);
+  assert.deepEqual(reads, [KEY, KEY3, KEY, 'machine-epsilon.save.v1', 'machine-epsilon.save.v2', KEY3]);
   assert.deepEqual(writes, [KEY]);
   assert.equal(JSON.parse(data.get(KEY)).version, 4);
   assert.deepEqual([...data.keys()].sort(), ['machine-epsilon.demo-save.v3', KEY]);

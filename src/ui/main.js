@@ -31,9 +31,12 @@ class App {
     document.addEventListener('keydown', (e) => this.onKey(e), true);
     window.addEventListener('hashchange', () => this.route());
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.applyTheme());
-    store.onChange(() => {
-      if (this.screen instanceof JobScreen) this.renderTop();
-      else if (this.screen instanceof Board && !this.ov) this.reroute();
+    store.onChange((remote) => {
+      if (remote?.conflicts.length) toast(`Both tabs edited ${remote.conflicts.join(', ')}. The other version is in the comments.`, 6000);
+      if (this.screen instanceof JobScreen) {
+        if (remote) this.screen.refreshSources();
+        this.renderTop();
+      } else if (this.screen instanceof Board && !this.ov) this.reroute();
     });
   }
 
@@ -195,7 +198,13 @@ class App {
           h('button', { class: 'btn sm', onclick: () => this.exportSave() }, 'Save to file…'),
           h('button', { class: 'btn sm', onclick: () => this.importSave() }, 'Load from file…')),
         h('div', { class: 'row' }, h('b', {}, 'Progress'),
-          h('button', { class: 'btn sm', 'data-reset': '', onclick: () => this.confirm('Erase all progress?', '<p>Every program, result and library routine in this browser is erased.</p><p>Save to a file first if you may want them back.</p>', 'Erase everything', () => { store.resetAll(); this.titleShown = false; history.replaceState(null, '', location.pathname + location.search); this.route(); }) }, 'Erase…')))));
+          h('button', { class: 'btn sm', 'data-reset': '', onclick: () => this.confirm('Erase all progress?', '<p>Every program, result and library routine in this browser is erased.</p><p>Save to a file first if you may want them back.</p>', 'Erase everything', async () => {
+            if (!await store.resetAll()) { toast('Could not erase progress.'); return; }
+            this.titleShown = false;
+            history.replaceState(null, '', location.pathname + location.search);
+            this.route();
+            toast('Progress erased.');
+          }) }, 'Erase…')))));
   }
 
   applyTheme() {
@@ -212,13 +221,14 @@ class App {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
   /** Load a save from JSON text (also used by the checks). */
-  loadSave(text) {
-    store.importJSON(text);
+  async loadSave(text) {
+    if (!await store.importJSON(text)) { toast('Could not save that file in this browser.'); return false; }
     this.applyTheme();
     this.titleShown = true;
     toast('Save loaded.');
     const job = P.continueTarget();
     if (job) this.openJob(job.id); else this.openBoard();
+    return true;
   }
   importSave() {
     const inp = h('input', { type: 'file', accept: '.json,application/json', style: { display: 'none' }, 'data-load-file': '' });
@@ -226,7 +236,7 @@ class App {
       const f = inp.files[0];
       inp.remove();
       if (!f) return;
-      try { this.loadSave(await f.text()); } catch (e) { toast(`That file could not be loaded: ${e.message}`, 4000); }
+      try { await this.loadSave(await f.text()); } catch (e) { toast(`That file could not be loaded: ${e.message}`, 4000); }
     });
     document.body.append(inp); inp.click();
   }
@@ -274,7 +284,7 @@ async function boot() {
   const demoOn = params.has('demo') && !fixture;
   if (demoOn) ({ chapters, jobs } = (await import('../jobs/ch99-demo.js')).withDemo(chapters, jobs));
   P.initCampaign(chapters, jobs, fixture);
-  store.init(P.saveInfo(), { fixture, demo: demoOn });
+  await store.init(P.saveInfo(), { fixture, demo: demoOn });
   const app = new App();
   window.__app = app;          // for the checks in scripts/ and the curious
   app.applyTheme();

@@ -207,16 +207,22 @@ export class JobScreen {
 
   setSlot(k) {
     if (k === this.slot) return;
-    this.abort();
     store.setActiveSlot(this.job.id, k);
     this.slot = k;
-    this.sources = store.slotSources(this.job, k);
-    for (const r of this.job.routines) this.editor.setText(r.name, this.sources[r.name]);
+    this.refreshSources(true);
+    this.app.renderTop();
+  }
+
+  refreshSources(slotChanged = false) {
+    const sources = store.slotSources(this.job, this.slot);
+    if (!slotChanged && this.job.routines.every(r => this.sources[r.name] === sources[r.name])) return;
+    this.abort();
+    this.sources = sources;
+    for (const r of this.job.routines) this.editor.setText(r.name, sources[r.name]);
     this.clearRun();
     this.editor.clearErrors(); this.errorsShown = false;
     if (this.views) this.views.forget();
     this.compile();
-    this.app.renderTop();
   }
 
   // ================================================================= compile

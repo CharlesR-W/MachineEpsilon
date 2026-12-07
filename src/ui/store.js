@@ -10,17 +10,16 @@ let generation = 0;     // goes up when the whole save is replaced (load from fi
 export const saveGeneration = () => generation;
 export const SLOT_NAMES = ['A', 'B', 'C'];
 
-let info = null;        // the campaign, as the version-3 migration needs it
+let info = null;        // migration rules and routine starter text
 let save = blank();
 let saveTimer = null;
 let dirty = false;      // only a tab that changed something writes (another tab may hold newer records)
 let storedText = null;  // the v4 revision this tab last read or wrote
-let replacing = false;  // an explicit import/reset supersedes the whole stored save
 const listeners = new Set();
 const noticeListeners = new Set();
 let notice = '';
 let writesBlocked = false; // reading failed: a fresh in-memory game must not shadow the original
-let migrating = null;      // original v3 text to restore if the migrated save does not fit
+let migrating = null;      // original v3 text until a v4 save commits
 
 function setNotice(message) {
   if (message === notice) return;
@@ -59,14 +58,18 @@ export function init(campaignInfo, { fixture = false, demo = false } = {}) {
   const own = fixture ? 'fixture-save' : demo ? 'demo-save' : 'save';
   keyBase = `machine-epsilon.${own}`;
   KEY = `${keyBase}.v${VERSION}`;
+  if (window.SharedWorker && window.navigator?.locks) {
+    receiptPort?.close();
+    try { receiptPort = new window.SharedWorker(import.meta.url, { type: 'module', name: KEY }).port; }
+    catch (error) { receiptPort = null; console.warn('Shared save worker unavailable', error); }
+  }
   dirty = false;
   writesBlocked = false;
   migrating = null;
-  replacing = false;
   storedText = null;
   setNotice('');
   save = load();
-  flush();
+  return flush();
 }
 
 /** Keep locally edited fields when another tab wrote before our debounced save. */
@@ -76,7 +79,22 @@ function copyEdits(base, local, target) {
   }
 }
 
-function mergePending(base, local, next) {
+function mergeSources(id, index, before, local, remote, conflicts) {
+  const merged = { ...remote };
+  for (const name of new Set([...Object.keys(before || {}), ...Object.keys(local || {})])) {
+    const old = before?.[name], mine = local?.[name], theirs = remote?.[name];
+    if (old === mine) continue;
+    if (theirs !== old && theirs !== mine) {
+      const starter = info?.starter?.(id, name) ?? '';
+      merged[name] = (mine ?? starter) + '\n\n# Version from the other tab\n' + (theirs ?? starter).replace(/^/gm, '# ');
+      conflicts.push(`${id.toUpperCase()} slot ${SLOT_NAMES[index]} (${name})`);
+    } else if (mine === undefined) delete merged[name];
+    else merged[name] = mine;
+  }
+  return Object.keys(merged).length ? merged : null;
+}
+
+function mergePending(base, local, next, conflicts) {
   if (local.last !== base.last) next.last = local.last;
   copyEdits(base.settings, local.settings, next.settings);
   if (local.ui.reached !== base.ui.reached) next.ui.reached = Math.max(next.ui.reached, local.ui.reached);
@@ -93,29 +111,29 @@ function mergePending(base, local, next) {
       const old = before.slots[i], dest = target.slots[i];
       if (JSON.stringify(slot.result) !== JSON.stringify(old.result)) dest.result = slot.result;
       if (JSON.stringify(slot.sources) === JSON.stringify(old.sources)) return;
-      if (!slot.sources) { dest.sources = null; return; }
-      dest.sources ||= {};
-      copyEdits(old.sources || {}, slot.sources, dest.sources);
-      for (const name of Object.keys(old.sources || {})) {
-        if (!(name in slot.sources)) delete dest.sources[name];
-      }
+      dest.sources = mergeSources(id, i, old.sources, slot.sources, dest.sources, conflicts);
     });
   }
 }
 
 /** Read the latest committed pins and progress, retaining edits still waiting for flush(). */
 export function syncFromStorage() {
-  if (writesBlocked || migrating !== null || replacing) return true;
+  if (writesBlocked) return true;
   try {
     const raw = localStorage.getItem(KEY);
     if (raw === storedText) return true;
     const next = raw === null ? blank() : normalize(JSON.parse(raw), info);
+    const conflicts = [];
     if (dirty) {
-      const base = storedText === null ? blank() : normalize(JSON.parse(storedText), info);
-      mergePending(base, save, next);
+      // A failed migration started from v3. Only changes since that baseline belong to us.
+      const baseline = storedText ?? migrating;
+      const base = baseline === null ? blank() : normalize(JSON.parse(baseline), info);
+      mergePending(base, save, next, conflicts);
     }
     save = next;
     storedText = raw;
+    migrating = null;
+    for (const fn of listeners) fn({ conflicts });
     return true;
   } catch (e) {
     console.warn('Could not read the latest save', e);
@@ -133,51 +151,127 @@ export function persist() {
 
 const oldKeys = () => [1, 2, 3].map((version) => `${keyBase}.v${version}`);
 
-/** Earlier v4 releases left their old saves on disk. Reclaim them if an edit needs the space. */
-function writeCurrent(text) {
-  try { localStorage.setItem(KEY, text); }
-  catch (e) {
-    if (e.name !== 'QuotaExceededError' || migrating !== null) throw e;
-    const keys = oldKeys();
-    if (!keys.some((key) => localStorage.getItem(key) !== null)) throw e;
-    const current = JSON.parse(localStorage.getItem(KEY));
-    if (current?.version !== VERSION) throw e;
-    normalize(current, info); // the saved v4 must itself be readable before discarding older copies
-    for (const key of keys) localStorage.removeItem(key);
-    localStorage.setItem(KEY, text);
+// setItem replaces v4 atomically. Keep exact copies of any older keys we remove for space.
+function writeSave(next, reclaim) {
+  const text = JSON.stringify(next);
+  if (!reclaim) {
+    try { localStorage.setItem(KEY, text); return text; }
+    catch (error) {
+      if (error.name !== 'QuotaExceededError' || JSON.parse(storedText)?.version !== VERSION) throw error;
+    }
   }
+  const old = oldKeys().map(key => [key, localStorage.getItem(key)]).filter(([, value]) => value !== null);
+  try {
+    for (const [key] of old) localStorage.removeItem(key);
+    localStorage.setItem(KEY, text);
+  } catch (error) {
+    for (const [key, value] of old) localStorage.setItem(key, value);
+    throw error;
+  }
+  return text;
+}
+
+function finishWrite(next, reclaim) {
+  storedText = writeSave(next, reclaim);
+  save = next;
+  migrating = null;
+  dirty = false;
+  writesBlocked = false;
+  setNotice('');
+  return storedText;
+}
+
+function commit() {
+  if (!dirty) return null;
+  if (writesBlocked || !syncFromStorage()) return false;
+  return finishWrite(save, migrating !== null);
+}
+function writeFailed(error) {
+  console.warn('Could not write the save', error);
+  setNotice('Could not save in this browser. Export your work before leaving.');
+  return false;
+}
+
+// Chromium can grant the next lock before its renderer sees the preceding localStorage write.
+// A shared worker remembers that write while tabs are open. The next writer waits until it
+// can read the same text. localStorage remains the only durable copy.
+let receiptPort;
+if (typeof SharedWorkerGlobalScope !== 'undefined' && globalThis instanceof SharedWorkerGlobalScope) {
+  let lastWrite = null;
+  globalThis.onconnect = ({ ports: [port] }) => {
+    port.onmessage = ({ data, ports: [reply] }) => {
+      if (data !== null) lastWrite = data;
+      reply.postMessage(data === null ? lastWrite : true);
+      reply.close();
+    };
+  };
+} else {
+  window.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+  window.addEventListener('beforeunload', (event) => {
+    flush();
+    if (dirty) { event.preventDefault(); event.returnValue = true; }
+  });
+  window.addEventListener('storage', (e) => {
+    if (e.key === KEY) syncFromStorage();
+  });
+}
+
+function receipt(text) {
+  return new Promise((resolve, reject) => {
+    const { port1, port2 } = new MessageChannel();
+    const timer = setTimeout(() => { port1.close(); reject(new Error('Save worker did not respond')); }, 3000);
+    port1.onmessage = ({ data }) => { clearTimeout(timer); port1.close(); resolve(data); };
+    receiptPort.postMessage(text, [port2]);
+  });
+}
+
+function waitForWrite(expected) {
+  if (expected === null || localStorage.getItem(KEY) === expected) return;
+  return new Promise((resolve, reject) => {
+    function finish() {
+      window.removeEventListener('storage', check);
+      clearTimeout(timer);
+    }
+    function check() {
+      if (localStorage.getItem(KEY) === expected) { finish(); resolve(); }
+    }
+    const timer = setTimeout(() => {
+      finish();
+      reject(new Error('The previous save is unavailable'));
+    }, 3000);
+    window.addEventListener('storage', check);
+    check();
+  });
+}
+
+function withSaveLock(action) {
+  const locks = window.navigator?.locks;
+  if (!locks) {
+    try { return action() !== false; } catch (error) { return writeFailed(error); }
+  }
+  return locks.request(KEY, async () => {
+    if (!receiptPort) return action() !== false;
+    const expected = await receipt(null);
+    // An explicit replacement can recover an unreadable save even if storage was damaged
+    // outside the game. A valid replacement always differs from that unreadable text.
+    if (!writesBlocked || localStorage.getItem(KEY) !== storedText) await waitForWrite(expected);
+    const text = action();
+    if (typeof text === 'string') {
+      try { await receipt(text); }
+      catch (error) {
+        console.warn('Could not notify the other tabs', error);
+        setNotice('Saved. Export any edits in other tabs, then close all game tabs and reopen.');
+      }
+    }
+    return text !== false;
+  }).catch(writeFailed);
 }
 
 export function flush() {
   clearTimeout(saveTimer);
-  if (!dirty || writesBlocked || !syncFromStorage()) return;
-  let removedOriginal = false;
-  try {
-    const text = JSON.stringify(save);
-    if (migrating !== null) {
-      for (const key of oldKeys()) localStorage.removeItem(key);
-      removedOriginal = true;
-    }
-    writeCurrent(text);
-    storedText = text;
-    replacing = false;
-    migrating = null;
-    dirty = false;
-    setNotice('');
-  } catch (e) {
-    if (removedOriginal) {
-      try { localStorage.setItem(keyBase + '.v3', migrating); }
-      catch (restoreError) { console.warn('Could not restore the previous save', restoreError); }
-    }
-    console.warn('Could not write the save', e);
-    setNotice('Could not save in this browser. Export your work before leaving.');
-  }
+  if (!dirty || writesBlocked) return !dirty;
+  return withSaveLock(commit);
 }
-window.addEventListener('beforeunload', flush);
-window.addEventListener('storage', (e) => {
-  if (e.key !== KEY || !syncFromStorage()) return;
-  for (const fn of listeners) fn();
-});
 
 export function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 function changed() { persist(); for (const fn of listeners) fn(); }
@@ -243,18 +337,17 @@ export const last = () => save.last;
 export function exportJSON() { return JSON.stringify(save, null, 1); }
 /** Replace the save with a file's contents (a version-3 file is migrated). Throws if unusable. */
 export function importJSON(text) {
-  replaceSave(normalize(JSON.parse(text), info)); // throws before anything is replaced
+  return replaceSave(normalize(JSON.parse(text), info)); // validate before reclaiming anything
 }
-export function resetAll() { replaceSave(blank()); }
+export function resetAll() { return replaceSave(blank()); }
 
 function replaceSave(next) {
-  generation++;
-  save = next;
-  writesBlocked = false; // an explicit replacement can supersede a save we could not read
-  replacing = true;
-  dirty = true;
-  flush();
-  for (const fn of listeners) fn();
+  return withSaveLock(() => {
+    const text = finishWrite(next, true);
+    generation++;
+    for (const fn of listeners) fn();
+    return text;
+  });
 }
 
 /** Short stable hash of a sources object (to tell whether a slot changed since its last check). */
