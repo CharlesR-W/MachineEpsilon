@@ -223,17 +223,23 @@ await other.close();
 const legacyKey = 'machine-epsilon.demo-save.v3';
 const currentKey = 'machine-epsilon.demo-save.v4';
 const legacy = JSON.stringify({ version: 3, jobs: { triangle: { slots: [{ sources: { backsolve: 'x = 0' } }, {}, {}] } } });
-await page.goto(t.base + 'src/ui/save-format.js');
-await S(([key, raw]) => {
-  localStorage.clear();
-  localStorage.setItem(key, raw);
-  let low = 0, high = 8 * 1024 * 1024;
-  while (high - low > 1) {
-    const n = Math.floor((low + high) / 2);
-    try { localStorage.setItem('padding', 'x'.repeat(n)); low = n; }
-    catch (error) { if (error.name !== 'QuotaExceededError') throw error; high = n; }
-  }
-}, [legacyKey, legacy]);
+const setup = t.base + 'quota-setup';
+await page.route(setup, route => route.fulfill({ contentType: 'text/html', body: '<link rel="icon" href="data:,">' }));
+async function fillQuota(key, raw = null) {
+  await page.goto(setup);
+  await S(([key, raw]) => {
+    localStorage.clear();
+    if (raw !== null) localStorage.setItem(key, raw);
+    const fill = raw === null ? key : 'padding';
+    let low = 0, high = 8 * 1024 * 1024;
+    while (high - low > 1) {
+      const n = Math.floor((low + high) / 2);
+      try { localStorage.setItem(fill, '!'.repeat(n)); low = n; }
+      catch (error) { if (error.name !== 'QuotaExceededError') throw error; high = n; }
+    }
+  }, [key, raw]);
+}
+await fillQuota(legacyKey, legacy);
 const peer = await t.ctx.newPage();
 peer.on('pageerror', (e) => t.errors.push(e.message));
 await t.open('', { demo: true });
@@ -257,5 +263,37 @@ eq(await S(key => {
   return [jobs.triangle.slots[0].sources.backsolve, jobs.add.slots[0].sources.add];
 }, currentKey), ['x = 1', 'a = 2'], 'retrying the migration keeps the other tab’s TRIANGLE edit and the local ADD edit');
 await peer.close();
+
+// An unreadable v3 occupies the whole quota. Test both recovery actions through their UI.
+for (const action of ['import', 'erase']) {
+  await fillQuota(legacyKey);
+  await t.open('', { demo: true });
+  const warning = page.locator('.save-notice');
+  ok(await warning.isVisible(), `${action}: the unreadable save shows a warning`);
+  const [download] = await Promise.all([page.waitForEvent('download'), warning.getByText('Export save').click()]);
+  const chunks = [];
+  for await (const chunk of await download.createReadStream()) chunks.push(chunk);
+  await S(() => window.__app.showSettings());
+  if (action === 'import') {
+    const importFile = async (buffer) => {
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByText('Load from file…').click()]);
+      await chooser.setFiles({ name: 'save.json', mimeType: 'application/json', buffer });
+    };
+    const large = JSON.parse(Buffer.concat(chunks));
+    large.last = 'x'.repeat(6 * 1024 * 1024);
+    await importFile(Buffer.from(JSON.stringify(large)));
+    await page.getByText('Could not save that file in this browser.', { exact: true }).waitFor();
+    ok(await S(([old, key]) => localStorage.getItem(old)?.length > 5_000_000 && localStorage.getItem(key) === null,
+      [legacyKey, currentKey]), 'a failed import reports failure and restores the unreadable save');
+    await importFile(Buffer.concat(chunks));
+    await page.getByText('Save loaded.', { exact: true }).waitFor();
+  } else {
+    await page.click('[data-reset]');
+    await page.getByText('Erase everything', { exact: true }).click();
+    await page.getByText('Progress erased.', { exact: true }).waitFor();
+  }
+  ok(await S(([old, key]) => localStorage.getItem(old) === null && JSON.parse(localStorage.getItem(key))?.version === 4,
+    [legacyKey, currentKey]), `${action}: the reported success persisted v4 and reclaimed the full v3 key`);
+}
 
 await t.done();
