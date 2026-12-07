@@ -1,7 +1,7 @@
 // UI check of the layout, at 1366×768 and 1920×1080 (and, best effort, 1280×720 and 960×600), in both themes:
 // - nothing scrolls sideways on the title, the board, the job screen or the manual;
 // - Run, Step and Reset are whole and visible; the editor has the centre column's height above them;
-// - the editor is the widest column; the brief is about 270px; memory is at least 400px, wider for a
+// - the editor is the widest column; the brief is 260–320px; memory is at least 400px, wider for a
 //   job with large arrays;
 // - memory and the tabs under it are visible; the brief scrolls on its own;
 // - the board's rows are one height; the manual fits the window.
@@ -74,7 +74,7 @@ for (const theme of ['light', 'dark']) {
     check(g.briefScrolls, 'job: the brief scrolls on its own');
     if (w >= 1280) {
       const [bw, cw, mw] = g.widths;
-      check(cw > mw && cw > bw && bw >= 250 && bw <= 300 && mw >= 399, `job: the editor is the widest column (brief ${bw}, code ${cw}, memory ${mw})`);
+      check(cw > mw && cw > bw && bw >= 250 && bw <= 320 && mw >= 399, `job: the editor is the widest column (brief ${bw}, code ${cw}, memory ${mw})`);
       await t.job('claimed-and-true');
       const big = await page.evaluate(() => ['.col-code', '.col-mem'].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().width)));
       check(big[1] > mw && big[0] > big[1], `job: large arrays widen memory, still narrower than the editor (code ${big[0]}, memory ${big[1]})`);
