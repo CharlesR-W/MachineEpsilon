@@ -216,6 +216,52 @@ test('another tab: only the version-4 key is adopted, and unsaved local changes 
   assert.equal(store.last(), 'local');
 });
 
+test('pending editor changes survive a pin written in another tab before the next flush', () => {
+  store.setSlotSource('caller', 0, 'run', 'return 12');
+  const remote = blank();
+  remote.jobs.inner = { ...blankJob(), solved: true };
+  remote.library.inner = { sources: { inner: 'return 2' }, version: 1, from: 'player' };
+  data.set(KEY, JSON.stringify(remote));
+  store.flush(); // even if a storage event has not arrived yet
+  const saved = JSON.parse(data.get(KEY));
+  assert.equal(saved.jobs.caller.slots[0].sources.run, 'return 12');
+  assert.deepEqual(saved.library.inner, remote.library.inner);
+  assert.equal(saved.jobs.inner.solved, true);
+});
+
+test('independent source edits, check results and opened hints survive a concurrent save', () => {
+  store.setSlotSource('caller', 0, 'first', 'return 1');
+  store.setHints('caller', 1);
+  store.setReached(1);
+  const remote = blank();
+  remote.jobs.caller = blankJob();
+  remote.jobs.caller.slots[0] = { sources: { second: 'return 2' }, result: { passed: true } };
+  remote.jobs.caller.hints = 3;
+  remote.ui.reached = 10;
+  data.set(KEY, JSON.stringify(remote));
+  store.flush();
+  const saved = JSON.parse(data.get(KEY));
+  assert.deepEqual(saved.jobs.caller.slots[0], {
+    sources: { first: 'return 1', second: 'return 2' }, result: { passed: true },
+  });
+  assert.equal(saved.jobs.caller.hints, 3);
+  assert.equal(saved.ui.reached, 10);
+});
+
+test('different pins with the same version leave the old compiled result stale', () => {
+  store.pin(owner.id, { sources: { inner: 'return 1' }, from: 'player' });
+  const session = { sources: { run: 'return' }, library: P.libraryFor(caller).map, libraryUsed: ['inner'] };
+  store.flush();
+  const remote = JSON.parse(data.get(KEY));
+  remote.library.inner.sources.inner = 'return 2';
+  data.set(KEY, JSON.stringify(remote));
+  store.syncFromStorage();
+  P.recordCheck(caller, 0, session, { passed: true, time: 2, size: 1, error: 0 });
+  assert.equal(store.jobRec(caller.id).accepted.libVersions.inner, 1);
+  assert.equal(P.isStale(caller), true);
+  assert.equal(P.versionsCurrent(store.jobRec(caller.id).slots[0].result), false);
+});
+
 test('import takes versions 3 and 4; a broken import leaves the save as it was', () => {
   for (const s of [v3Save(), normalize(v3Save(), info)]) {
     store.importJSON(JSON.stringify(s));
@@ -248,19 +294,20 @@ test('hints opened only go up; the board chapter and the fresh-save test', () =>
 
 test('a check replaces the slot figures; only a passing one accepts, pins first time and offers to pin later', () => {
   const sources = { run: 'return' };
-  const fail = P.recordCheck(caller, 0, sources, { passed: false, time: 12, size: 1, error: 2, libraryUsed: [] });
+  const session = { sources, libraryUsed: [] };
+  const fail = P.recordCheck(caller, 0, session, { passed: false, time: 12, size: 1, error: 2, libraryUsed: [] });
   assert.equal(store.jobRec('caller').slots[0].result.time, 12);
   assert.equal(store.jobRec('caller').solved, false);
   assert.deepEqual(fail, { firstSolve: false, pinned: false, canPin: false });
-  const ok = P.recordCheck(caller, 0, sources, { passed: true, time: 9, size: 1, error: 0.5, libraryUsed: [] });
+  const ok = P.recordCheck(caller, 0, session, { passed: true, time: 9, size: 1, error: 0.5, libraryUsed: [] });
   assert.deepEqual(ok, { firstSolve: true, pinned: true, canPin: false });
   assert.equal(store.jobRec('caller').accepted.time, 9);
   assert.equal(store.libEntry('caller').version, 1);
-  const again = P.recordCheck(caller, 1, { run: 'return  ' }, { passed: true, time: 8, size: 1, error: 0.4, libraryUsed: [] });
+  const again = P.recordCheck(caller, 1, { ...session, sources: { run: 'return  ' } }, { passed: true, time: 8, size: 1, error: 0.4, libraryUsed: [] });
   assert.deepEqual(again, { firstSolve: false, pinned: false, canPin: true });
   P.pinSlot(caller, 1, { run: 'return  ' }, { time: 8, size: 1, error: 0.4 });
   assert.equal(store.libEntry('caller').version, 2);
-  const partial = P.recordCheck(caller, 2, sources, { passed: false, time: 3, size: 1, error: 0, complete: false, libraryUsed: [] });
+  const partial = P.recordCheck(caller, 2, session, { passed: false, time: 3, size: 1, error: 0, complete: false, libraryUsed: [] });
   assert.equal(partial.firstSolve, false);
   assert.equal(store.jobRec('caller').slots[2].result.complete, false);
 });
@@ -272,7 +319,7 @@ test('a result carried over from version 3 is stale until the job is run again',
   assert.equal(rec.slots[0].result.stale, true);
   assert.equal(P.isStale(caller), true);
   assert.equal(P.isDone(caller), true, 'it stays solved');
-  P.recordCheck(caller, 0, { run: 's = 0\nreturn s\n' }, { passed: true, time: 5, size: 2, error: 0.1, libraryUsed: [] });
+  P.recordCheck(caller, 0, { sources: { run: 's = 0\nreturn s\n' }, libraryUsed: [] }, { passed: true, time: 5, size: 2, error: 0.1, libraryUsed: [] });
   assert.equal(P.isStale(caller), false);
 });
 

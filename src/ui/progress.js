@@ -64,10 +64,20 @@ export const referenceSources = (job) => { const r = jobReference(job); return r
 export const isDone = (job) => store.jobRec(job.id).solved;
 
 // ------------------------------------------------------------------ library
-/** Were these library versions ({jobId: version}) the current pins? */
-export function versionsCurrent(lv) {
-  // version 0 is the Bureau's routine standing in for a job with nothing pinned
-  for (const [jid, ver] of Object.entries(lv || {})) { const e = store.libEntry(jid); if ((e ? e.version : 0) !== ver) return false; }
+// Pins are replaced as a unit. Cache their source hash for repeated stale checks on the board.
+const pinHashes = new WeakMap();
+function pinHash(sources) {
+  if (!pinHashes.has(sources)) pinHashes.set(sources, store.hashSources(sources));
+  return pinHashes.get(sources);
+}
+
+/** Are the compiled pins still current? Old saves carry only the version number. */
+export function versionsCurrent({ libVersions, libHashes }) {
+  for (const [id, version] of Object.entries(libVersions || {})) {
+    const pin = store.libEntry(id);
+    if ((pin?.version ?? 0) !== version) return false;
+    if (pin && libHashes?.[id] && libHashes[id] !== pinHash(pin.sources)) return false;
+  }
   return true;
 }
 
@@ -75,7 +85,7 @@ export function versionsCurrent(lv) {
 export function isStale(job) {
   const acc = store.jobRec(job.id).accepted;
   if (!acc) return false;
-  return !!acc.stale || acc.oldCode === true || !versionsCurrent(acc.libVersions);
+  return !!acc.stale || acc.oldCode === true || !versionsCurrent(acc);
 }
 
 /**
@@ -107,8 +117,11 @@ export function libraryFor(job) {
     const entry = owner ? libraryEntry(owner) : null;
     const source = entry && entry.sources ? entry.sources[name] : undefined;
     if (owner && typeof source === 'string') {
-      map[name] = { source, job: owner };
-      for (const r of owner.routines) if (r.name !== name && entry.sources[r.name] !== undefined && !map[r.name]) map[r.name] = { source: entry.sources[r.name], job: owner };
+      const pin = { job: owner, version: entry.version, from: entry.from, hash: pinHash(entry.sources) };
+      map[name] = { ...pin, source };
+      for (const r of owner.routines) {
+        if (!map[r.name] && typeof entry.sources[r.name] === 'string') map[r.name] = { ...pin, source: entry.sources[r.name] };
+      }
       for (const n of owner.library || []) queue.push(n);
     }
     if (direct.has(name)) info.push({ name, owner, from: entry ? entry.from : null, slot: entry ? entry.slot : null, available: typeof source === 'string', version: entry ? entry.version : null });
@@ -121,16 +134,15 @@ export function libraryFor(job) {
   return { map, info, unavailable };
 }
 
-/** {jobId: version} of the library jobs behind the routine names in `used`. */
-export function libVersions(used) {
-  const out = {};
-  for (const name of used || []) {
-    const owner = campaign.exporter.get(name);
-    if (!owner) continue;
-    const e = libraryEntry(owner);
-    if (e) out[owner.id] = e.version;
+/** Versions of the pins that supplied the compiled sources, including transitive calls. */
+export function compiledPins(session) {
+  const libVersions = {}, libHashes = {};
+  for (const name of session.libraryUsed) {
+    const entry = session.library[name];
+    libVersions[entry.job.id] = entry.version;
+    libHashes[entry.job.id] = entry.hash; // two tabs can independently pin different sources with the same version
   }
-  return out;
+  return { libVersions, libHashes };
 }
 
 /** Jobs whose accepted result depends on this job's library entry. */
@@ -186,18 +198,18 @@ export function continueTarget() {
 }
 
 /** Record a full check of the current slot; returns what changed. */
-export function recordCheck(job, slot, sources, result) {
+export function recordCheck(job, slot, session, result) {
   const rec = store.jobRec(job.id);
-  const lv = libVersions(result.libraryUsed);
+  const sources = session.sources, pins = compiledPins(session);
   const r = {
     passed: result.passed, time: result.time, size: result.size, error: result.error, complete: result.complete !== false,
-    hash: store.hashSources(sources), libVersions: lv, at: Date.now(),
+    hash: store.hashSources(sources), ...pins, at: Date.now(),
   };
   store.setSlotResult(job.id, slot, r);
   const out = { firstSolve: false, pinned: false, canPin: false };
   if (!result.passed) return out;
   out.firstSolve = !rec.solved;
-  rec.accepted = { slot, time: r.time, size: r.size, error: r.error, libVersions: lv, at: r.at };
+  rec.accepted = { slot, time: r.time, size: r.size, error: r.error, ...pins, at: r.at };
   if (!rec.solved) store.markSolved(job.id);
   const entry = store.libEntry(job.id);
   const same = entry && entry.from === 'player' && store.hashSources(entry.sources) === r.hash;

@@ -14,6 +14,8 @@ let info = null;        // the campaign, as the version-3 migration needs it
 let save = blank();
 let saveTimer = null;
 let dirty = false;      // only a tab that changed something writes (another tab may hold newer records)
+let storedText = null;  // the v4 revision this tab last read or wrote
+let replacing = false;  // an explicit import/reset supersedes the whole stored save
 const listeners = new Set();
 const noticeListeners = new Set();
 let notice = '';
@@ -35,6 +37,7 @@ export function dismissSaveNotice() { setNotice(''); }
 function load() {
   try {
     const cur = localStorage.getItem(KEY);
+    storedText = cur;
     const raw = cur ?? localStorage.getItem(keyBase + '.v3');
     if (raw === null) return blank();
     const out = normalize(JSON.parse(raw), info);
@@ -59,9 +62,66 @@ export function init(campaignInfo, { fixture = false, demo = false } = {}) {
   dirty = false;
   writesBlocked = false;
   migrating = null;
+  replacing = false;
+  storedText = null;
   setNotice('');
   save = load();
   flush();
+}
+
+/** Keep locally edited fields when another tab wrote before our debounced save. */
+function copyEdits(base, local, target) {
+  for (const [key, value] of Object.entries(local)) {
+    if (JSON.stringify(value) !== JSON.stringify(base[key])) target[key] = value;
+  }
+}
+
+function mergePending(base, local, next) {
+  if (local.last !== base.last) next.last = local.last;
+  copyEdits(base.settings, local.settings, next.settings);
+  if (local.ui.reached !== base.ui.reached) next.ui.reached = Math.max(next.ui.reached, local.ui.reached);
+  if (local.ui.chapter !== base.ui.chapter) next.ui.chapter = local.ui.chapter;
+  copyEdits(base.library, local.library, next.library); // keep a pin and its version together
+  for (const [id, job] of Object.entries(local.jobs)) {
+    const before = base.jobs[id] || blankJob();
+    if (JSON.stringify(before) === JSON.stringify(job)) continue;
+    const target = next.jobs[id] ||= blankJob();
+    const { slots, hints, ...fields } = job;
+    copyEdits(before, fields, target);
+    if (hints !== before.hints) target.hints = Math.max(target.hints, hints);
+    slots.forEach((slot, i) => {
+      const old = before.slots[i], dest = target.slots[i];
+      if (JSON.stringify(slot.result) !== JSON.stringify(old.result)) dest.result = slot.result;
+      if (JSON.stringify(slot.sources) === JSON.stringify(old.sources)) return;
+      if (!slot.sources) { dest.sources = null; return; }
+      dest.sources ||= {};
+      copyEdits(old.sources || {}, slot.sources, dest.sources);
+      for (const name of Object.keys(old.sources || {})) {
+        if (!(name in slot.sources)) delete dest.sources[name];
+      }
+    });
+  }
+}
+
+/** Read the latest committed pins and progress, retaining edits still waiting for flush(). */
+export function syncFromStorage() {
+  if (writesBlocked || migrating !== null || replacing) return true;
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw === storedText) return true;
+    const next = raw === null ? blank() : normalize(JSON.parse(raw), info);
+    if (dirty) {
+      const base = storedText === null ? blank() : normalize(JSON.parse(storedText), info);
+      mergePending(base, save, next);
+    }
+    save = next;
+    storedText = raw;
+    return true;
+  } catch (e) {
+    console.warn('Could not read the latest save', e);
+    setNotice('Could not load your save. Export any new work before leaving.');
+    return false;
+  }
 }
 
 /** Write soon (coalesced) — keystrokes call this. */
@@ -70,6 +130,7 @@ export function persist() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flush, 300);
 }
+
 const oldKeys = () => [1, 2, 3].map((version) => `${keyBase}.v${version}`);
 
 /** Earlier v4 releases left their old saves on disk. Reclaim them if an edit needs the space. */
@@ -89,7 +150,7 @@ function writeCurrent(text) {
 
 export function flush() {
   clearTimeout(saveTimer);
-  if (!dirty || writesBlocked) return;
+  if (!dirty || writesBlocked || !syncFromStorage()) return;
   let removedOriginal = false;
   try {
     const text = JSON.stringify(save);
@@ -98,6 +159,8 @@ export function flush() {
       removedOriginal = true;
     }
     writeCurrent(text);
+    storedText = text;
+    replacing = false;
     migrating = null;
     dirty = false;
     setNotice('');
@@ -111,10 +174,8 @@ export function flush() {
   }
 }
 window.addEventListener('beforeunload', flush);
-// another tab saved: adopt its records unless this tab has unsaved changes of its own
 window.addEventListener('storage', (e) => {
-  if (e.key !== KEY || dirty) return;
-  save = load();
+  if (e.key !== KEY || !syncFromStorage()) return;
   for (const fn of listeners) fn();
 });
 
@@ -182,15 +243,19 @@ export const last = () => save.last;
 export function exportJSON() { return JSON.stringify(save, null, 1); }
 /** Replace the save with a file's contents (a version-3 file is migrated). Throws if unusable. */
 export function importJSON(text) {
-  const next = normalize(JSON.parse(text), info);       // throws before anything is replaced
+  replaceSave(normalize(JSON.parse(text), info)); // throws before anything is replaced
+}
+export function resetAll() { replaceSave(blank()); }
+
+function replaceSave(next) {
   generation++;
   save = next;
   writesBlocked = false; // an explicit replacement can supersede a save we could not read
+  replacing = true;
   dirty = true;
   flush();
-  changed();
+  for (const fn of listeners) fn();
 }
-export function resetAll() { generation++; save = blank(); writesBlocked = false; dirty = true; flush(); changed(); }
 
 /** Short stable hash of a sources object (to tell whether a slot changed since its last check). */
 export function hashSources(src) {

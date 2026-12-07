@@ -96,7 +96,7 @@ class App {
     const seg = h('div', { class: 'seg slots', title: 'Three slots, each with its own version of the program' });
     for (let k = 0; k < store.SLOTS; k++) {
       const r = rec.slots[k].result;
-      const fresh = r && !r.stale && !r.oldCode && r.hash === store.hashSources(store.slotSources(job, k)) && P.versionsCurrent(r.libVersions);
+      const fresh = r && !r.stale && !r.oldCode && r.hash === store.hashSources(store.slotSources(job, k)) && P.versionsCurrent(r);
       const pinned = lib && lib.from === 'player' && lib.slot === k;
       const state = !r ? 'not run yet' : !fresh ? 'changed since its last Run' : r.passed ? `accepted: TIME ${fmtInt(r.time)}, SIZE ${r.size}, ERROR ${fmtErr(r.error)}` : 'not accepted at its last Run';
       seg.append(h('button', { class: k === sc.slot ? 'on' : '', 'data-slot': N[k], title: `Slot ${N[k]}: ${state}.${pinned ? ' The version in your library.' : ''}`, onclick: () => sc.setSlot(k) },

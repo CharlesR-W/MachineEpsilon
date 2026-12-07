@@ -195,7 +195,7 @@ export class JobScreen {
     }
     for (const name of libs) el.append(tab(name, h('small', {}, 'read only'), ' lib'));
     const name = this.editor.current, own = job.routines.some((r) => r.name === name);
-    const owner = own ? job : P.campaign.exporter.get(name);
+    const owner = own ? job : this.lib?.map[name]?.job;
     this.sigEl.innerHTML = sigHTML(owner, name) + (own ? '' : `<span class="sig-lib">${owner ? `from ${esc(P.jobNo(owner))} ${esc(owner.title)}` : ''}</span>`);
   }
 
@@ -238,8 +238,11 @@ export class JobScreen {
     clearTimeout(this.compileTimer); this.compileTimer = 0;
     const lib = P.libraryFor(this.job);
     this.lib = lib;
-    // the identity of what is compiled now: later pins (another tab) do not change a program already compiled
-    this.progId = identity(store.hashSources(this.sources), P.libVersions(this.job.library || []));
+    for (const name of this.editor.readonly) {
+      const entry = lib.map[name];
+      if (entry && (entry.from === 'player' || P.isDone(entry.job))) this.editor.setText(name, entry.source);
+      else this.editor.removeDoc(name);
+    }
     try {
       this.session = new JobSession(this.job, { ...this.sources }, { library: lib.map, unavailable: lib.unavailable });
     } catch (e) {
@@ -249,6 +252,8 @@ export class JobScreen {
       this.render();
       return;
     }
+    this.renderTabs();
+    this.progId = identity(store.hashSources(this.sources), P.compiledPins(this.session));
     if (this.sel >= this.session.decks.length) this.sel = 0;
     this.loadFresh();
     this.renderLib();
@@ -329,6 +334,15 @@ export class JobScreen {
   }
 
   startRun() {
+    if (this.job.library?.length) {
+      store.syncFromStorage();
+      const current = P.libraryFor(this.job).map;
+      // A paused run keeps its compiled library. Only a new Run picks up another tab's pins.
+      if (!this.session?.ok || this.session.libraryUsed.some((name) => {
+        const entry = this.session.library[name];
+        return current[name]?.version !== entry.version || current[name]?.hash !== entry.hash;
+      })) this.compile();
+    }
     if (!this.runnable()) return;
     this.clearRun();
     this.editor.clearErrors(); this.errorsShown = false; this.renderTabs();
@@ -404,7 +418,7 @@ export class JobScreen {
     }
     if (cur && this.views) this.views.record(cur);
     const result = ctl.result;
-    const outcome = result ? P.recordCheck(this.job, this.slot, { ...this.session.sources }, { ...result, error: finiteOrNull(result.error) }) : null;
+    const outcome = result ? P.recordCheck(this.job, this.slot, ctl.session, { ...result, error: finiteOrNull(result.error) }) : null;
     this.last = { result, outcome };
     if (st === 'fault' || st === 'rejected') {
       sound(st === 'fault' ? 'fault' : 'reject');
@@ -746,7 +760,7 @@ export class JobScreen {
   lastFigures() {
     if (this.last && this.last.result) return { ...this.last.result, passed: this.last.result.passed };
     const r = this.rec.slots[this.slot].result;
-    return r && r.hash === store.hashSources(this.sources) && P.versionsCurrent(r.libVersions) ? r : null;
+    return r && r.hash === store.hashSources(this.sources) && P.versionsCurrent(r) ? r : null;
   }
   renderFigures() {
     const lim = this.job.limits || {}, par = this.job.par || {};
@@ -926,10 +940,9 @@ export class JobScreen {
   /** While stepping inside a library routine of the player's own, show its source read only. */
   ensureLibTab(routine) {
     if (this.editor.has(routine)) return;
-    const owner = P.campaign.exporter.get(routine);
-    const entry = owner ? P.libraryEntry(owner) : null;
-    if (!entry || (entry.from !== 'player' && !P.isDone(owner)) || typeof entry.sources[routine] !== 'string') return;
-    this.editor.addDoc(routine, entry.sources[routine], true);
+    const entry = this.session.library[routine];
+    if (!entry || (entry.from !== 'player' && !P.isDone(entry.job))) return;
+    this.editor.addDoc(routine, entry.source, true);
     this.renderTabs();
   }
 }

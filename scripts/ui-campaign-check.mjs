@@ -11,6 +11,43 @@ const { page, ok, eq, S, wait } = t;
 const count = (sel) => page.evaluate((s) => [...document.querySelectorAll(s)].filter((el) => el.getClientRects().length).length, sel);
 const run = async () => { await page.click('[data-act=run]'); await wait(60); await t.idle(); await wait(150); };
 
+// A running caller keeps the library it compiled. Its next Run picks up a pin from another tab.
+await t.open('#job/eliminate');
+await t.solve();
+const callLine = await S(() => window.__app.screen.source.split('\n').findIndex((line) => line.includes('backsolve(')) + 1);
+const callerBreakpoint = `.CodeMirror-linenumber:text-is("${callLine}")`;
+await page.click(callerBreakpoint);
+await run();
+eq((await t.outcome()).kind, 'paused', 'ELIMINATE pauses with the Bureau routine compiled');
+const other = await t.ctx.newPage();
+await other.goto(t.base + 'index.html#job/triangle');
+await other.waitForFunction(() => window.__app?.screen?.job?.id === 'triangle');
+await other.evaluate(() => {
+  const screen = window.__app.screen;
+  screen.editor.cm.setValue('spare = 1.0 + 1.0\n' + screen.job.solutions.intended.sources.backsolve);
+});
+await other.click('[data-act=run]');
+await other.locator('.outcome.ok').waitFor();
+await other.evaluate(async () => (await import('./src/ui/store.js')).flush());
+await other.close();
+await page.waitForFunction(async () => (await import('./src/ui/store.js')).jobRec('triangle').solved);
+await page.click(callerBreakpoint);
+await page.click('[data-act=step]');
+ok(await S(() => {
+  const screen = window.__app.screen;
+  return screen.editor.current === 'backsolve' && screen.editor.text('backsolve') === screen.session.library.backsolve.source
+    && !screen.editor.text('backsolve').includes('spare =');
+}), 'stepping into the call shows the source compiled before the new pin');
+await run();
+const accepted = () => S(() => {
+  const result = window.__app.screen.rec.accepted;
+  return [result.time, result.libVersions.triangle];
+});
+eq(await accepted(), [627, 0], 'Continue credits the Bureau version the paused caller ran');
+await run();
+eq(await accepted(), [574, 1], 'a fresh Run in the same tab uses the new TRIANGLE pin');
+ok(await S(() => window.__app.screen.editor.text('backsolve').startsWith('spare =')), 'the open library tab follows the fresh Run');
+
 await t.open('', { demo: true }); await t.clearSave(); await t.open('#board', { demo: true });
 const ids = await S(async () => (await import('./src/ui/progress.js')).campaign.order);
 ok(ids.length > 50, `${ids.length} jobs`);
