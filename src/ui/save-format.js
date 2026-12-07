@@ -39,6 +39,8 @@ function checkShape(s) {
       if (sl.sources != null && !strMap(sl.sources)) bad(`job ${id} slot ${k} sources`);
     });
   }
+  // A v3 library is discarded in the migration, including broken pins from an old save.
+  if (s.version === 3) return;
   if (s.library !== undefined && !isObj(s.library)) bad('library');
   for (const [id, e] of Object.entries(s.library || {})) {
     if (!isObj(e) || !strMap(e.sources) || !Number.isInteger(e.version)) bad(`library entry ${id}`);

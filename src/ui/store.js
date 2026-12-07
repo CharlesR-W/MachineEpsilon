@@ -70,6 +70,23 @@ export function persist() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flush, 300);
 }
+const oldKeys = () => [1, 2, 3].map((version) => `${keyBase}.v${version}`);
+
+/** Earlier v4 releases left their old saves on disk. Reclaim them if an edit needs the space. */
+function writeCurrent(text) {
+  try { localStorage.setItem(KEY, text); }
+  catch (e) {
+    if (e.name !== 'QuotaExceededError' || migrating !== null) throw e;
+    const keys = oldKeys();
+    if (!keys.some((key) => localStorage.getItem(key) !== null)) throw e;
+    const current = JSON.parse(localStorage.getItem(KEY));
+    if (current?.version !== VERSION) throw e;
+    normalize(current, info); // the saved v4 must itself be readable before discarding older copies
+    for (const key of keys) localStorage.removeItem(key);
+    localStorage.setItem(KEY, text);
+  }
+}
+
 export function flush() {
   clearTimeout(saveTimer);
   if (!dirty || writesBlocked) return;
@@ -77,10 +94,10 @@ export function flush() {
   try {
     const text = JSON.stringify(save);
     if (migrating !== null) {
-      for (const version of [1, 2, 3]) localStorage.removeItem(`${keyBase}.v${version}`);
+      for (const key of oldKeys()) localStorage.removeItem(key);
       removedOriginal = true;
     }
-    localStorage.setItem(KEY, text);
+    writeCurrent(text);
     migrating = null;
     dirty = false;
     setNotice('');

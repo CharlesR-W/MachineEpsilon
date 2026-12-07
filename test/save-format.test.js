@@ -141,6 +141,7 @@ test('a migrated save that cannot fit restores the exact v3 text and keeps later
 
 test('malformed optional v3 fields leave valid programs, results and progress intact', () => {
   const old = v3Save();
+  old.library.incomplete = { version: 1 }; // old pins are discarded even when malformed
   old.jobs.caller.slots[2] = { sources: { run: 'return 7' }, result: 'interrupted' };
   Object.assign(old.jobs.inner, { accepted: [], notes: true, view: 'interrupted' });
   data.set(KEY3, JSON.stringify(old));
@@ -153,6 +154,25 @@ test('malformed optional v3 fields leave valid programs, results and progress in
   assert.equal(rec.accepted.stale, true);
   assert.deepEqual(rec.slots[2], { sources: { run: 'return 7' }, result: null });
   assert.equal(store.jobRec('inner').accepted, undefined);
+});
+
+test('an edit to an existing v4 save can reclaim space left by a previous migration', () => {
+  const old = JSON.stringify(v3Save());
+  const current = JSON.stringify(normalize(v3Save(), info));
+  data.set(KEY3, old);
+  data.set(KEY, current);
+  data.set('machine-epsilon.demo-save.v3', 'keep');
+  quota = old.length + current.length + 4;
+  store.init(info);
+  assert.equal(data.get(KEY3), old);
+  const edit = '#'.repeat(1000);
+  store.setSlotSource('caller', 1, 'run', edit);
+  store.flush();
+  assert.deepEqual(writes, [KEY, KEY], 'the failed write is retried once');
+  assert.equal(data.has(KEY3), false);
+  assert.equal(data.get('machine-epsilon.demo-save.v3'), 'keep');
+  store.init(info);
+  assert.equal(store.jobRec('caller').slots[1].sources.run, edit);
 });
 
 test('an unexpected migration error preserves the old save while new work can be exported', () => {
