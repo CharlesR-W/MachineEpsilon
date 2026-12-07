@@ -125,7 +125,7 @@ a, .textlink { color: var(--teal); text-decoration: underline; text-underline-of
    the width its arrays want (--mem-want, set by jobscreen.js), at least 400px and at most 45% of
    what the brief leaves. */
 .jobscreen { height: 100%; display: grid; gap: 10px; padding: 10px; max-width: 1840px; margin: 0 auto;
-  --brief-w: clamp(250px, 20vw, 300px);
+  --brief-w: clamp(260px, 21.5vw, 320px);
   grid-template-columns: var(--brief-w) minmax(0, 1fr) min(max(400px, var(--mem-want, 0px)), calc((100% - var(--brief-w) - 20px) * .45));
   grid-template-rows: minmax(0, 1fr);
   --a0: var(--teal); --a1: var(--brass); --a2: var(--ink-2); --a3: var(--rule-strong); }
@@ -151,9 +151,11 @@ a, .textlink { color: var(--teal); text-decoration: underline; text-underline-of
 .brief .detail p + p { margin-top: 6px; }
 .brief h3 { font: 600 12.5px/18px var(--ui); letter-spacing: .08em; text-transform: uppercase; color: var(--teal); display: flex; gap: 10px; align-items: baseline; }
 .brief .intro, .brief .hints { border-top: 1px solid var(--rule); padding-top: 10px; display: grid; gap: 10px; }
+.brief .intro .item, .brief .intro, .brief .hints { min-width: 0; }
+.brief pre { max-width: 100%; box-sizing: border-box; }
 .brief .intro .item .nm { font-weight: 600; }
 .brief .intro .item code.nm { background: none; padding: 0; }
-.brief pre { margin: 5px 0 0; padding: 6px 10px; background: var(--paper-1); border: 1px solid var(--rule); border-radius: 3px; font: 400 13.5px/20px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.brief pre { margin: 5px 0 0; padding: 6px 8px; background: var(--paper-1); border: 1px solid var(--rule); border-radius: 3px; font: 400 11px/17px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .brief .hints { gap: 6px; }
 .brief .hints h3 { color: var(--ink-3); }
 .brief .hints h3 .textlink { text-transform: none; letter-spacing: 0; font: 500 14px var(--ui); margin-left: auto; }
