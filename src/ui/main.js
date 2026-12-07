@@ -31,8 +31,12 @@ class App {
     document.addEventListener('keydown', (e) => this.onKey(e), true);
     window.addEventListener('hashchange', () => this.route());
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.applyTheme());
-    store.onChange(() => {
-      if (this.screen instanceof JobScreen) this.renderTop();
+    store.onChange((remote) => {
+      if (remote?.conflicts.length) toast(`Both tabs edited ${remote.conflicts.join(', ')}. The other version is in the comments.`, 6000);
+      if (this.screen instanceof JobScreen) {
+        if (remote) this.screen.refreshSources();
+        this.renderTop();
+      }
       else if (this.screen instanceof Board && !this.ov) this.reroute();
     });
   }

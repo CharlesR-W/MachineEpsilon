@@ -21,7 +21,10 @@ export function initCampaign(chapters, jobs, fixture = false) {
  * whose ids the table does not name.
  */
 export function saveInfo() {
-  return { prefixes: migrationPrefixes, removed: migrationRemoved };
+  return {
+    prefixes: migrationPrefixes, removed: migrationRemoved,
+    starter: (id, name) => campaign.byId.get(id)?.routines.find(r => r.name === name)?.starter,
+  };
 }
 
 export const exportsOf = (job) => jobExports(job);

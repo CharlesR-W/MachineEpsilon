@@ -190,6 +190,33 @@ await page.evaluate(() => window.releaseSaveLock());
 await Promise.all(edits);
 eq(await S((key) => JSON.parse(localStorage.getItem(key)).jobs.triangle.slots.slice(0, 2).map(s => s.sources.backsolve), saveKey),
   ['x = 1', 'x = 2'], 'both TRIANGLE slots survive simultaneous saves in two tabs');
+await t.job('add');
+await t.program('a = 1\nb = 2');
+await flush(page);
+await other.goto(t.base + 'index.html#job/add');
+await other.waitForFunction(() => window.__app?.screen?.editor?.cm.getValue() === 'a = 1\nb = 2');
+await other.evaluate(() => window.__app.screen.editor.cm.replaceRange('3', { line: 0, ch: 4 }, { line: 0, ch: 5 }));
+await flush(other);
+await page.waitForFunction(() => window.__app.screen.editor.cm.getValue() === 'a = 3\nb = 2');
+await S(() => window.__app.screen.editor.cm.replaceRange('4', { line: 1, ch: 4 }, { line: 1, ch: 5 }));
+await flush(page);
+eq(await S((key) => JSON.parse(localStorage.getItem(key)).jobs.add.slots[0].sources.add, saveKey),
+  'a = 3\nb = 4', 'editing line two in a clean tab keeps the change from the other tab on line one');
+
+await other.waitForFunction(() => window.__app.screen.editor.cm.getValue() === 'a = 3\nb = 4');
+await holdSaveLock();
+await other.evaluate(() => window.__app.screen.editor.cm.setValue('a = 5'));
+const first = flush(other);
+await page.waitForFunction(async (key) => (await navigator.locks.query()).pending.some(l => l.name === key), saveKey);
+await S(() => window.__app.screen.editor.cm.setValue('a = 6'));
+const second = flush(page);
+await page.evaluate(() => window.releaseSaveLock());
+await Promise.all([first, second]);
+const conflict = await S(() => window.__app.screen.editor.cm.getValue());
+ok(conflict.startsWith('a = 6\n') && conflict.endsWith('# a = 5'), 'the diverged editor keeps both versions');
+eq(await S((key) => JSON.parse(localStorage.getItem(key)).jobs.add.slots[0].sources.add, saveKey), conflict,
+  'the recovery comments survive on disk');
+ok(await page.getByText(/Both tabs edited ADD slot A/).isVisible(), 'the editor says where to find the other version');
 await other.close();
 
 await t.done();

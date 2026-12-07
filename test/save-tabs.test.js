@@ -45,3 +45,24 @@ test('two queued saves commit both slots, including an edit made while waiting',
   const slots = JSON.parse(data.get(key)).jobs.triangle.slots;
   assert.deepEqual(slots.slice(0, 2).map(s => s.sources.backsolve), ['latest', 'second']);
 });
+
+test('a routine conflict keeps local code active and includes the other text as comments', async () => {
+  const a = await tab(), b = await tab();
+  const changes = [];
+  a.onChange((remote) => changes.push(remote));
+  b.setSlotSource('add', 0, 'add', 'a = 1\nb = 2');
+  await b.flush();
+  a.syncFromStorage();
+  assert.equal(a.jobRec('add').slots[0].sources.add, 'a = 1\nb = 2');
+  assert.deepEqual(changes[0], { conflicts: [] });
+  a.setSlotSource('add', 0, 'add', 'a = 1\nb = 4');
+  b.setSlotSource('add', 0, 'add', 'a = 3\nb = 2');
+  await b.flush();
+  await a.flush(); // the lock callback discovers B's change before any storage event
+  assert.deepEqual(changes[1].conflicts, ['ADD slot A (add)']);
+  const saved = JSON.parse(data.get(key)).jobs.add.slots[0].sources.add;
+  assert.equal(saved, 'a = 1\nb = 4\n\n# Version from the other tab\n# a = 3\n# b = 2');
+  assert.equal(a.jobRec('add').slots[0].sources.add, saved);
+  b.syncFromStorage();
+  assert.equal(b.jobRec('add').slots[0].sources.add, saved);
+});

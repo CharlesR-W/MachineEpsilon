@@ -81,7 +81,22 @@ function copyEdits(base, local, target) {
   }
 }
 
-function mergePending(base, local, next) {
+function mergeSources(id, index, before, local, remote, conflicts) {
+  const merged = { ...remote };
+  for (const name of new Set([...Object.keys(before || {}), ...Object.keys(local || {})])) {
+    const old = before?.[name], mine = local?.[name], theirs = remote?.[name];
+    if (old === mine) continue;
+    if (theirs !== old && theirs !== mine) {
+      const starter = info?.starter?.(id, name) ?? '';
+      merged[name] = (mine ?? starter) + '\n\n# Version from the other tab\n' + (theirs ?? starter).replace(/^/gm, '# ');
+      conflicts.push(`${id.toUpperCase()} slot ${SLOT_NAMES[index]} (${name})`);
+    } else if (mine === undefined) delete merged[name];
+    else merged[name] = mine;
+  }
+  return Object.keys(merged).length ? merged : null;
+}
+
+function mergePending(base, local, next, conflicts) {
   if (local.last !== base.last) next.last = local.last;
   copyEdits(base.settings, local.settings, next.settings);
   if (local.ui.reached !== base.ui.reached) next.ui.reached = Math.max(next.ui.reached, local.ui.reached);
@@ -98,12 +113,7 @@ function mergePending(base, local, next) {
       const old = before.slots[i], dest = target.slots[i];
       if (JSON.stringify(slot.result) !== JSON.stringify(old.result)) dest.result = slot.result;
       if (JSON.stringify(slot.sources) === JSON.stringify(old.sources)) return;
-      if (!slot.sources) { dest.sources = null; return; }
-      dest.sources ||= {};
-      copyEdits(old.sources || {}, slot.sources, dest.sources);
-      for (const name of Object.keys(old.sources || {})) {
-        if (!(name in slot.sources)) delete dest.sources[name];
-      }
+      dest.sources = mergeSources(id, i, old.sources, slot.sources, dest.sources, conflicts);
     });
   }
 }
@@ -115,12 +125,14 @@ export function syncFromStorage() {
     const raw = localStorage.getItem(KEY);
     if (raw === storedText) return true;
     const next = raw === null ? blank() : normalize(JSON.parse(raw), info);
+    const conflicts = [];
     if (dirty) {
       const base = storedText === null ? blank() : normalize(JSON.parse(storedText), info);
-      mergePending(base, save, next);
+      mergePending(base, save, next, conflicts);
     }
     save = next;
     storedText = raw;
+    for (const fn of listeners) fn({ conflicts });
     return true;
   } catch (e) {
     console.warn('Could not read the latest save', e);
@@ -203,8 +215,7 @@ if (typeof SharedWorkerGlobalScope !== 'undefined' && globalThis instanceof Shar
     if (dirty) { event.preventDefault(); event.returnValue = true; }
   });
   window.addEventListener('storage', (e) => {
-    if (e.key !== KEY || !syncFromStorage()) return;
-    for (const fn of listeners) fn();
+    if (e.key === KEY) syncFromStorage();
   });
 }
 
