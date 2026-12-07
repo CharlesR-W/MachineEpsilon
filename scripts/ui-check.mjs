@@ -161,4 +161,35 @@ eq(await S(() => window.__app.screen.run.statements), 2, 'each statement was exe
 await page.click('.tests .dots .dot[data-test="1"]');
 eq((await outcome()).text, '', 'switching tests also clears the outcome of a stepped run');
 
+// Hold the save lock until both tabs have queued an edit from the same revision.
+await t.job('triangle');
+const other = await t.ctx.newPage();
+other.on('pageerror', (e) => t.errors.push(e.message));
+await other.goto(t.base + 'index.html#job/triangle');
+await other.waitForFunction(() => window.__app?.screen?.editor);
+const saveKey = 'machine-epsilon.save.v4';
+const flush = (tab) => tab.evaluate(async () => (await import('./src/ui/store.js')).flush());
+await Promise.all([flush(page), flush(other)]);
+async function holdSaveLock() {
+  await page.evaluate((key) => new Promise((ready) => {
+    navigator.locks.request(key, () => new Promise((release) => {
+      window.releaseSaveLock = release;
+      ready();
+    }));
+  }), saveKey);
+}
+await holdSaveLock();
+const edits = [page, other].map((tab, slot) => tab.evaluate(async (slot) => {
+  const store = await import('./src/ui/store.js');
+  window.__app.screen.setSlot(slot);
+  window.__app.screen.editor.cm.setValue('x = ' + (slot + 1));
+  await store.flush();
+}, slot));
+await page.waitForFunction(async (key) => (await navigator.locks.query()).pending.filter(l => l.name === key).length >= 2, saveKey);
+await page.evaluate(() => window.releaseSaveLock());
+await Promise.all(edits);
+eq(await S((key) => JSON.parse(localStorage.getItem(key)).jobs.triangle.slots.slice(0, 2).map(s => s.sources.backsolve), saveKey),
+  ['x = 1', 'x = 2'], 'both TRIANGLE slots survive simultaneous saves in two tabs');
+await other.close();
+
 await t.done();

@@ -59,6 +59,11 @@ export function init(campaignInfo, { fixture = false, demo = false } = {}) {
   const own = fixture ? 'fixture-save' : demo ? 'demo-save' : 'save';
   keyBase = `machine-epsilon.${own}`;
   KEY = `${keyBase}.v${VERSION}`;
+  if (window.SharedWorker && window.navigator?.locks) {
+    receiptPort?.close();
+    try { receiptPort = new SharedWorker(import.meta.url, { type: 'module', name: KEY }).port; }
+    catch (error) { receiptPort = null; console.warn('Shared save worker unavailable', error); }
+  }
   dirty = false;
   writesBlocked = false;
   migrating = null;
@@ -66,7 +71,7 @@ export function init(campaignInfo, { fixture = false, demo = false } = {}) {
   storedText = null;
   setNotice('');
   save = load();
-  flush();
+  return flush();
 }
 
 /** Keep locally edited fields when another tab wrote before our debounced save. */
@@ -148,9 +153,9 @@ function writeCurrent(text) {
   }
 }
 
-export function flush() {
-  clearTimeout(saveTimer);
-  if (!dirty || writesBlocked || !syncFromStorage()) return;
+function commit() {
+  if (!dirty) return true;
+  if (writesBlocked || !syncFromStorage()) return false;
   let removedOriginal = false;
   try {
     const text = JSON.stringify(save);
@@ -164,20 +169,89 @@ export function flush() {
     migrating = null;
     dirty = false;
     setNotice('');
+    return true;
   } catch (e) {
     if (removedOriginal) {
       try { localStorage.setItem(keyBase + '.v3', migrating); }
       catch (restoreError) { console.warn('Could not restore the previous save', restoreError); }
     }
-    console.warn('Could not write the save', e);
-    setNotice('Could not save in this browser. Export your work before leaving.');
+    return writeFailed(e);
   }
 }
-window.addEventListener('beforeunload', flush);
-window.addEventListener('storage', (e) => {
-  if (e.key !== KEY || !syncFromStorage()) return;
-  for (const fn of listeners) fn();
-});
+function writeFailed(error) {
+  console.warn('Could not write the save', error);
+  setNotice('Could not save in this browser. Export your work before leaving.');
+  return false;
+}
+
+// Chromium can grant the next lock before its renderer sees the preceding localStorage write.
+// A shared worker remembers that write while tabs are open. The next writer waits until it
+// can read the same text. localStorage remains the only durable copy.
+let receiptPort;
+if (typeof SharedWorkerGlobalScope !== 'undefined' && globalThis instanceof SharedWorkerGlobalScope) {
+  let lastWrite = null;
+  globalThis.onconnect = ({ ports: [port] }) => {
+    port.onmessage = ({ data }) => {
+      if (data !== null) lastWrite = data;
+      port.postMessage(data === null ? lastWrite : true);
+    };
+  };
+} else {
+  window.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+  window.addEventListener('beforeunload', (event) => {
+    flush();
+    if (dirty) { event.preventDefault(); event.returnValue = true; }
+  });
+  window.addEventListener('storage', (e) => {
+    if (e.key !== KEY || !syncFromStorage()) return;
+    for (const fn of listeners) fn();
+  });
+}
+
+function receipt(text) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Save worker did not respond')), 3000);
+    receiptPort.onmessage = ({ data }) => { clearTimeout(timer); resolve(data); };
+    receiptPort.postMessage(text);
+  });
+}
+
+function waitForWrite(expected) {
+  if (expected === null || localStorage.getItem(KEY) === expected) return;
+  return new Promise((resolve, reject) => {
+    function finish() {
+      window.removeEventListener('storage', check);
+      clearTimeout(timer);
+    }
+    function check() {
+      if (localStorage.getItem(KEY) === expected) { finish(); resolve(); }
+    }
+    const timer = setTimeout(() => {
+      finish();
+      reject(new Error('The previous save is unavailable'));
+    }, 3000);
+    window.addEventListener('storage', check);
+    check();
+  });
+}
+
+function withSaveLock(action) {
+  const locks = window.navigator?.locks;
+  if (!locks) return action();
+  return locks.request(KEY, async () => {
+    if (!receiptPort) return action();
+    await waitForWrite(await receipt(null));
+    const ok = action();
+    if (ok && storedText !== null) await receipt(storedText);
+    return ok;
+  }).catch(writeFailed);
+}
+
+export function flush() {
+  clearTimeout(saveTimer);
+  if (!dirty || writesBlocked) return !dirty;
+  return withSaveLock(commit);
+}
 
 export function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 function changed() { persist(); for (const fn of listeners) fn(); }

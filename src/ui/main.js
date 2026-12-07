@@ -274,7 +274,7 @@ async function boot() {
   const demoOn = params.has('demo') && !fixture;
   if (demoOn) ({ chapters, jobs } = (await import('../jobs/ch99-demo.js')).withDemo(chapters, jobs));
   P.initCampaign(chapters, jobs, fixture);
-  store.init(P.saveInfo(), { fixture, demo: demoOn });
+  await store.init(P.saveInfo(), { fixture, demo: demoOn });
   const app = new App();
   window.__app = app;          // for the checks in scripts/ and the curious
   app.applyTheme();
