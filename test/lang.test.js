@@ -215,6 +215,14 @@ const CALLABLES = new Map([
 ]);
 const PARAMS = [P('A', 'matrix'), P('b', 'vector'), P('x', 'vector'), P('k', 'scalar', 'in', [], 'int')];
 
+test('an unknown conversion reports one error when assigned to an array entry', () => {
+  const o = { params: [P('k', 'vector'), P('v', 'vector', 'in')] };
+  const [error, ...others] = check('k[0] = int(v[0])', o).errors;
+  assert.match(error.message, /there is no int\(\)/);
+  assert.equal(error.col, 8);
+  assert.deepEqual(others, []);
+});
+
 test('static checks: names, routines, calls with results', () => {
   const o = { params: PARAMS, callables: CALLABLES };
   assert.match(errs('y = z + 1', o)[0], /^1:unknown name 'z': it is not a parameter/);

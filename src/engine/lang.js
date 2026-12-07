@@ -1097,7 +1097,7 @@ export function analyze(body, env) {
           else if (s.targets.length) E(unknownFunction({ name: s.name, args: s.args }), s, at);
           else E(unknownRoutine(s.name, env.callables), s, at);
           s.args.forEach((a) => expr(a, true));
-          s.targets.forEach((t) => target(t, 'call'));
+          // Result-target restrictions depend on resolving the routine.
           break;
         }
         const params = c.params.filter((p) => !(p.kind === 'scalar' && p.mode === 'out'));
