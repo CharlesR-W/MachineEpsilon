@@ -237,7 +237,7 @@ function waitForWrite(expected) {
     }
     const timer = setTimeout(() => {
       finish();
-      reject(new Error('The previous save is unavailable'));
+      resolve();      // never block saving on another tab's write: merge with what is on disk now
     }, 3000);
     window.addEventListener('storage', check);
     check();
@@ -251,7 +251,7 @@ function withSaveLock(action) {
   }
   return locks.request(KEY, async () => {
     if (!receiptPort) return action() !== false;
-    const expected = await receipt(null);
+    const expected = await receipt(null).catch(() => null);      // no answer from the worker: write anyway
     // An explicit replacement can recover an unreadable save even if storage was damaged
     // outside the game. A valid replacement always differs from that unreadable text.
     if (!writesBlocked || localStorage.getItem(KEY) !== storedText) await waitForWrite(expected);
@@ -260,7 +260,6 @@ function withSaveLock(action) {
       try { await receipt(text); }
       catch (error) {
         console.warn('Could not notify the other tabs', error);
-        setNotice('Saved. Export any edits in other tabs, then close all game tabs and reopen.');
       }
     }
     return text !== false;
