@@ -274,8 +274,8 @@ export class VM {
     this.statements = 0; // statements executed so far (each counts one step)
     this.stack = [];
     this.fault = null;
-    this.reads = [];
-    this.writes = [];
+    this.reads = new Map();
+    this.writes = new Map();
     this.varWrites = [];
     this.tape = [];
     this.tapeTruncated = false;
@@ -399,8 +399,14 @@ export class VM {
     entry.text = tapeText(entry);
     this.tape.push(entry);
   }
-  noteRead(buf, k) { this.reads.push(buf, k); }
-  noteWrite(buf, k) { this.writes.push(buf, k); }
+  recordCell(cells, buf, index) {
+    const key = buf.name + ':' + index;
+    if (cells.has(key)) return;
+    const [i, j = null] = buf.coords(index);
+    cells.set(key, { array: buf.name, i, j, index });
+  }
+  noteRead(buf, k) { this.recordCell(this.reads, buf, k); }
+  noteWrite(buf, k) { this.recordCell(this.writes, buf, k); }
   noteVar(f, name) { this.varWrites.push(name); }
 
   // ---------------------------------------------------------------- memory
@@ -772,7 +778,7 @@ export class VM {
   /** Switch tracing on or off between statements (clears the last statement's trace). */
   setTracing(on) {
     this.tracing = !!on;
-    this.reads = []; this.writes = []; this.varWrites = []; this.tape = []; this.tapeTruncated = false; this.recentTape = [];
+    this.reads = new Map(); this.writes = new Map(); this.varWrites = []; this.tape = []; this.tapeTruncated = false; this.recentTape = [];
   }
   beginStep(op) {
     if (this.tape.length) {
@@ -781,7 +787,7 @@ export class VM {
       if (this.tapeTruncated) rt.push({ gap: true, line: this.curLine, text: '' });   // operations of that statement not listed
       if (rt.length > 2 * RECENT_MAX) rt.splice(0, rt.length - RECENT_MAX);
     }
-    this.reads = []; this.writes = []; this.varWrites = []; this.tape = []; this.tapeTruncated = false;
+    this.reads = new Map(); this.writes = new Map(); this.varWrites = []; this.tape = []; this.tapeTruncated = false;
     this.curLine = op.line;
   }
   setFault(e, f, op) {
@@ -847,16 +853,8 @@ export class VM {
   }
   /** Reads and writes of the statement just executed (tracing only), in base-array coordinates. */
   lastAccess() {
-    const conv = (list) => {
-      const out = [];
-      for (let t = 0; t < list.length; t += 2) {
-        const b = list[t], k = list[t + 1];
-        const c = b.coords(k);
-        out.push({ array: b.name, i: c[0], j: c[1] ?? null, index: k });
-      }
-      return out;
-    };
-    return { reads: conv(this.reads), writes: conv(this.writes), scalars: [...new Set(this.varWrites)] };
+    const copy = (cells) => Array.from(cells.values(), (cell) => ({ ...cell }));
+    return { reads: copy(this.reads), writes: copy(this.writes), scalars: [...new Set(this.varWrites)] };
   }
 
   // --------------------------------------------------------- immediate line
@@ -1959,12 +1957,6 @@ class AccessPreview extends VM {
   }
   scalarRead(name, subscript = this.indexDepth > 0) {
     if (!this.scalarUses.has(name) || !subscript) this.scalarUses.set(name, !subscript);
-  }
-  recordCell(cells, buf, index) {
-    const key = buf.name + ':' + index;
-    if (cells.has(key)) return;
-    const [i, j = null] = buf.coords(index);
-    cells.set(key, { array: buf.name, i, j, index });
   }
   recordView(view, mode) {
     for (const index of viewCells(view)) {

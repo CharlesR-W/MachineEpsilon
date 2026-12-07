@@ -480,10 +480,10 @@ export class JobScreen {
   /** Execute one statement, traced: the tape grows. */
   execOne(run) {
     if (!run.tracing) run.setTracing(true);
-    run.step();
+    const st = run.step();
     sound('step');
-    this.appendTape(run.vm.tape, run.vm.tapeTruncated);
-    if (run.fault) { const a = run.vm.lastAccess(); this.mem.setMarks([...a.reads, ...a.writes]); }
+    this.appendTape(st.tape, st.tapeTruncated);
+    if (run.fault) this.mem.setMarks([...st.access.reads, ...st.access.writes]);
   }
 
   /** Run a stepped test on at full speed, to its end or the next breakpoint. */
@@ -641,7 +641,7 @@ export class JobScreen {
   showTape(run) {
     this.clearTape();
     if (!run || !run.tracing) return;
-    const st = run.state();
+    const st = run.tape();
     if (st.recentTape) this.appendTape(st.recentTape, false, false, false);
     if (st.tape) this.appendTape(st.tape, st.tapeTruncated);
   }

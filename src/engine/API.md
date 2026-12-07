@@ -362,6 +362,7 @@ After a fault the call stack is **kept**: `state().position` is the faulting sta
 | `tracing`, `setTracing(on)` | whether reads, writes and the tape are recorded; switch it at any time between calls (e.g. off for Run/Fast, on for Step). Switching clears the last statement's trace. Results are identical either way. |
 | `*stepper()` | generator: yields `state()` after every statement until finished |
 | `state()` | see §4.1 |
+| `tape()` | returns the `tape`, `recentTape` and `tapeTruncated` fields of §4.1 without building a full state snapshot |
 | `frame(depth?)` | see §4.2 |
 | `memory()` | see §4.3 |
 | `endFrame()` | `{ routine, scalars }`: the job routine's variables (locals included) as they were when it returned, traced or not; `null` before that. For showing a finished routine's variables greyed |
@@ -451,7 +452,7 @@ Tracing (reads, writes, tape) is on by default in `startDeck`; pass `{ tracing: 
 }
 ```
 
-Array names in `access` are **memory** array names (what the memory panel shows), even when the routine accessed them under a parameter name or through a slice.
+Each of `reads` and `writes` lists a cell once, in the order first encountered in the statement. Every touch still counts on the drum. Array names in `access` are **memory** array names (what the memory panel shows), even when the routine accessed them under a parameter name or through a slice.
 
 ### 4.2 `run.frame(depth?)`
 

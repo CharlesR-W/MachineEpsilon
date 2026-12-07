@@ -118,6 +118,34 @@ test('acc assignments evaluate sum, dot and both @ forms at double length', () =
   }
 });
 
+test('a repeated cell read has one debugger mark and every drum touch is counted', () => {
+  const job = { ...makeJob({ params: [VEC('v', 'in', [1], 'int')], inputs: { v: [1] } }),
+    store: { lines: 1, words: 1, miss: 3 } };
+  const session = new JobSession(job, { main: 'z = sum(v[0] for i in range(50000))' });
+  const run = session.startDeck(0);
+  const st = run.step();
+  assert.equal(run.fault, null);
+  assert.deepEqual(st.access.reads, [{ array: 'v', i: 0, j: null, index: 0 }]);
+  assert.equal(st.steps, 50002); // driver, assignment and 50000 candidates
+  assert.equal(st.cycles, 3);    // one miss, integer addition is free
+  const drum = run.store();
+  assert.equal(drum.touches, 50000);
+  assert.equal(drum.hits, 49999);
+  assert.equal(drum.misses, 1);
+});
+
+test('the tape accessor supplies the same entries without collecting cell accesses', (t) => {
+  const { run } = success('s = 1.0 + 2.0\ns *= 2.0', { noRun: true });
+  run.step();
+  const { tape, recentTape, tapeTruncated } = run.step();
+  assert.equal(tape[0].op, '*');
+  assert.equal(recentTape[0].op, '+');
+  t.mock.method(run.vm, 'lastAccess', () => assert.fail('tape collected the cell trace'));
+  assert.deepEqual(run.tape(), { tape, recentTape, tapeTruncated });
+  run.setTracing(false);
+  assert.deepEqual(run.tape(), { tape: null, recentTape: null, tapeTruncated: false });
+});
+
 test('sliced traversal resumes within a statement without replaying operands or leaking partial stores', () => {
   const opts = { params: [VEC('v', 'inout', [2])], inputs: { v: [1, 2] }, noRun: true };
   const source = 'v[0] = (v[1] + 0.5) + sum(v[0] for i in range(512) if i % 8 == 0)';

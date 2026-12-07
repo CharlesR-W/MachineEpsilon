@@ -1168,6 +1168,16 @@ export class DeckRun {
   /** The next statement's scalar and cell accesses, including index-only scalar reads. */
   accesses() { return this.vm.accesses(); }
 
+  /** Tape entries alone, without building the stack or last-statement access trace. */
+  tape() {
+    const vm = this.vm;
+    return {
+      tape: vm.tracing ? vm.tape : null,
+      recentTape: vm.tracing ? vm.recentTape : null,
+      tapeTruncated: vm.tapeTruncated,
+    };
+  }
+
   /** Snapshot for the UI after a step. */
   state() {
     const vm = this.vm;
@@ -1181,9 +1191,7 @@ export class DeckRun {
       statements: vm.statements,
       ran: this.ran,
       access: vm.tracing ? vm.lastAccess() : null,
-      tape: vm.tracing ? vm.tape : null,
-      recentTape: vm.tracing ? vm.recentTape : null,
-      tapeTruncated: vm.tapeTruncated,
+      ...this.tape(),
       tampered: this.tampered,
       result: this.result,
     };
