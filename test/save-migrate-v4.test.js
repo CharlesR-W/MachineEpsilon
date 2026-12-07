@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { migrateV3toV4 } from '../src/ui/save-migrate-v4.js';
+import { parse } from '../src/engine/lang.js';
 
 function oldJob() {
   return {
@@ -57,4 +58,17 @@ test('v4 drops removed jobs, clears all pins and archives, and forgets a removed
   assert.equal(job.solved, false);
   assert.equal(Object.hasOwn(job, 'accepted'), false);
   assert.equal(job.slots[0].sources.factor, 'work()');
+});
+
+test('every dimension line uses the indentation of the first executable line', () => {
+  const old = oldSave('retained');
+  const lines = { retained: { solve: 'n = len(b)\nm = len(x)\n' } };
+  for (const indent of ['    ', '\t']) {
+    const body = `\r\n# my draft\r\n  # another comment\r\n${indent}s = 0\r\n${indent}return s\r\n`;
+    old.jobs.retained.slots[0].sources.solve = body;
+    const next = migrateV3toV4(old, { ...info, prefixes: lines });
+    const source = next.jobs.retained.slots[0].sources.solve;
+    assert.equal(source, `${indent}n = len(b)\n${indent}m = len(x)\n${body}`);
+    assert.doesNotThrow(() => parse(source));
+  }
 });

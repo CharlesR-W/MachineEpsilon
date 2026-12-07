@@ -12,7 +12,10 @@ export function migrateV3toV4(save, { prefixes, removed }) {
     const prefix = Object.hasOwn(prefixes, id) ? prefixes[id] : {};
     for (const slot of job.slots) {
       for (const [routine, text] of Object.entries(slot.sources ?? {})) {
-        if (text.trim() && Object.hasOwn(prefix, routine)) slot.sources[routine] = prefix[routine] + text;
+        if (text.trim() && Object.hasOwn(prefix, routine)) {
+          const indent = /^([ \t]*)[^\s#]/m.exec(text)?.[1] ?? '';
+          slot.sources[routine] = prefix[routine].replace(/^./gm, (first) => indent + first) + text;
+        }
       }
       if (slot.result) slot.result.stale = true;
     }
