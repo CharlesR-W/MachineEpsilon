@@ -150,6 +150,10 @@ pre .cm { color: var(--ink-3); }
 </style>
 
 <h1>MACHINE EPSILON · PROGRAMMING WITHOUT INDICES</h1>
+<div style="max-width:1100px;background:var(--teal-tint);border-left:4px solid var(--teal-line);padding:10px 14px;margin:0 0 18px;border-radius:0 6px 6px 0">
+<b>Update, later the same day: a playable prototype of Option A.</b> <a href="play.html">Open the prototype</a> (four jobs of chapter 1). The notation below is superseded by the one in the prototype: parts are named by position (<code>A.below</code>, <code>A.belowRight</code>), <code>×</code> is the ordinary matrix product, and an order is one spreadsheet-style formula. Recording of one job:<br>
+<img src="play.gif" alt="A play-through of job 1.1" style="width:100%;max-width:1100px;margin-top:8px;border:1px solid var(--rule-strong);border-radius:6px">
+</div>
 <p class="lede">Mock-ups, 17 Dec 2026. The proposal: a program is a <b>sweep</b> of a moving frame over the matrix; each step of the sweep names the parts of the matrix by where they lie relative to the pivot, and the orders are written on those parts. No index is ever typed.</p>
 
 <!-- ============================================================ B3 -->
@@ -215,8 +219,6 @@ backsolve(A, b, x)</pre>
       <p style="margin-top:8px;font-size:13px;color:var(--ink-2)"><b style="color:var(--fail)">tiny pivot</b> — without tiles 1–2 the error on this deck is 41× the tolerance.</p>
       <p style="margin-top:20px"><span class="lab">This job's tiles</span></p>
       <p style="font-size:13px;color:var(--ink-2)">A job can withhold a tile (no <b>√</b> in 2.4 NO ROOTS) or a part of the matrix (2.3 HALF stores only the lower triangle). The restriction is on the table, not in a sentence of the brief.</p>
-      <p style="margin-top:20px"><span class="lab">Other coders · time</span></p>
-      <div class="hist"><i style="height:8px"></i><i style="height:20px"></i><i class="me" style="height:40px"></i><i style="height:30px"></i><i style="height:22px"></i><i style="height:12px"></i><i style="height:14px"></i><i style="height:6px"></i><i style="height:3px"></i><i style="height:5px"></i></div>
     </aside>
 
     <div class="card sheet">
