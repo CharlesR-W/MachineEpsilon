@@ -2,7 +2,7 @@
 import * as fp from '../../src/engine/fp.js';
 import { makeRng } from '../../src/engine/ref.js';
 import { refine } from '../../src/jobs/ch03-trust.js';
-import { squareUp } from '../../src/jobs/ch04-right-angles.js';
+import { squareUp, mirror } from '../../src/jobs/ch04-right-angles.js';
 import { length } from '../../src/jobs/ch12-small-routines.js';
 
 const M = (name, role = 'in', dims = ['n', 'n'], mask = null) => ({ name, kind: 'mat', role, dims, mask });
@@ -88,5 +88,16 @@ export const MORE_JOBS = [
       'R.here = norm(Q.here)',
       'Q.here /= R.here',
     ])],
+  },
+  {
+    ...fromGame(mirror, 0.00005), routine: 'mirror',
+    params: [V('x'), V('v', 'out'), N('alpha', 'out'), N('beta', 'out')],
+    task: 'Reflect x onto the first axis. Find v, alpha and beta so H·y = y − beta·v·(vᵀy) sends x to (alpha, 0, …, 0) and beta·(vᵀv) = 2.',
+    does: 'Writes a reflection vector into v and returns the first entry of the reflected x and the coefficient beta.',
+    fresh: 'first(v) lets you read or change the first entry of v. sign gives −1 for a negative number and +1 otherwise, including at zero.',
+    accept: 'beta·(vᵀv) is within 0.005% of 2 and H·x misses its target by at most 0.005% of the length of x. The magnitude of first(v) must be at least 10⁻¹⁰⁰ times the length of v.',
+    words: { off: 'the larger relative error is', of: '' },
+    loops: ['once'], signs: ['-='], funcs: ['first', 'sign', 'sqrt'], parts: [],
+    reference: [once('alpha = -sign(first(x)) * norm(x)', 'v = x', 'first(v) -= alpha', "beta = 2 / (v' * v)")],
   },
 ];

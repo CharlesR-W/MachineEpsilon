@@ -58,6 +58,12 @@ const O = (...orders) => ({ kind: 'once', orders });
   ok(!r.error && low < 1e-3 && worst < 2e-2, 'rotaterows / rotatecols with here, next: Q·R = H and R is upper triangular', r.error ? r.error.message : `below diagonal ${low}, worst ${worst}`);
   ok(r.stops.filter((s) => s.b === 1 && s.o === -1).length === 2, 'all but the last position: two positions on a 3 × 3 matrix');
 }
+{ // sign follows the game's convention, including when a reflector starts at zero.
+  const st = state(arr('v', 'vec', ['n'], [-3, 0, 4]));
+  const r = run([O('v = sign(v)')], st);
+  ok(!r.error && r.cost === 0 && num(st, 'v', 0) === -1 && num(st, 'v', 1) === 1 && num(st, 'v', 2) === 1,
+    'sign(0) is +1 and sign costs no cycles', r.error?.message);
+}
 { // repeat and stop if
   const st = state(arr('x', 'vec', ['n'], [1]));
   const r = run([O('t = 1'), { kind: 'repeat', times: 50, orders: ['t = t / 2', 'stop if t <= 0.1'] }, O('u = t')], st);

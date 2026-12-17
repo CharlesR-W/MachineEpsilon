@@ -59,7 +59,7 @@ export const JOINS = {
   vec: { hereDown: ['here', 'below'], hereUp: ['above', 'here'] },
 };
 export const SHAPE_WORD = { num: 'number', col: 'column', row: 'row', blk: 'block' };
-export const FUNCS = ['abs', 'sqrt', 'max', 'argmax', 'first', 'swaprows', 'rotaterows', 'rotatecols'];
+export const FUNCS = ['abs', 'sign', 'sqrt', 'max', 'argmax', 'first', 'swaprows', 'rotaterows', 'rotatecols'];
 const RESERVED = [...FUNCS, 'here', 'next', 'identity', 'stop', 'if'];
 
 /** Rectangle (half-open) of a part of `arr` cut in `mode` at position k; null if the mode has no such part. */
@@ -364,6 +364,14 @@ export function execOrder(node, st, k, env, modes = null) {
     const fn = nd.fn.toLowerCase();
     const one = () => { if (nd.args.length !== 1) throw new FrameError(`${fn} takes one quantity`, nd.pos); const v = ev(nd.args[0]); needArith(v, nd); return v; };
     if (fn === 'abs') { const v = one(); return { ...v, e: v.e.map((row) => row.map((x) => el(fp.abs(x.v), `|${x.x}|`, 3))) }; }
+    if (fn === 'sign') {
+      const v = one();
+      // As on the game's machine, zero takes the positive sign.
+      return mk(v.t, v.r, v.c, (i, j) => {
+        const x = v.e[i][j];
+        return el(fp.fromInt(fp.cmp(x.v, fp.ZERO) < 0 ? -1 : 1, P), `sign(${x.x})`, 3);
+      });
+    }
     if (fn === 'sqrt') {
       const v = one();
       return { ...v, origin: undefined, e: v.e.map((row) => row.map((x) => { charge(8); try { return el(fp.sqrt(x.v, P), `√${wrap(x, 3)}`, 3); } catch (err) { throw new FrameError(`Square root of a negative number: √${wrap(x, 3)}`, nd.pos); } })) };
