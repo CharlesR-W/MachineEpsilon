@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>MACHINE EPSILON · programming without indices (mock-ups)</title>
+<link rel="stylesheet" href="../../styles/fonts.css">
+<style>
+:root {
+  --ui: "IBM Plex Sans", system-ui, sans-serif; --cond: "IBM Plex Sans Condensed", "IBM Plex Sans", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace; --serif: "IBM Plex Serif", Georgia, serif;
+  --paper-0: #E6DAC2; --paper-1: #F1E8D5; --paper-2: #FBF6EA; --paper-3: #EBE1CC;
+  --rule: #D3C4A5; --rule-strong: #8E7A5B; --ink: #2A2118; --ink-2: #4E4234; --ink-3: #62564A;
+  --teal: #3B5A44; --teal-deep: #27402F; --teal-tint: #DCE4D2; --teal-line: #4F7D5A; --on-teal: #FBF6EA;
+  --brass: #A07F45; --plate: #3A2C20; --on-plate: #F1E4C8; --fail: #A8322B; --fail-tint: #F4DDD6;
+  --d2: #F3C873; --d3: #EA9C4C; --d4: #E07243;
+  --shadow: 0 1px 0 rgba(70,50,25,.12), 0 8px 18px -10px rgba(70,50,25,.4);
+  /* region colours: cool hues only; warm stays reserved for numerical trouble */
+  --pv: #3A2C20; --pv-ink: #F1E4C8;
+  --rt: #CFDDEA; --rt-l: #5B7BA6; --bl: #E6D5E8; --bl-l: #8A5A8F; --rs: #D5E2CB; --rs-l: #4F7D5A;
+  --dn: #E9DFCB; --dn-l: #B9AA8C;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #cfc3aa; color: var(--ink); font: 400 15px/22px var(--ui); padding: 30px; }
+h1 { font: 600 22px var(--cond); letter-spacing: .04em; margin: 0 0 4px; }
+.lede { max-width: 1000px; color: var(--ink-2); margin: 0 0 26px; }
+.fig { margin: 0 0 40px; width: 1280px; }
+.fig > h2 { font: 700 17px var(--cond); letter-spacing: .06em; text-transform: uppercase; margin: 0 0 3px; }
+.fig > p { margin: 0 0 10px; color: var(--ink-2); font-size: 14.5px; max-width: 1150px; }
+.screen { background: var(--paper-0); border: 1px solid var(--rule-strong); border-radius: 8px; overflow: hidden; }
+.mono, code { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.card { background: var(--paper-1); border: 1px solid var(--rule); border-radius: 6px; box-shadow: var(--shadow); }
+.bar { display: flex; align-items: center; gap: 14px; padding: 9px 16px; border-bottom: 2px solid var(--rule); background: var(--paper-1); }
+.bar .back { border: 1px solid var(--rule); border-radius: 6px; padding: 3px 11px; font: 600 13px var(--cond); background: var(--paper-2); }
+.bar .num { font: 600 15px var(--mono); color: var(--teal); }
+.bar .ttl { font: 400 19px var(--serif); letter-spacing: .09em; }
+.bar .sp { flex: 1; }
+.bar .fig3 { font-size: 13.5px; color: var(--ink-2); }
+.bar .fig3 b { font: 600 17px var(--mono); color: var(--teal); margin-left: 4px; }
+.bar .fig3 i { font-style: normal; color: var(--ink-3); font-size: 12px; margin-left: 5px; }
+.cols { display: grid; gap: 10px; padding: 10px; }
+.lab { font: 700 11.5px var(--cond); letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); }
+.btn { border: 1px solid var(--rule-strong); border-radius: 6px; padding: 7px 18px; font: 600 14px var(--cond); background: var(--paper-2); display: inline-block; }
+.btn.go { background: var(--teal-deep); color: var(--on-teal); border-color: var(--teal-deep); letter-spacing: .05em; }
+
+/* region chips */
+.chip { display: inline-block; font: 500 13px var(--mono); padding: 1px 7px; border-radius: 4px; border: 1.5px solid; white-space: nowrap; line-height: 19px; }
+.c-pivot, .c-here, .c-col { background: var(--pv); color: var(--pv-ink); border-color: var(--pv); }
+.c-right, .c-todo { background: var(--rt); border-color: var(--rt-l); }
+.c-below, .c-after { background: var(--bl); border-color: var(--bl-l); }
+.c-rest { background: var(--rs); border-color: var(--rs-l); }
+.c-left, .c-above, .c-before, .c-done { background: var(--dn); border-color: var(--dn-l); color: var(--ink-2); }
+.c-merge { background: var(--bl); border-color: var(--bl-l); border-left: 10px solid var(--pv); }
+.c-merge2 { background: var(--rs); border-color: var(--rs-l); border-left: 10px solid var(--rt-l); }
+.c-plain { background: var(--paper-2); border-color: var(--rule-strong); }
+.op { font: 500 15px var(--mono); color: var(--ink-2); padding: 0 3px; }
+.verb { font: 700 12px var(--cond); letter-spacing: .07em; text-transform: uppercase; color: var(--teal-deep); background: var(--teal-tint); border-radius: 4px; padding: 2px 7px; }
+
+/* frame pictures */
+.fr { position: relative; }
+.fr .c { position: absolute; border-radius: 3px; border: 1px solid var(--rule); background: var(--paper-2); font: 400 13.5px var(--mono); text-align: right; padding: 0 5px; color: var(--ink); }
+.fr .c.pivot { background: var(--pv); color: var(--pv-ink); border-color: var(--pv); }
+.fr .c.right { background: var(--rt); border-color: var(--rt-l); }
+.fr .c.below { background: var(--bl); border-color: var(--bl-l); }
+.fr .c.rest { background: var(--rs); border-color: var(--rs-l); }
+.fr .c.dn { background: var(--dn); border-color: var(--dn-l); color: var(--ink-3); }
+.fr .c.off { background: var(--paper-1); border-color: var(--rule); color: var(--ink-3); opacity: .75; }
+.fr .c.void { background: transparent; border: 1px dashed var(--dn-l); opacity: .55; }
+.fr .c.wr { box-shadow: 0 0 0 2px #8A3FA6; } .fr .c.rd { box-shadow: 0 0 0 2px #2F66B0; }
+.fr .c.hot1 { background: var(--d2); } .fr .c.hot2 { background: var(--d3); } .fr .c.hot3 { background: var(--d4); color: #fff; }
+.fr .tag { position: absolute; font: 700 10.5px var(--cond); letter-spacing: .08em; text-transform: uppercase; line-height: 13px; }
+.fr .tag.t-pivot { color: var(--pv); } .fr .tag.t-right { color: var(--rt-l); } .fr .tag.t-below { color: var(--bl-l); } .fr .tag.t-rest { color: var(--rs-l); } .fr .tag.t-dn { color: var(--ink-3); }
+
+/* A: job screen */
+#A .cols { grid-template-columns: 236px 1fr 446px; height: 690px; }
+.brief { padding: 14px 16px; font-size: 14px; }
+.brief p { margin: 0 0 10px; }
+.tests { display: flex; gap: 7px; align-items: center; margin-top: 8px; }
+.dot { width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid var(--ink-3); }
+.dot.ok { background: var(--teal); border-color: var(--teal); } .dot.bad { background: var(--fail); border-color: var(--fail); }
+.sheet { display: flex; flex-direction: column; }
+.sheet .head { padding: 10px 16px; border-bottom: 1px dashed var(--rule-strong); font: 600 15px var(--mono); }
+.sweep { margin: 14px 16px 0; border: 2px solid var(--teal-line); border-radius: 8px; background: var(--paper-2); }
+.sweep .sh { display: flex; align-items: center; gap: 9px; padding: 8px 12px; background: var(--teal-tint); border-radius: 6px 6px 0 0; font-size: 14px; flex-wrap: wrap; }
+.dial { width: 34px; height: 34px; border-radius: 50%; background: var(--plate); color: var(--on-plate); display: grid; place-items: center; font-size: 19px; box-shadow: 0 0 0 2px var(--brass); }
+.order { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--rule); min-height: 44px; }
+.order .n { font: 500 12px var(--mono); color: var(--ink-3); width: 16px; }
+.order .grip { color: var(--rule-strong); font-size: 13px; letter-spacing: -2px; margin-right: 4px; }
+.order.cur { background: var(--teal-tint); box-shadow: inset 4px 0 0 var(--teal); }
+.order .cost { margin-left: auto; font: 400 12px var(--mono); color: var(--ink-3); }
+.after { margin: 10px 16px 0; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper-2); }
+.tray { margin: auto 16px 0; padding: 10px 0 12px; border-top: 1px solid var(--rule); display: flex; gap: 7px; align-items: center; flex-wrap: wrap; }
+.tile { border: 1px dashed var(--rule-strong); border-radius: 5px; padding: 3px 9px; font: 600 12.5px var(--cond); letter-spacing: .05em; text-transform: uppercase; color: var(--ink-2); background: var(--paper-2); }
+.tile.off { opacity: .4; text-decoration: line-through; }
+.transport { display: flex; gap: 9px; align-items: center; padding: 10px 16px; border-top: 2px solid var(--rule); }
+.transport .st { font: 400 13px var(--mono); color: var(--ink-2); margin-left: 6px; }
+.mem { padding: 12px 16px; }
+.mem .row { display: flex; gap: 26px; align-items: flex-start; }
+.seg { display: inline-flex; border: 1px solid var(--rule-strong); border-radius: 6px; overflow: hidden; font: 600 12.5px var(--cond); }
+.seg span { padding: 3px 10px; } .seg .on { background: var(--teal); color: var(--on-teal); }
+.note { background: #E5EAD8; border-left: 3px solid var(--teal-line); padding: 8px 11px; font-size: 13px; border-radius: 0 5px 5px 0; }
+.hist { display: flex; align-items: flex-end; gap: 2px; height: 44px; }
+.hist i { width: 9px; background: var(--rule-strong); display: block; } .hist i.me { background: var(--teal); }
+
+/* B: three ways */
+#B3 { display: grid; grid-template-columns: 1.15fr 1fr 1.1fr; gap: 12px; padding: 12px; }
+#B3 .card { padding: 0; overflow: hidden; }
+#B3 h3 { margin: 0; padding: 9px 14px; font: 700 13px var(--cond); letter-spacing: .07em; text-transform: uppercase; background: var(--paper-3); border-bottom: 1px solid var(--rule); }
+#B3 h3 small { display: block; font: 400 12.5px var(--ui); letter-spacing: 0; text-transform: none; color: var(--ink-3); }
+pre { margin: 0; padding: 12px 14px; font: 400 13.5px/21px var(--mono); white-space: pre; }
+pre .ix { background: var(--fail-tint); border-bottom: 1.5px solid var(--fail); }
+pre .kw { color: var(--teal-deep); font-weight: 600; }
+pre .cm { color: var(--ink-3); }
+.tally { padding: 8px 14px; border-top: 1px solid var(--rule); font-size: 13px; color: var(--ink-2); background: var(--paper-2); }
+.tally b { font: 600 15px var(--mono); color: var(--ink); }
+
+/* C: by hand */
+#C .cols { grid-template-columns: 240px 1fr 400px; height: 470px; }
+.desk { padding: 16px 22px; position: relative; }
+.hrow { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.hrow .h { width: 22px; color: var(--rule-strong); letter-spacing: -2px; }
+.hrow .rn { font: 500 12px var(--mono); color: var(--ink-3); width: 44px; }
+.hc { width: 78px; padding: 7px 10px; text-align: right; font: 400 16px var(--mono); background: var(--paper-2); border: 1px solid var(--rule); border-radius: 4px; }
+.hc.z { color: var(--ink-3); background: var(--dn); } .hc.b { border-left: 3px double var(--rule-strong); margin-left: 8px; }
+.hc.pv { background: var(--pv); color: var(--pv-ink); border-color: var(--pv); }
+.hc.tgt { box-shadow: 0 0 0 2px #8A3FA6; }
+.hrow.ghost { position: absolute; left: 96px; top: 190px; opacity: .88; transform: rotate(-1.3deg); filter: drop-shadow(0 8px 8px rgba(60,40,20,.35)); }
+.hrow.ghost .hc { background: var(--rt); border-color: var(--rt-l); }
+.pop { position: absolute; left: 150px; top: 262px; width: 420px; padding: 12px 14px; background: var(--paper-2); border: 1.5px solid var(--rule-strong); border-radius: 8px; box-shadow: 0 14px 26px -10px rgba(60,40,20,.55); font-size: 14px; }
+.rec { padding: 12px 14px; font-size: 13.5px; }
+.step { display: flex; gap: 8px; align-items: center; padding: 5px 0; }
+.step .n { font: 500 12px var(--mono); color: var(--ink-3); width: 18px; }
+.loop { border-left: 3px solid var(--teal-line); margin: 4px 0 4px 6px; padding: 2px 0 2px 10px; background: var(--paper-2); border-radius: 0 6px 6px 0; }
+.loop > .lh { font: 700 11.5px var(--cond); letter-spacing: .07em; text-transform: uppercase; color: var(--teal-deep); padding: 3px 0; }
+.ask { border: 1.5px dashed var(--brass); border-radius: 6px; padding: 8px 10px; margin: 8px 0; background: #F6EBCB; }
+
+/* D: coverage */
+#D { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 12px; }
+.cv { padding: 11px 13px; display: grid; grid-template-columns: auto 1fr; gap: 4px 13px; align-content: start; }
+.cv h4 { grid-column: 1 / -1; margin: 0; font: 700 13px var(--cond); letter-spacing: .06em; text-transform: uppercase; }
+.cv h4 span { font: 400 13px var(--ui); letter-spacing: 0; text-transform: none; color: var(--ink-3); }
+.cv .pic { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.cv .arrow { font-size: 17px; line-height: 17px; color: var(--plate); }
+.cv .ords { font-size: 12.5px; line-height: 25px; }
+.cv .ords .chip { font-size: 11.5px; padding: 0 5px; line-height: 17px; }
+.cv .ords .op { font-size: 13px; padding: 0 1px; }
+.cv .say { grid-column: 1 / -1; font-size: 12.5px; line-height: 17px; color: var(--ink-2); }
+.cv .say .chip { font-size: 11px; padding: 0 4px; line-height: 15px; }
+.cv.warn { background: #F6EBCB; border-color: var(--brass); }
+.fit { font: 700 10.5px var(--cond); letter-spacing: .07em; padding: 1px 6px; border-radius: 3px; float: right; }
+.fit.y { background: var(--teal); color: var(--on-teal); } .fit.m { background: var(--brass); color: #fff; } .fit.n { background: var(--ink-3); color: #fff; }
+</style>
+
+<h1>MACHINE EPSILON · PROGRAMMING WITHOUT INDICES</h1>
+<p class="lede">Mock-ups, 17 Dec 2026. The proposal: a program is a <b>sweep</b> of a moving frame over the matrix; each step of the sweep names the parts of the matrix by where they lie relative to the pivot, and the orders are written on those parts. No index is ever typed.</p>
+
+<!-- ============================================================ B3 -->
+<div class="fig" id="figB">
+<h2>1 · The same job three ways: 1.5 SMALL PIVOT (elimination with row exchange)</h2>
+<p>Red underlines mark every place where an index or a range must be right. The frame versions have none: a part such as <span class="chip c-rest">A.rest</span> is "everything below and right of the pivot", whatever the size.</p>
+<div class="screen" id="B3">
+  <div class="card"><h3>Now · order code<small>what the game asks for today</small></h3>
+<pre>n = len(b)
+<span class="kw">for</span> k <span class="kw">in</span> <span class="ix">range(n - 1)</span>:
+    p = k
+    <span class="kw">for</span> i <span class="kw">in</span> <span class="ix">range(k + 1, n)</span>:
+        <span class="kw">if</span> abs(A<span class="ix">[i, k]</span>) > abs(A<span class="ix">[p, k]</span>):
+            p = i
+    <span class="kw">if</span> p != k:
+        A<span class="ix">[k, k:]</span>, A<span class="ix">[p, k:]</span> = A<span class="ix">[p, k:]</span>, A<span class="ix">[k, k:]</span>
+        b<span class="ix">[k]</span>, b<span class="ix">[p]</span> = b<span class="ix">[p]</span>, b<span class="ix">[k]</span>
+    <span class="kw">for</span> i <span class="kw">in</span> <span class="ix">range(k + 1, n)</span>:
+        m = A<span class="ix">[i, k]</span> / A<span class="ix">[k, k]</span>
+        A<span class="ix">[i, k+1:]</span> -= m * A<span class="ix">[k, k+1:]</span>
+        b<span class="ix">[i]</span> -= m * b<span class="ix">[k]</span>
+backsolve(A, b, x)</pre>
+  <div class="tally"><b>14</b> lines · <b>19</b> index expressions · 3 nested loops</div></div>
+
+  <div class="card"><h3>Option C · frames, typed<small>same editor, one new statement</small></h3>
+<pre><span class="kw">sweep</span> A, b <span class="kw">down</span>:
+    p = largest(abs(A.pivot | A.below))
+    swap_rows(p)
+    A.below /= A.pivot
+    A.rest  -= A.below ⊗ A.right
+    b.after -= A.below * b.here
+backsolve(A, b, x)</pre>
+  <div class="tally"><b>7</b> lines · <b>0</b> index expressions · 1 loop</div>
+  <div style="padding:10px 14px"><div class="note">Cheapest to build: the frame is one new statement in the present language, and the memory panel draws the parts. Still typing, still syntax errors.</div></div></div>
+
+  <div class="card"><h3>Option A · frames, built from tiles<small>recommended; formulas may still be typed into a tile</small></h3>
+  <div class="sweep" style="margin:12px">
+    <div class="sh"><span class="dial">↘</span><span class="verb">sweep</span> <span class="chip c-plain">A</span> <span class="chip c-plain">b</span></div>
+    <div class="order ord"><span class="n">1</span><span class="verb">mark p</span> largest |·| in {A.pivot+below}</div>
+    <div class="order ord"><span class="n">2</span><span class="verb">swap rows</span> {here} ↔ {p}</div>
+    <div class="order ord"><span class="n">3</span>{A.below} ← {A.below} ÷ {A.pivot}</div>
+    <div class="order ord"><span class="n">4</span>{A.rest} ← {A.rest} − {A.below} ⊗ {A.right}</div>
+    <div class="order ord"><span class="n">5</span>{b.after} ← {b.after} − {A.below} × {b.here}</div>
+  </div>
+  <div class="after" style="margin:0 12px 12px"><div class="order ord"><span class="verb">call</span> backsolve( {A} , {b} , {x} )</div></div>
+  <div class="tally"><b>6</b> tiles · parts are dragged from the picture of the matrix</div></div>
+</div></div>
+
+<!-- ============================================================ A -->
+<div class="fig" id="figA">
+<h2>2 · Option A as a job screen (recommended)</h2>
+<p>Centre: the order sheet. Right: the matrix with the frame drawn on it; the parts on the sheet are the coloured parts in the picture. Stepping moves the frame; Run plays the sweep as an animation with rounding drift lighting up cells.</p>
+<div class="screen" id="A">
+  <div class="bar"><span class="back">‹ Jobs</span><span class="num">1.5</span><span class="ttl">SMALL PIVOT</span><span class="sp"></span>
+    <span class="fig3">time<b>598</b><i>par 598</i></span><span class="fig3">tiles<b>6</b><i>par 6</i></span><span class="fig3">error<b>0.21</b><i>≤ 1</i></span>
+    <span class="seg"><span class="on">A ●</span><span>B</span><span>C</span></span></div>
+  <div class="cols">
+    <aside class="card brief">
+      <p>Solve A·x = b for <code>x</code>.</p>
+      <p><span class="lab">Accept</span><br>scaled residual ≤ 0.03 on every deck.</p>
+      <p><span class="lab">Decks</span></p>
+      <div class="tests"><span class="dot ok"></span><span class="dot ok"></span><span class="dot bad"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+      <p style="margin-top:8px;font-size:13px;color:var(--ink-2)"><b style="color:var(--fail)">tiny pivot</b> — without tiles 1–2 the error on this deck is 41× the tolerance.</p>
+      <p style="margin-top:20px"><span class="lab">This job's tiles</span></p>
+      <p style="font-size:13px;color:var(--ink-2)">A job can withhold a tile (no <b>√</b> in 2.4 NO ROOTS) or a part of the matrix (2.3 HALF stores only the lower triangle). The restriction is on the table, not in a sentence of the brief.</p>
+      <p style="margin-top:20px"><span class="lab">Other coders · time</span></p>
+      <div class="hist"><i style="height:8px"></i><i style="height:20px"></i><i class="me" style="height:40px"></i><i style="height:30px"></i><i style="height:22px"></i><i style="height:12px"></i><i style="height:14px"></i><i style="height:6px"></i><i style="height:3px"></i><i style="height:5px"></i></div>
+    </aside>
+
+    <div class="card sheet">
+      <div class="head">eliminate(A, b, x)</div>
+      <div class="sweep">
+        <div class="sh"><span class="dial">↘</span><span class="verb">sweep</span> down the diagonal of <span class="chip c-plain">A</span> carrying <span class="chip c-plain">b</span>
+          <span style="margin-left:auto;font-size:12.5px;color:var(--ink-2)">reach <span class="chip c-plain">all ▾</span> &nbsp; turn the dial: ↘ ↖ ↓ →</span></div>
+        <div class="order ord"><span class="grip">⋮⋮</span><span class="n">1</span><span class="verb">mark p</span> at the largest |·| in {A.pivot+below}<span class="cost">0</span></div>
+        <div class="order ord"><span class="grip">⋮⋮</span><span class="n">2</span><span class="verb">swap rows</span> {here} ↔ {p} <span style="color:var(--ink-3);font-size:13px">of</span> {A} {b}<span class="cost">0</span></div>
+        <div class="order ord"><span class="grip">⋮⋮</span><span class="n">3</span>{A.below} ← {A.below} <span class="op">÷</span> {A.pivot}<span class="cost">4 / entry</span></div>
+        <div class="order ord cur"><span class="grip">⋮⋮</span><span class="n">4</span>{A.rest} ← {A.rest} <span class="op">−</span> {A.below} <span class="op">⊗</span> {A.right}<span class="cost">2 / entry</span></div>
+        <div class="order ord"><span class="grip">⋮⋮</span><span class="n">5</span>{b.after} ← {b.after} <span class="op">−</span> {A.below} <span class="op">×</span> {b.here}<span class="cost">2 / entry</span></div>
+      </div>
+      <div class="after"><div class="order ord"><span class="grip">⋮⋮</span><span class="verb">call</span> backsolve( {A} , {b} , {x} ) <span class="cost">your 1.1 routine</span></div></div>
+      <div style="margin:12px 16px 0"><div class="note"><b>Making an order:</b> drag a part from the picture onto the sheet (that is what gets written), then drag or type what it becomes. <code>⊗</code> is column × row, giving a block. Typing <code>A.rest -= A.below * A.right</code> into an empty tile does the same.</div></div>
+      <div class="tray"><span class="lab">Tiles</span><span class="tile">＋ order</span><span class="tile">＋ mark</span><span class="tile">＋ swap</span><span class="tile">＋ if</span><span class="tile">＋ sweep</span><span class="tile">＋ repeat</span><span class="tile">＋ call</span><span class="tile off">√</span>
+        <span style="margin-left:auto;font-size:13px;text-decoration:underline;color:var(--teal)">show as order code</span></div>
+      <div class="transport"><span class="btn go">Continue</span><span class="btn">Step</span><span class="btn">Reset</span><span class="st">⏸ deck 3 · pivot 2 of 5 · order 4</span></div>
+    </div>
+
+    <div class="card mem">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:22px"><b>Memory</b><span style="font-size:13px;color:var(--ink-3)">3 digits</span><span style="margin-left:auto" class="seg"><span class="on">Value</span><span>Drift</span></span></div>
+      <div class="row">
+        <div><div style="margin-bottom:16px;font:600 14px var(--mono)">A <span style="font-weight:400;color:var(--ink-3);font-size:12.5px">5 × 5</span></div><div class="fr" id="bigA"></div></div>
+        <div><div style="margin-bottom:16px;font:600 14px var(--mono)">b</div><div class="fr" id="bigb"></div></div>
+      </div>
+      <div style="margin-top:22px;font-size:13px;color:var(--ink-2)">
+        <p style="margin:0 0 6px"><span class="chip c-done">done</span> rows above and columns left of the pivot: finished, and here holding the multipliers.</p>
+        <p style="margin:0 0 6px">Outlined <span style="color:#2F66B0;font-weight:600">blue</span>: read by the next operation of order 4. Outlined <span style="color:#8A3FA6;font-weight:600">purple</span>: written by it.</p>
+        <p style="margin:0"><span class="verb">p</span> was marked on row 5 (3.10) and the rows exchanged; the small 0.100 went down.</p>
+      </div>
+      <div style="margin-top:16px;border-top:1px solid var(--rule);padding-top:10px"><span class="seg"><span class="on">Tape</span><span>Library</span><span>Try</span></span>
+        <pre style="padding:9px 0 0;font-size:12.5px;line-height:19px">2.50 − 0.806 × 2.20 = 0.7268 → 0.727
+3.00 − 0.806 × 0.400 = 2.6776 → 2.68</pre></div>
+    </div>
+  </div>
+</div></div>
+
+<!-- ============================================================ D -->
+<div class="fig" id="figD">
+<h2>3 · The whole game on frames</h2>
+<p>Each card: the frame at one step (dark = pivot, colours as above, pale = not touched, dashed = not stored), the dial setting, and the complete program. The lesson of each job is one decision that is visible in the picture.</p>
+<div class="screen" id="D">
+  <div class="card cv"><h4>1.1 TRIANGLE <span>back substitution</span><span class="fit y">FITS</span></h4>
+    <div class="pic"><div class="fr mini" data-f='{"n":6,"k":2,"on":["pivot","right"],"mask":"upper"}'></div><div class="arrow">↖</div></div>
+    <div class="ords ord">{x.here} ← ( {b.here} − {U.right} · {x.after} ) ÷ {U.pivot}</div>
+    <div class="say">One tile. Sweeping ↘ instead reads entries of x not yet computed and fails the first deck.</div></div>
+  <div class="card cv"><h4>1.6 STANDING ORDER <span>LU kept in place</span><span class="fit y">FITS</span></h4>
+    <div class="pic"><div class="fr mini" data-f='{"n":6,"k":2,"on":["pivot","right","below","rest"]}'></div><div class="arrow">↘</div></div>
+    <div class="ords ord">{A.below} ← {A.below} ÷ {A.pivot}<br>{A.rest} ← {A.rest} − {A.below} ⊗ {A.right}</div>
+    <div class="say">The multipliers stay where the zeros would be: the player sees the pale block fill with them.</div></div>
+  <div class="card cv"><h4>2.1 BAND <span>tridiagonal in O(n)</span><span class="fit y">FITS</span></h4>
+    <div class="pic"><div class="fr mini" data-f='{"n":6,"k":2,"on":["pivot","right","below","rest"],"reach":1}'></div><div class="arrow">↘ reach 1</div></div>
+    <div class="ords ord">same two tiles as LU;<br>the <b>reach</b> of the frame set to 1</div>
+    <div class="say">With reach "all" the same program touches every zero and misses the cycle budget.</div></div>
+  <div class="card cv"><h4>2.2 ARROW <span>elimination order, fill-in</span><span class="fit y">FITS</span></h4>
+    <div class="pic"><div class="fr mini" data-f='{"n":6,"k":3,"on":["pivot","left","above"],"mask":"arrow","rev":1,"short":1}'></div><div class="arrow">↖</div></div>
+    <div class="ords ord">same tiles as LU, dial turned to ↖;<br>{A.left} {A.above} {A.rest} each shortened to its one stored entry</div>
+    <div class="say">Run ↘ and the picture shows the whole block filling in after pivot 1. A part is shortened by dragging its edge (BAND's "reach" is the same handle).</div></div>
+  <div class="card cv"><h4>2.3 HALF <span>Cholesky</span><span class="fit y">FITS</span></h4>
+    <div class="pic"><div class="fr mini" data-f='{"n":6,"k":2,"on":["pivot","below","rest"],"mask":"lower"}'></div><div class="arrow">↘</div></div>
+    <div class="ords ord">{A.pivot} ← √ {A.pivot}<br>{A.below} ← {A.below} ÷ {A.pivot}<br>{A.rest} ← {A.rest} − {A.below} ⊗ {A.below}</div>
+    <div class="say ord">There is no {A.right} to drag: the upper triangle is not stored. 2.4 also removes the √ tile.</div></div>
+  <div class="card cv"><h4>4.2 / 4.3 SQUARE UP <span>Gram–Schmidt</span><span class="fit y">FITS</span></h4>
+    <div class="pic"><div class="fr mini" data-f='{"kind":"cols","m":7,"n":5,"k":2,"on":["col","todo"]}'></div><div class="arrow">→</div></div>
+    <div class="ords ord">{R.pivot} ← ‖ {Q.col} ‖ ; {Q.col} ← {Q.col} ÷ {R.pivot}<br>{R.right} ← {Q.col}ᵀ · {Q.todo}<br>{Q.todo} ← {Q.todo} − {Q.col} ⊗ {R.right}</div>
+    <div class="say ord">Classical subtracts using {Q.done} (looks left); modified, shown, cleans {Q.todo} (looks right). The two programs differ in which side of the frame they touch.</div></div>
+  <div class="card cv"><h4>4.6 TRIANGLE BY MIRRORS <span>Householder QR</span><span class="fit y">FITS</span></h4>
+    <div class="pic"><div class="fr mini" data-f='{"n":6,"k":2,"on":["pivot","right","below","rest"],"join":1}'></div><div class="arrow">↘</div></div>
+    <div class="ords ord"><span class="verb">call</span> v ← mirror( {A.pivot+below} )<br>w ← vᵀ · {A.right+rest}<br>{A.right+rest} ← {A.right+rest} − β v ⊗ w</div>
+    <div class="say">Adjacent parts are joined by dragging across them. Uses the player's own 4.5 MIRROR.</div></div>
+  <div class="card cv"><h4>Ch 5–8 ITERATIONS <span>power, CG, Krylov</span><span class="fit y">FITS</span></h4>
+    <div class="ords ord" style="grid-column:1/-1"><span class="verb">repeat</span> until ‖r‖ ≤ tol:<br>&nbsp; y ← A · x ; λ ← x · y<br>&nbsp; x ← y ÷ ‖ y ‖</div>
+    <div class="say">Whole vectors, no frame needed; today's code is already nearly index-free here. Arnoldi and Lanczos are a → sweep over the basis, as in Gram–Schmidt.</div></div>
+  <div class="card cv"><h4>Ch 10 MEMORY HIERARCHY <span>the drum</span><span class="fit m">REWORK</span></h4>
+    <div class="pic"><div class="fr mini" data-f='{"n":6,"k":2,"on":["pivot","right","below","rest"],"blk":2}'></div><div class="arrow">↘ step 2</div></div>
+    <div class="ords ord">ROWS OR COLUMNS: dial ↓ against →<br>MATRIX PRODUCT: the pivot becomes a <b>block</b> (step 2, 4, …)</div>
+    <div class="say">Access order is exactly what the dial and the step size control, so the chapter could become the showcase. Its jobs would need re-calibrating.</div></div>
+  <div class="card cv"><h4>Ch 0, 12 ROUNDING, ELEMENTARY FUNCTIONS<span class="fit y">UNCHANGED</span></h4>
+    <div class="ords ord" style="grid-column:1/-1">y ← 1 ÷ ( √( x × x + 1 ) + x )</div>
+    <div class="say ord">Scalar formulas have no indices. They stay typed, one formula per tile. 0.3 LEDGER is a ↓ sweep with {x.here}.</div></div>
+  <div class="card cv"><h4>5.5 SPECTRUM, 4.8 HESSENBERG <span>rotations</span><span class="fit m">NEEDS A PART</span></h4>
+    <div class="ords ord" style="grid-column:1/-1"><span class="verb">rotate rows</span> {here} , {next} by ( c , s )</div>
+    <div class="say">Needs a "next row" part and, for Jacobi, a sweep over pairs (p, q). Both are small additions, not yet designed.</div></div>
+  <div class="card cv warn"><h4>Ch 9 SPARSE MATRICES <span>index lists</span><span class="fit n">DOES NOT FIT</span></h4>
+    <div class="say" style="font-size:13px;line-height:19px">Here the indices are the subject (LISTS, RENUMBER, LEAST FILL-IN). Either the chapter keeps the order code as the one place where the player writes indices, or it gets its own picture (a graph whose nodes are eliminated). I would keep the order code and decide after the dense chapters have been played.</div></div>
+</div></div>
+
+<!-- ============================================================ C -->
+<div class="fig" id="figC">
+<h2>4 · Option B: work one deck by hand, then say what repeats</h2>
+<p>No program is written. The player eliminates a 3 × 3 by dragging rows; the game records the moves and asks which of them are "the same move again". The recording then runs on the larger decks.</p>
+<div class="screen" id="C">
+  <div class="bar"><span class="back">‹ Jobs</span><span class="num">1.3</span><span class="ttl">ELIMINATE</span><span class="sp"></span><span class="fig3">deck 1 of 6 · by hand</span></div>
+  <div class="cols">
+    <aside class="card brief"><p>Solve A·x = b for <code>x</code>.</p><p style="font-size:13px;color:var(--ink-2)">Drag a row onto another to subtract a multiple of it. Click an entry to say which one the subtraction should clear.</p></aside>
+    <div class="card desk">
+      <div style="margin-bottom:12px;font:600 14px var(--mono)">[ A | b ] <span style="font-weight:400;color:var(--ink-3)">deck "three rows"</span></div>
+      <div class="hrow"><span class="h">⋮⋮</span><span class="rn">row 1</span><span class="hc pv">4.00</span><span class="hc">2.00</span><span class="hc">1.00</span><span class="hc b">7.00</span></div>
+      <div class="hrow"><span class="h">⋮⋮</span><span class="rn">row 2</span><span class="hc z">0</span><span class="hc">3.00</span><span class="hc">1.50</span><span class="hc b">4.50</span></div>
+      <div class="hrow"><span class="h">⋮⋮</span><span class="rn">row 3</span><span class="hc tgt">1.00</span><span class="hc">2.50</span><span class="hc">3.00</span><span class="hc b">6.50</span></div>
+      <div class="hrow ghost"><span class="h">⋮⋮</span><span class="rn">row 1</span><span class="hc">4.00</span><span class="hc">2.00</span><span class="hc">1.00</span><span class="hc b">7.00</span></div>
+      <div class="pop"><b>row 3 ← row 3 − m × row 1</b><br>with m = <span class="mono">1.00 ÷ 4.00 = 0.250</span>, which clears the outlined entry.
+        <div style="margin-top:9px;display:flex;gap:8px"><span class="btn go" style="padding:4px 14px">Do it</span><span class="btn" style="padding:4px 14px">Other multiple…</span></div></div>
+    </div>
+    <div class="card rec">
+      <div class="lab" style="margin-bottom:6px">Recording</div>
+      <div class="loop"><div class="lh">for each pivot down the diagonal &nbsp;?</div>
+        <div class="step"><span class="n">1</span><span class="verb">pivot</span> row 1, entry 1</div>
+        <div class="loop"><div class="lh">for each row below the pivot &nbsp;✓</div>
+          <div class="step"><span class="n">2</span>row 2 −= m × pivot row</div>
+          <div class="step" style="opacity:.55"><span class="n">3</span>row 3 −= m × pivot row &nbsp;<i>(now)</i></div></div>
+      </div>
+      <div class="ask"><b>Steps 2 and 3 look like one move.</b> Record them as "for each row below the pivot"? &nbsp;<span class="btn" style="padding:1px 10px">Yes</span> <span class="btn" style="padding:1px 10px">No</span></div>
+      <p style="font-size:13px;color:var(--ink-2);margin:10px 0 0"><b>For:</b> nothing to learn before playing; the most game-like.<br><b>Against:</b> the game must guess the general rule from one example, and wrong guesses are confusing; a 40 × 40 band or a Krylov iteration cannot be worked by hand, so the later chapters would need a second system anyway. Its good part, dragging on the matrix itself, is kept in Option A.</p>
+    </div>
+  </div>
+</div></div>
+
+<script>
+// {A.rest} → chip
+for (const el of document.querySelectorAll('.ord')) {
+  el.innerHTML = el.innerHTML.replace(/\{([^}]+)\}/g, (_, t) => {
+    const part = t.includes('.') ? t.split('.')[1] : t;
+    let cls = 'c-' + part;
+    if (part === 'pivot+below') cls = 'c-merge'; else if (part === 'right+rest') cls = 'c-merge2';
+    else if (!/^(pivot|right|below|rest|left|above|here|before|after|done|col|todo)$/.test(part)) cls = 'c-plain';
+    if (part === 'next') cls = 'c-below';
+    return `<span class="chip ${cls}">${t}</span>`;
+  });
+}
+function region(i, j, k, blk) {
+  const s = (a) => a < k ? 0 : a < k + blk ? 1 : 2;
+  return [['dn', 'above', 'dn'], ['left', 'pivot', 'right'], ['dn', 'below', 'rest']][s(i)][s(j)];
+}
+function drawFrame(el, o) {
+  const { n, k, w, h, g, G, vals, on, mask, reach, blk = 1, marks = {} } = o;
+  const m = o.m || n;
+  const pos = (a, size) => a * (size + g) + (a >= k ? G : 0) + (a >= k + blk ? G : 0);
+  let html = '';
+  for (let i = 0; i < m; i++) for (let j = 0; j < n; j++) {
+    let r, cls;
+    const exist = mask === 'arrow' ? (i === 0 || j === 0 || i === j) : mask === 'lower' ? j <= i : mask === 'upper' ? j >= i : reach ? Math.abs(i - j) <= reach : true;
+    if (o.kind === 'cols') { r = j < k ? 'done' : j === k ? 'col' : 'todo'; cls = { done: 'dn', col: 'pivot', todo: 'right' }[r]; }
+    else if (o.kind === 'vec') { r = i < k ? 'before' : i === k ? 'here' : 'after'; cls = { before: 'dn', here: 'pivot', after: 'below' }[r]; }
+    else {
+      r = region(i, j, k, blk);
+      if (o.rev) cls = { pivot: 'pivot', left: 'right', above: 'below', dn: i < k && j < k ? 'rest' : 'dn', right: 'dn', below: 'dn', rest: 'dn' }[r];
+      else cls = { pivot: 'pivot', right: 'right', below: 'below', rest: 'rest', left: 'dn', above: 'dn', dn: 'dn' }[r];
+      if (o.short && cls !== 'pivot' && cls !== 'dn' && !(i === 0 || j === 0)) cls = 'off';
+      if (o.short && cls === 'rest' && !(i === 0 && j === 0)) cls = 'off';
+    }
+    if (on && !on.includes(r) && cls !== 'dn' && !(o.rev && cls === 'rest')) cls = 'off';
+    if (!exist) cls = 'void';
+    const mk = marks[i + ',' + j] || '';
+    const v = vals ? vals[i][j] : '';
+    html += `<div class="c ${cls} ${mk}" style="left:${pos(j, w)}px;top:${pos(i, h)}px;width:${w}px;height:${h}px;line-height:${h - 2}px">${v}</div>`;
+  }
+  for (const t of o.tags || []) html += `<div class="tag t-${t.c}" style="left:${pos(t.j, w) + (t.dx || 0)}px;top:${pos(t.i, h) + (t.dy || -13)}px">${t.s}</div>`;
+  el.innerHTML = html; el.style.width = pos(n - 1, w) + w + 'px'; el.style.height = pos(m - 1, h) + h + 'px';
+}
+for (const el of document.querySelectorAll('.fr.mini')) {
+  const o = JSON.parse(el.dataset.f);
+  drawFrame(el, { w: 13, h: 13, g: 2, G: o.kind === 'cols' ? 3 : 4, ...o, G2: 0 });
+}
+drawFrame(document.getElementById('bigA'), { n: 5, k: 1, w: 58, h: 32, g: 3, G: 14,
+  vals: [['4.00', '1.00', '2.00', '0.500', '1.00'], ['0.750', '3.10', '2.20', '0.400', '1.60'], ['0.500', '0.806', '0.727', '2.68', '1.25'], ['0.125', '0.387', '0.800', '1.10', '2.00'], ['0.250', '0.0323', '1.50', '2.00', '0.750']],
+  marks: { '1,4': 'rd', '2,1': 'rd', '2,4': 'wr' },
+  tags: [{ i: 1, j: 1, c: 'pivot', s: 'pivot' }, { i: 1, j: 2, c: 'right', s: 'right' }, { i: 2, j: 1, c: 'below', s: 'below' }, { i: 2, j: 2, c: 'rest', s: 'rest' }, { i: 0, j: 0, c: 'dn', s: 'done' }] });
+drawFrame(document.getElementById('bigb'), { n: 1, m: 5, k: 1, w: 58, h: 32, g: 3, G: 14, kind: 'vec',
+  vals: [['3.00'], ['2.75'], ['1.20'], ['4.10'], ['0.900']],
+  tags: [{ i: 1, j: 0, c: 'pivot', s: 'here' }, { i: 2, j: 0, c: 'below', s: 'after' }, { i: 0, j: 0, c: 'dn', s: 'before' }] });
+</script>
+</html>
