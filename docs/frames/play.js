@@ -1,4 +1,5 @@
-// Frames prototype v0: the job screen. One formula bar, the arrays on the table, the sheet at the right.
+// Frames prototype v0.2: the job screen. The program (with its editing line and the tiles) is at
+// the left, the arrays at the right. Internally a program is still { sweep, orders } blocks.
 import * as fp from '../../src/engine/fp.js';
 import { parseOrder, execOrder, runSheet, cloneState, tokenize, refsOf, partRect, partAt, partWords, FrameError, SHAPE_WORD, PARTS } from './frames-lang.js';
 import { JOBS, jobById, decksOf, loadDeck, routinesFor, residual, judge, TOL, P } from './frames-jobs.js';
@@ -8,6 +9,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const KEY = 'frames.v0';
 const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })();
 const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* private mode */ } };
+const UI = (saved._ui ||= { job: false, tests: false });
 
 const q = new URLSearchParams(location.search);
 const S = { job: jobById(q.get('job')) || JOBS[0], sheet: [], deck: 0, active: 0, cursor: 0, editing: null, verdict: null, run: null, playing: null, hover: null };
@@ -33,7 +35,7 @@ function changed() {
   (saved[S.job.id] ||= {}).sheet = S.sheet;
   persist(); rerun();
 }
-/** Index of the last stop in block b at pivot k (k null: the block's first pivot); -1 if not reached. */
+/** Index of the last stop in block b at position k (k null: the block's first position); -1 if not reached. */
 function lastStopOf(b, k) {
   const st = S.run.stops; let first = null, found = -1;
   for (let i = 0; i < st.length; i++) {
@@ -46,21 +48,21 @@ function lastStopOf(b, k) {
 const curStop = () => S.run.stops[S.cursor] || null;
 const curK = () => { const s = curStop(); return s && s.b === S.active ? s.k : null; };
 
-/** The state a new (or edited) order would act on: { stop } or { why }. */
+/** The state a new (or edited) step would act on: { stop } or { why }. */
 function context() {
-  if (!S.sheet.length) return { why: 'Start a sweep first: choose where the pivot begins, at the right.' };
+  if (!S.sheet.length) return { why: 'Add a loop first.' };
   const st = S.run.stops, b = S.active;
   let k = curK();
   const mine = st.filter((s) => s.b === b);
-  if (!mine.length) return { why: 'An earlier order stops with a fault, so this block is never reached.' };
+  if (!mine.length) return { why: 'An earlier step stops with an error, so this part of the program is never reached.' };
   if (k === null) k = mine[0].k;
   const here = mine.filter((s) => s.k === k);
   if (S.editing) {
     const before = here.find((s) => s.o === S.editing.o - 1);
-    return before && !before.error ? { stop: before } : { why: 'An earlier order stops with a fault at this pivot.' };
+    return before && !before.error ? { stop: before } : { why: 'An earlier step stops with an error at this position.' };
   }
   const last = here[here.length - 1];
-  if (last.error) return { why: `Order ${last.o + 1} stops with a fault at this pivot. Mend it first (click it).` };
+  if (last.error) return { why: `Step ${last.o + 1} stops with an error at this position. Correct it first (click it).` };
   return { stop: last };
 }
 function preview() {
@@ -78,6 +80,19 @@ function preview() {
     return { error: err, ctx: ctx.stop };
   }
 }
+/** Variables the program defines: [{ name, kind: 'number' | 'row marker', step }]. */
+function variables() {
+  const out = new Map();
+  S.sheet.forEach((blk) => blk.orders.forEach((t, o) => {
+    try {
+      const n = parseOrder(t);
+      if (n.k === 'set' && !n.target.part && !kindOf(n.target.name) && !out.has(n.target.name)) {
+        out.set(n.target.name, { name: n.target.name, kind: n.expr.k === 'call' && n.expr.fn.toLowerCase() === 'argmax' ? 'row marker' : 'number', step: o + 1 });
+      }
+    } catch { /* unparsable */ }
+  }));
+  return [...out.values()];
+}
 
 // ---------- small renderers ----------
 const SIL = { num: '•', col: '▮', row: '▬', blk: '■', mark: '⚑' };
@@ -91,7 +106,7 @@ function pic(kind, part) {
   }
   return `<span class="pic ${kind === 'vec' ? 'v' : 'm'}">${cells.join('')}</span>`;
 }
-/** An order as chips and signs. With a stop, each part also shows its present shape. */
+/** A step as chips and signs. With a stop, each part also shows its present shape. */
 function pretty(text, stop) {
   let toks;
   try { toks = tokenize(text); } catch { return `<span class="plain">${esc(text)}</span>`; }
@@ -121,82 +136,148 @@ function shapeText(kind, part, r) {
   const R = r.r1 - r.r0, C = r.c1 - r.c0;
   return t === 'num' ? SIL.num : t === 'col' ? `${SIL.col}${R}` : t === 'row' ? `${SIL.row}${C}` : `${SIL.blk}${R}×${C}`;
 }
-const shapeWords = (v) => (v.t === 'num' ? 'a number' : v.t === 'mark' ? 'a marked row' : v.t === 'blk' ? `a ${v.r} × ${v.c} block` : `a ${SHAPE_WORD[v.t]} of ${v.t === 'col' ? v.r : v.c}`);
+const shapeWords = (v) => (v.t === 'num' ? 'a number' : v.t === 'mark' ? 'a row marker' : v.t === 'blk' ? `a ${v.r} × ${v.c} block` : `a ${SHAPE_WORD[v.t]} of ${v.t === 'col' ? v.r : v.c}`);
 const pct = (x) => (Number.isFinite(x) ? (100 * x < 0.095 ? (100 * x).toPrecision(1) : (100 * x).toFixed(1)) + '%' : 'no number');
+const loopWords = (blk) => (blk.sweep === 'up' ? 'bottom-right to top-left' : 'top-left to bottom-right');
 
 // ---------- render ----------
-function render() {
+/** full = false while typing: the program list and the tiles are left alone, so the caret stays put. */
+function render(full = true) {
   const pv = preview();
   const base = (pv && pv.ctx) || curStop() || { ...loadDeck(S.job, deck()), b: -1, k: null, o: -1 };
   S.view = base;
-  renderTabs(); renderLeft(); renderComposer(pv); renderPivotBar(base, pv); renderTable(base, pv); renderGloss(base, pv); renderSheet(); renderVerdict();
+  if (full) { renderTabs(); renderJob(); renderProgram(); renderTiles(); }
+  renderTests(); renderComposer(pv); renderPosition(base, pv); renderTable(base, pv); renderGloss(base, pv);
 }
 function renderTabs() {
   $('tabs').innerHTML = JOBS.map((j) => `<button class="tab${j === S.job ? ' on' : ''}" data-job="${j.id}"><b>${j.no}</b> ${j.title}${saved[j.id] && saved[j.id].accepted ? ' <i>✓</i>' : ''}</button>`).join('');
 }
-function renderLeft() {
-  const j = S.job, v = S.verdict;
-  $('brief').innerHTML = `<div class="lab">Job ${j.no}</div><h2>${j.title}</h2><p>${esc(j.task)}</p>
-    <p class="acc"><b>Accepted when</b> on every deck each equation is off by at most 3% of the size of its terms.</p>
-    <p class="fresh"><b>New here</b> ${esc(j.fresh)}</p>`;
-  $('decks').innerHTML = `<div class="lab">Decks <span>the numbers the sheet must survive</span></div>` + decksOf(j).map((d, i) => {
+function renderJob() {
+  const j = S.job;
+  $('job').className = `card${UI.job ? ' open' : ''}`;
+  $('job').innerHTML = `<button id="jobtoggle" title="show or hide the full description">${UI.job ? '▾' : '▸'}</button>
+    <div><span class="jt"><b>${j.no}</b> ${j.title}</span> <span class="task">${esc(j.task)}</span>
+    ${UI.job ? `<p><b>Passes when</b> on every test each equation is off by at most 3% of the size of its terms.</p><p class="fresh"><b>New in this job</b> ${esc(j.fresh)}</p>` : ''}</div>`;
+}
+function renderTests() {
+  const v = S.verdict, all = decksOf(S.job);
+  const dots = all.map((d, i) => {
     const r = v && v.decks[i];
-    const mark = !r ? '<i class="dot"></i>' : r.ok ? '<i class="dot ok">✓</i>' : '<i class="dot bad">✗</i>';
-    const note = !r ? '' : r.fault ? 'fault' : pct(r.residual);
-    return `<button class="deck${i === S.deck ? ' on' : ''}" data-deck="${i}">${mark}<span>${esc(d.name)}</span><em class="${r && !r.ok ? 'bad' : ''}">${note}</em></button>`;
+    return `<button class="dot${r ? (r.ok ? ' ok' : ' bad') : ''}${i === S.deck ? ' on' : ''}" data-deck="${i}" title="${esc(d.name)}${r ? (r.fault ? ': error' : ': off by ' + pct(r.residual)) : ''}">${r ? (r.ok ? '✓' : '✗') : i + 1}</button>`;
   }).join('');
+  const list = UI.tests ? `<div class="tlist">${all.map((d, i) => {
+    const r = v && v.decks[i];
+    return `<button class="deck${i === S.deck ? ' on' : ''}" data-deck="${i}"><span>${i + 1}. ${esc(d.name)}</span><em class="${r && !r.ok ? 'bad' : ''}">${!r ? '' : r.fault ? 'error' : 'off by ' + pct(r.residual)}</em></button>`;
+  }).join('')}</div>` : '';
+  $('decks').innerHTML = `<div class="trow"><span class="lab">Tests</span>${dots}<span class="tname">shown: <b>${esc(deck().name)}</b></span><button id="testtoggle" class="link">${UI.tests ? 'hide list' : 'list'}</button></div>${list}`;
+  const box = $('verdict');
+  if (!v) { box.className = ''; box.innerHTML = ''; $('scores').innerHTML = ''; return; }
+  const bad = v.decks.findIndex((d) => !d.ok);
+  box.className = v.ok ? 'ok' : 'bad';
+  box.innerHTML = v.ok ? `<b>Passed all ${v.decks.length} tests.</b> ${S.job.routine} is now a tile in later jobs.`
+    : `<b>Failed</b> test “${esc(v.decks[bad].name)}”: ${v.decks[bad].fault ? esc(v.decks[bad].fault.message) : `the worst equation is off by ${pct(v.decks[bad].residual)} (allowed 3%)`}. Its numbers are now shown.`;
+  $('scores').innerHTML = `<span>time <b>${v.time}</b><i>cycles</i></span><span>size <b>${v.size}</b><i>steps</i></span><span>error <b class="${v.ok ? '' : 'bad'}">${Number.isFinite(v.error) ? v.error.toFixed(2) : '—'}</b><i>of allowance</i></span>`;
+}
+function renderProgram() {
+  const comp = $('composer'), bar = $('bar');
+  const had = document.activeElement === bar, sel = [bar.selectionStart, bar.selectionEnd];
+  $('home').append(comp);
+  const cur = curStop();
+  const head = `<div class="lab">Program <span>${S.job.routine}(${S.job.params.map((p) => p.name).join(', ')})</span></div>`;
+  const body = S.sheet.map((blk, b) => {
+    const fault = S.run.error && S.run.error.at.b === b ? S.run.error : null;
+    const orders = blk.orders.map((t, o) => {
+      if (S.editing && S.editing.b === b && S.editing.o === o) return '<div class="slot" id="slot"></div>';
+      const on = cur && cur.b === b && cur.o === o && !bar.value;
+      const bad = fault && fault.at.o === o;
+      return `<div class="ord${on ? ' on' : ''}${bad ? ' bad' : ''}" data-b="${b}" data-o="${o}" title="click to edit this step"><span class="no">${o + 1}</span><span class="tx">${pretty(t)}</span><button class="x" data-del="${b}:${o}" title="remove this step">×</button></div>`
+        + (bad ? `<div class="ordmsg">${esc(fault.message)}${fault.at.k !== null ? ` (row ${fault.at.k + 1}, test “${esc(deck().name)}”)` : ''}</div>` : '');
+    }).join('');
+    const title = blk.sweep ? `<b>Loop ${blk.sweep === 'up' ? '↖' : '↘'}</b> <span>along the diagonal, ${loopWords(blk)}</span>` : '<b>Once</b> <span>not in a loop: the arrays are whole</span>';
+    const slot = b === S.active && !S.editing ? '<div class="slot" id="slot"></div>' : '';
+    return `<div class="blk${b === S.active ? ' active' : ''}${blk.sweep ? '' : ' plain'}" data-b="${b}"><div class="bhead" data-b="${b}">${title}${blk.sweep ? `<button class="turn" data-turn="${b}" title="run this loop in the other direction">reverse</button>` : ''}<button class="x" data-delb="${b}" title="remove this whole block">×</button></div>${orders}${slot}</div>`;
+  }).join('');
+  const empty = S.sheet.length ? '' : '<p class="empty">The program is empty. Most programs here are one <b>loop along the diagonal</b>: at each diagonal entry the arrays are cut into parts (here, left, right, above, below), and each step says what one part becomes. Start by choosing the direction of the loop.</p>';
+  $('sheet').innerHTML = head + empty + body;
+  const slot = $('slot');
+  if (slot) { slot.append(comp); slot.scrollIntoView({ block: 'nearest' }); if (had) { bar.focus(); bar.setSelectionRange(sel[0], sel[1]); } }
+}
+const TIPS = {
+  '=': 'becomes: the part on the left is replaced by the right side',
+  '-=': 'subtract the right side from what is there',
+  '+': 'add: both sides must have the same shape', '-': 'subtract: both sides must have the same shape',
+  '*': 'times. A number × anything scales it · a row × a column is one number · a column × a row is a block',
+  '/': 'divide by a number (costs 4 cycles; + − × cost 1)', '(': 'group', ')': 'group',
+  "'": 'transpose: a column becomes a row, a row becomes a column',
+  abs: 'abs(…): the sizes of the entries, without their signs',
+  sqrt: 'sqrt(…): square root (costs 8 cycles)',
+  max: 'max(…): the largest entry',
+  argmax: 'argmax(column): which row holds the largest entry. Keep it in a variable: p = argmax(…)',
+  swaprows: 'swaprows(arrays…, row, row): exchange two rows in each array listed, e.g. swaprows(A, b, here, p)',
+};
+function renderTiles() {
+  const j = S.job;
+  const face = { '-': '−', '*': '×', '-=': '−=', "'": "' transpose" };
+  const tile = (ins, label, tip, cls = '') => `<button class="tool ${cls}" data-ins="${esc(ins)}" data-tip="${esc(tip)}">${label}</button>`;
+  const groups = [];
+  groups.push(['Signs', ['=', ...j.signs, '+', '-', '*', '/', '(', ')', "'"].map((t) => tile(t, esc(face[t] || t), TIPS[t])).join('')]);
+  if (j.funcs.length) groups.push(['Functions', j.funcs.map((f) => tile(`${f}( )`, `${f}( )`, TIPS[f], 'wide')).join('')]);
+  const parts = j.parts.map((ref) => { const [name, part] = ref.split('.'); return tile(ref, `${pic(kindOf(name), part)}${ref}`, `${ref}: ${partWords(kindOf(name), part)}`, 'wide'); }).join('');
+  groups.push(['Parts', parts + (j.funcs.includes('swaprows') ? tile('here', 'here', 'here: the current row of the loop, for swaprows', 'wide') : '') + '<span class="hint">click any part on the arrays at the right</span>']);
+  const vars = variables();
+  const used = new Set([...vars.map((v) => v.name), ...j.params.map((p) => p.name)]);
+  const free = ['t', 's', 'm', 'r', 'v', 'w'].find((n) => !used.has(n)) || 't2';
+  groups.push(['Variables', vars.map((v) => tile(v.name, esc(v.name), `${v.name}: a ${v.kind}, set by step ${v.step}`, 'wide')).join('')
+    + tile(`${free} =`, '+ new', `A variable keeps one number (or a row marker) for later steps: ${free} = …`, 'wide ghost')]);
+  const rts = Object.entries(routinesFor(j, saved)).reverse();
+  if (rts.length) {
+    const call = (name, r) => { const pool = { mat: j.params.filter((p) => p.kind === 'mat'), vec: j.params.filter((p) => p.kind === 'vec') }; const n = { mat: 0, vec: 0 }; return `${name}(${r.params.map((p) => (pool[p.kind][n[p.kind]++] || p).name).join(', ')})`; };
+    const items = rts.map(([name, r]) => tile(call(name, r), `${name}(${r.params.map((p) => p.name).join(', ')})`, `${r.job.does} ${r.mine ? `Your program from job ${r.job.no}.` : `Supplied copy: job ${r.job.no} is not solved yet.`}`, 'wide'));
+    const shown = items.slice(0, 4).join(''), more = items.slice(4).join('');
+    groups.push(['Your programs', shown + (more ? `<details class="more"><summary>${items.length - 4} more</summary><div>${more}</div></details>` : '')]);
+  }
+  $('tools').innerHTML = groups.map(([name, html]) => `<div class="tgroup"><span class="glab">${name}</span><div class="titems">${html}</div></div>`).join('');
+  $('toolhint').textContent = 'Point at a tile to see what it does.';
 }
 function renderComposer(pv) {
   const ctx = context();
-  $('barlab').textContent = S.editing ? `Mending order ${S.editing.o + 1}` : 'New order';
-  $('commit').textContent = S.editing ? 'Replace ⏎' : 'Add to sheet ⏎';
+  $('barlab').textContent = S.editing ? `Editing step ${S.editing.o + 1}` : 'New step';
+  $('commit').textContent = S.editing ? 'Replace ⏎' : 'Add step ⏎';
   $('cancel').hidden = !S.editing && !$('bar').value;
-  const tools = ['=', ...S.job.tools.filter((t) => t === '-='), '+', '-', '*', '/', '(', ')', "'", ...S.job.tools.filter((t) => t !== '-=')];
-  const face = { '-': '−', '*': '×', '-=': '−=', "'": "' turn" };
-  const tip = { '*': 'number × anything scales it · row × column is a number · column × row is a block', "'": 'turn a column into a row, or a row into a column', '-=': 'subtract from what is there', '=': 'becomes' };
-  $('tools').innerHTML = tools.map((t) => `<button class="tool${t.length > 3 ? ' wide' : ''}" data-ins="${esc(t)}" title="${esc(tip[t] || '')}">${esc(face[t] || t)}</button>`).join('')
-    + `<span class="hint">click a part of an array to use it, or type</span>`;
   const box = $('pretty');
+  const line = () => `<div class="line">${pretty($('bar').value, pv.ctx)}`;
+  $('commit').disabled = !pv || !!pv.error;
   if (!pv) {
     box.className = 'idle';
-    box.innerHTML = ctx.stop ? (ctx.stop.k === null ? 'Outside a sweep the arrays are whole. Write what to store, for example a call to a finished sheet.' : 'Write what one part becomes at this pivot. The same order then runs at every pivot.') : esc(ctx.why);
-    $('commit').disabled = true;
-    return;
-  }
-  if (pv.error && pv.error.pos && pv.error.pos[0] >= $('bar').value.trimEnd().length) {
+    box.innerHTML = ctx.stop ? (ctx.stop.k === null ? 'Outside a loop the arrays are whole. For example, call one of your programs.' : 'Say what one part becomes at this position. The same step then runs at every position of the loop.') : esc(ctx.why);
+  } else if (pv.error && pv.error.pos && pv.error.pos[0] >= $('bar').value.trimEnd().length) {
     box.className = 'idle';
-    box.innerHTML = `<div class="line">${pretty($('bar').value, pv.ctx)} <span class="more">…</span></div><div class="msg">Unfinished: a number or a part comes next.</div>`;
-    $('commit').disabled = true;
-    return;
-  }
-  if (pv.error) {
+    box.innerHTML = `${line()} <span class="more">…</span></div><div class="msg">Unfinished: a number or a part comes next.</div>`;
+  } else if (pv.error) {
     box.className = 'bad';
-    box.innerHTML = `<div class="line">${pretty($('bar').value, pv.ctx)}</div><div class="msg">${esc(pv.error.message)}</div>`;
-    $('commit').disabled = true;
-    return;
+    box.innerHTML = `${line()}</div><div class="msg">${esc(pv.error.message)}</div>`;
+  } else {
+    const { res } = pv;
+    box.className = 'ok';
+    box.innerHTML = `${line()}</div><div class="msg">${res.note ? esc(res.note) + ' · ' : res.shape ? `stores ${shapeWords(res.shape)} · ` : ''}${res.cost} cycle${res.cost === 1 ? '' : 's'} here · previewed on the arrays, not yet in the program</div>`;
   }
-  const { res } = pv;
-  const cyc = `${res.cost} cycle${res.cost === 1 ? '' : 's'} here`;
-  box.className = 'ok';
-  box.innerHTML = `<div class="line">${pretty($('bar').value, pv.ctx)}</div><div class="msg">${res.note ? esc(res.note) + ' · ' : res.shape ? `stores ${shapeWords(res.shape)} · ` : ''}${cyc} · shown on the arrays below, not yet stored</div>`;
-  $('commit').disabled = false;
 }
-function renderPivotBar(base, pv) {
+function renderPosition(base, pv) {
   const blk = S.sheet[base.b];
   let html = '';
-  if (!S.sheet.length) html = `<span class="where">The arrays as the deck gives them. No pivot yet.</span>`;
+  if (!S.sheet.length) html = `<span class="where">The arrays as the test gives them.</span>`;
   else if (!blk) html = '';
   else if (blk.sweep) {
     const n = base.arrays[S.job.params[0].name].n;
     const order = Array.from({ length: n }, (_, i) => (blk.sweep === 'up' ? n - 1 - i : i));
-    html = `<span class="where"><b>Sweep ${blk.sweep === 'up' ? '↖' : '↘'}</b> pivot</span>` + order.map((k, i) => {
+    html = `<span class="where"><b>Loop ${blk.sweep === 'up' ? '↖' : '↘'}</b> position</span>` + order.map((k, i) => {
       const reached = S.run.stops.some((s) => s.b === base.b && s.k === k);
-      return `<button class="pdot${k === base.k ? ' on' : ''}" data-k="${k}" ${reached ? '' : 'disabled'} title="move the pivot to row ${k + 1}">${i + 1}</button>`;
+      return `<button class="pdot${k === base.k ? ' on' : ''}" data-k="${k}" ${reached ? '' : 'disabled'} title="show the loop at row ${k + 1}">${i + 1}</button>`;
     }).join('<span class="parrow">›</span>') + `<span class="where dim">row ${base.k + 1} of ${n}</span>`;
-  } else html = `<span class="where"><b>Outside sweeps</b> the arrays are whole</span>`;
+  } else html = `<span class="where"><b>Not in a loop</b> the arrays are whole</span>`;
   $('pivot').innerHTML = html;
   const st = S.run.stops;
-  $('pos').textContent = st.length ? `step ${S.cursor + 1} of ${st.length}` : '';
+  $('pos').textContent = st.length ? `${S.cursor + 1} / ${st.length}` : '';
   $('back').disabled = $('first').disabled = pv !== null || S.cursor <= 0;
   $('fwd').disabled = $('play').disabled = pv !== null || S.cursor >= st.length - 1;
   $('play').textContent = S.playing ? '❚❚ pause' : '▶ play';
@@ -208,9 +289,9 @@ function renderTable(base, pv) {
   const inside = (list, name, i, j) => list.some((r) => r.arr === name && i >= r.rect.r0 && i < r.rect.r1 && j >= r.rect.c0 && j < r.rect.c1);
   const n = base.arrays[S.job.params[0].name].n;
   const k = base.k;
-  // FLAME-style partition: a gap on each side of the pivot row and the pivot column.
-  const track = (len, size, split) => { const t = []; for (let q = 0; q < len; q++) { if (split && q === k && q > 0) t.push('var(--gap)'); t.push(size); if (split && q === k && q < len - 1) t.push('var(--gap)'); } return t.join(' '); };
-  const at = (q) => (k === null ? q + 1 : q + 1 + (q >= k && k > 0 ? 1 : 0) + (q > k ? 1 : 0));
+  // FLAME-style partition: a gap on each side of the current row and the current column.
+  const track = (len, size, split) => { const t = []; for (let i = 0; i < len; i++) { if (split && i === k && i > 0) t.push('var(--gap)'); t.push(size); if (split && i === k && i < len - 1) t.push('var(--gap)'); } return t.join(' '); };
+  const at = (i) => (k === null ? i + 1 : i + 1 + (i >= k && k > 0 ? 1 : 0) + (i > k ? 1 : 0));
   $('table').className = `n${n}${pv && pv.res ? ' previewing' : ''}`;
   $('table').innerHTML = S.job.params.map((p) => {
     const arr = shown.arrays[p.name], old = base.arrays[p.name];
@@ -221,15 +302,13 @@ function renderTable(base, pv) {
       const part = k === null ? '' : partAt(p.kind, i, j, k);
       const cls = ['cell'];
       if (unst) cls.push('unst');
-      if (part) cls.push('part-' + part, ['left', 'right'].includes(part) ? 'prow' : ['above', 'below'].includes(part) ? 'pcol' : part === 'here' ? 'phere' : 'pblk');
-      if (p.kind === 'mat' && i === j) cls.push('diag');
+      if (part) cls.push(['left', 'right'].includes(part) ? 'prow' : ['above', 'below'].includes(part) ? 'pcol' : part === 'here' ? 'phere' : 'pblk');
       const w = inside(writes, p.name, i, j), r = inside(reads, p.name, i, j);
       if (w) cls.push('wr'); else if (r) cls.push('rd');
       const txt = unst ? '' : fp.toText(arr.d[i][j]);
       const was = pv && w && !unst && fp.toText(old.d[i][j]) !== txt ? `<s>${fp.toText(old.d[i][j])}</s>` : '';
       const pin = p.kind === 'mat' && j === 0 ? Object.entries(shown.marks || {}).filter(([, row]) => row === i).map(([name]) => `<div class="pin">${esc(name)} ▸</div>`).join('') : '';
-      const place = `grid-row:${at(i)};grid-column:${p.kind === 'vec' ? 1 : at(j)}`;
-      cells += `<div class="${cls.join(' ')}" style="${place}" data-a="${p.name}" data-i="${i}" data-j="${j}" data-part="${part}">${pin}${was}<span>${txt}</span></div>`;
+      cells += `<div class="${cls.join(' ')}" style="grid-row:${at(i)};grid-column:${p.kind === 'vec' ? 1 : at(j)}" data-a="${p.name}" data-i="${i}" data-j="${j}" data-part="${part}">${pin}${was}<span>${txt}</span></div>`;
     }
     const sub = p.mask === 'upper' ? 'upper triangle stored' : p.mask === 'lower' ? 'lower triangle stored' : p.out ? 'the answer goes here' : '';
     return `<div class="arr ${p.kind}"><div class="aname"><b>${p.name}</b> <span>${sub}</span></div>
@@ -241,45 +320,17 @@ function renderGloss(base, pv) {
   if (S.hover) { g.className = 'hover'; g.innerHTML = S.hover; return; }
   if (pv) { g.className = ''; g.innerHTML = pv.res ? '<span class="key wr"></span> would be written <span class="key rd"></span> read · point at a written entry to see its arithmetic' : ''; return; }
   const blk = S.sheet[base.b];
-  if (base.error) { g.className = 'fault'; g.innerHTML = `<b>Fault</b> in order ${base.o + 1}${base.k !== null ? `, pivot row ${base.k + 1}` : ''}: ${esc(base.error.message)}`; return; }
+  if (base.error) { g.className = 'fault'; g.innerHTML = `<b>Error</b> in step ${base.o + 1}${base.k !== null ? `, row ${base.k + 1}` : ''}: ${esc(base.error.message)}`; return; }
   g.className = '';
-  if (!blk) { g.innerHTML = ''; return; }
+  if (!blk) { g.innerHTML = 'Point at any entry to see which part it belongs to.'; return; }
   const last = S.cursor === S.run.stops.length - 1 && !S.run.error;
-  let html = base.o < 0 ? (blk.orders.length ? 'The pivot arrives here. No order has run at this position yet.' : 'An empty block. Write its first order in the bar above.')
-    : `After order ${base.o + 1}: ${pretty(blk.orders[base.o])} <span class="dim">· ${base.costDelta} cycle${base.costDelta === 1 ? '' : 's'}${base.note ? ' · ' + esc(base.note) : ''}</span>`;
+  let html = base.o < 0 ? (blk.orders.length ? 'The loop arrives at this position. No step has run here yet.' : (blk.sweep ? 'An empty loop. Point at the arrays to see the parts, then write its first step.' : 'Nothing here yet. Write a step.'))
+    : `After step ${base.o + 1}: ${pretty(blk.orders[base.o])} <span class="dim">· ${base.costDelta} cycle${base.costDelta === 1 ? '' : 's'}${base.note ? ' · ' + esc(base.note) : ''}</span>`;
   if (last && S.run.stops.length) {
     const r = residual(S.job, deck(), base);
-    html += `<div class="end ${r <= TOL ? 'ok' : 'bad'}">End of the sheet on this deck: the worst equation is off by <b>${pct(r)}</b> of its terms (allowed 3%) · ${S.run.cost} cycles</div>`;
+    html += `<div class="end ${r <= TOL ? 'ok' : 'bad'}">End of the program on this test: the worst equation is off by <b>${pct(r)}</b> of its terms (allowed 3%) · ${S.run.cost} cycles</div>`;
   }
   g.innerHTML = html;
-}
-function renderSheet() {
-  const cur = curStop();
-  const head = `<div class="lab">Sheet <span>${S.job.routine}(${S.job.params.map((p) => p.name).join(', ')})</span></div>`;
-  const body = S.sheet.map((blk, b) => {
-    const fault = S.run.error && S.run.error.at.b === b ? S.run.error : null;
-    const orders = blk.orders.map((t, o) => {
-      const on = cur && cur.b === b && cur.o === o && !$('bar').value;
-      const ed = S.editing && S.editing.b === b && S.editing.o === o;
-      const bad = fault && fault.at.o === o;
-      return `<div class="ord${on ? ' on' : ''}${ed ? ' ed' : ''}${bad ? ' bad' : ''}" data-b="${b}" data-o="${o}" title="click to mend this order"><span class="no">${o + 1}</span><span class="tx">${pretty(t)}</span><button class="x" data-del="${b}:${o}" title="remove this order">×</button></div>`
-        + (bad ? `<div class="ordmsg">${esc(fault.message)}${fault.at.k !== null ? ` (pivot row ${fault.at.k + 1}, deck “${esc(deck().name)}”)` : ''}</div>` : '');
-    }).join('');
-    const title = blk.sweep ? `<b>Sweep ${blk.sweep === 'up' ? '↖' : '↘'}</b> <span>${blk.sweep === 'up' ? 'from the bottom-right corner' : 'from the top-left corner'}</span>` : '<b>Once</b> <span>outside sweeps, arrays whole</span>';
-    const slot = b === S.active && !S.editing ? `<div class="slot">${blk.orders.length ? 'the next order goes here' : 'the first order goes here'}</div>` : '';
-    return `<div class="blk${b === S.active ? ' active' : ''}${blk.sweep ? '' : ' plain'}" data-b="${b}"><div class="bhead" data-b="${b}">${title}${blk.sweep ? `<button class="turn" data-turn="${b}" title="reverse the direction of this sweep">turn</button>` : ''}<button class="x" data-delb="${b}" title="remove this block">×</button></div>${orders}${slot}</div>`;
-  }).join('');
-  const empty = S.sheet.length ? '' : '<p class="empty">The sheet is empty. A sheet is a list of sweeps: begin one by choosing the corner the pivot starts from.</p>';
-  $('sheet').innerHTML = head + empty + body;
-}
-function renderVerdict() {
-  const v = S.verdict, box = $('verdict');
-  if (!v) { box.className = ''; box.innerHTML = ''; $('scores').innerHTML = ''; return; }
-  const bad = v.decks.findIndex((d) => !d.ok);
-  box.className = v.ok ? 'ok' : 'bad';
-  box.innerHTML = v.ok ? `<b>Accepted.</b> Every deck is within 3%. ${S.job.routine} is now yours to call from later sheets.`
-    : `<b>Rejected</b> on deck “${esc(v.decks[bad].name)}”: ${v.decks[bad].fault ? esc(v.decks[bad].fault.message) : `the worst equation is off by ${pct(v.decks[bad].residual)} (allowed 3%)`}. That deck is now on the table.`;
-  $('scores').innerHTML = `<span>time <b>${v.time}</b><i>cycles</i></span><span>size <b>${v.size}</b><i>orders</i></span><span>error <b class="${v.ok ? '' : 'bad'}">${Number.isFinite(v.error) ? v.error.toFixed(2) : '—'}</b><i>of allowance</i></span>`;
 }
 
 // ---------- highlighting (no re-render) ----------
@@ -298,6 +349,7 @@ function setHover(html) { S.hover = html; renderGloss(S.view, preview()); }
 
 // ---------- actions ----------
 function insert(text) {
+  if (!S.sheet.length) return;
   const bar = $('bar');
   const a = bar.selectionStart ?? bar.value.length, b = bar.selectionEnd ?? a;
   let before = bar.value.slice(0, a); const after = bar.value.slice(b);
@@ -309,7 +361,7 @@ function insert(text) {
   bar.value = before + ins + after.replace(/^\s+/, '');
   const pos = (before + ins).length;
   bar.focus(); bar.setSelectionRange(pos, pos);
-  render();
+  render(false);
 }
 function commit() {
   const pv = preview();
@@ -327,7 +379,7 @@ function commit() {
 function cancel() { S.editing = null; $('bar').value = ''; render(); }
 function addBlock(sweep) {
   S.sheet.push({ sweep, orders: [] });
-  S.active = S.sheet.length - 1; S.editing = null;
+  S.active = S.sheet.length - 1; S.editing = null; $('bar').value = '';
   changed(); S.cursor = Math.max(0, lastStopOf(S.active, null)); render(); $('bar').focus();
 }
 function goto(i) { S.cursor = Math.max(0, Math.min(S.run.stops.length - 1, i)); const s = curStop(); if (s) S.active = s.b; render(); }
@@ -349,19 +401,22 @@ function runAll() {
 }
 
 // ---------- events ----------
-$('bar').addEventListener('input', render);
+$('bar').addEventListener('input', () => render(false));
 $('bar').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } else if (e.key === 'Escape') cancel(); });
 $('commit').addEventListener('click', commit);
 $('cancel').addEventListener('click', cancel);
 $('tools').addEventListener('click', (e) => { const b = e.target.closest('[data-ins]'); if (b) insert(b.dataset.ins); });
+$('tools').addEventListener('mouseover', (e) => { const b = e.target.closest('[data-tip]'); if (b) $('toolhint').textContent = b.dataset.tip; });
 $('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-job]'); if (b) setJob(jobById(b.dataset.job)); });
+$('job').addEventListener('click', () => { UI.job = !UI.job; persist(); renderJob(); });
 $('decks').addEventListener('click', (e) => {
+  if (e.target.id === 'testtoggle') { UI.tests = !UI.tests; persist(); renderTests(); return; }
   const b = e.target.closest('[data-deck]'); if (!b) return;
   S.deck = +b.dataset.deck; rerun(); S.cursor = S.run.stops.length ? Math.max(0, lastStopOf(S.active, null)) : 0; render();
 });
 $('table').addEventListener('click', (e) => {
   const c = e.target.closest('.cell'); if (!c) return;
-  if (!S.sheet.length) { setHover('Start a sweep first: choose where the pivot begins, at the right.'); return; }
+  if (!S.sheet.length) { setHover('Add a loop first, at the left: the parts exist only inside a loop.'); return; }
   let part = c.dataset.part;
   if (e.shiftKey && (part === 'here' || part === 'below')) part = 'hereDown';
   insert(part ? `${c.dataset.a}.${part}` : c.dataset.a);
@@ -378,7 +433,7 @@ $('table').addEventListener('mouseover', (e) => {
     lightPart(name, part, 'hv');
     const r = partRect(kind, part, S.view.k, S.view.arrays[name].n);
     const empty = r.r1 === r.r0 || r.c1 === r.c0;
-    html = `<span class="chip">${pic(kind, part)}${name}.${part}<em>${shapeText(kind, part, r)}</em></span> ${partWords(kind, part)}${empty ? ' (empty at this pivot)' : ''}`;
+    html = `<span class="chip">${pic(kind, part)}${name}.${part}<em>${shapeText(kind, part, r)}</em></span> ${partWords(kind, part)}${empty ? ' (empty at this position)' : ''} <span class="dim">· click to use it</span>`;
   } else { lightPart(name, null, 'hv'); html = `<span class="chip">${pic(kind, null)}${name}</span> the whole ${kind === 'vec' ? 'column' : 'matrix'}`; }
   if (why !== undefined) {
     const arr = (pv && pv.after ? pv.after : S.view).arrays[name], v = arr.d[i][j];
@@ -401,6 +456,7 @@ $('sheet').addEventListener('mouseover', (e) => {
 $('sheet').addEventListener('mouseleave', unlight);
 $('sheet').addEventListener('click', (e) => {
   const t = e.target;
+  if (t.closest('#composer')) return;
   if (t.dataset.del) { const [b, o] = t.dataset.del.split(':').map(Number); S.sheet[b].orders.splice(o, 1); S.editing = null; const k = curK(); changed(); S.cursor = Math.max(0, lastStopOf(S.active, k)); render(); return; }
   if (t.dataset.delb) { S.sheet.splice(+t.dataset.delb, 1); S.active = Math.max(0, Math.min(S.active, S.sheet.length - 1)); S.editing = null; changed(); S.cursor = Math.max(0, lastStopOf(S.active, null)); render(); return; }
   if (t.dataset.turn) { const blk = S.sheet[+t.dataset.turn]; blk.sweep = blk.sweep === 'up' ? 'down' : 'up'; S.active = +t.dataset.turn; changed(); S.cursor = Math.max(0, lastStopOf(S.active, null)); render(); return; }

@@ -10,13 +10,13 @@ export class FrameError extends Error {
 export const PARTS = ['here', 'left', 'right', 'above', 'below', 'aboveLeft', 'aboveRight', 'belowLeft', 'belowRight', 'hereDown'];
 const PART_BY_LOWER = Object.fromEntries(PARTS.map((p) => [p.toLowerCase(), p]));
 export const PART_WORDS = {
-  here: 'the pivot entry', left: 'the pivot row, left of the pivot', right: 'the pivot row, right of the pivot',
-  above: 'the pivot column, above the pivot', below: 'the pivot column, below the pivot',
-  aboveLeft: 'the block above and left of the pivot', aboveRight: 'the block above and right of the pivot',
-  belowLeft: 'the block below and left of the pivot', belowRight: 'the block below and right of the pivot',
-  hereDown: 'the pivot column from the pivot down',
+  here: 'the current diagonal entry', left: 'the current row, left of the diagonal', right: 'the current row, right of the diagonal',
+  above: 'the current column, above the diagonal', below: 'the current column, below the diagonal',
+  aboveLeft: 'the block above and to the left', aboveRight: 'the block above and to the right',
+  belowLeft: 'the block below and to the left', belowRight: 'the block below and to the right',
+  hereDown: 'the current column, from the diagonal entry down',
 };
-const VEC_WORDS = { here: 'the entry in the pivot row', above: 'the entries above the pivot row', below: 'the entries below the pivot row', hereDown: 'the entries from the pivot row down' };
+const VEC_WORDS = { here: 'the entry in the current row', above: 'the entries above the current row', below: 'the entries below the current row', hereDown: 'the entries from the current row down' };
 export const partWords = (kind, part) => (kind === 'vec' ? VEC_WORDS[part] : PART_WORDS[part]);
 const SHAPE_OF = { here: 'num', left: 'row', right: 'row', above: 'col', below: 'col', hereDown: 'col', aboveLeft: 'blk', aboveRight: 'blk', belowLeft: 'blk', belowRight: 'blk' };
 export const SHAPE_WORD = { num: 'number', col: 'column', row: 'row', blk: 'block' };
@@ -66,7 +66,7 @@ export function tokenize(text) {
 
 export function parseOrder(text) {
   const toks = tokenize(text);
-  if (!toks.length) throw new FrameError('An order is empty');
+  if (!toks.length) throw new FrameError('A step is empty');
   let p = 0;
   const peek = () => toks[p];
   const isOp = (v) => peek() && peek().t === 'op' && peek().v === v;
@@ -83,7 +83,7 @@ export function parseOrder(text) {
   }
   function primary() {
     const t = peek();
-    if (!t) throw new FrameError('The order stops where a number or a part is expected', [end(), end() + 1]);
+    if (!t) throw new FrameError('The step stops where a number or a part is expected', [end(), end() + 1]);
     if (t.t === 'num') { p++; return { k: 'num', v: t.v, pos: [t.s, t.e] }; }
     if (t.t === 'ref') {
       p++;
@@ -125,7 +125,7 @@ export function parseOrder(text) {
     if (first.k !== 'ref') throw new FrameError('The left of "=" must be a part, an array or a name', first.pos);
     node = { k: 'set', target: first, op, expr: expr(), pos: [0, end()] };
   } else if (first.k === 'call') node = { k: 'do', call: first, pos: first.pos };
-  else throw new FrameError('An order stores something: write a part, then "=", then what it becomes', [end(), end() + 1]);
+  else throw new FrameError('A step stores something: write a part, then "=", then what it becomes', [end(), end() + 1]);
   if (peek()) throw new FrameError(`"${peek().v}" is left over at the end`, [peek().s, peek().e]);
   node.text = text;
   return node;
@@ -151,7 +151,7 @@ export function refsOf(node) {
 const el = (v, x, p) => ({ v, x, p });
 const atom = (v) => { const x = fp.toText(v); return el(v, x, v.m < 0 ? 0 : 3); };
 const wrap = (e, min) => (e.p < min ? `(${e.x})` : e.x);
-const describe = (v) => (v.t === 'num' ? 'a number' : v.t === 'mark' ? 'a row mark' : v.t === 'blk' ? `a ${v.r} × ${v.c} block` : `a ${SHAPE_WORD[v.t]} of ${v.t === 'col' ? v.r : v.c}`);
+const describe = (v) => (v.t === 'num' ? 'a number' : v.t === 'mark' ? 'a row marker' : v.t === 'blk' ? `a ${v.r} × ${v.c} block` : `a ${SHAPE_WORD[v.t]} of ${v.t === 'col' ? v.r : v.c}`);
 const mk = (t, r, c, f) => ({ t, r, c, e: Array.from({ length: r }, (_, i) => Array.from({ length: c }, (_, j) => f(i, j))) });
 
 export function cloneState(st) {
@@ -181,7 +181,7 @@ export function execOrder(node, st, k, env) {
     if (!arr) {
       if (nd.part) throw new FrameError(`No array is called ${nd.name}`, nd.pos);
       if (nd.name in st.scal) return mk('num', 1, 1, () => atom(st.scal[nd.name]));
-      if (nd.name in st.marks) throw new FrameError(`${nd.name} marks a row. It can be used in swaprows, not in arithmetic`, nd.pos);
+      if (nd.name in st.marks) throw new FrameError(`${nd.name} is a row marker. It can be used in swaprows, not in arithmetic`, nd.pos);
       throw new FrameError(`Nothing is called ${nd.name} yet`, nd.pos);
     }
     const rect = rectOf(arr, nd);
@@ -194,7 +194,7 @@ export function execOrder(node, st, k, env) {
   }
   function rectOf(arr, nd) {
     if (nd.part === null) return partRect(arr.kind, null, 0, arr.n);
-    if (k === null) throw new FrameError(`${nd.name}.${nd.part} exists only inside a sweep, where there is a pivot`, nd.pos);
+    if (k === null) throw new FrameError(`${nd.name}.${nd.part} exists only inside a loop, where there is a current row`, nd.pos);
     const rect = partRect(arr.kind, nd.part, k, arr.n);
     if (!rect) throw new FrameError(`${nd.name} is a single column: its parts are above, here, below and hereDown`, nd.pos);
     return rect;
@@ -225,7 +225,7 @@ export function execOrder(node, st, k, env) {
       default: throw new FrameError('This cannot be worked out', nd.pos);
     }
   }
-  function needArith(v, nd) { if (v.t === 'mark') throw new FrameError('A row mark cannot be used in arithmetic', nd.pos); }
+  function needArith(v, nd) { if (v.t === 'mark') throw new FrameError('A row marker cannot be used in arithmetic', nd.pos); }
   function binary(nd, a, b) {
     needArith(a, nd.a); needArith(b, nd.b);
     const op = nd.op, sign = { '+': 'added to', '-': 'subtracted from', '*': 'times', '/': 'divided by' }[op];
@@ -280,12 +280,12 @@ export function execOrder(node, st, k, env) {
     const tgt = nd.target, arr = st.arrays[tgt.name];
     if (!arr) {
       if (tgt.part) throw new FrameError(`No array is called ${tgt.name}`, tgt.pos);
-      if (FUNCS.includes(tgt.name.toLowerCase()) || tgt.name === 'here') throw new FrameError(`${tgt.name} is a word of the sheet and cannot be a name`, tgt.pos);
+      if (FUNCS.includes(tgt.name.toLowerCase()) || tgt.name === 'here') throw new FrameError(`${tgt.name} is a word of the language and cannot be a variable`, tgt.pos);
       let v;
       if (nd.op === '=') v = ev(nd.expr);
       else v = binary({ op: nd.op[0], pos: nd.pos, a: tgt, b: nd.expr }, readRef(tgt), ev(nd.expr));
       if (v.t === 'mark') { st.marks[tgt.name] = v.row; delete st.scal[tgt.name]; res.shape = v; res.note = `${tgt.name} marks row ${v.row + 1} (${v.why})`; return; }
-      if (v.t !== 'num') throw new FrameError(`A name holds one number, and this is ${describe(v)}`, nd.pos);
+      if (v.t !== 'num') throw new FrameError(`A variable holds one number, and this is ${describe(v)}`, nd.pos);
       st.scal[tgt.name] = v.e[0][0].v; delete st.marks[tgt.name];
       res.shape = v; res.note = `${tgt.name} = ${v.e[0][0].x}${v.e[0][0].p < 3 ? ' = ' + fp.toText(v.e[0][0].v) : ''}`;
       return;
@@ -317,9 +317,9 @@ export function execOrder(node, st, k, env) {
       for (const a of c.args) {
         if (a.k !== 'ref' || a.part) throw new FrameError('swaprows takes arrays and two rows, as in swaprows(A, b, here, p)', a.pos);
         if (st.arrays[a.name]) arrs.push(a);
-        else if (a.name === 'here') { if (k === null) throw new FrameError('"here" is the pivot row, and exists only inside a sweep', a.pos); rows.push(k); }
+        else if (a.name === 'here') { if (k === null) throw new FrameError('"here" is the current row, and exists only inside a loop', a.pos); rows.push(k); }
         else if (a.name in st.marks) rows.push(st.marks[a.name]);
-        else throw new FrameError(`${a.name} is neither an array nor a marked row`, a.pos);
+        else throw new FrameError(`${a.name} is neither an array nor a row marker`, a.pos);
       }
       if (rows.length !== 2 || !arrs.length) throw new FrameError('swaprows takes arrays and two rows, as in swaprows(A, b, here, p)', c.pos);
       const [r1, r2] = rows;
@@ -334,7 +334,7 @@ export function execOrder(node, st, k, env) {
       return;
     }
     const routine = env.routines && env.routines[c.fn];
-    if (!routine) throw new FrameError(FUNCS.includes(fn) ? `${c.fn}(…) gives a quantity: store it with "="` : `No sheet is called ${c.fn}`, c.pos);
+    if (!routine) throw new FrameError(FUNCS.includes(fn) ? `${c.fn}(…) gives a quantity: store it with "="` : `No program is called ${c.fn}`, c.pos);
     if (c.args.length !== routine.params.length) throw new FrameError(`${c.fn} takes ${routine.params.length} arrays: ${c.fn}(${routine.params.map((q) => q.name).join(', ')})`, c.pos);
     const sub = { arrays: {}, scal: {}, marks: {} };
     c.args.forEach((a, i) => {
@@ -367,7 +367,7 @@ export function runSheet(sheet, st, env, { trace = true } = {}) {
   const n = Object.values(st.arrays)[0].n;
   const stops = [];
   let cost = 0, error = null;
-  if ((env.depth || 0) > 6) return { stops, cost, error: new FrameError('Sheets call each other without end') };
+  if ((env.depth || 0) > 6) return { stops, cost, error: new FrameError('Programs call each other without end') };
   const snap = (extra) => { if (trace) stops.push({ ...cloneState(st), cost, ...extra }); };
   outer:
   for (let b = 0; b < sheet.length; b++) {

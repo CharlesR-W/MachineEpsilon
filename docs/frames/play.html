@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>MACHINE EPSILON · frames prototype v0</title>
+<title>MACHINE EPSILON · frames prototype v0.2</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="../../styles/fonts.css">
@@ -40,44 +40,64 @@ header .sp { flex: 1; }
 #scores i { font-style: normal; font-size: 12px; color: var(--ink-3); }
 header .tag { font: 600 12px var(--cond); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); border: 1px dashed var(--rule-strong); border-radius: 4px; padding: 1px 7px; }
 
-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 262px minmax(0, 1fr) 372px; gap: 10px; padding: 10px; }
+#job { display: flex; gap: 8px; align-items: flex-start; margin: 10px 10px 0; padding: 7px 12px; cursor: pointer; font-size: 14px; }
+#job #jobtoggle { border: 0; background: none; padding: 0; width: 14px; color: var(--ink-3); }
+#job .jt { font: 400 16px var(--serif); letter-spacing: .08em; margin-right: 8px; }
+#job .jt b { font: 600 14px var(--mono); color: var(--teal); letter-spacing: 0; }
+#job .task { color: var(--ink-2); }
+#job p { margin: 6px 0 0; }
+#job p b { font: 700 11.5px var(--cond); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin-right: 4px; }
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: 610px minmax(0, 1fr); gap: 10px; padding: 10px; }
 .card { background: var(--paper-1); border: 1px solid var(--rule); border-radius: 6px; box-shadow: var(--shadow); padding: 12px 14px; }
-#left, #right { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
-#brief h2 { font: 400 21px var(--serif); letter-spacing: .09em; margin: 0 0 6px; }
-#brief p { margin: 0 0 8px; font-size: 14px; line-height: 20px; }
-#brief p b { font: 700 11.5px var(--cond); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin-right: 4px; }
-#brief .fresh { background: var(--teal-tint); border-left: 3px solid var(--teal-line); padding: 6px 8px; border-radius: 0 4px 4px 0; margin-bottom: 0; }
-#decks { overflow: auto; }
-.deck { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 0; background: none; padding: 3px 5px; border-radius: 4px; font-size: 13.5px; }
-.deck.on { background: var(--paper-3); box-shadow: inset 3px 0 0 var(--plate); }
+#left, #right { display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 0; }
+#home { display: none; }
+.link { border: 0; background: none; text-decoration: underline; padding: 0; color: var(--ink-2); font-size: 12.5px; }
+.proto { font-size: 12.5px; color: var(--ink-3); }
+
+#testcard { padding: 9px 14px; }
+.trow { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.trow .lab { margin: 0 6px 0 0; }
+.dot { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--rule-strong); background: var(--paper-2); font: 600 11px var(--mono); padding: 0; color: var(--ink-3); }
+.dot.ok { background: var(--teal); border-color: var(--teal); color: var(--on-teal); }
+.dot.bad { background: var(--fail); border-color: var(--fail); color: #fff; }
+.dot.on { box-shadow: 0 0 0 2px var(--paper-1), 0 0 0 4px var(--plate); }
+.tname { font-size: 13px; color: var(--ink-2); margin: 0 8px 0 10px; flex: 1; }
+.tlist { columns: 2; margin-top: 8px; }
+.deck { display: flex; gap: 8px; width: 100%; text-align: left; border: 0; background: none; padding: 2px 5px; border-radius: 4px; font-size: 13px; }
+.deck.on { background: var(--paper-3); }
 .deck span { flex: 1; }
 .deck em { font: 500 12px var(--mono); font-style: normal; color: var(--ink-3); }
 .deck em.bad { color: var(--fail); }
-.dot { width: 15px; height: 15px; border-radius: 50%; border: 1.5px solid var(--rule-strong); font: 700 10px/12px var(--ui); text-align: center; font-style: normal; flex: none; }
-.dot.ok { background: var(--teal); border-color: var(--teal); color: var(--on-teal); }
-.dot.bad { background: var(--fail); border-color: var(--fail); color: #fff; }
-.proto { font-size: 12.5px; color: var(--ink-3); }
-.proto button { border: 0; background: none; text-decoration: underline; padding: 0; color: var(--ink-2); }
+#run { background: var(--plate); color: var(--on-plate); border: 0; border-radius: 5px; padding: 6px 14px; font: 700 13px var(--cond); letter-spacing: .08em; text-transform: uppercase; }
+#verdict { font-size: 13.5px; margin-top: 7px; }
+#verdict:empty { display: none; }
+#verdict.ok { color: var(--teal-deep); }
+#verdict.bad { color: var(--fail); }
 
-#bench { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-#composer .rowbar { display: flex; gap: 8px; align-items: center; }
-#barlab { display: block; margin-bottom: 5px; }
-#barlab { font: 700 11.5px var(--cond); letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); }
-#bar { flex: 1; min-width: 0; font: 500 16px var(--mono); padding: 8px 10px; border: 1.5px solid var(--rule-strong); border-radius: 5px; background: var(--paper-2); color: var(--ink); outline: none; }
+#composer .rowbar { display: flex; gap: 6px; align-items: center; }
+#barlab { display: block; font: 700 11.5px var(--cond); letter-spacing: .09em; text-transform: uppercase; color: var(--teal-deep); margin-bottom: 4px; }
+#bar { flex: 1; min-width: 0; font: 500 15px var(--mono); padding: 7px 9px; border: 1.5px solid var(--rule-strong); border-radius: 5px; background: #fff; color: var(--ink); outline: none; }
 #bar:focus { border-color: var(--teal); box-shadow: 0 0 0 3px var(--teal-tint); }
-#commit { background: var(--teal); color: var(--on-teal); border: 0; border-radius: 5px; padding: 9px 13px; font: 600 13.5px var(--cond); letter-spacing: .04em; white-space: nowrap; }
-#cancel { background: none; border: 1px solid var(--rule); border-radius: 5px; padding: 8px 10px; font: 600 13px var(--cond); }
-#tools { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin: 8px 0 0; }
-.tool { min-width: 34px; height: 30px; border: 1px solid var(--rule-strong); border-bottom-width: 2.5px; border-radius: 5px; background: var(--paper-2); font: 500 15px var(--mono); padding: 0 8px; }
-.tool.wide { font-size: 13px; }
-.tool:hover { background: #fff; }
-#tools .hint { font-size: 12.5px; color: var(--ink-3); margin-left: 6px; }
-#pretty { margin: 9px 0 0; min-height: 52px; font-size: 13.5px; color: var(--ink-2); border-left: 3px solid var(--rule); padding: 2px 0 2px 10px; }
-#pretty .line { font: 500 15px/28px var(--mono); color: var(--ink); }
+#commit { background: var(--teal); color: var(--on-teal); border: 0; border-radius: 5px; padding: 8px 11px; font: 600 13px var(--cond); letter-spacing: .04em; white-space: nowrap; }
+#cancel { background: none; border: 1px solid var(--rule); border-radius: 5px; padding: 7px 9px; font: 600 12.5px var(--cond); }
+#pretty { margin: 7px 0 0; min-height: 40px; font-size: 13px; color: var(--ink-2); border-left: 3px solid var(--rule); padding: 1px 0 1px 9px; }
+#pretty .line { font: 500 14px/27px var(--mono); color: var(--ink); }
 #pretty.ok { border-color: var(--wr); }
 #pretty.bad { border-color: var(--fail); }
 #pretty.bad .msg { color: var(--fail); font-weight: 500; }
 #pretty.idle { color: var(--ink-3); }
+#tilecard { padding: 9px 14px; }
+.tgroup { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 5px; }
+.glab { font: 700 11px/30px var(--cond); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); width: 112px; white-space: nowrap; flex: none; }
+.titems { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.tool { min-width: 34px; height: 30px; border: 1px solid var(--rule-strong); border-bottom-width: 2.5px; border-radius: 5px; background: var(--paper-2); font: 500 15px var(--mono); padding: 0 8px; display: inline-flex; align-items: center; gap: 5px; }
+.tool.wide { font-size: 13px; }
+.tool.ghost { border-style: dashed; color: var(--ink-2); }
+.tool:hover { background: #fff; }
+.titems .hint { font-size: 12.5px; color: var(--ink-3); }
+details.more summary { font-size: 12.5px; color: var(--ink-2); cursor: pointer; line-height: 30px; }
+details.more div { display: flex; flex-wrap: wrap; gap: 5px; }
+#toolhint { font-size: 12.5px; color: var(--ink-2); border-top: 1px solid var(--rule); padding-top: 6px; margin-top: 3px; min-height: 26px; }
 
 .chip { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--rule-strong); background: var(--paper-2); border-radius: 4px; padding: 0 6px 0 4px; font: 500 13.5px/22px var(--mono); vertical-align: middle; white-space: nowrap; cursor: default; }
 .chip em { font: 500 11px var(--mono); font-style: normal; color: var(--ink-3); border-left: 1px solid var(--rule); padding-left: 5px; }
@@ -143,7 +163,8 @@ sup { font-size: 10px; }
 .key.wr { background: var(--wr-tint); border: 1.5px solid var(--wr); }
 .key.rd { border: 2px solid var(--rd); }
 
-#sheetcard { flex: 1; min-height: 0; overflow: auto; }
+#progcard { flex: 1; min-height: 120px; display: flex; flex-direction: column; }
+#sheet { flex: 1; min-height: 0; overflow: auto; }
 .empty { font-size: 13.5px; color: var(--ink-2); margin: 4px 0 10px; }
 .blk { border: 1px solid var(--rule); border-left: 4px solid var(--rule-strong); border-radius: 5px; background: var(--paper-2); margin-bottom: 8px; }
 .blk.active { border-color: var(--teal-line); border-left-color: var(--teal); }
@@ -153,25 +174,19 @@ sup { font-size: 10px; }
 .turn { border: 1px solid var(--rule); border-radius: 4px; background: var(--paper-1); font: 600 11.5px var(--cond); padding: 0 6px; }
 .x { border: 0; background: none; color: var(--ink-3); font-size: 16px; line-height: 16px; padding: 0 3px; }
 .x:hover { color: var(--fail); }
-.ord { display: flex; align-items: flex-start; gap: 7px; padding: 6px 6px 6px 8px; cursor: pointer; border-bottom: 1px dotted var(--rule); }
-.ord .no { font: 600 12px/24px var(--mono); color: var(--ink-3); width: 12px; flex: none; }
+.ord { display: flex; align-items: flex-start; gap: 7px; padding: 5px 6px 5px 8px; cursor: pointer; border-bottom: 1px dotted var(--rule); }
+.ord .no { font: 600 12px/26px var(--mono); color: var(--ink-3); width: 12px; flex: none; }
 .ord .tx { flex: 1; line-height: 27px; min-width: 0; }
-.ord .tx .sg { margin: 0 3px; }
-.ord .tx .chip { font-size: 12.5px; padding: 0 4px 0 3px; gap: 4px; }
+.ord .tx .sg { margin: 0 4px; }
 .ord:hover { background: var(--paper-1); }
 .ord.on { box-shadow: inset 3px 0 0 var(--plate); background: var(--paper-3); }
-.ord.ed { box-shadow: inset 3px 0 0 var(--wr); background: var(--wr-tint); }
 .ord.bad { box-shadow: inset 3px 0 0 var(--fail); background: var(--fail-tint); }
 .ordmsg { font-size: 12.5px; color: var(--fail); padding: 3px 8px 6px 27px; background: var(--fail-tint); }
-.slot { margin: 6px 8px; padding: 4px 8px; border: 1.5px dashed var(--teal-line); border-radius: 4px; font-size: 12.5px; color: var(--teal-deep); }
-.adds { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.slot { margin: 7px 8px; padding: 7px 9px; border: 1.5px dashed var(--teal-line); border-radius: 5px; background: var(--paper-1); }
+.adds { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; flex: none; }
+.adds span { font: 700 11px var(--cond); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin-right: 2px; }
 .adds button { border: 1px solid var(--rule-strong); background: var(--paper-2); border-radius: 5px; padding: 4px 9px; font: 600 12.5px var(--cond); letter-spacing: .03em; }
 .adds button b { font: 600 15px var(--mono); margin-right: 2px; }
-#run { width: 100%; background: var(--plate); color: var(--on-plate); border: 0; border-radius: 5px; padding: 10px; font: 700 14px var(--cond); letter-spacing: .1em; text-transform: uppercase; }
-#verdict { font-size: 13.5px; margin-top: 9px; }
-#verdict:empty { display: none; }
-#verdict.ok { color: var(--teal-deep); }
-#verdict.bad { color: var(--fail); }
 </style>
 
 <header>
@@ -179,52 +194,55 @@ sup { font-size: 10px; }
   <nav id="tabs"></nav>
   <span class="sp"></span>
   <div id="scores"></div>
-  <span class="tag">frames prototype v0</span>
+  <span class="tag">frames prototype v0.2</span>
 </header>
+<div class="card" id="job"></div>
 <main>
-  <aside id="left">
-    <div class="card" id="brief"></div>
-    <div class="card" id="decks"></div>
-    <div class="proto">Prototype aids: <button id="demo">load a worked sheet</button> · <button id="clear">clear the sheet</button></div>
-  </aside>
-  <section id="bench">
-    <div class="card" id="composer">
-      <span id="barlab">New order</span>
-      <div class="rowbar">
-        <input id="bar" spellcheck="false" autocomplete="off" placeholder="click a part below, or type: x.here = …">
-        <button id="commit">Add to sheet ⏎</button>
-        <button id="cancel" hidden>Esc</button>
+  <section id="left">
+    <div class="card" id="progcard">
+      <div id="sheet"></div>
+      <div class="adds">
+        <span>Add</span>
+        <button id="adddown" title="a loop that visits the diagonal entries from the top-left corner down"><b>↘</b> loop, top-left to bottom-right</button>
+        <button id="addup" title="a loop that visits the diagonal entries from the bottom-right corner up"><b>↖</b> loop, bottom-right to top-left</button>
+        <button id="addonce" title="steps that run once, on whole arrays">steps outside a loop</button>
       </div>
+    </div>
+    <div class="card" id="tilecard">
       <div id="tools"></div>
-      <div id="pretty"></div>
+      <div id="toolhint"></div>
+    </div>
+    <div class="proto">Prototype aids: <button class="link" id="demo">load a worked solution</button> · <button class="link" id="clear">clear the program</button></div>
+  </section>
+  <section id="right">
+    <div class="card" id="testcard">
+      <div style="display:flex;gap:10px;align-items:flex-start"><div id="decks" style="flex:1"></div><button id="run">Run all tests</button></div>
+      <div id="verdict"></div>
     </div>
     <div class="card" id="stage">
       <div id="transport">
         <div id="pivot"></div>
         <span id="pos"></span>
-        <button class="t" id="first" title="back to the start of the sheet">⏮</button>
-        <button class="t" id="back" title="one order back">◂ order</button>
-        <button class="t" id="fwd" title="run one order">order ▸</button>
+        <button class="t" id="first" title="back to the start of the program">⏮</button>
+        <button class="t" id="back" title="one step back">◂ step</button>
+        <button class="t" id="fwd" title="run one step">step ▸</button>
         <button class="t" id="play">▶ play</button>
       </div>
       <div id="table"></div>
       <div id="gloss"></div>
     </div>
   </section>
-  <aside id="right">
-    <div class="card" id="sheetcard">
-      <div id="sheet"></div>
-      <div class="adds">
-        <button id="adddown" title="a sweep whose pivot starts at the top-left corner"><b>↘</b> sweep down</button>
-        <button id="addup" title="a sweep whose pivot starts at the bottom-right corner"><b>↖</b> sweep up</button>
-        <button id="addonce" title="orders that run once, on whole arrays">orders outside a sweep</button>
-      </div>
-    </div>
-    <div class="card">
-      <button id="run">Run every deck</button>
-      <div id="verdict"></div>
-    </div>
-  </aside>
 </main>
+<div id="home">
+  <div id="composer">
+    <span id="barlab">New step</span>
+    <div class="rowbar">
+      <input id="bar" spellcheck="false" autocomplete="off" placeholder="click parts and tiles, or type: x.here = …">
+      <button id="commit">Add step ⏎</button>
+      <button id="cancel" hidden>Esc</button>
+    </div>
+    <div id="pretty"></div>
+  </div>
+</div>
 <script type="module" src="play.js"></script>
 </html>
