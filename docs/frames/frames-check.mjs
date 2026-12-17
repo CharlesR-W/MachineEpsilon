@@ -22,6 +22,14 @@ const run = (sheet, st, env = {}) => runSheet(sheet, st, { P, ...env });
 const L = (of, how, orders, dir = 'fwd', range = 'all') => ({ kind: 'loop', of, how, dir, range, orders });
 const O = (...orders) => ({ kind: 'once', orders });
 
+{ // REFINE needs its supplied residual even when called from a later job.
+  const job = JOBS.find(j => j.id === 'refine');
+  const deck = decksOf(job).find(d => d.name === 'sensitive, 2 by 2');
+  const env = envFor({ id: 'later', P: job.P });
+  const r = run([O('refine(A, b, x, F, r, d)')], loadDeck(job, deck), env);
+  ok(!env.routines.residual && !r.error && job.measure(deck, r.state) <= job.tol,
+    'an earned tile can still call its own supplied helper', r.error?.message);
+}
 { // a loop over the columns of a tall matrix: classical Gram–Schmidt, twice
   const A = [[1, 1, 0], [1, 0, 1], [0, 1, 1], [1, 1, 1]];
   const st = state(arr('Q', 'mat', ['m', 'n'], A), arr('w', 'vec', ['m'], [0, 0, 0, 0]));

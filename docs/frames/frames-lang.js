@@ -421,6 +421,8 @@ export function execOrder(node, st, k, env, modes = null) {
     });
     let cost;
     const inner = { ...env, depth: (env.depth || 0) + 1 };
+    // An earned tile keeps its own supplied helpers, even in a later job.
+    if (rt.job?.natives) inner.routines = { ...env.routines, ...rt.job.natives };
     if (rt.native) {
       try { cost = rt.native(sub, inner); } catch (err) { throw new FrameError(`Inside ${c.fn}: ${err.message}`, c.pos); }
     } else {
