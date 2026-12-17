@@ -2,9 +2,11 @@
 import * as fp from '../../src/engine/fp.js';
 import { makeRng } from '../../src/engine/ref.js';
 import { refine } from '../../src/jobs/ch03-trust.js';
+import { length } from '../../src/jobs/ch12-small-routines.js';
 
 const M = (name, role = 'in', dims = ['n', 'n'], mask = null) => ({ name, kind: 'mat', role, dims, mask });
 const V = (name, role = 'in', dims = ['n']) => ({ name, kind: 'vec', role, dims });
+const N = (name, role = 'in') => ({ name, kind: 'num', role });
 const once = (...orders) => ({ kind: 'once', orders });
 const repeat = (times, ...orders) => ({ kind: 'repeat', times, orders });
 
@@ -57,5 +59,16 @@ export const MORE_JOBS = [
       once('F = A', 'r = b', 'solve(F, r, x)'),
       repeat(2, 'residual(A, x, b, r)', 'F = A', 'solve(F, r, d)', 'x += d'),
     ],
+  },
+  {
+    ...fromGame(length, 0.006), routine: 'norm', maxCost: 5000, // cycleCap on each LENGTH test
+    params: [V('v'), N('s', 'out')],
+    task: 'Put the Euclidean length of v in s. Entries can be as large as 10²⁰⁰ or as small as 10⁻²⁰⁰ in magnitude. Squaring them directly can overflow or give zero.',
+    does: 'Returns the Euclidean length of a column.',
+    fresh: 'max(abs(v)) gives the largest magnitude in v. In a Once block, stop if ends the program when the comparison holds.',
+    accept: 's is within 0.6% of the exact length. The zero vector must give zero.',
+    words: { off: 's is off by', of: 'of the exact length' },
+    loops: ['once', 'entries'], signs: ['+=', 'stop if'], funcs: ['abs', 'max', 'sqrt'], parts: [],
+    reference: [once('s = max(abs(v))', 'stop if s = 0', "s = s * sqrt((v / s)' * (v / s))")],
   },
 ];
