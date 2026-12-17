@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>MACHINE EPSILON · frames on the hard jobs</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../../styles/fonts.css">
+<style>
+:root {
+  --ui: "IBM Plex Sans", system-ui, sans-serif; --cond: "IBM Plex Sans Condensed", "IBM Plex Sans", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace; --serif: "IBM Plex Serif", Georgia, serif;
+  --paper-0: #E6DAC2; --paper-1: #F1E8D5; --paper-2: #FBF6EA; --paper-3: #EBE1CC;
+  --rule: #D3C4A5; --rule-strong: #8E7A5B; --ink: #2A2118; --ink-2: #4E4234; --ink-3: #62564A;
+  --teal: #3B5A44; --teal-deep: #27402F; --teal-tint: #DCE4D2; --plate: #3A2C20; --on-plate: #F1E4C8;
+  --fail: #A8322B; --fail-tint: #F4DDD6; --rd: #5B7BA6; --rd-tint: #D9E4EF; --wr: #8A5A8F; --wr-tint: #EBDCEC;
+  --shadow: 0 1px 0 rgba(70,50,25,.12), 0 8px 18px -10px rgba(70,50,25,.4);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper-0); color: var(--ink); font: 400 15px/23px var(--ui); }
+main { max-width: 1120px; margin: 0 auto; padding: 22px 18px 60px; }
+h1 { font: 400 26px/32px var(--serif); letter-spacing: .02em; margin: 0 0 4px; }
+h2 { font: 400 20px/26px var(--serif); margin: 34px 0 8px; border-bottom: 2px solid var(--rule); padding-bottom: 4px; }
+h3 { font: 700 13px var(--cond); letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 6px; }
+p { margin: 6px 0; } a { color: var(--teal-deep); }
+.sub { color: var(--ink-2); margin-bottom: 14px; }
+.card { background: var(--paper-1); border: 1px solid var(--rule); border-radius: 6px; box-shadow: var(--shadow); padding: 14px 16px; margin: 12px 0; }
+.box { border-left: 4px solid var(--teal); background: var(--teal-tint); padding: 9px 13px; border-radius: 0 5px 5px 0; margin: 10px 0; }
+.box.warn { border-color: var(--fail); background: var(--fail-tint); }
+.box b:first-child { font: 700 12px var(--cond); letter-spacing: .08em; text-transform: uppercase; margin-right: 6px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th { font: 700 11.5px var(--cond); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-3); text-align: left; padding: 5px 9px; border-bottom: 2px solid var(--rule-strong); vertical-align: bottom; }
+td { padding: 6px 9px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+td.n { font: 500 14px var(--mono); white-space: nowrap; }
+.pass { color: var(--teal-deep); font-weight: 600; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+pre { margin: 0; font: 500 12.5px/19px var(--mono); background: var(--paper-2); border: 1px solid var(--rule); border-radius: 5px; padding: 9px 11px; overflow-x: auto; }
+.prog { background: var(--paper-2); border: 1px solid var(--rule); border-radius: 5px; }
+.bh { font: 700 12.5px var(--cond); letter-spacing: .06em; text-transform: uppercase; padding: 5px 10px; border-bottom: 1px solid var(--rule); background: var(--paper-3); }
+.bh span { font: 400 12.5px var(--ui); letter-spacing: 0; text-transform: none; color: var(--ink-3); margin-left: 6px; }
+.st { display: flex; gap: 8px; padding: 4px 10px; border-bottom: 1px dotted var(--rule); font: 500 13.5px/26px var(--mono); }
+.st .no { color: var(--ink-3); font-size: 12px; width: 12px; flex: none; }
+.st .tx { flex: 1; }
+.st .new { font: 600 10.5px/16px var(--cond); letter-spacing: .05em; text-transform: uppercase; color: var(--wr); border: 1px solid var(--wr); border-radius: 3px; padding: 0 4px; align-self: center; white-space: nowrap; }
+.chip { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--rule-strong); background: #fff; border-radius: 4px; padding: 0 6px 0 4px; font: 500 13px/21px var(--mono); vertical-align: middle; white-space: nowrap; }
+.pic { display: inline-grid; gap: 1px; flex: none; }
+.pic.m { grid-template-columns: repeat(3, 6px); } .pic.v { grid-template-columns: 6px; }
+.pic i { width: 6px; height: 6px; background: #d5c6a6; } .pic i.on { background: var(--teal); } .pic i.on.pv { background: var(--plate); }
+.fn { color: var(--teal-deep); font-weight: 600; }
+.fig { display: flex; gap: 26px; align-items: flex-end; flex-wrap: wrap; margin: 10px 0 4px; }
+.arr .nm { font: 600 14px var(--mono); margin-bottom: 3px; } .arr .nm span { font: 400 12px var(--ui); color: var(--ink-3); margin-left: 5px; }
+.g { display: grid; gap: 2px; }
+.g i { width: 26px; height: 20px; background: var(--paper-2); border: 1px solid var(--rule); }
+.g i.gapr { margin-right: 6px; } .g i.gapl { margin-left: 6px; } .g i.gapb { margin-bottom: 6px; } .g i.gapt { margin-top: 6px; }
+.g i.rd { background: var(--rd-tint); border: 2px solid var(--rd); } .g i.wr { background: var(--wr-tint); border: 2px solid var(--wr); }
+.g i.pv { background: var(--plate); border-color: var(--plate); } .g i.z { background: repeating-linear-gradient(135deg, var(--paper-3) 0 3px, var(--paper-1) 3px 6px); }
+.cap { font-size: 13px; color: var(--ink-2); margin: 4px 0 10px; }
+.key { display: inline-block; width: 12px; height: 12px; vertical-align: -1px; margin: 0 3px 0 8px; border: 2px solid; }
+.key.rd { background: var(--rd-tint); border-color: var(--rd); } .key.wr { background: var(--wr-tint); border-color: var(--wr); } .key.pv { background: var(--plate); border-color: var(--plate); }
+code { font: 500 13px var(--mono); background: var(--paper-2); border: 1px solid var(--rule); border-radius: 3px; padding: 0 4px; }
+.tile { font: 600 13px var(--mono); color: var(--teal-deep); white-space: nowrap; }
+ol.q li { margin: 5px 0; }
+@media (max-width: 860px) { .two { grid-template-columns: 1fr; } }
+</style>
+<main>
+<h1>Do frames reach the hard jobs?</h1>
+<p class="sub">Householder, Hessenberg and Arnoldi, written in the frames notation of the <a href="play.html">playable prototype</a> and checked with the game's own judge. Then a proposed order of jobs. 17 December 2026.</p>
+
+<div class="box"><b>Result</b> All four jobs can be written with <b>one loop and no index expressions</b>, and the arithmetic of each frames program <b>passes the game's judge</b>. They need <b>five additions</b> to the notation (section III). Two kinds of program still do not fit (section IV). GMRES, written only from finished programs, <b>passes but narrowly</b> and at 2.8 times the cycles (IV.A).</div>
+
+<h2>I. Results</h2>
+<div class="card">
+<table>
+<tr><th rowspan="2">Job</th><th colspan="3">The game's program today</th><th colspan="3">Frames</th><th rowspan="2">Game's judge, run on the frames arithmetic</th></tr>
+<tr><th>lines</th><th>loops inside loops</th><th>index expressions<br>(count of [ … ])</th><th>steps</th><th>loops inside loops</th><th>index expressions</th></tr>
+<tr><td><b>4.6 TRIANGLE BY MIRRORS</b><br>Householder QR</td><td class="n">11</td><td class="n">2 deep</td><td class="n">18</td><td class="n">6</td><td class="n">1</td><td class="n">0</td><td><span class="pass">passes all 10 tests</span><br>time 2,885 cycles; game's own program 2,624</td></tr>
+<tr><td><b>4.8 STAIRCASE</b><br>QR of a Hessenberg matrix</td><td class="n">7</td><td class="n">1 deep</td><td class="n">6</td><td class="n">4</td><td class="n">1</td><td class="n">0</td><td><span class="pass">passes all 9 tests</span><br>time 5,329; game's own 3,637 (see II.B)</td></tr>
+<tr><td><b>8.1 SPAN</b><br>Arnoldi basis</td><td class="n">14</td><td class="n">3 deep</td><td class="n">7</td><td class="n">11</td><td class="n">1</td><td class="n">0</td><td><span class="pass">passes all 12 tests</span><br>time 161,795; game's own 156,882</td></tr>
+<tr><td><b>8.2 BEST IN SPAN</b><br>Arnoldi with its small matrix</td><td class="n">24</td><td class="n">3 deep</td><td class="n">25</td><td class="n">16</td><td class="n">1</td><td class="n">0</td><td><span class="pass">passes all 10 tests</span><br>time 568,996; game's own 568,996</td></tr>
+<tr><td><b>8.6 ONE-WAY FLOW</b><br>GMRES, as a composition (IV.A)</td><td class="n">32</td><td class="n">2 deep</td><td class="n">48</td><td class="n">7</td><td class="n">0</td><td class="n">0</td><td><span class="pass">passes all 3 tests</span>, narrowly<br>time 7,753,845; game's own 2,787,786</td></tr>
+</table>
+</div>
+<div class="box"><b>How this was tested</b> The prototype's interpreter cannot run these programs yet. Each frames program was instead written out in the game's present order code, one entry at a time in the order a frames interpreter would work, and given to the game's judge (<code>node docs/frames/hard-jobs-check.mjs</code>). This checks that the <b>mathematics of the frames form passes at the machine's precision</b>. It does not check that the notation is pleasant to use; that needs the playable version.</div>
+<div class="box"><b>Reading</b> The gain is in index expressions and nested loops, not in line count. Inner loops disappear because a block of columns can be multiplied in one step: "take away the part of w along every earlier column" is <code>w −= Q.left × (Q.left' × w)</code>.</div>
+
+<h2>II. The four programs</h2>
+<p class="cap">In the pictures: <span class="key pv"></span>the current position of the loop <span class="key rd"></span>read by the highlighted step <span class="key wr"></span>written by it. Steps marked <span style="color:var(--wr);font-weight:600">NEW</span> use notation the prototype does not have yet.</p>
+
+<div class="card"><h3>II.A · 4.6 Triangle by mirrors (Householder QR)</h3>
+<div class="fig" id="figA"></div><p class="cap">Step 2 at the second position of a 6 × 4 matrix: the reflection is applied to everything right of the current column, from the current row down.</p>
+<div class="two"><div><h3>Today</h3><pre>n = A.shape[1]
+for j in range(n):
+    alpha, bj = mirror(A[j:, j], v[j:])
+    for k in range(j + 1, n):
+        d = bj * dot(v[j:], A[j:, k])
+        A[j:, k] -= d * v[j:]
+    d = bj * dot(v[j:], b[j:])
+    b[j:] -= d * v[j:]
+    A[j, j] = alpha
+    A[j + 1:, j] = v[j + 1:] / v[j]
+    beta[j] = bj * v[j] * v[j]</pre></div><div><h3>Frames</h3><div class="prog" id="progA"></div></div></div></div>
+
+<div class="card"><h3>II.B · 4.8 Staircase (QR of a Hessenberg matrix by rotations)</h3>
+<div class="fig" id="figB"></div><p class="cap">Step 2 at the second position: rows "here" and "next" of H are rotated so that the entry below the diagonal becomes 0. Hatched entries are known zeros.</p>
+<div class="two"><div><h3>Today</h3><pre>n = len(H)
+for i in range(n):
+    Q[i, :] = 0
+    Q[i, i] = 1
+for k in range(n - 1):
+    c, s = turn(H[k, k:], H[k + 1, k:], 0)
+    rotate(Q[:k + 2, k], Q[:k + 2, k + 1], c, s)</pre></div><div><h3>Frames</h3><div class="prog" id="progB"></div></div></div>
+<div class="box warn"><b>Loss</b> The frames form rotates whole rows and whole columns, known zeros included, so it costs 47% more than the game's best program. It still passes. Skipping the zeros, which is the last hint of this job, cannot be said yet.</div></div>
+
+<div class="card"><h3>II.C · 8.1 Span (Arnoldi)</h3>
+<div class="fig" id="figC"></div><p class="cap">Step 1 at the fourth column: w loses its part along every earlier column of Q in one step. The three earlier columns are one block, Q.left.</p>
+<div class="two"><div><h3>Today</h3><pre>k = Q.shape[1]
+Q[:, 0] = b / sqrt(dot(b, b))
+for j in range(1, k):
+    apply(Q[:, j - 1], w)
+    a = sqrt(dot(w, w))
+    for t in range(2):
+        for i in range(j):
+            d = dot(Q[:, i], w)
+            w[:] = w - d * Q[:, i]
+    s = sqrt(dot(w, w))
+    if s <= 0.001 * a:
+        return j
+    Q[:, j] = w / s
+return k</pre></div><div><h3>Frames</h3><div class="prog" id="progC"></div></div></div>
+<div class="box warn"><b>Change of lesson</b> The game's program takes the earlier columns away one after another (modified Gram–Schmidt). The block step takes them all away at once (classical Gram–Schmidt), done twice. The game already accepts this as "classical cleaning, twice". The difference between the two orders, which job 4.3 is about, cannot be shown in frames without an inner loop.</div></div>
+
+<div class="card"><h3>II.D · 8.2 Best in span (Arnoldi, keeping the small matrix S = Qᵀ·A·Q)</h3>
+<div class="fig" id="figD"></div><p class="cap">Step 4 at the third position: the coefficients go into the column of S from its top down to the diagonal. Q is cut by columns and S along its diagonal, at the same position.</p>
+<div class="two"><div><h3>Today</h3><pre>k = Q.shape[1]
+for i in range(k):
+    S[i, :] = 0
+Q[:, 0] = b / sqrt(dot(b, b))
+for j in range(k):
+    apply(Q[:, j], w)
+    for t in range(2):
+        for i in range(j + 1):
+            c = dot(Q[:, i], w)
+            S[i, j] = S[i, j] + c
+            w[:] = w - c * Q[:, i]
+    if j + 1 &lt; k:
+        Q[:, j + 1] = w / sqrt(dot(w, w))
+for i in range(k):
+    for j in range(i):
+        S[i, j] = S[j, i]
+v[:] = 0
+v[0] = 1
+for step in range(100):
+    for i in range(k):
+        w[i] = dot(S[i, :], v[0:k])
+    lam = dot(v[0:k], w[0:k]) / dot(v[0:k], v[0:k])
+    v[0:k] = w[0:k] / sqrt(dot(w[0:k], w[0:k]))
+return lam</pre></div><div><h3>Frames</h3><div class="prog" id="progD"></div>
+<p class="cap">The last block needs a scratch column u as long as S is wide. The game reuses the first k entries of w, which frames cannot say. With the job order of section V the whole block is one tile, <span class="tile">lam = dominant(S)</span>, earned in job 5.1.</p></div></div></div>
+
+<h2>III. What the notation needs</h2>
+<div class="card"><table>
+<tr><th></th><th>Addition</th><th>What the player sees</th><th>Needed by</th></tr>
+<tr><td class="n">1</td><td><b>Loops over the columns (or rows) of a matrix</b>, and matrices that are not square</td><td>"Loop → over the columns of Q". The parts are <code>left</code>, <code>here</code>, <code>right</code>, each a block of whole columns. Any other array of the same length is cut at the same place.</td><td>Arnoldi, Gram–Schmidt, the three-term recurrence of 8.3</td></tr>
+<tr><td class="n">2</td><td><b>Joined parts</b></td><td>Drag across two neighbouring parts to use them as one: <code>hereDown</code> exists; add <code>rightDown</code>, <code>hereLeft</code>, <code>hereUp</code>. The small picture on the tile is the real label.</td><td>Householder, Arnoldi's small matrix</td></tr>
+<tr><td class="n">3</td><td><b>The neighbour of the current position</b></td><td>The marker <code>next</code> beside <code>here</code>, and <code>first( )</code> of a column or row, for example <code>first(H.below)</code>, the entry just under the diagonal.</td><td>Rotations, anything Hessenberg or tridiagonal</td></tr>
+<tr><td class="n">4</td><td><b>Tiles that act on two rows or two columns</b></td><td><code>rotaterows(H, here, next, c, s)</code> and <code>rotatecols( )</code>, in the family of the existing <code>swaprows</code>.</td><td>Rotations</td></tr>
+<tr><td class="n">5</td><td><b>Three loop controls</b></td><td>A choice on the loop header: every position, all but the first, all but the last. A step <code>stop if …</code>. A block "Repeat N times" (or "until …") for steps on whole arrays.</td><td>Staircase, Arnoldi, every iteration of chapters 5, 6 and 8</td></tr>
+</table>
+<p class="cap">Small extras: <code>norm( )</code>, <code>identity</code>, two results from one tile (<code>c, s = …</code>), and <code>'</code> on a block.</p></div>
+
+<h2>IV. What still does not fit</h2>
+<div class="card">
+<p><b>A. Inner loops where each pass uses the result of the one before.</b> Three places in the game: applying all the earlier rotations to a new column (8.6 ONE-WAY FLOW, as the game writes it), visiting every pair of rows (5.6 SPECTRUM), and taking columns away one after another (4.3). A block step cannot replace these. Two ways out: allow one inner loop over the entries or columns of a part, or write the job as a composition of finished programs (section V), which for 8.6 is Arnoldi, then the staircase, then a back substitution. </p>
+<p><b>The composition was run and passes, but only just.</b> Written as Arnoldi (keeping its coefficients in H), then the staircase, then a back substitution, then <code>u = Q × y</code>, it has no way to stop when the answer is good enough, because the size of the error only appears inside the rotations. The player must fix the number of columns m in advance: <b>m = 64 and 68 pass all three tests; 60 misses the tolerance by 1.5×; 72 goes over the cycle limit.</b> It takes 2.8 times the cycles of the game's program, which stops as soon as the error is small. So this job needs either a looser cycle limit, or an Arnoldi tile that does one column per call so that the rotations can run between columns. The Arnoldi tile must also hand back H, which the program of II.C does not keep.</p>
+<p><b>B. Jobs that are about the order of the indices themselves</b>: chapter 10 (which of two loop orders is faster) and the sparse storage of chapter 9, already set aside. These would keep their own form.</p>
+<p><b>C. Using part of an array as scratch</b> (the first k entries of w). Frames would give each job scratch arrays of the right sizes.</p>
+</div>
+
+<h2>V. A proposed order of jobs</h2>
+<div class="box"><b>Principle</b> A sign or tile does in one step only what the player has written by hand once. Every job on the main line <b>earns a tile</b>, and the next job uses it. The main line is 15 jobs and reaches Arnoldi; the game's other jobs (about 65) hang off it as optional side jobs.</div>
+<div class="card"><table>
+<tr><th></th><th>Job</th><th>What the player writes</th><th>New in this job</th><th>Tile earned</th></tr>
+<tr><td class="n">1</td><td>DOT <span class="cap">(new, tiny)</span></td><td>A loop over the entries of two columns: <code>s += x.here × y.here</code></td><td>loop, <code>here</code>, a variable</td><td class="tile">row × column</td></tr>
+<tr><td class="n">2</td><td>TIMES <span class="cap">(new, tiny)</span></td><td>A loop over the rows of A: <code>y.here = A.here × x</code></td><td>a loop over rows</td><td class="tile">matrix × column</td></tr>
+<tr><td class="n">3</td><td>1.1 TRIANGLE</td><td>1 step in a loop ↖</td><td>the parts of the diagonal loop</td><td class="tile">backsolve</td></tr>
+<tr><td class="n">4</td><td>1.2 LOWER</td><td>1 step in a loop ↘</td><td>direction of a loop</td><td class="tile">lowersolve</td></tr>
+<tr><td class="n">5</td><td>1.3 ELIMINATE</td><td>3 steps, then backsolve</td><td>column × row = block; using an earned tile</td><td class="tile">eliminate</td></tr>
+<tr><td class="n">6</td><td>1.5 SMALL PIVOT</td><td>5 steps, then backsolve</td><td>argmax, a row marker, swaprows</td><td class="tile">solve(A, b)</td></tr>
+<tr><td class="n">7</td><td>3.2 REFINE</td><td>Repeat: <code>r = b − A × x</code>, solve, <code>x += d</code></td><td>Repeat; steps on whole arrays</td><td class="tile">refine</td></tr>
+<tr><td class="n">8</td><td>12.4 LENGTH</td><td>The length of a column without overflow</td><td>max, abs</td><td class="tile">norm( )</td></tr>
+<tr><td class="n">9</td><td>4.2 SQUARE UP</td><td>Gram–Schmidt: a loop over columns</td><td>loop over columns; block' × column</td><td class="tile">orthonormal(A)</td></tr>
+<tr><td class="n">10</td><td>4.5 MIRROR, 4.6 MIRRORS</td><td>6 steps (II.A)</td><td>joined parts</td><td class="tile">qr(A)</td></tr>
+<tr><td class="n">11</td><td>4.7 TURN, 4.8 STAIRCASE</td><td>4 steps (II.B)</td><td><code>next</code>, rotaterows</td><td class="tile">hessqr(H)</td></tr>
+<tr><td class="n">12</td><td>5.1 DOMINANT</td><td>Repeat until: <code>w = A × v</code>, normalise</td><td>Repeat until</td><td class="tile">dominant(A)</td></tr>
+<tr><td class="n">13</td><td>8.1 SPAN</td><td>11 steps (II.C)</td><td>apply, stop if</td><td class="tile">arnoldi(b)</td></tr>
+<tr><td class="n">14</td><td>8.2 BEST IN SPAN</td><td>arnoldi, then dominant</td><td>nothing: two earned tiles</td><td class="tile">—</td></tr>
+<tr><td class="n">15</td><td>8.6 ONE-WAY FLOW</td><td>arnoldi, hessqr, backsolve, <code>u = Q × y</code> (passes narrowly, see IV.A)</td><td>nothing</td><td class="tile">gmres</td></tr>
+</table>
+<p class="cap">Chapter 0 (the machine and its rounding) stays in front as it is. The step counts for jobs 7, 9, 12 and 14 are estimates; only the four programs of section II and the composition of job 15 were run.</p></div>
+
+<script>
+const BANDS = {
+  diag: { here: [1, 1], left: [1, 0], right: [1, 2], above: [0, 1], below: [2, 1], aboveLeft: [0, 0], aboveRight: [0, 2], belowLeft: [2, 0], belowRight: [2, 2],
+    hereDown: [[1, 2], [1]], hereUp: [[0, 1], [1]], rightDown: [[1, 2], [2]], hereRight: [[1], [1, 2]] },
+  cols: { left: [[0, 1, 2], [0]], here: [[0, 1, 2], [1]], right: [[0, 1, 2], [2]], hereLeft: [[0, 1, 2], [0, 1]] },
+  vec: { above: [[0], [0]], here: [[1], [0]], below: [[2], [0]], hereDown: [[1, 2], [0]], hereUp: [[0, 1], [0]] },
+};
+const band = (x, k) => (x < k ? 0 : x === k ? 1 : 2);
+function lit(mode, part, bi, bj) {
+  if (!part) return true;
+  let s = BANDS[mode][part];
+  if (!s) return false;
+  if (typeof s[0] === 'number') s = [[s[0]], [s[1]]];
+  return s[0].includes(bi) && s[1].includes(bj);
+}
+function pic(mode, part) {
+  const cols = mode === 'vec' ? 1 : 3; let h = '';
+  for (let i = 0; i < 3; i++) for (let j = 0; j < cols; j++) { const on = lit(mode, part, i, j); h += `<i class="${on ? 'on' : ''}${on && part === 'here' && mode !== 'cols' ? ' pv' : ''}"></i>`; }
+  return `<span class="pic ${mode === 'vec' ? 'v' : 'm'}">${h}</span>`;
+}
+function pretty(text, kinds) {
+  return text.replace(/([A-Za-z]\w*)(?:\.(\w+))?(\s*\()?/g, (m, name, part, call) => {
+    if (call) return `<span class="fn">${name}</span>(`;
+    if (!kinds[name]) return m;
+    return `<span class="chip">${pic(kinds[name], part)}${name}${part ? '.' + part : ''}</span>`;
+  }).replace(/ \* /g, ' × ').replace(/-=/g, '−=').replace(/ - /g, ' − ');
+}
+function prog(id, kinds, blocks) {
+  document.getElementById(id).innerHTML = blocks.map(([head, sub, steps]) => `<div class="bh">${head}<span>${sub}</span></div>` + steps.map((s, i) => {
+    const [t, tag] = Array.isArray(s) ? s : [s, ''];
+    return `<div class="st"><span class="no">${i + 1}</span><span class="tx">${pretty(t, kinds)}</span>${tag ? `<span class="new">new: ${tag}</span>` : ''}</div>`;
+  }).join('')).join('');
+}
+/** arrays: [{ name, sub, m, n, mode, k, mark: (part membership) => class, cls: (i, j) => extra }] */
+function fig(id, arrays) {
+  document.getElementById(id).innerHTML = arrays.map((a) => {
+    let h = '';
+    for (let i = 0; i < a.m; i++) for (let j = 0; j < a.n; j++) {
+      const c = [];
+      const cutR = a.mode === 'diag' || a.mode === 'vec', cutC = a.mode === 'diag' || a.mode === 'cols';
+      if (cutR && i === a.k) c.push(i > 0 ? 'gapt' : '', i < a.m - 1 ? 'gapb' : '');
+      if (cutC && j === a.k) c.push(j > 0 ? 'gapl' : '', j < a.n - 1 ? 'gapr' : '');
+      const bi = cutR ? band(i, a.k) : 0, bj = cutC ? band(j, a.k) : 0;
+      const inPart = (p) => (a.mode === 'whole' ? true : lit(a.mode, p, a.mode === 'cols' ? 0 : bi, a.mode === 'vec' ? 0 : bj));
+      c.push((a.cls && a.cls(i, j, inPart)) || '');
+      h += `<i class="${c.join(' ')}"></i>`;
+    }
+    return `<div class="arr"><div class="nm">${a.name}<span>${a.sub || ''}</span></div><div class="g" style="grid-template-columns:repeat(${a.n}, max-content)">${h}</div></div>`;
+  }).join('');
+}
+
+// II.A Householder
+fig('figA', [
+  { name: 'A', sub: '6 × 4', m: 6, n: 4, mode: 'diag', k: 1, cls: (i, j, p) => (p('rightDown') ? 'wr' : p('here') ? 'pv' : '') },
+  { name: 'v', sub: 'the reflection', m: 6, n: 1, mode: 'vec', k: 1, cls: (i, j, p) => (p('hereDown') ? 'rd' : '') },
+  { name: 'b', m: 6, n: 1, mode: 'vec', k: 1, cls: () => '' },
+]);
+prog('progA', { A: 'diag', v: 'vec', b: 'vec', beta: 'vec' }, [['Loop ↘', 'along the diagonal of A', [
+  ['alpha, t = mirror(A.hereDown, v.hereDown)', 'two results'],
+  ["A.rightDown -= t * v.hereDown * (v.hereDown' * A.rightDown)", 'joined part'],
+  "b.hereDown -= t * v.hereDown * (v.hereDown' * b.hereDown)",
+  'A.here = alpha',
+  'A.below = v.below / v.here',
+  'beta.here = t * v.here * v.here',
+]]]);
+
+// II.B Staircase
+fig('figB', [
+  { name: 'H', sub: '5 × 5', m: 5, n: 5, mode: 'diag', k: 1, cls: (i, j) => (i > j + 1 ? 'z' : i === 1 && j === 1 ? 'pv' : i === 1 || i === 2 ? 'wr' : '') },
+  { name: 'Q', sub: 'step 3 rotates these two columns', m: 5, n: 5, mode: 'cols', k: 1, cls: (i, j) => (j === 1 || j === 2 ? 'rd' : '') },
+]);
+prog('progB', { H: 'diag', Q: 'cols' }, [
+  ['Once', 'before the loop', [['Q = identity', 'identity']]],
+  ['Loop ↘', 'along the diagonal of H, all but the last position', [
+    ['c, s = givens(H.here, first(H.below))', 'first( )'],
+    ['rotaterows(H, here, next, c, s)', 'next, rotaterows'],
+    ['rotatecols(Q, here, next, c, s)', 'rotatecols'],
+  ]],
+]);
+
+// II.C Arnoldi
+fig('figC', [
+  { name: 'Q', sub: '8 × 6, cut by columns', m: 8, n: 6, mode: 'cols', k: 3, cls: (i, j, p) => (p('left') ? 'rd' : p('here') ? 'pv' : '') },
+  { name: 'w', m: 8, n: 1, mode: 'whole', k: 0, cls: () => 'wr' },
+  { name: 'b', m: 8, n: 1, mode: 'whole', k: 0, cls: () => '' },
+]);
+prog('progC', { Q: 'cols', w: 'vec', b: 'vec' }, [
+  ['Once', 'before the loop', ['w = b', ['a = norm(b)', 'norm'], 'm = 0']],
+  ['Loop →', 'over the columns of Q', [
+    ["w -= Q.left * (Q.left' * w)", 'column loop'],
+    "w -= Q.left * (Q.left' * w)",
+    's = norm(w)',
+    ['stop if s ≤ 0.001 * a', 'stop if'],
+    'Q.here = w / s',
+    'm += 1',
+    'apply(Q.here, w)',
+    'a = norm(w)',
+  ]],
+]);
+
+// II.D Best in span
+fig('figD', [
+  { name: 'Q', sub: '8 × 5, cut by columns', m: 8, n: 5, mode: 'cols', k: 2, cls: (i, j, p) => (p('hereLeft') ? 'rd' : '') },
+  { name: 'w', m: 8, n: 1, mode: 'whole', k: 0, cls: () => 'rd' },
+  { name: 'S', sub: '5 × 5, cut along its diagonal', m: 5, n: 5, mode: 'diag', k: 2, cls: (i, j, p) => (p('hereUp') ? 'wr' : '') },
+  { name: 'v', sub: 'scratch', m: 5, n: 1, mode: 'vec', k: 2, cls: (i, j, p) => (p('hereUp') ? 'wr' : '') },
+]);
+prog('progD', { Q: 'cols', S: 'diag', v: 'vec', w: 'vec', b: 'vec', u: 'vec' }, [
+  ['Once', 'before the loop', ['S = 0', 'w = b']],
+  ['Loop →', 'over the columns of Q and along the diagonal of S', [
+    'Q.here = w / norm(w)',
+    'apply(Q.here, w)',
+    ["v.hereUp = Q.hereLeft' * w", 'joined parts'],
+    'S.hereUp = v.hereUp',
+    'w -= Q.hereLeft * v.hereUp',
+    "v.hereUp = Q.hereLeft' * w",
+    'S.hereUp += v.hereUp',
+    'w -= Q.hereLeft * v.hereUp',
+    "S.left = S.above'",
+  ]],
+  ['Once', 'after the loop', ['v = 0', ['first(v) = 1', 'first( )']]],
+  ['Repeat 100 times', 'steps on whole arrays', [
+    ['u = S * v', 'Repeat'],
+    "lam = (v' * u) / (v' * v)",
+    'v = u / norm(u)',
+  ]],
+]);
+</script>
+</main>
+</html>
