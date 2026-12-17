@@ -2,7 +2,7 @@
 import * as fp from '../../src/engine/fp.js';
 import { makeRng } from '../../src/engine/ref.js';
 import { refine } from '../../src/jobs/ch03-trust.js';
-import { squareUp, mirror } from '../../src/jobs/ch04-right-angles.js';
+import { squareUp, mirror, mirrors } from '../../src/jobs/ch04-right-angles.js';
 import { length } from '../../src/jobs/ch12-small-routines.js';
 
 const M = (name, role = 'in', dims = ['n', 'n'], mask = null) => ({ name, kind: 'mat', role, dims, mask });
@@ -99,5 +99,23 @@ export const MORE_JOBS = [
     words: { off: 'the larger relative error is', of: '' },
     loops: ['once'], signs: ['-='], funcs: ['first', 'sign', 'sqrt'], parts: [],
     reference: [once('alpha = -sign(first(x)) * norm(x)', 'v = x', 'first(v) -= alpha', "beta = 2 / (v' * v)")],
+  },
+  {
+    ...fromGame(mirrors, 0.0004), routine: 'qr',
+    params: [M('A', 'inout', ['m', 'n']), V('beta', 'out'), V('b', 'inout', ['m']), V('v', 'scratch', ['m'])],
+    task: 'Use reflections to make A upper triangular and apply the same reflections to b. Store R on and above the diagonal of A. Scale each reflection vector to start with 1, store the rest below the diagonal and put the adjusted coefficient in beta.',
+    does: 'Stores the QR factors in A and beta and replaces b with Qᵀb.',
+    fresh: 'mirror writes into part of v and returns two numbers. A.rightDown includes the columns to the right from the current row down.',
+    accept: 'For the stored reflections, QᵀQ is within 0.0004 of the identity in Frobenius norm. Q·R and the transformed b must agree with the original A and Qᵀb to within 0.04% respectively. Zero b must stay zero.',
+    words: { off: 'the largest of the three errors is', of: '' },
+    loops: ['diag'], signs: ['-='], funcs: [], parts: ['A.hereDown', 'A.rightDown', 'v.hereDown', 'b.hereDown'],
+    reference: [loop('A', 'diag', [
+      'alpha, t = mirror(A.hereDown, v.hereDown)',
+      "A.rightDown -= t * v.hereDown * (v.hereDown' * A.rightDown)",
+      "b.hereDown -= t * v.hereDown * (v.hereDown' * b.hereDown)",
+      'A.here = alpha',
+      'A.below = v.below / v.here',
+      'beta.here = t * v.here * v.here',
+    ])],
   },
 ];
