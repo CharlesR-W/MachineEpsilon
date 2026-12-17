@@ -35,10 +35,12 @@ const tool = (t) => page.locator(`#tools [data-ins="${t}"]`);
 const click = async (loc, secs = 0.8) => { await loc.hover(); await snap(0.35); await loc.click(); await snap(secs); };
 
 await page.locator('#decks [data-deck="1"]').click();
-await say('1 · A test’s numbers are shown. Add a loop along the diagonal and choose its direction.'); await snap(2.4);
-await click(page.locator('#addup'), 1.2);
+await say('1 · A test’s numbers are shown. Add a loop along the diagonal.'); await snap(2.4);
+await click(page.locator('#adds [data-add="loop"][data-i="0"]'), 1.2);
+await say('1 · This triangle is solved from the last row up: turn the loop round.');
+await click(page.locator('#sheet [data-turn="0"]'), 1.4);
 await say('2 · Look at a typical position of the loop: the middle row.');
-await click(page.locator('#pivot [data-k="1"]'), 1.2);
+await click(page.locator('#pivot [data-pos="1"]'), 1.2);
 await say('3 · Build one step by clicking parts and tiles (or type it).');
 await click(cell('x', 1, 0)); await click(tool('=')); await click(tool('('));
 await click(cell('b', 1, 0)); await click(tool('-'));

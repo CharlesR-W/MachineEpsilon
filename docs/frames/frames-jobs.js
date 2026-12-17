@@ -123,6 +123,8 @@ const BASE_JOBS = [
 for (const j of BASE_JOBS) { j.tol ??= 0.03; j.words ??= EQ_WORDS; j.accept ??= 'on every test each equation is off by at most 3% of the size of its terms.'; }
 
 export const JOBS = [...BASE_JOBS, ...MORE_JOBS];
+// One running number per job, in the order they are played (the game's chapter numbers are out of order here).
+JOBS.forEach((j, i) => { j.no = String(i + 1); });
 for (const j of JOBS) { j.loops ??= ['diag', 'rows', 'cols', 'entries', 'repeat', 'once']; j.signs ??= []; j.funcs ??= []; j.parts ??= []; j.earns ??= j.routine ? `${j.routine} is now a tile in later jobs.` : ''; }
 export const jobById = (id) => JOBS.find((j) => j.id === id);
 export const arraysOf = (job) => job.params.filter((p) => p.kind !== 'num');

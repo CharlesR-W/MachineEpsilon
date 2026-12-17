@@ -83,6 +83,15 @@ const O = (...orders) => ({ kind: 'once', orders });
   const e = run([O("s = x' * y")], st, { products: [] });
   ok(e.error && /not a sign of this job yet/.test(e.error.message), 'an unearned product is refused in words', e.error && e.error.message);
 }
+{ // what a program only reads is not changed by it; a triangle's unstored entries cannot be handed over
+  const zap = { params: [{ name: 'v', kind: 'vec', role: 'in', dims: ['n'] }, { name: 's', kind: 'num', role: 'out' }], sheet: [O("s = v' * v", 'v = 0')] };
+  const st = state(arr('x', 'vec', ['n'], [3, 4]));
+  const r = run([O('t = zap(x)')], st, { routines: { zap } });
+  ok(!r.error && fp.toNumber(st.scal.t) === 25 && num(st, 'x', 0) === 3 && num(st, 'x', 1) === 4, 'a program cannot change what it only reads', r.error ? r.error.message : '');
+  const R = arr('R', 'mat', ['n', 'n'], [[1, 2], [0, 3]]); R.mask = 'upper';
+  const e = run([L('R', 'diag', ['t = zap(R.hereDown)'])], state(R), { routines: { zap } });
+  ok(e.error && /stores nothing below/.test(e.error.message), 'unstored entries cannot be handed to a program', e.error && e.error.message);
+}
 for (const bad1 of ['x.here =', 'stop s < 1', 'a, b += f(1)', 'first(1) = 2']) { let err = null; try { parseOrder(bad1); } catch (e) { err = e; } ok(!!err, `"${bad1}" does not parse`, err && err.message); }
 
 console.log(bad ? `${bad} FAILED` : 'all passed');

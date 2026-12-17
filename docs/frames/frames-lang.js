@@ -417,6 +417,9 @@ export function execOrder(node, st, k, env, modes = null) {
       const arr = st.arrays[a.name], rect = rectOf(arr, a), shape = shapeOf(arr, a);
       const ok = q.kind === 'vec' ? shape === 'col' || shape === 'row' : shape === 'blk';
       if (!ok) throw new FrameError(`${c.fn} wants a ${want} for ${q.name}, and ${refText(a)} is a ${SHAPE_WORD[shape]}`, a.pos);
+      // A triangle keeps its rule when handed over whole to a program that expects one; otherwise only stored entries may be handed over.
+      const sameMask = !a.part && (q.mask || null) === arr.mask;
+      if (arr.mask && !sameMask) checkStored(arr, rect, a, 'handed to a program');
       const flip = shape === 'row';
       const R = flip ? rect.c1 - rect.c0 : rect.r1 - rect.r0, C = flip ? 1 : rect.c1 - rect.c0;
       const dims = q.dims || (q.kind === 'vec' ? ['n'] : ['n', 'n']);
@@ -440,8 +443,9 @@ export function execOrder(node, st, k, env, modes = null) {
     }
     for (const { a, arr, rect, q, flip, R, C } of binds) {
       const d = sub.arrays[q.name].d;
-      for (let x = 0; x < R; x++) for (let y = 0; y < C; y++) { if (flip) arr.d[rect.r0][rect.c0 + x] = d[x][0]; else arr.d[rect.r0 + x][rect.c0 + y] = d[x][y]; }
       const written = q.role ? q.role !== 'in' : !!q.out;
+      // What a program only reads is handed over as a copy: whatever it does to it stays inside.
+      if (written) for (let x = 0; x < R; x++) for (let y = 0; y < C; y++) { if (flip) arr.d[rect.r0][rect.c0 + x] = d[x][0]; else arr.d[rect.r0 + x][rect.c0 + y] = d[x][y]; }
       (written ? res.writes : res.reads).push({ arr: a.name, part: a.part, rect });
     }
     charge(cost);

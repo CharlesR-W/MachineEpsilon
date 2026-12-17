@@ -53,7 +53,7 @@ export const MORE_JOBS = [
     params: [M('A'), V('b'), V('x', 'out'), M('F', 'scratch'), V('r', 'scratch'), V('d', 'scratch')],
     task: 'Solve A·x = b. Even a small error in A·x can hide a large error in x. Keep A and b intact so you can check your answer.',
     does: 'Solves A·x = b and corrects x using the residual b − A·x.',
-    fresh: 'Repeat runs the same steps several times. For each correction d, solve A·d = b − A·x using the eight-digit residual.',
+    fresh: 'Repeat runs the same steps several times. residual(A, x, b, r) puts b − A·x in r, worked out with twice as many digits. Each correction d solves A·d = r.',
     accept: 'Each entry of x is within 0.1% of the largest absolute entry of the exact solution. If b is zero, x must be zero.',
     words: { off: 'the worst entry of x is off by', of: 'of the largest absolute entry of the exact solution' },
     loops: ['once', 'repeat'], signs: ['+='], funcs: [], parts: [], natives: { residual },
@@ -65,8 +65,8 @@ export const MORE_JOBS = [
   {
     ...fromGame(length, 0.006), routine: 'norm', maxCost: 5000, // cycleCap on each LENGTH test
     params: [V('v'), N('s', 'out')],
-    task: 'Put the Euclidean length of v in s. Entries can be as large as 10²⁰⁰ or as small as 10⁻²⁰⁰ in magnitude. Squaring them directly can overflow or give zero.',
-    does: 'Returns the Euclidean length of a column.',
+    task: 'Put the length of v in s: the square root of the sum of the squares of its entries. Entries can be as large as 10²⁰⁰ or as small as 10⁻²⁰⁰ in magnitude. Squaring them directly can overflow or give zero.',
+    does: 'Returns the length of a column: the square root of the sum of the squares of its entries.',
     fresh: 'max(abs(v)) gives the largest magnitude in v. In a Once block, stop if ends the program when the comparison holds.',
     accept: 's is within 0.6% of the exact length. The zero vector must give zero.',
     words: { off: 's is off by', of: 'of the exact length' },
@@ -77,9 +77,9 @@ export const MORE_JOBS = [
     ...fromGame(squareUp, 1), routine: 'orthonormal',
     params: [M('A', 'in', ['m', 'n']), M('Q', 'out', ['m', 'n']), M('R', 'out', ['n', 'n'], 'upper')],
     task: 'Factor A as Q·R. Give Q mutually perpendicular columns of length one. Store R on and above its diagonal.',
-    does: 'Factors A into a matrix Q with orthonormal columns and an upper triangular matrix R.',
+    does: 'Factors A into Q, whose columns are perpendicular and of length one, and an upper triangular R.',
     fresh: 'As you visit the columns of A, Q.here is a whole column and R.here is a diagonal entry. The earlier columns of Q form Q.left.',
-    accept: 'In Frobenius norm, QᵀQ is within 0.01 of the identity and Q·R is within 0.01% of A.',
+    accept: 'QᵀQ differs from the identity by at most 0.01, and Q·R from A by at most 0.01% of the size of A. Size here is the square root of the sum of the squared entries.',
     words: { off: 'the larger error uses', of: 'of its allowance' },
     loops: ['cols'], signs: ['-=', '/='], funcs: ['sqrt'], parts: [],
     reference: [loop('A', 'cols', [
@@ -106,7 +106,7 @@ export const MORE_JOBS = [
     task: 'Use reflections to make A upper triangular and apply the same reflections to b. Store R on and above the diagonal of A. Scale each reflection vector to start with 1, store the rest below the diagonal and put the adjusted coefficient in beta.',
     does: 'Stores the QR factors in A and beta and replaces b with Qᵀb.',
     fresh: 'mirror writes into part of v and returns two numbers. A.rightDown includes the columns to the right from the current row down.',
-    accept: 'For the stored reflections, QᵀQ is within 0.0004 of the identity in Frobenius norm. Q·R and the transformed b must agree with the original A and Qᵀb to within 0.04% respectively. Zero b must stay zero.',
+    accept: 'With Q built from the stored reflections, QᵀQ differs from the identity by at most 0.0004 (square root of the sum of the squared entries of the difference). Q·R must match the original A, and the new b must match Qᵀb, to within 0.04%. A zero b must stay zero.',
     words: { off: 'the largest of the three errors is', of: '' },
     loops: ['diag'], signs: ['-='], funcs: [], parts: ['A.hereDown', 'A.rightDown', 'v.hereDown', 'b.hereDown'],
     reference: [loop('A', 'diag', [
