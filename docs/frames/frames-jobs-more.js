@@ -2,11 +2,13 @@
 import * as fp from '../../src/engine/fp.js';
 import { makeRng } from '../../src/engine/ref.js';
 import { refine } from '../../src/jobs/ch03-trust.js';
+import { squareUp } from '../../src/jobs/ch04-right-angles.js';
 import { length } from '../../src/jobs/ch12-small-routines.js';
 
 const M = (name, role = 'in', dims = ['n', 'n'], mask = null) => ({ name, kind: 'mat', role, dims, mask });
 const V = (name, role = 'in', dims = ['n']) => ({ name, kind: 'vec', role, dims });
 const N = (name, role = 'in') => ({ name, kind: 'num', role });
+const loop = (of, how, orders, dir = 'fwd', range = 'all') => ({ kind: 'loop', of, how, dir, range, orders });
 const once = (...orders) => ({ kind: 'once', orders });
 const repeat = (times, ...orders) => ({ kind: 'repeat', times, orders });
 
@@ -70,5 +72,21 @@ export const MORE_JOBS = [
     words: { off: 's is off by', of: 'of the exact length' },
     loops: ['once', 'entries'], signs: ['+=', 'stop if'], funcs: ['abs', 'max', 'sqrt'], parts: [],
     reference: [once('s = max(abs(v))', 'stop if s = 0', "s = s * sqrt((v / s)' * (v / s))")],
+  },
+  {
+    ...fromGame(squareUp, 1), routine: 'orthonormal',
+    params: [M('A', 'in', ['m', 'n']), M('Q', 'out', ['m', 'n']), M('R', 'out', ['n', 'n'], 'upper')],
+    task: 'Factor A as Q·R. Give Q mutually perpendicular columns of length one. Store R on and above its diagonal.',
+    does: 'Factors A into a matrix Q with orthonormal columns and an upper triangular matrix R.',
+    fresh: 'As you visit the columns of A, Q.here is a whole column and R.here is a diagonal entry. The earlier columns of Q form Q.left.',
+    accept: 'In Frobenius norm, QᵀQ is within 0.01 of the identity and Q·R is within 0.01% of A.',
+    words: { off: 'the larger error uses', of: 'of its allowance' },
+    loops: ['cols'], signs: ['-=', '/='], funcs: ['sqrt'], parts: [],
+    reference: [loop('A', 'cols', [
+      "R.above = Q.left' * A.here",
+      'Q.here = A.here - Q.left * R.above',
+      'R.here = norm(Q.here)',
+      'Q.here /= R.here',
+    ])],
   },
 ];
