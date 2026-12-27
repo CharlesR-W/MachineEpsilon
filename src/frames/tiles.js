@@ -110,15 +110,23 @@ export function registry(jobs) {
   return reg;
 }
 
+/**
+ * The tiles a job earns: job.earnsTiles (a job of several routines that earns more than one, its routine
+ * first: STANDING ORDER's lufactor and lusolve), else [job.routine], else none.
+ */
+export const tilesEarned = (j) => (Array.isArray(j.earnsTiles) ? j.earnsTiles : typeof j.routine === 'string' && j.routine ? [j.routine] : []);
+
 /** The authoring error of one job, or null (the first one found). */
 function problemIn(j, firstEarner) {
-  if (j.routine) {
-    if (typeof j.routine !== 'string') return 'routine must be the name of the tile it earns';
-    if (WORDS.has(j.routine.toLowerCase())) return `a tile cannot be called ${j.routine}: that word is already part of the language`;
-    const other = firstEarner.get(j.routine);
-    if (other && other !== j) return `it earns the tile ${j.routine}, which ${other.id} already earns: tile names must be unique`;
-    if (j.routines && !j.routines.some((r) => r.name === j.routine)) return `it earns the tile ${j.routine}, and none of its routines has that name`;
-    if (!Array.isArray(programRoutines(j, j.reference)[j.routine])) return `its reference has no routine ${j.routine}`;
+  if (j.routine && typeof j.routine !== 'string') return 'routine must be the name of the tile it earns';
+  if (j.earnsTiles !== undefined && (!Array.isArray(j.earnsTiles) || !j.earnsTiles.length || j.earnsTiles.some((n) => typeof n !== 'string' || !n))) return 'earnsTiles must be a list of tile names';
+  if (j.earnsTiles !== undefined && j.earnsTiles[0] !== j.routine) return `earnsTiles must begin with the job's routine${j.routine ? `, ${j.routine}` : ''}`;
+  for (const name of tilesEarned(j)) {
+    if (WORDS.has(name.toLowerCase())) return `a tile cannot be called ${name}: that word is already part of the language`;
+    const other = firstEarner.get(name);
+    if (other && other !== j) return `it earns the tile ${name}, which ${other.id} already earns: tile names must be unique`;
+    if (j.routines && !j.routines.some((r) => r.name === name)) return `it earns the tile ${name}, and none of its routines has that name`;
+    if (!Array.isArray(programRoutines(j, j.reference)[name])) return `its reference has no routine ${name}`;
   }
   for (const [name, r] of Object.entries(j.natives || {})) {
     if (WORDS.has(name.toLowerCase())) return `a supplied program cannot be called ${name}: that word is already part of the language`;
@@ -135,7 +143,7 @@ function build(jobs) {
   jobs.forEach((j, i) => {
     if (at.has(j.id)) note(j, 'two jobs have this id');
     else at.set(j.id, i);
-    if (typeof j.routine === 'string' && !firstEarner.has(j.routine)) firstEarner.set(j.routine, j);
+    for (const name of tilesEarned(j)) if (!firstEarner.has(name)) firstEarner.set(name, j);
   });
   for (const j of jobs) { const m = problemIn(j, firstEarner); if (m) note(j, m); }
   // every name in a tiles list is earned by some job
@@ -145,21 +153,21 @@ function build(jobs) {
     if (missing !== undefined) note(j, `no job earns the tile ${missing}`);
   }
   const earners = {};
-  for (const j of jobs) if (typeof j.routine === 'string' && j.routine) (earners[j.routine] ??= []).push(j);
+  for (const j of jobs) for (const name of tilesEarned(j)) (earners[name] ??= []).push(j);
   const before = (job) => { const i = at.get(job.id); return i === undefined ? jobs : jobs.slice(0, i); };
   /** The job that earns a tile, for this job (tile names are unique: the one sound earner), or null. */
   const find = (name) => { const j = firstEarner.get(name); return j && !bad.has(j) ? j : null; };
   const earnerOf = (name, job) => (find(name) && find(name) !== job ? find(name) : fail(job, `no job earns the tile ${name}`));
   /** The jobs whose tiles this job offers, in order: its tiles list, else every earlier earner. A job set aside earns nothing. */
   const offers = (job) => (Array.isArray(job.tiles) ? job.tiles.map(find).filter((e) => e && e !== job)
-    : job.tiles !== undefined ? [] : before(job).filter((j) => j.routine && find(j.routine) === j));
+    : job.tiles !== undefined ? [] : before(job).filter((j) => tilesEarned(j).some((name) => find(name) === j)));
   /** The problem that set this job aside, or null. */
   const problemOf = (job) => bad.get(job) ?? null;
   /** Throws the job's problem as an Error naming it (for anything that uses the job itself). */
   const sound = (job) => { const m = bad.get(job); if (m) fail(job, m); return job; };
   /** Tile names not offered because their earner was set aside: name → { id, message }. */
   const withheld = {};
-  const reg = { jobs, earners, problems, before, offers, earnerOf, problemOf, sound, withheld };
+  const reg = { jobs, earners, problems, before, offers, earnerOf, problemOf, sound, withheld, find };
   // Circles: set aside the first job of each circle until none is left (its tile is then not offered).
   for (let g = graphOf(reg, {}), cycle; (cycle = findCycle(g)); g = graphOf(reg, {})) {
     const first = jobs[at.get(cycle[0])];
@@ -174,14 +182,14 @@ function build(jobs) {
 /** Tile name → earner job, as offered to this job (later earners override earlier ones). */
 function offerMap(reg, job) {
   const m = new Map();
-  for (const j of reg.offers(job)) m.set(j.routine, j);
+  if (Array.isArray(job.tiles)) { for (const name of job.tiles) { const e = reg.find(name); if (e && e !== job) m.set(name, e); } return m; } // only the tiles named
+  for (const j of reg.offers(job)) for (const name of tilesEarned(j)) if (reg.find(name) === j) m.set(name, j);
   return m;
 }
 function nativeRecord(name, r, owner) {
   return { ...r, name, params: r.params, returns: r.returns ?? numOuts(r.params), job: owner, mine: false, supplied: true, operator: r.operator === true, does: r.does };
 }
-function tileRecord(earner, saved, inner) {
-  const name = earner.routine;
+function tileRecord(earner, saved, inner, name = earner.routine) {
   const decl = earner.routines?.find((r) => r.name === name);
   const params = decl?.params ?? earner.params;
   const { program, mine } = inForce(earner, saved);
@@ -223,7 +231,7 @@ export function tilesFor(job, saved = {}, jobs) {
     if (memo.has(j)) return memo.get(j);
     const out = {};
     memo.set(j, out);
-    for (const [, earner] of offerMap(reg, j)) out[earner.routine] = tileRecord(earner, saved, () => resolve(earner));
+    for (const [name, earner] of offerMap(reg, j)) out[name] = tileRecord(earner, saved, () => resolve(earner), name);
     // the job's own supplied programs last: one named like an offered tile shadows it here (registry)
     for (const [name, r] of Object.entries(j.natives || {})) out[name] = nativeRecord(name, r, j);
     return out;

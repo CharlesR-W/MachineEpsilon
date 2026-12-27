@@ -30,8 +30,10 @@ import { adaptNative } from './native.js';
 import { runSheet } from './lang.js';
 
 // ---------- parameters and blocks ----------
-export const M = (name, role = 'in', dims = ['n', 'n'], mask = null) => ({ name, kind: 'mat', role, dims, mask });
-export const V = (name, role = 'in', dims = ['n']) => ({ name, kind: 'vec', role, dims });
+// opts: { symmetric: true } on a masked M keeps one half of a symmetric matrix; { marks: true } on a V makes
+// a column of row markers (lang.js; API.md).
+export const M = (name, role = 'in', dims = ['n', 'n'], mask = null, opts = {}) => ({ name, kind: 'mat', role, dims, mask, ...opts });
+export const V = (name, role = 'in', dims = ['n'], opts = {}) => ({ name, kind: 'vec', role, dims, ...opts });
 export const N = (name, role = 'in') => ({ name, kind: 'num', role });
 export const loop = (of, how, orders, dir = 'fwd', range = 'all') => ({ kind: 'loop', of, how, dir, range, orders });
 export const once = (...orders) => ({ kind: 'once', orders });
@@ -67,7 +69,9 @@ export const matOf = (m, n, num) => Array.from({ length: m }, () => vecOf(n, num
 // check and table, and its supplied programs adapted to Frames records (native.js; operators unless
 // operator: false). The judge then applies the game's caps, quotas and allowances and runs its driver
 // and checker unchanged. The author still writes params (memory), routines and the reference.
-export function fromGame(src, tol, { full = false } = {}) {
+// calls: { gameName: framesName } renames what the game's driver calls (STANDING ORDER's factor and
+// solve are lufactor and lusolve here, solve being SMALL PIVOT's tile); the driver is otherwise unchanged.
+export function fromGame(src, tol, { full = false, calls = null } = {}) {
   const job = {
     id: src.id, chapter: src.chapter, title: src.title, P: src.precision,
     tests: gameTests(src),
@@ -75,7 +79,7 @@ export function fromGame(src, tol, { full = false } = {}) {
     measure(test, st) {
       const mem = {};
       for (const [name, a] of Object.entries(st.arrays)) {
-        mem[name] = a.kind === 'vec' ? a.d.map(([v]) => fp.toNumber(v)) : a.d.map(row => row.map(fp.toNumber));
+        mem[name] = a.marks ? a.d.map(([v]) => (v === null ? -1 : v)) : a.kind === 'vec' ? a.d.map(([v]) => fp.toNumber(v)) : a.d.map(row => row.map(fp.toNumber));
       }
       for (const [name, v] of Object.entries(st.scal)) mem[name] = fp.toNumber(v);
       const verdict = src.check(test, mem, { loaded: test.inputs });
@@ -87,6 +91,11 @@ export function fromGame(src, tol, { full = false } = {}) {
   if (!full) return job;
   job.limits = { ...(src.limits || {}) };
   for (const k of ['allowance', 'driver', 'check', 'table']) if (src[k] !== undefined) job[k] = src[k];
+  if (calls && src.driver) job.driver = function* (ctx, test) {
+    const c = Object.create(ctx); // ctx's getters and methods use no `this`
+    c.call = (name, bindings) => ctx.call(Object.hasOwn(calls, name) ? calls[name] : name, bindings);
+    return yield* src.driver(c, test);
+  };
   if (src.disabled) job.disabled = [...src.disabled];
   if (src.natives) job.natives = Object.fromEntries(Object.entries(src.natives).map(([name, r]) => [name, adaptNative(name, r)]));
   return job;

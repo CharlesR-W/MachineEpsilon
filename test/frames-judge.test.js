@@ -8,11 +8,13 @@ import { JOBS, jobById, judge } from '../src/frames/jobs.js';
 import { once, repeat, V } from '../src/frames/kit.js';
 import { plateOf, operatorOf } from '../src/jobs/ch08-subspaces.js';
 import {
-  standingOrderJob, standingOrderProgram, turnJob, turnProgram, nearOneJob, nearOneProgram,
+  turnJob, turnProgram, nearOneJob, nearOneProgram,
   claimedJob, bestJob, twiceJob, lengthJob, lengthProgram,
 } from './fixtures/frames-proofs.js';
 
 const jobs = [...JOBS];
+// STANDING ORDER is the chapter job itself (lufactor and lusolve, p a column of row markers)
+const standingOrderJob = jobById('standing-order'), standingOrderProgram = standingOrderJob.reference;
 const worst = (v) => Math.max(...v.tests.map((t) => t.error));
 
 // ---------- the three proofs ----------
@@ -24,8 +26,8 @@ test('STANDING ORDER: the game driver, checker and 1,800-cycle cap, on a Frames 
   const n7 = v.tests.find((t) => t.name === 'random, n = 7');
   assert.equal(n7.time, 1199);
   assert.ok(worst(v) < 0.25, `worst error ${worst(v)}`);
-  assert.equal(v.size, 9);
-  assert.equal(v.message, 'Passed every test: 3212 cycles in all, 9 steps.');
+  assert.equal(v.size, 11);
+  assert.equal(v.message, 'Passed every test: 3212 cycles in all, 11 steps.');
 });
 
 test('TURN: named driver calls, outs to memory, the game checker on c and s', () => {
@@ -125,7 +127,7 @@ test('size (STANDING ORDER with at most 5 steps)', () => {
   assert.equal(v.ok, false);
   assert.ok(v.tests.every((t) => t.ok));
   assert.deepEqual(v.broken, ['size']);
-  assert.equal(v.message, 'The program has 9 steps, and this job allows at most 5.');
+  assert.equal(v.message, 'The program has 11 steps, and this job allows at most 5.');
 });
 
 test('time (NEAR ONE with at most 1,000 cycles in all)', () => {

@@ -1,46 +1,11 @@
 // Chapter 1: triangles and elimination. The job format is described in ../kit.js.
 import * as ch1 from '../../jobs/ch01-triangles.js';
 import { upperOf, unitLowerOf } from '../../jobs/util.js';
-import * as fp from '../../engine/fp.js';
-import { M, V, loop, once, gameTests, solveMeasure, fromGame, written } from '../kit.js';
+import { M, V, loop, once, gameTests, solveMeasure, fromGame } from '../kit.js';
 
 /** A solution entry: the program and what it should do. */
 const passes = (...sheet) => ({ sheet, expect: 'pass' });
 const failsOn = (name, ...sheet) => ({ sheet, expect: 'fail', failsOn: name });
-
-// ---------- STANDING ORDER: two player programs and a driver ----------
-// Today's judge runs one program, so the job's "program" here is the old job's driver (factor once, then
-// solve for each b, a column of B), and the player's two programs are job-local natives that run a sheet.
-const LUFACTOR = [M('A', 'inout'), V('p', 'inout')];
-const LUSOLVE = [M('A'), V('p'), V('b'), V('x', 'out'), V('w', 'scratch')];
-const asNative = (params, sheet) => written(params, 'A program of this job.', sheet);
-const PIVOT_STEPS = ['q = argmax(abs(A.hereDown))', 'swaprows(A, p, here, q)'];
-/** The pairs of programs that are judged: { suffix: [lufactor, lusolve] }. */
-export const STANDING_ORDER_PAIRS = {
-  '': [
-    [loop('A', 'diag', [...PIVOT_STEPS, 'A.below = A.below / A.here', 'A.belowRight -= A.below * A.right'])],
-    [once('reorder(b, p, x)', 'lowersolve(A, x, w)', 'backsolve(A, w, x)')],
-  ],
-  _afresh: [[], [once('w = b', 'solve(A, w, x)')]],
-  _triangle: [
-    [loop('A', 'diag', [...PIVOT_STEPS, 'A.belowRight -= A.below / A.here * A.right'])],
-    [once('reorder(b, p, w)', 'backsolve(A, w, x)')],
-  ],
-  _norecord: [
-    [loop('A', 'diag', ['q = argmax(abs(A.hereDown))', 'swaprows(A, here, q)', 'A.below = A.below / A.here', 'A.belowRight -= A.below * A.right'])],
-    [once('lowersolve(A, b, w)', 'backsolve(A, w, x)')],
-  ],
-};
-const drive = (suffix = '') => [once(`lufactor${suffix}(A, p)`), loop('B', 'cols', [`lusolve${suffix}(A, p, B.here, X.here, w)`])];
-/** x = b with its entries in the order p lists them (p holds row numbers from 1). Moves are free, as on the game's machine. */
-const reorder = {
-  params: [V('b'), V('p'), V('x', 'out')],
-  does: 'Puts the entries of b into x in the order p lists them.',
-  native({ arrays: { b, p, x } }) {
-    for (let i = 0; i < x.r; i++) x.d[i][0] = b.d[fp.toNumber(p.d[i][0]) - 1][0];
-    return 0;
-  },
-};
 
 export const jobs = [
   {
@@ -134,40 +99,42 @@ export const jobs = [
     },
   },
   {
-    // Needs the judge to run two programs under a driver, and wants a column of row markers (R1 in the report):
-    //   lufactor(A, p)                              lusolve(A, p, b, x, w)
-    //   loop A diagonal:                            once:  x = b
-    //     p.here = argmax(abs(A.hereDown))          loop p:  swaprows(x, here, p.here)
-    //     swaprows(A, here, p.here)                 once:  lowersolve(A, x, w)
-    //     A.below = A.below / A.here                       backsolve(A, w, x)
-    //     A.belowRight -= A.below * A.right
-    // Until then p arrives holding 1, 2, …, n, and reorder is supplied.
-    ...fromGame(ch1.standingOrder, 0.03), routine: null,
-    params: [M('A', 'inout'), V('p', 'inout'), M('B', 'in', ['n', 'r']), M('X', 'out', ['n', 'r']), V('w', 'scratch')],
-    task: 'Solve A·x = b for one A and 8 columns b that arrive one at a time.',
-    does: 'lufactor(A, p) prepares A once; lusolve(A, p, b, x, w) solves for one b.',
-    fresh: 'Two programs. A limit on the cycles.',
-    // cols: the driver here is the job's program and loops over the columns of B
-    loops: ['diag', 'cols', 'once'], signs: ['-='], funcs: ['abs', 'argmax', 'swaprows'], parts: ['A.hereDown'],
+    // The game's driver loads A, calls factor once, then for each of 8 columns b loads b and calls solve,
+    // 1,800 cycles per test; here those two are lufactor and lusolve (solve is SMALL PIVOT's tile).
+    // p is a column of row markers: lufactor keeps in p.here the row it exchanged with row k, and
+    // lusolve makes the same exchanges on its copy of b. w is a temporary of lusolve.
+    ...fromGame(ch1.standingOrder, 0.03, { full: true, calls: { factor: 'lufactor', solve: 'lusolve' } }),
+    routine: 'lufactor', earnsTiles: ['lufactor', 'lusolve'],
+    earns: 'lufactor and lusolve are now tiles in later jobs.',
+    params: [M('A', 'inout'), V('p', 'out', ['n'], { marks: true }), V('b'), V('x', 'out')],
+    routines: [
+      { name: 'lufactor', params: [M('A', 'inout'), V('p', 'out', ['n'], { marks: true })] },
+      { name: 'lusolve', params: [M('A'), V('p', 'in', ['n'], { marks: true }), V('b'), V('x', 'out')] },
+    ],
+    task: 'Solve A·x = b for one A and 8 columns b that arrive one at a time: lufactor(A, p) runs once, then lusolve(A, p, b, x) runs for each b, with A and p as lufactor left them.',
+    does: 'lufactor(A, p) factors A once, keeping its row exchanges in p; lusolve(A, p, b, x) then solves A·x = b for one b.',
+    fresh: 'Two programs, and a limit on the cycles of both together. A column of row markers: p.here = argmax(…) keeps a row in p, and swaprows(x, here, p.here) makes the same exchange again later.',
+    loops: ['diag', 'entries', 'once'], signs: ['-='], funcs: ['abs', 'argmax', 'swaprows'], parts: ['A.hereDown'],
     tiles: ['backsolve', 'lowersolve', 'solve'],
-    natives: {
-      reorder,
-      ...Object.fromEntries(Object.entries(STANDING_ORDER_PAIRS).flatMap(([s, [f, g]]) => [[`lufactor${s}`, asNative(LUFACTOR, f)], [`lusolve${s}`, asNative(LUSOLVE, g)]])),
+    reference: {
+      lufactor: [loop('A', 'diag', ['p.here = argmax(abs(A.hereDown))', 'swaprows(A, here, p.here)', 'A.below = A.below / A.here', 'A.belowRight -= A.below * A.right'])],
+      lusolve: [once('x = b'), loop('p', 'entries', ['swaprows(x, here, p.here)']), once('w = x', 'lowersolve(A, x, w)', 'backsolve(A, w, x)')],
     },
-    tests: () => gameTests(ch1.standingOrder)().map((t) => {
-      const n = t.dims.n;
-      return { ...t, dims: { n, r: t.rhs.length }, inputs: { A: t.inputs.A, p: Array.from({ length: n }, (_, i) => i + 1), B: Array.from({ length: n }, (_, i) => t.rhs.map((b) => b[i])) } };
-    }),
-    measure(test, st) {
-      const X = st.arrays.X.d.map((row) => row.map(fp.toNumber));
-      const v = ch1.standingOrder.check(test, {}, { loaded: test.inputs, result: test.rhs.map((_, j) => X.map((row) => row[j])) });
-      return v.error === undefined ? Infinity : v.error * 0.03;
-    },
-    reference: drive(),
     solutions: {
-      naive: failsOn('random, n = 7', ...drive('_afresh')),
-      'keeps only the triangle': failsOn('zero pivot at k = 1', ...drive('_triangle')),
-      'forgets the exchanges': failsOn('zero pivot at k = 1', ...drive('_norecord')),
+      // as SMALL PIVOT for every b: elimination is the same work each time
+      naive: { expect: 'fail', failsOn: 'random, n = 7', sheet: { lufactor: [], lusolve: [once('w = b', 'solve(A, w, x)')] } },
+      'keeps only the triangle': { expect: 'fail', failsOn: 'zero pivot at k = 1', sheet: {
+        lufactor: [loop('A', 'diag', ['p.here = argmax(abs(A.hereDown))', 'swaprows(A, here, p.here)', 'A.belowRight -= A.below / A.here * A.right'])],
+        lusolve: [once('w = b'), loop('p', 'entries', ['swaprows(w, here, p.here)']), once('backsolve(A, w, x)')],
+      } },
+      'forgets the exchanges': { expect: 'fail', failsOn: 'zero pivot at k = 1', sheet: {
+        lufactor: [loop('A', 'diag', ['p.here = argmax(abs(A.hereDown))', 'swaprows(A, here, p.here)', 'A.below = A.below / A.here', 'A.belowRight -= A.below * A.right'])],
+        lusolve: [once('w = b', 'lowersolve(A, b, w)', 'backsolve(A, w, x)')],
+      } },
+      'exchanges in the wrong order': { expect: 'fail', failsOn: 'random, n = 7', sheet: {
+        lufactor: [loop('A', 'diag', ['p.here = argmax(abs(A.hereDown))', 'swaprows(A, here, p.here)', 'A.below = A.below / A.here', 'A.belowRight -= A.below * A.right'])],
+        lusolve: [once('x = b'), loop('p', 'entries', ['swaprows(x, here, p.here)'], 'back'), once('w = x', 'lowersolve(A, x, w)', 'backsolve(A, w, x)')],
+      } },
     },
   },
   {

@@ -4,7 +4,6 @@
 // (memory), routines in the Frames form, and the program. The fixtures have no `routine`, so they earn
 // no tile; judge them with jobs: [...JOBS] (or [...JOBS, earner]).
 import * as fp from '../../src/engine/fp.js';
-import { standingOrder } from '../../src/jobs/ch01-triangles.js';
 import { turn } from '../../src/jobs/ch04-right-angles.js';
 import { bestInSpan, claimedAndTrue } from '../../src/jobs/ch08-subspaces.js';
 import { nearOne, length } from '../../src/jobs/ch12-small-routines.js';
@@ -13,44 +12,12 @@ import { adaptNative } from '../../src/frames/native.js';
 import { jobById } from '../../src/frames/jobs.js';
 
 // ---------- supplied helpers for what the notation cannot say yet ----------
-// Frames has no way to fill a vector with its positions, nor to read an entry at a computed index.
-// These three stand in, at no cost, so the proofs test the judge rather than those gaps.
-/** count(p): p[i] = i. */
-const count = {
-  params: [V('p', 'inout')], returns: [],
-  native(sub, env) { const a = sub.arrays.p; for (let i = 0; i < a.r; i++) a.d[i][0] = fp.fromValue(i, env.P); return 0; },
-};
-/** gather(b, p, x): x[i] = b[p[i]]. */
-const gather = {
-  params: [V('b'), V('p'), V('x', 'out')], returns: [],
-  native(sub) {
-    const b = sub.arrays.b.d, p = sub.arrays.p.d, x = sub.arrays.x.d;
-    for (let i = 0; i < x.length; i++) x[i][0] = b[fp.toNumber(p[i][0])][0];
-    return 0;
-  },
-};
+// Frames has no way to read an entry at a computed index. This stands in, at no cost, so the proofs
+// test the judge rather than that gap. (STANDING ORDER is now the chapter job itself.)
 /** a = at(v, k): v[k]. */
 const at = {
   params: [V('v'), N('k')], returns: ['a'],
   native(sub) { sub.scal.a = sub.arrays.v.d[fp.toNumber(sub.scal.k)][0]; return 0; },
-};
-
-// ---------- STANDING ORDER (ch01): factor once, solve for 8 right-hand sides ----------
-export const standingOrderJob = {
-  ...fromGame(standingOrder, 0.03, { full: true }), id: 'standing-order-proof',
-  params: [M('A', 'inout'), V('p', 'inout'), V('b'), V('x', 'out'), V('w', 'scratch')],
-  routines: [
-    { name: 'factor', params: [M('A', 'inout'), V('p', 'out')] },
-    { name: 'solve', params: [M('A'), V('p'), V('b'), V('x', 'out'), V('w', 'scratch')] },
-  ],
-  natives: { count, gather },
-};
-export const standingOrderProgram = {
-  factor: [
-    once('count(p)'),
-    loop('A', 'diag', ['q = argmax(abs(A.hereDown))', 'swaprows(A, p, here, q)', 'A.below = A.below / A.here', 'A.belowRight -= A.below * A.right']),
-  ],
-  solve: [once('gather(b, p, x)', 'lowersolve(A, x, w)', 'backsolve(A, w, x)')],
 };
 
 // ---------- TURN (ch04): a Givens rotation, then the same rotation on u and w ----------
