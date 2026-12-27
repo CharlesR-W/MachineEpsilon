@@ -34,8 +34,10 @@ test('every ch06 job takes A sparse and supplies no apply; the programs write th
   // the one stand-in left: TRIANGLE's backsolve, charged by nonzeros, where a sweep is a triangular solve with A
   assert.deepEqual(CH6.filter((j) => j.natives && Object.keys(j.natives).length).map((j) => [j.id, Object.keys(j.natives)]),
     [['in-place', ['backsolve']], ['overshoot', ['backsolve']]]);
-  // no game original of the chapter has a driver, per-test caps, call quotas or switched-off parts to bring over
-  for (const j of CH6) assert.deepEqual([j.driver, j.limits, j.disabled], [undefined, undefined, undefined], j.id);
+  // no game original of the chapter has a driver, per-test caps or call quotas to bring over
+  for (const j of CH6) assert.deepEqual([j.driver, j.limits], [undefined, undefined], j.id);
+  // the two sweep jobs switch division off: conjugate gradients would pass them without a triangular solve
+  assert.deepEqual(CH6.filter((j) => j.disabled).map((j) => [j.id, j.disabled]), [['in-place', ['/']], ['overshoot', ['/']]]);
 });
 
 // ---------- the tiles of the main line ----------
@@ -106,7 +108,7 @@ test('TRIANGLE\'s backsolve on the plate\'s sparse A costs about n² a sweep: pa
   const job = jobById('in-place');
   const sweep = [once('r = f', 'backsolve(A, r, d)')];
   const stand = runOne(job, sweep, testsOf(job)[0].name).time;
-  const real = runOne({ ...job, natives: {}, tiles: ['backsolve'] }, sweep, testsOf(job)[0].name).time;
+  const real = runOne({ ...job, natives: {}, tiles: ['backsolve'], disabled: undefined }, sweep, testsOf(job)[0].name).time;
   // stand-in: 4 a row and 2 a stored entry right of the diagonal (264 of them on the plate): 4·144 + 2·264 = 1104.
   // real: U.right * x.below reads every entry of the row piece, zeros too: about n² = 20,736. When a part of a
   // sparse matrix comes to multiply only its stored entries, this number drops and the stand-in can go.
