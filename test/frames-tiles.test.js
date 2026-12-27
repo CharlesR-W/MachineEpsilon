@@ -40,13 +40,13 @@ test('records have the shape the executor reads', () => {
   assert.deepEqual(solve.returns, []);
   assert.deepEqual(Object.keys(solve.program), ['solve']);
   assert.equal(solve.operator, false);
-  // residual is RESIDUE's tile; NEAREST's own factor is a supplied program
+  // residual is RESIDUE's tile; FAST's own shifted is a supplied program
   assert.equal(routines.residual.job, byId('residue'));
   assert.equal(routines.residual.supplied, false);
-  const { factor } = tilesFor(byId('nearest'), {}, JOBS).routines;
-  assert.equal(factor.supplied, true);
-  assert.equal(typeof factor.native, 'function');
-  assert.equal(factor.job, byId('nearest'));
+  const { shifted } = tilesFor(byId('fast'), {}, JOBS).routines;
+  assert.equal(shifted.supplied, true);
+  assert.equal(typeof shifted.native, 'function');
+  assert.equal(shifted.job, byId('fast'));
   assert.deepEqual(operators, {}, 'nothing here is an operator');
   assert.deepEqual(tilesFor(byId('mirrors'), {}, JOBS).routines.mirror.returns, ['alpha', 'beta']);
 });

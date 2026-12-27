@@ -44,12 +44,18 @@ const MODIFIED_GRAM_SCHMIDT = [once('Q = A'), loop('Q', 'cols', [
 /** The entries x[k], y[k] that TURN rotates. */
 const turnTests = () => gameTests(turn)().map((t) => ({ ...t, inputs: { ...t.inputs, a: t.inputs.x[t.inputs.k], b: t.inputs.y[t.inputs.k] } }));
 const rotated = (x, y, c, s) => [x.map((v, j) => c * v + s * y[j]), x.map((v, j) => c * y[j] - s * v)];
-/** The game's check of c and s; the rotations of x, y and of u, w that its driver runs are done exactly here. */
-function turnMeasure(test, st) {
-  const c = fp.toNumber(st.scal.c), s = fp.toNumber(st.scal.s), { x, y, u, w } = test.inputs;
-  const [x1, y1] = rotated(x, y, c, s), [u1, w1] = rotated(u, w, c, s);
-  return turn.check(test, { c, s, x: x1, y: y1, u: u1, w: w1 }, { loaded: test.inputs }).error * 1e-4;
-}
+/**
+ * givens(a, b): c = 1, s = 0 when b = 0 (the owner's rule), by ending the program early with stop if
+ * (1 cycle); otherwise scaled by |a| + |b| before squaring, so that neither overflows nor underflows.
+ */
+const GIVENS = [once('c = 1', 's = 0', 'stop if b = 0', 'h = abs(a) + abs(b)', 'c = a / h', 's = b / h', 'r = sqrt(c * c + s * s)', 'c /= r', 's /= r')];
+/**
+ * The same rule with no stop: c = |a|/r and s = sign(a)·b/r, so c = 1 whenever b = 0; e is 1 when
+ * a = b = 0 (sign(0) is +1) and 0 otherwise, and keeps that case from dividing by zero. 36 cycles to 29.
+ */
+const GIVENS_NO_STOP = [once('h = abs(a) + abs(b)', 'e = (1 + sign(0 - h)) * 0.5', 'h += e', 'c = abs(a) / h', 's = sign(a) * b / h', 'r = sqrt(c * c + s * s) + e', 'c = (c + e) / r', 's /= r')];
+const ROTATE = [once('t = x', 'x = c * x + s * y', 'y = c * y - s * t')];
+const ROTATE_ENTRIES = [loop('x', 'entries', ['p = x.here', 'x.here = c * p + s * y.here', 'y.here = c * y.here - s * p'])];
 /** The other half of TURN: u and w of its tests, with the right c and s to six digits. */
 const rotateTests = () => gameTests(turn)().map(({ name, dims, inputs: { x, y, k, u, w } }) => {
   const r = Math.hypot(x[k], y[k]), six = (v) => Number(v.toPrecision(6));
@@ -67,11 +73,13 @@ function rotateMeasure(test, st) {
 /**
  * The game's n × n Hessenberg matrices, with the last column split off as g: H is then (k + 1) × k, as
  * Arnoldi leaves it, and g goes through the same rotations. The extra test is the g that GMRES has.
+ * Each keeps the game's own cycle cap for its n = k + 1.
  */
 function stairTests() {
   const split = (t) => ({
+    ...t, // the game's cycle cap, 20n² + 60 for its n × n H
     name: t.name.replace(/n = (\d+)/, (_, n) => `${n} by ${n - 1}`).replace('in Q', 'in H'),
-    dims: { m: t.dims.n, n: t.dims.n - 1 },
+    dims: { k: t.dims.n - 1 },
     inputs: { H: t.inputs.H.map((row) => row.slice(0, -1)), g: t.inputs.H.map((row) => row.at(-1)) },
   });
   const decks = gameTests(staircase)().filter((t) => t.name !== 'old numbers in Q').map(split);
@@ -179,11 +187,13 @@ export const jobs = [
     accept: 'beta·(vᵀv) is within 0.005% of 2 and H·x misses its target by at most 0.005% of the length of x. The magnitude of first(v) must be at least 10⁻¹⁰⁰ times the length of v.',
     words: { off: 'the larger relative error is', of: '' },
     loops: ['once'], signs: ['-='], funcs: ['first', 'sign', 'sqrt'], parts: [],
-    reference: [once('alpha = -sign(first(x)) * norm(x)', 'v = x', 'first(v) -= alpha', "beta = 2 / (v' * v)")],
+    // beta = 0 for a zero column (the owner's interface): one comparison, and no 0/0
+    reference: [once('alpha = -sign(first(x)) * norm(x)', 'v = x', 'first(v) -= alpha', 'beta = 0', 'stop if alpha = 0', "beta = 2 / (v' * v)")],
     solutions: {
       naive: { sheet: [once('alpha = norm(x)', 'v = x', 'first(v) -= alpha', "beta = 2 / (v' * v)")], expect: 'fail', failsOn: 'near the axis, x[0] > 0' },
       'always the far end the other way': { sheet: [once('alpha = -norm(x)', 'v = x', 'first(v) -= alpha', "beta = 2 / (v' * v)")], expect: 'fail', failsOn: 'near the axis, x[0] < 0' },
       'sign by division': { sheet: [once('alpha = -first(x) / abs(first(x)) * norm(x)', 'v = x', 'first(v) -= alpha', "beta = 2 / (v' * v)")], expect: 'fail', failsOn: 'x[0] = 0' },
+      'no guard for a zero column': { sheet: [once('alpha = -sign(first(x)) * norm(x)', 'v = x', 'first(v) -= alpha', "beta = 2 / (v' * v)")], expect: 'pass' },
       'length by hand': { sheet: [once("alpha = -sign(first(x)) * sqrt(x' * x)", 'v = x', 'first(v) -= alpha', "beta = 2 / (v' * v)")], expect: 'pass' },
     },
   },
@@ -219,7 +229,7 @@ export const jobs = [
     // The old order has CURVE fourth. Here it follows TRIANGLE BY MIRRORS, whose tile it can use.
     ...fromGame(curve, 0.001), routine: 'polyfit', tiles: [...EARLIER, 'leastSquares', 'gramSchmidt', 'orthonormalize', 'mirror', 'householderQR'],
     params: [V('t', 'in', ['m']), V('y', 'in', ['m']), V('c', 'out'), M('A', 'scratch', ['m', 'n']), M('Q', 'scratch', ['m', 'n']),
-      M('R', 'scratch', ['n', 'n'], 'upper'), M('G', 'scratch'), V('w', 'scratch', ['m']), V('v', 'scratch', ['m']), V('z', 'scratch')],
+      M('R', 'scratch', ['n', 'n'], 'upper'), V('w', 'scratch', ['m']), V('z', 'scratch')],
     natives: { powers },
     task: 'Find the coefficients c of the polynomial c₁ + c₂·t + c₃·t² + … that passes closest to the readings y at the times t.',
     does: 'Fits a polynomial to readings by least squares.',
@@ -228,40 +238,55 @@ export const jobs = [
     words: { off: 'c is off by', of: 'of the length of the best c' },
     loops: ['once', 'diag', 'rows', 'cols'], signs: ['-='], funcs: [], parts: [],
     reference: [
-      once('powers(t, A)', 'w = y', 'householderQR(A, z, w, v)'),
+      once('powers(t, A)', 'w = y', 'householderQR(A, z, w)'),
       loop('A', 'diag', ['c.here = (w.here - A.right * c.below) / A.here'], 'back'),
     ],
     solutions: {
-      naive: { sheet: [once('powers(t, A)', 'leastSquares(A, y, c, G, z)')], expect: 'fail', failsOn: 'degree 7, 12 readings' },
+      naive: { sheet: [once('powers(t, A)', 'leastSquares(A, y, c)')], expect: 'fail', failsOn: 'degree 7, 12 readings' },
       'R copied out, then backsolve': {
-        sheet: [once('powers(t, A)', 'w = y', 'householderQR(A, z, w, v)'), loop('A', 'diag', ['R.here = A.here', 'R.right = A.right', 'z.here = w.here']), once('backsolve(R, z, c)')],
+        sheet: [once('powers(t, A)', 'w = y', 'householderQR(A, z, w)'), loop('A', 'diag', ['R.here = A.here', 'R.right = A.right', 'z.here = w.here']), once('backsolve(R, z, c)')],
         expect: 'pass',
       },
       'Gram–Schmidt, y cleared as it goes': {
-        sheet: [once('powers(t, A)', 'orthonormalize(A, Q, R)', 'w = y'), loop('Q', 'cols', ["z.here = Q.here' * w", 'w -= z.here * Q.here']), once('backsolve(R, z, c)')],
+        sheet: [once('powers(t, A)', 'gramSchmidt(A, Q, R)', 'w = y'), loop('Q', 'cols', ["z.here = Q.here' * w", 'w -= z.here * Q.here']), once('backsolve(R, z, c)')],
         expect: 'pass',
       },
       'Gram–Schmidt, all parts at once': {
-        sheet: [once('powers(t, A)', 'orthonormalize(A, Q, R)', "z = Q' * y", 'backsolve(R, z, c)')],
+        sheet: [once('powers(t, A)', 'gramSchmidt(A, Q, R)', "z = Q' * y", 'backsolve(R, z, c)')],
         expect: 'fail', failsOn: 'degree 7, 12 readings',
       },
     },
   },
   {
-    // Half of the old job: the driver's turn(x, y, k). Its rotate(x, y, c, s) is the next entry.
-    ...fromGame(turn, 0.0001), routine: 'givens', tiles: EARLIER, tests: turnTests, measure: turnMeasure,
-    params: [N('a'), N('b'), N('c', 'out'), N('s', 'out')],
-    task: 'Find c and s with c² + s² = 1 and c·b − s·a = 0.',
-    does: 'Returns the c and s of the rotation that turns (a, b) into (r, 0).',
-    fresh: 'Numbers beyond 10³⁰⁰ stop the machine, and numbers below 10⁻³⁰⁰ become zero.',
-    accept: 'c² + s² is within 0.01% of 1, and c·b − s·a within 0.01% of the length of (a, b).',
+    // The game's job, judged its way: its tests, checker and limit, and its driver with the call of turn
+    // split in the two halves the notation can say. The driver runs c, s = givens(x[k], y[k]) (the test
+    // loads a = x[k] and b = y[k]), then rotate(x, y, c, s) and rotate(u, w, c, s), all on one memory.
+    ...fromGame(turn, 0.0001, { full: true }), routine: 'givens', tiles: EARLIER, tests: turnTests,
+    *driver(ctx) {
+      yield* ctx.call('givens');
+      yield* ctx.call('rotate');
+      yield* ctx.call('rotate', { x: 'u', y: 'w' });
+    },
+    params: [V('x', 'inout'), V('y', 'inout'), V('u', 'inout'), V('w', 'inout'), N('a'), N('b'), N('c', 'out'), N('s', 'out')],
+    routines: [
+      { name: 'givens', params: [N('a'), N('b'), N('c', 'out'), N('s', 'out')], returns: ['c', 's'] },
+      { name: 'rotate', params: [V('x', 'inout'), V('y', 'inout'), N('c'), N('s')] },
+    ],
+    task: 'Write givens(a, b): find c and s with c² + s² = 1 and c·b − s·a = 0, and c = 1, s = 0 when b = 0. Write rotate(x, y, c, s): replace x by c·x + s·y and y by c·y − s·x, both worked out from the old x and y. Each test runs c, s = givens(x[k], y[k]), then rotate(x, y, c, s) and rotate(u, w, c, s).',
+    does: 'Returns the c and s of the rotation that turns (a, b) into (r, 0); c = 1, s = 0 when b = 0.',
+    fresh: 'Two programs. Numbers beyond 10³⁰⁰ stop the machine, and numbers below 10⁻³⁰⁰ become zero.',
+    accept: 'c² + s² is within 0.01% of 1, the new y[k] within 0.01% of the length of (x[k], y[k]), and every rotated entry within 0.01% of the sizes of the two entries it is made from.',
     words: { off: 'the larger relative error is', of: '' },
-    loops: ['once'], signs: ['/=', 'stop if'], funcs: ['abs', 'sqrt'], parts: [],
-    reference: [once('c = 1', 's = 0', 'h = abs(a) + abs(b)', 'stop if h = 0', 'c = a / h', 's = b / h', 'r = sqrt(c * c + s * s)', 'c /= r', 's /= r')],
+    loops: ['once', 'entries'], signs: ['/=', 'stop if'], funcs: ['abs', 'sqrt'], parts: [],
+    reference: { givens: GIVENS, rotate: ROTATE },
     solutions: {
-      naive: { sheet: [once('r = sqrt(a * a + b * b)', 'c = a / r', 's = b / r')], expect: 'fail', failsOn: 'entries near 10¹⁹⁹' },
-      'guarded for nothing to turn': { sheet: [once('c = 1', 's = 0', 'r = sqrt(a * a + b * b)', 'stop if r = 0', 'c = a / r', 's = b / r')], expect: 'fail', failsOn: 'entries near 10⁻¹⁹⁹' },
-      'scaled, unguarded': { sheet: [once('h = abs(a) + abs(b)', 'c = a / h', 's = b / h', 'r = sqrt(c * c + s * s)', 'c /= r', 's /= r')], expect: 'fail', failsOn: 'x[k] = y[k] = 0' },
+      intended: { sheet: { givens: GIVENS, rotate: ROTATE }, expect: 'pass' },
+      naive: { sheet: { givens: [once('r = sqrt(a * a + b * b)', 'c = a / r', 's = b / r')], rotate: ROTATE }, expect: 'fail', failsOn: 'entries near 10¹⁹⁹' },
+      'turned in place': { sheet: { givens: GIVENS, rotate: [once('x = c * x + s * y', 'y = c * y - s * x')] }, expect: 'fail', failsOn: 'x[0] = 3, y[0] = 4' },
+      'guarded for nothing to turn': { sheet: { givens: [once('c = 1', 's = 0', 'r = sqrt(a * a + b * b)', 'stop if r = 0', 'c = a / r', 's = b / r')], rotate: ROTATE }, expect: 'fail', failsOn: 'entries near 10⁻¹⁹⁹' },
+      'scaled, unguarded': { sheet: { givens: [once(...GIVENS[0].orders.slice(3))], rotate: ROTATE }, expect: 'fail', failsOn: 'x[k] = y[k] = 0' },
+      'no stop: c = |a|/r': { sheet: { givens: GIVENS_NO_STOP, rotate: ROTATE }, expect: 'pass' },
+      'one pair at a time': { sheet: { givens: GIVENS, rotate: ROTATE_ENTRIES }, expect: 'pass' },
     },
   },
   {
@@ -282,11 +307,11 @@ export const jobs = [
     },
   },
   {
-    ...fromGame(staircase, 0.0001), routine: 'hessenbergQR', tiles: [...EARLIER, 'gramSchmidt', 'mirror', 'householderQR', 'givens'],
+    // The game's per-test cap, 20n² + 60 for an n × n H (here n = k + 1), and its tests; the check is
+    // this job's own, since the player returns no Q (stairMeasure).
+    ...fromGame(staircase, 0.0001, { full: true }), check: undefined, routine: 'hessenbergQR', tiles: [...EARLIER, 'gramSchmidt', 'mirror', 'householderQR', 'givens'],
     tests: stairTests, measure: stairMeasure,
-    maxCost: 2940, // the game's limit for its largest test, 20·12² + 60; the game gives each test its own
-    // beta and v are there only for a player who calls householderQR
-    params: [M('H', 'inout', ['m', 'n']), V('g', 'inout', ['m']), V('beta', 'scratch'), V('v', 'scratch', ['m'])],
+    params: [M('H', 'inout', ['k+1', 'k']), V('g', 'inout', ['k+1'])],
     task: 'H has one row more than columns, and nothing below the entry under its diagonal. Make it upper triangular by rotations and apply the same rotations to g.',
     does: 'Makes H upper triangular by rotations and applies them to g. H has one row more than columns and zeros below the entry under its diagonal.',
     fresh: 'next is the row after the current one. first(H.below) is the entry just under the diagonal.',
@@ -295,7 +320,8 @@ export const jobs = [
     loops: ['once', 'diag', 'rows', 'cols'], ranges: true, signs: [], funcs: ['first', 'rotaterows'], parts: ['H.hereDown'],
     reference: [loop('H', 'diag', ['c, s = givens(H.here, first(H.below))', 'rotaterows(H, g, here, next, c, s)'])],
     solutions: {
-      naive: { sheet: [once('householderQR(H, beta, g, v)')], expect: 'fail', failsOn: 'random 1, 12 by 11' },
+      // beta, householderQR's column of coefficients, made as a temporary of k entries
+      naive: { sheet: [once("beta = H' * g", 'householderQR(H, beta, g)')], expect: 'fail', failsOn: 'random 1, 12 by 11' },
       'g left alone': { sheet: [loop('H', 'diag', ['c, s = givens(H.here, first(H.below))', 'rotaterows(H, here, next, c, s)'])], expect: 'fail', failsOn: 'three by three' },
     },
   },

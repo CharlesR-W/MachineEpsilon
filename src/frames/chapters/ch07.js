@@ -24,7 +24,7 @@ const LONGEST_ROW = [
 ];
 
 const SUBTRACT = "A -= S.here * U.here * V.here'";
-const LAYER = 'S.here = rankOne(A, U.here, V.here, w, d, B)';
+const LAYER = 'S.here = rankOne(A, U.here, V.here)';
 const PERPENDICULAR = ["U.here -= U.left * (U.left' * U.here)", "V.here -= V.left * (V.left' * V.here)"];
 
 export const jobs = [
@@ -52,7 +52,7 @@ export const jobs = [
   },
   {
     ...fromGame(rankK, 1e-4), routine: 'svd', tiles: ['rankOne', 'norm'],
-    params: [M('A', 'inout', ['m', 'n']), M('U', 'out', ['m', 'k']), V('S', 'out', ['k']), M('V', 'out', ['n', 'k']), V('w', 'scratch', ['n']), V('d', 'scratch', ['n']), M('B', 'scratch', ['n', 'n'])],
+    params: [M('A', 'inout', ['m', 'n']), M('U', 'out', ['m', 'k']), V('S', 'out', ['k']), M('V', 'out', ['n', 'k'])],
     task: 'Fill U, S and V with the k leading terms of A, largest first, so that the first j terms are the best rank-j approximation for every j.',
     does: 'Puts the k largest singular values of A in S and their vectors in the columns of U and V. Overwrites A.',
     fresh: '', accept: 'U and V have perpendicular columns of length one, and every partial sum is as good as the best one to 0.01%.',
