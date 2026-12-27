@@ -5,7 +5,7 @@
 // loop position; large ones are canvas maps (arrays-map.js). While the step bar is open (setCompose) every
 // part is a target: a click picks it, a drag across two neighbouring parts picks their join.
 import { h, fmtNum, fmtInt, esc } from '../format.js';
-import { cutOf, partRect, partAt, partShape, partWords, JOINS, numText, numValue, pathOf, loopWords } from '../frames-adapter.js';
+import { cutOf, partRect, partAt, partShape, partWords, JOINS, numText, numValue, pathOf, loopWords, unsetMask } from '../frames-adapter.js';
 import { ArrayMap, readTheme, valueColour, driftColour, hatchColour, scaleSwatches, css, lum } from './arrays-map.js';
 
 const SMALL_R = 14, SMALL_C = 10;   // up to this size an array is DOM cells with digits
@@ -28,7 +28,8 @@ const POINTER = '<svg class="fa-ptr" viewBox="0 0 10 12" aria-hidden="true"><pat
 const inRect = (r, i, j) => !!r && i >= r.r0 && i < r.r1 && j >= r.c0 && j < r.c1;
 const rectsOf = (list, name) => (list || []).filter((x) => x.arr === name && x.rect).map((x) => x.rect);
 const cellName = (arr, i, j) => (arr.kind === 'vec' ? `${arr.name}[${i + 1}]` : `${arr.name}[${i + 1}, ${j + 1}]`);
-const unstored = (arr, i, j) => (arr.mask === 'upper' && j < i) || (arr.mask === 'lower' && j > i);
+// a hidden matrix (its d is empty: only A * column reaches it) is drawn as all not-stored hatch
+const unstored = (arr, i, j) => !!arr.hidden || (arr.mask === 'upper' && j < i) || (arr.mask === 'lower' && j > i);
 const isSmall = (arr) => arr.r <= SMALL_R && arr.c <= SMALL_C;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 /** The joined part made of two neighbouring parts, if the notation has one. */
@@ -58,24 +59,11 @@ function shapeWords(arr, mode, part, r) {
 const chip = (kind, mode, name, part, extra = '') => `<span class="fa-chip">${pic(kind, mode, part)}${esc(name)}${part ? '.' + esc(part) : ''}${extra ? `<em>${esc(extra)}</em>` : ''}</span>`;
 const TAPE_SIGN = { '*': '×', '+': '+', '-': '−', '/': '÷' };
 
-/**
- * Working-space entries that still hold what the test put there (one-way-flow fills its working space with
- * 9s): drawn as hatch on maps and kept out of the colour scale. Zeros never count, so nothing real is hidden.
- */
-function fillerOf(arr, start, role) {
-  if (role !== 'scratch' || !start || start.r !== arr.r || start.c !== arr.c) return null;
-  let out = null;
-  for (let i = 0; i < arr.r; i++) for (let j = 0; j < arr.c; j++) {
-    const a = arr.d[i][j], b = start.d[i][j];
-    if (a && b && b.m && a.m === b.m && a.e === b.e) (out ||= new Uint8Array(arr.r * arr.c))[i * arr.c + j] = 1;
-  }
-  return out;
-}
 /** Per-array figures for colouring: the largest finite |entry| that is not filler, and the worst drift. */
 function statsOf(arr, filler) {
   let vmax = 0, worst = 0, wi = 0, wj = 0;
   for (let i = 0; i < arr.r; i++) for (let j = 0; j < arr.c; j++) {
-    const v = arr.d[i][j]; if (!v || (filler && filler[i * arr.c + j])) continue;
+    const v = arr.d[i]?.[j]; if (!v || (filler && filler[i * arr.c + j])) continue; // a hidden matrix has no rows
     const x = numValue(v), a = Math.abs(x);
     if (a > vmax && Number.isFinite(a)) vmax = a;
     const off = Number.isFinite(v.s) ? Math.abs(x - v.s) : Infinity;
@@ -423,7 +411,7 @@ export class ArraysView {
   #stats(name, arr) {
     let s = this.sc.stats.get(name);
     if (!s) {
-      s = statsOf(arr, isSmall(arr) ? null : fillerOf(arr, this.start?.arrays[name], this.params.get(name)?.role));
+      s = statsOf(arr, isSmall(arr) ? null : unsetMask(arr)); // working space not yet written: hatched on maps, out of the colour scale
       this.sc.stats.set(name, s);
     }
     return s;
@@ -521,7 +509,7 @@ export class ArraysView {
     const s = this.mode === 'drift' ? this.#stats(name, arr) : null;
     let html = '';
     for (let i = 0; i < arr.r; i++) for (let j = 0; j < arr.c; j++) {
-      const v = arr.d[i][j], un = unstored(arr, i, j), part = partAt(arr, mode, i, j, k);
+      const v = arr.d[i]?.[j], un = unstored(arr, i, j) || !!unsetMask(arr)?.[i * arr.c + j], part = partAt(arr, mode, i, j, k); // not kept, or nothing stored yet
       let cls = 'fa-c';
       if (un) cls += ' unst';
       if (part === 'here' && (mode === 'both' || mode === 'vec')) { cls += ' here'; f.here = true; }
@@ -705,7 +693,9 @@ export class ArraysView {
       return `${chip(arr.kind, mode, name, part, shapeWords(arr, mode, part, r.rect))} ${esc(partWords(mode, part))} <span class="dim">· ${r.joined ? 'release to use it' : `click to use it${joins ? ' · drag to a neighbour to join them' : ''}`}</span>`;
     }
     const where = cellName(arr, i, j);
+    if (arr.hidden) return `<b>${esc(name)}</b> is hidden: its entries cannot be seen, only ${esc(name)} times a column`;
     if (unstored(arr, i, j)) return `<b>${esc(where)}</b> is not stored (${arr.mask === 'upper' ? 'only the upper triangle is kept' : 'only the lower triangle is kept'})`;
+    if (unsetMask(arr)?.[i * arr.c + j]) return `<b>${esc(where)}</b> has nothing stored in it yet`;
     const v = arr.d[i]?.[j], key = `${name}:${i}:${j}`, rec = sc.scene.rec;
     const ch = sc.changes.get(key);
     const oldV = ch ? ch.old : sc.scene.before ? sc.scene.before.arrays[name]?.d[i]?.[j] : undefined;

@@ -4,7 +4,7 @@
 import { h, toast } from '../format.js';
 import {
   tokenize, PARTS, partRect, partShape, partsOf, loopWords, paletteOf, isBlock, checkStep, cutOf, previewAt,
-  faultMessage, routinesOf, problemsOf, initialState, testsFor, pathOf,
+  faultMessage, faultOf, routinesOf, problemsOf, initialState, testsFor, pathOf,
 } from '../frames-adapter.js';
 
 // ------------------------------------------------------------------ chips (ported from docs/frames/play.js)
@@ -261,10 +261,8 @@ export class ProgramView {
   }
   /** The shown test's run stopped with a fault (a FrameError from the TestView) or ran through (null). */
   setFault(f) {
-    const w = f?.where;
-    const next = w && w.block !== undefined && w.block !== null
-      ? { routine: w.routine, path: w.step === null || w.step === undefined ? [w.block] : [w.block, w.step], text: `${w.at ? cap(w.at) + ': ' : ''}${reasonOf(f)}` }
-      : null;
+    const pl = f ? faultOf(f)?.place : null;   // its path reaches a step inside a block inside a block
+    const next = pl ? { routine: pl.routine, path: pl.path, text: `${pl.at ? cap(pl.at) + ': ' : ''}${reasonOf(f)}` } : null;
     if (JSON.stringify(next) === JSON.stringify(this.fault)) return;
     this.fault = next;
     this.render();
@@ -590,9 +588,9 @@ export class ProgramView {
       this.say('ok', `✓${rec?.cost ? ` · time ${rec.cost}` : ''}`);   // TIME, as the top bar calls cycles
     } else if (p.fault) {
       this.s.arrays.setPreview(null);
-      const w = p.fault.where;
-      const here = w && w.routine === c.routine && c.block.length === 1 && w.block === c.block[0] && w.step === c.at;
-      this.say('bad', here ? `${w.at ? cap(w.at) + ': ' : ''}${reasonOf(p.fault)}` : `An earlier step stops: ${p.fault.message}`);
+      const pl = p.info?.place;   // the step being typed faults (also inside an inner block), or an earlier one stops the run
+      const here = !!pl && pl.routine === c.routine && same(pl.path, place.path);
+      this.say('bad', here ? `${pl.at ? cap(pl.at) + ': ' : ''}${reasonOf(p.fault)}` : `An earlier step stops: ${p.fault.message}`);
     }
   }
   commit() {

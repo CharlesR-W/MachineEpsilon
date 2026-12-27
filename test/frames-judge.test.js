@@ -201,6 +201,17 @@ test('judgeJobAsync: the same verdict in slices; a cancel stops the test running
   assert.ok(v.broken.includes('cancelled'));
 });
 
+test('judgeJobAsync: between(i, verdict) is awaited between tests, and a signal set there stops the next', async () => {
+  const n = testsOf(turnJob).length, seen = [];
+  assert.ok(n >= 2);
+  const v = await judgeJobAsync(turnJob, turnProgram, { jobs, between: async (i, t) => { seen.push([i, typeof t.time]); await new Promise((res) => setTimeout(res, 2)); } });
+  assert.deepEqual(seen, Array.from({ length: n - 1 }, (_, i) => [i, 'number']));
+  assert.equal(v.tests.length, n);
+  const ac = new AbortController();
+  const w = await judgeJobAsync(turnJob, turnProgram, { jobs, signal: ac.signal, between: async () => { ac.abort(); } });
+  assert.deepEqual([w.cancelled, w.tests.length], [true, 1]);
+});
+
 // ---------- driver calls as steps; a check's answer ----------
 /** A job in the game's form whose driver calls `calls` in turn; the routine empty does nothing, the supplied poke costs 5. */
 function callerJob(calls, { stepCap = null, check = () => true } = {}) {

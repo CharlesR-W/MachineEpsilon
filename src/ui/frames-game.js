@@ -23,7 +23,7 @@ export const resume = () => continueAt(list, done(), store.last());
 /** { job, notice } for a link to a job: no job means open the board and show the notice. */
 export const resolve = (id) => resolveLink(list, id);
 export const progress = () => chapterProgress(list, done());
-/** A main-line job's number, 1 to 11; '' for the others. */
+/** A main-line job's number, from 1 (its place in jobs.js MAIN_LINE); '' for the others. */
 export const no = (id) => { const i = mainLine().findIndex((j) => j.id === id); return i < 0 ? '' : String(i + 1); };
 /** "3 TRIANGLE" or "ROTATE". */
 export const label = (id) => { const j = frameJob(id) || entry(id); return j ? `${no(id)} ${j.title}`.trim() : id; };

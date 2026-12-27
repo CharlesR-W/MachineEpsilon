@@ -437,12 +437,14 @@ export function judgeJob(job, program, { saved = {}, jobs, onTest } = {}) {
 /**
  * Every test, a slice at a time (at most sliceMs between turns of the event loop). An aborted signal
  * stops the test running; the verdict then has cancelled: true, ok: false and the tests judged so far
- * (the stopped one with broken 'cancelled').
+ * (the stopped one with broken 'cancelled'). between(i, verdict), if given, is awaited after test i is
+ * judged and before the next starts (not after the last): a caller can wait there for anything it needs
+ * to do between tests; the signal is looked at again once it resolves.
  */
-export async function judgeJobAsync(job, program, { saved = {}, jobs, signal = null, sliceMs = 8, onTest } = {}) {
+export async function judgeJobAsync(job, program, { saved = {}, jobs, signal = null, sliceMs = 8, onTest, between = null } = {}) {
   const P = prepare(job, program, { saved, jobs });
-  const tests = [];
-  for (const [i, test] of testsOf(job).entries()) {
+  const tests = [], all = testsOf(job);
+  for (const [i, test] of all.entries()) {
     if (signal && signal.aborted) return jobVerdict(P, tests, { cancelled: true });
     const run = testRun(job, program, test, { prepared: P });
     await run.finishAsync({ sliceMs, signal });
@@ -451,6 +453,7 @@ export async function judgeJobAsync(job, program, { saved = {}, jobs, signal = n
     if (onTest) onTest(v, i);
     if (run.status === 'cancelled') return jobVerdict(P, tests, { cancelled: true });
     await new Promise((res) => setTimeout(res, 0));
+    if (between && i + 1 < all.length) await between(i, v);
   }
   return jobVerdict(P, tests);
 }

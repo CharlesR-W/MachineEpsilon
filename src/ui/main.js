@@ -11,6 +11,7 @@ import * as game from './frames-game.js';
 import { FramesScreen } from './frames/screen.js';
 import { frameJob, graphInfo } from './frames-adapter.js';
 import { showManual } from './manual.js';
+import { showFramesManual } from './frames/manual.js';
 import { sound } from './audio.js';
 import { matchKey, SWALLOW } from './keys.js';
 
@@ -160,8 +161,8 @@ class App {
 
   menu(anchor) {
     const sc = this.screen instanceof JobScreen ? this.screen : null;
-    // The manual teaches the typed game's Python: the Frames game explains itself on screen instead.
-    const items = [...(game.typed ? [['Manual', () => showManual(this), { kbd: 'F1' }]] : []), ['Settings', () => this.showSettings()]];
+    // the typed game's manual teaches its Python; the Frames game has a short manual of its own
+    const items = [['Manual', () => (game.typed ? showManual : showFramesManual)(this), { kbd: 'F1' }], ['Settings', () => this.showSettings()]];
     if (sc) {
       const job = sc.job, cur = sc.slot, N = store.SLOT_NAMES;
       items.push(null);
@@ -286,7 +287,7 @@ class App {
     const id = matchKey(e);
     if (sc && SWALLOW.includes(e.key)) e.preventDefault();       // F5 must never reload the page from the console
     if (!id) return;
-    if (id === 'manual') { if (game.typed) { e.preventDefault(); showManual(this); } return; }
+    if (id === 'manual') { e.preventDefault(); (game.typed ? showManual : showFramesManual)(this); return; }
     // The shortcuts below drive the typed JobScreen. A Frames screen may take a key action itself by
     // defining keyAction(id, e) and returning true; otherwise the key does what the browser does.
     if (!this.ov && this.screen instanceof FramesScreen && this.screen.keyAction?.(id, e)) { e.preventDefault(); return; }
