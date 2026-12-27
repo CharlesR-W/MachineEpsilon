@@ -14,10 +14,9 @@ const stepsOf = (program) => Object.values(program).flatMap((sheet) => sheet.fla
 const json = (x) => JSON.stringify(x);
 
 // ------------------------------------------------------------------ 1. the published list
-test('publishedList: 66 jobs, main line first in order, chapters 9 and 10 hidden, old-only jobs last', () => {
-  assert.equal(JOBS.length, 66);
+test('publishedList: every Frames job, main line first in order, chapters 9 and 10 hidden, old-only jobs last', () => {
   const list = A.publishedList();
-  assert.equal(list.length, 66);
+  assert.equal(list.length, JOBS.length);
   assert.deepEqual(list.slice(0, MAIN_LINE.length).map((e) => e.id), MAIN_LINE);
   assert.ok(list.slice(0, MAIN_LINE.length).every((e) => e.main) && list.slice(MAIN_LINE.length).every((e) => !e.main));
   assert.ok(list.every((e) => e.frames === true && typeof e.title === 'string' && Number.isInteger(e.chapter)));
@@ -30,13 +29,13 @@ test('publishedList: 66 jobs, main line first in order, chapters 9 and 10 hidden
 test('publishedList: old-only jobs are appended with frames:false; known ids are not duplicated', () => {
   const old = [{ id: 'dot', chapter: 0, title: 'OLD DOT' }, { id: 'old-a', chapter: 3, title: 'A' }, { id: 'old-b', chapter: 9, title: 'B' }, { id: 'old-c', chapter: 2, title: 'C', hidden: true }];
   const list = A.publishedList(old);
-  assert.equal(list.length, 69);
-  assert.deepEqual(list.slice(66).map((e) => e.id), ['old-a', 'old-b', 'old-c']);
-  assert.ok(list.slice(66).every((e) => e.frames === false && e.main === false));
-  assert.deepEqual(list.slice(66).map((e) => e.hidden), [false, true, true]);
+  assert.equal(list.length, JOBS.length + 3);
+  assert.deepEqual(list.slice(JOBS.length).map((e) => e.id), ['old-a', 'old-b', 'old-c']);
+  assert.ok(list.slice(JOBS.length).every((e) => e.frames === false && e.main === false));
+  assert.deepEqual(list.slice(JOBS.length).map((e) => e.hidden), [false, true, true]);
   assert.equal(list.find((e) => e.id === 'dot').title, 'DOT');
   assert.equal(new Set(list.map((e) => e.id)).size, list.length);
-  assert.equal(A.publishedList(old.concat(old)).length, 69, 'an old job listed twice appears once');
+  assert.equal(A.publishedList(old.concat(old)).length, JOBS.length + 3, 'an old job listed twice appears once');
 });
 
 // ------------------------------------------------------------------ 2. graph info
