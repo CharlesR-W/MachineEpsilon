@@ -17,7 +17,7 @@
 // No DOM and no Node-only API here.
 import * as fp from '../engine/fp.js';
 import { frozenCopy, checkRow, thinRows, deckAllowance } from '../engine/platform.js';
-import { execSheet, callRoutine, makeState, makeEnv, FrameError, sheetSize, markIn } from './lang.js';
+import { execSheet, callRoutine, makeState, makeEnv, FrameError, sheetSize, markIn, patternOf } from './lang.js';
 import { Run } from './run.js';
 import { registry, tilesFor, checkOffered, programRoutines } from './tiles.js';
 import { JOBS } from './jobs.js'; // read only inside functions (jobs.js imports this module)
@@ -91,7 +91,7 @@ function plainArray(a) {
 /** Memory as the old checkers see it: vectors number[], matrices number[][], numbers. */
 export function memOf(st) {
   const mem = {};
-  for (const [name, a] of Object.entries(st.arrays)) if (!a.temp) mem[name] = plainArray(a);
+  for (const [name, a] of Object.entries(st.arrays)) if (!a.temp && !a.hidden) mem[name] = plainArray(a); // a hidden matrix has no entries
   for (const [name, v] of Object.entries(st.scal)) mem[name] = fp.toNumber(v);
   return mem;
 }
@@ -108,7 +108,7 @@ function makeCtx(T) {
     get steps() { return meter.steps; },
     fail(message) { throw new DriverFailure(String(message)); },
     read(name) {
-      if (Object.hasOwn(state.arrays, name)) return plainArray(state.arrays[name]);
+      if (Object.hasOwn(state.arrays, name)) return state.arrays[name].hidden ? undefined : plainArray(state.arrays[name]);
       return Object.hasOwn(state.scal, name) ? fp.toNumber(state.scal[name]) : undefined;
     },
     load(name, values) {
@@ -118,6 +118,7 @@ function makeCtx(T) {
         state.scal[name] = fp.fromValue(Number(values), P);
         return;
       }
+      if (a.hidden) throw new Error(`load: '${name}' is hidden, and has no entries to load`);
       if (!values || values.length !== a.r) throw new Error(`load: '${name}' has ${a.r} ${a.kind === 'vec' ? 'entries' : 'rows'}, and ${values ? values.length : 0} were given`);
       for (let i = 0; i < a.r; i++) {
         if (a.marks) { a.d[i][0] = markIn(values[i], name); continue; }
@@ -126,6 +127,7 @@ function makeCtx(T) {
         for (let j = 0; j < a.c; j++) a.d[i][j] = fp.fromValue(values[i][j], P);
       }
       if (a.unset) delete a.unset; // every entry now holds a number
+      if (a.sparse) a.sparse = patternOf(a.d, a.r, a.c); // the pattern is what arrived
     },
     get state() { return T.runState; },
     keep(record) { T.table.push(checkRow(record)); },
@@ -134,7 +136,7 @@ function makeCtx(T) {
       T.published[name] = frozenCopy(value);
     },
     array(name) {
-      if (!Object.hasOwn(state.arrays, name)) return undefined;
+      if (!Object.hasOwn(state.arrays, name) || state.arrays[name].hidden) return undefined;
       const a = state.arrays[name];
       return {
         name, kind: a.kind, rows: a.r, cols: a.c, length: a.r,

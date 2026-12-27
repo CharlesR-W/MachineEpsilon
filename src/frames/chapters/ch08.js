@@ -3,6 +3,7 @@ import * as fp from '../../engine/fp.js';
 import {
   span, bestInSpan, threeVectors, copies, claimedAndTrue, oneWayFlow, shortMemory, manyShifts, operatorOf,
 } from '../../jobs/ch08-subspaces.js';
+import { verdict } from '../../jobs/util.js';
 import { M, V, N, loop, once, repeat, fromGame, written } from '../kit.js';
 
 // ---------- the operator ----------
@@ -79,41 +80,67 @@ const shiftedCg = standIn(
     repeat(1000, 'stop if a <= goal', 'apply(p, w)', 'w += s * p', "t = a / (p' * w)", 'u += t * p', 'r -= t * w', "g = r' * r", 'p = r + (g / a) * p', 'a = g'),
   ]);
 
-/** The game's error or, if larger, that of W against A·Q in the first m columns (allowed 10⁻⁵ of each length). */
-function measureW(job) {
-  return (test, st) => {
-    const e = job.measure(test, st);
-    const { A } = operatorOf(test), Q = st.arrays.Q.d, W = st.arrays.W.d, m = fp.toNumber(st.scal.m);
-    let worst = 0;
-    for (let j = 0; j < m; j++) {
-      const q = Q.map((row) => fp.toNumber(row[j])), y = A.map((row) => row.reduce((s, a, i) => s + a * q[i], 0));
-      const off = Math.hypot(...y.map((v, i) => v - fp.toNumber(W[i][j]))), size = Math.hypot(...y);
-      if (off > 0) worst = Math.max(worst, off / size / 1e-5);
-    }
-    return Math.max(e, worst * job.tol);
-  };
+/**
+ * SPAN's check: the game's, then H against A·Q = Q·H (the larger error is reported). For each column j < m:
+ * H[0..j, j] = Qᵀ·A·q_j and |H[j+1, j]| = the length of the part of A·q_j outside columns 0 to j, each within
+ * 10⁻⁴·|A·q_j|, the game's allowance for the recurrence.
+ */
+function spanCheck(test, mem, info) {
+  const c = span.check(test, mem, info);
+  if (c.ok === false || !(c.error >= 0)) return c;
+  const { A } = operatorOf(test), Q = mem.Q, H = mem.H, m = mem.m;
+  let worst = 0, at = 0;
+  for (let j = 0; j < m; j++) {
+    const q = Q.map((row) => row[j]), y = A.map((row) => row.reduce((s, a, i) => s + a * q[i], 0));
+    const h = Array.from({ length: j + 1 }, (_, i) => Q.reduce((s, row, l) => s + row[i] * y[l], 0));
+    const rest = y.map((v, l) => h.reduce((s, x, i) => s - x * Q[l][i], v));
+    const off = Math.max(...h.map((x, i) => Math.abs(H[i][j] - x)), Math.abs(Math.abs(H[j + 1][j]) - Math.hypot(...rest)));
+    const e = off === 0 ? 0 : off / Math.hypot(...y);
+    if (!(e <= worst)) { worst = e; at = j; }
+  }
+  const h = verdict(worst, 1e-4, 'H', `H against A·Q, worst at column ${at + 1}`);
+  return h.error === undefined || h.error > c.error ? h : c;
 }
-
 
 const ones = (n, x) => new Array(n).fill(x);
 const block = (r, c, x) => Array.from({ length: r }, () => ones(c, x));
 /** Old numbers for scratch arrays the game's tests do not have: { name: [rows, cols?] }. */
 const old = (sizes) => Object.fromEntries(Object.entries(sizes).map(([name, [r, c]]) => [name, c ? block(r, c, 9) : ones(r, 9)]));
-const spanJob = withApply(span, 1, ({ dims: { n, k } }) => ({ inputs: old({ W: [n, k] }) }));
+// SPAN judged the game's way, A hidden: each A * column is a call of the game's apply, k calls a test.
+// Where the game preloads 9s (Q, v, w on 'old numbers in Q'), H gets them too (v and w are not memory here).
+const spanBase = fromGame(span, 1, { full: true });
+const spanJob = {
+  ...spanBase, check: spanCheck,
+  tests: () => spanBase.tests().map((t) => ({ ...t, calls: { apply: t.dims.k }, ...(t.inputs.Q ? { inputs: { ...t.inputs, H: block(t.dims.k + 1, t.dims.k, 9) } } : {}) })),
+};
 const fails = (failsOn, ...sheet) => ({ sheet, expect: 'fail', failsOn });
 const passes = (...sheet) => ({ sheet, expect: 'pass' });
 
 // ---------- programs used more than once ----------
 const twice = (order) => [order, order];
-/** SPAN with its first passes, its test for stopping, and where the test sits as parameters. */
+/**
+ * SPAN with its cleaning passes and its stop as parameters. Column j is w / s; w = A·q_j is then cleaned
+ * of columns 0 to j, what it lost gathered in H's column j, and its length s goes below the diagonal.
+ */
 const spanBy = (passesMade, stop = 'stop if s <= 0.001 * a') => [
-  once('w = b', 'a = norm(b)', 'm = 0'),
+  once('H = 0', 'w = b', 's = norm(b)', 'm = 0'),
   loop('Q', 'cols', [
-    ...passesMade, 's = norm(w)', ...(stop ? [stop] : []),
-    'Q.here = w / s', 'm += 1', 'apply(Q.here, W.here)', 'w = W.here', 'a = norm(w)',
+    'Q.here = w / s', 'w = A * Q.here', 'a = norm(w)', ...passesMade.flat(),
+    's = norm(w)', 'first(H.below) = s', 'm += 1', ...(stop ? [stop] : []),
   ]),
 ];
-const clean = "w -= Q.left * (Q.left' * w)";
+const clean = ["d = Q.hereLeft' * w", 'w -= Q.hereLeft * d', 'H.hereUp += d'];
+
+/**
+ * The chapter's old arnoldi, W = A·Q in place of H, for BEST IN SPAN and COPIES until the next wave
+ * rewrites them on SPAN's arnoldi(A, b, Q, H) and removes this.
+ */
+const cleanW = "w -= Q.left * (Q.left' * w)";
+const arnoldiW = standIn([V('b'), M('Q', 'out', ['n', 'k']), M('W', 'out', ['n', 'k']), N('m', 'out'), V('w', 'scratch')],
+  'Perpendicular columns Q of length one spanning b, A·b, A²·b, …, with W = A·Q; m counts them.', [
+    once('w = b', 'a = norm(b)', 'm = 0'),
+    loop('Q', 'cols', [cleanW, cleanW, 's = norm(w)', 'stop if s <= 0.001 * a', 'Q.here = w / s', 'm += 1', 'apply(Q.here, W.here)', 'w = W.here', 'a = norm(w)']),
+  ]);
 
 /** The largest eigenvalue of S by power iteration from (1, 1, …, 1); y and z have one entry per column. */
 const largest = [
@@ -150,19 +177,21 @@ const gcrBy = (target) => [
 export const jobs = [
   // ---------- 8.1 ----------
   {
-    ...spanJob, measure: measureW(spanJob), routine: 'arnoldi', natives: { apply },
-    params: [V('b'), M('Q', 'out', ['n', 'k']), M('W', 'out', ['n', 'k']), N('m', 'out'), V('w', 'scratch')],
-    task: 'Fill Q with perpendicular columns of length one: the first j span b, A·b, …, Aʲ⁻¹·b. Put A·Q in W. Stop where nothing new is left; m counts the columns.',
-    does: 'Perpendicular columns Q of length one spanning b, A·b, A²·b, …, with W = A·Q; m counts them.',
-    fresh: 'apply(x, y) puts A·x in y. A itself is out of reach.',
-    accept: 'the rule of the game job, and each column of W within 0.001% of A times that column of Q',
-    loops: ['once', 'cols'], signs: ['-=', '+=', '/=', 'stop if'],
+    ...spanJob, routine: 'arnoldi',
+    params: [M('A', 'in', ['n', 'n'], null, { hidden: true }), V('b'), M('Q', 'out', ['n', 'k']), M('H', 'out', ['k+1', 'k']), N('m', 'out')],
+    task: 'Fill Q with perpendicular columns of length one: the first j span b, A·b, …, Aʲ⁻¹·b. Fill H so that A·Q = Q·H on the columns made. Stop where nothing new is left; m counts the columns.',
+    does: 'Perpendicular columns Q of length one spanning b, A·b, A²·b, …, with A·Q = Q·H (H one row taller than wide); m counts them.',
+    fresh: 'A is hidden: A * Q.here is all it allows, one call of the job\'s apply each, k calls a test.',
+    accept: 'the rule of the game job, and each column j < m of H within 0.01% of |A·Q[:, j]|: Qᵀ·A·Q[:, j] down to the diagonal, and below it the length of the rest of A·Q[:, j]',
+    loops: ['once', 'cols'], signs: ['-=', '+=', '/=', 'stop if'], parts: ['Q.hereLeft', 'H.hereUp'],
     reference: spanBy(twice(clean)),
     solutions: {
       intended: passes(...spanBy(twice(clean))),
-      naive: fails('bridge, k = 10 (40)', once('w = b', 'm = 0'),
-        loop('Q', 'cols', ['Q.here = w / norm(w)', 'm += 1', 'apply(Q.here, w)']),
-        loop('Q', 'cols', [...twice("Q.here -= Q.left * (Q.left' * Q.here)"), 'Q.here /= norm(Q.here)', 'apply(Q.here, W.here)'])),
+      // Powers of A first, made perpendicular afterwards. Its k calls are spent on the powers, so H is
+      // left 0: it fails H on every test, and the game's own check from bridge, k = 8 on.
+      naive: fails('bridge, k = 10 (40)', once('H = 0', 'w = b', 'm = 0'),
+        loop('Q', 'cols', ['Q.here = w / norm(w)', 'm += 1', 'w = A * Q.here']),
+        loop('Q', 'cols', [...twice("Q.here -= Q.left * (Q.left' * Q.here)"), 'Q.here /= norm(Q.here)'])),
       onePass: fails('low bulk', ...spanBy([clean])),
       noStop: fails('no new direction', ...spanBy(twice(clean), '')),
       stopAtZero: fails('three notes', ...spanBy(twice(clean), 'stop if s <= 0')),
@@ -171,12 +200,12 @@ export const jobs = [
   // ---------- 8.2 ----------
   {
     ...withApply(bestInSpan, 1e-5, ({ dims: { n, k } }) => ({ inputs: old({ W: [n, k], y: [k], z: [k] }) })),
-    routine: null, natives: { apply, dominant },
+    routine: null, natives: { apply, dominant, arnoldiW },
     params: [V('b'), M('Q', 'out', ['n', 'k']), M('S', 'out', ['k', 'k']), N('lam', 'out'),
       M('W', 'scratch', ['n', 'k']), V('y', 'scratch', ['k']), V('z', 'scratch', ['k']), V('w', 'scratch')],
     task: 'With k calls of apply, find the largest eigenvalue of A as well as they allow.',
     loops: ['once', 'cols', 'diag', 'repeat'], signs: ['-=', '+=', '/=', 'stop if'],
-    reference: [once('m = arnoldi(b, Q, W, w)', "S = Q' * W"), ...largest],
+    reference: [once('m = arnoldiW(b, Q, W, w)', "S = Q' * W"), ...largest],
     solutions: {
       byHand: passes(once('w = b', 'S = 0'),
         loop('Q', 'cols', [
@@ -184,9 +213,9 @@ export const jobs = [
           ...twice(null).flatMap(() => ["y.hereUp = Q.hereLeft' * w", 'S.hereUp += y.hereUp', 'w -= Q.hereLeft * y.hereUp']),
           "S.left = S.above'",
         ]), ...largest),
-      withDominant: passes(once('m = arnoldi(b, Q, W, w)', "S = Q' * W", 'lam = dominant(S, y, z)')),
+      withDominant: passes(once('m = arnoldiW(b, Q, W, w)', "S = Q' * W", 'lam = dominant(S, y, z)')),
       naive: fails('in the plane', ...powerOnA),
-      applyAgain: fails('in the plane', once('m = arnoldi(b, Q, W, w)'),
+      applyAgain: fails('in the plane', once('m = arnoldiW(b, Q, W, w)'),
         loop('Q', 'cols', ['apply(Q.here, W.here)']), once("S = Q' * W"), ...largest),
       onePass: fails('clear leader', once('w = b', 'S = 0'),
         loop('Q', 'cols', [
@@ -214,14 +243,14 @@ export const jobs = [
   // ---------- 8.4 ----------
   {
     ...withApply(copies, 1e-3, ({ dims: { n, k }, inputs }) => ({ inputs: { ...old({ W: [n, k], u: [n], v: [n], y: [k] }), e: [...(inputs?.e ?? ones(k - 1, 0)), 9].slice(0, k) } }), 1100000),
-    routine: null, natives: { apply },
+    routine: null, natives: { apply, arnoldiW },
     params: [V('b'), V('d', 'out', ['k']), V('e', 'out', ['k']), M('Q', 'scratch', ['n', 'k']), M('W', 'scratch', ['n', 'k']),
       V('y', 'scratch', ['k']), V('u', 'scratch'), V('v', 'scratch'), V('w', 'scratch')],
     task: 'As in THREE VECTORS, but each eigenvalue of A may appear once only.',
     loops: ['once', 'rows', 'cols', 'entries'], signs: ['-=', '+=', '/='], ranges: true, parts: ['Q.hereLeft'],
     reference: lanczosBy(["w -= Q.hereLeft * (Q.hereLeft' * w)"], ['Q.here = v']),
     solutions: {
-      composed: passes(once('m = arnoldi(b, Q, W, w)'),
+      composed: passes(once('m = arnoldiW(b, Q, W, w)'),
         loop('Q', 'cols', ["y.hereDown = Q.hereRight' * W.here", 'd.here = y.here', 'e.here = first(y.below)'], 'fwd', 'butLast'),
         loop('Q', 'cols', ["d.here = Q.here' * W.here"])),
       twice: passes(...lanczosBy(twice("w -= Q.hereLeft * (Q.hereLeft' * w)"), ['Q.here = v'])),
