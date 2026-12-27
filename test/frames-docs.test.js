@@ -7,10 +7,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as fp from '../src/engine/fp.js';
 import * as kit from '../src/frames/kit.js';
-import { testRun, testsOf, memOf } from '../src/frames/judge.js';
+import { judgeJob, testRun, testsOf, memOf } from '../src/frames/judge.js';
 import { FrameError, makeEnv, partsOf, partShape, partWords, runSheet, signatureOf, SHAPE_WORD } from '../src/frames/lang.js';
 import { openCall } from '../src/frames/run.js';
-import { dependsOn, jobById } from '../src/frames/jobs.js';
+import { JOBS, dependsOn, jobById } from '../src/frames/jobs.js';
 
 const { M, V, N, once, loop, repeat, until, pairs } = kit;
 const PAGE = readFileSync(new URL('../src/frames/NOTATION.md', import.meta.url), 'utf8');
@@ -177,11 +177,11 @@ test('openCall gives null where there is no call to open', () => {
   assert.equal(openCall(makeSquare, 0), null);
 });
 
-test('householderQR on a zero column faults on division by zero (a known gap, API.md §15)', () => {
+test('householderQR on a zero column: no fault, and beta is 0 there (mirror leaves first(v) not zero)', () => {
   const job = jobById('mirrors'), t = testsOf(job)[0], inputs = structuredClone(t.inputs);
   for (const row of inputs.A) row[0] = 0;
   const run = testRun(job, job.reference, { ...t, inputs });
   run.finish();
-  assert.equal(run.fault.kind, 'arithmetic');
-  assert.equal(run.fault.message, 'Step 5 of the loop over the diagonal of A, at diagonal entry 1: division by zero: v.here is 0');
+  assert.equal(run.fault, null);
+  assert.equal(judgeJob({ ...job, tests: () => [{ ...t, inputs }] }, job.reference, { jobs: JOBS }).ok, true);
 });
