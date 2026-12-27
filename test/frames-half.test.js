@@ -1,7 +1,7 @@
 // Half-stored symmetric arrays (w2-marks §2): M('A', …, 'lower', { symmetric: true }) keeps only the lower
 // half. A step that stores into a part of A across its diagonal works out, charges and writes only the kept
-// entries; everything else that would need the missing half is a fault with a way out. HALF and NO ROOTS
-// are judged by the game's own drivers and reproduce the cycle counts of docs/chapters/ch02.md.
+// entries; everything else that would need the missing half is a fault with a way out. HALF, which includes
+// the tests of the game's NO ROOTS, is judged by the game's own driver.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fp from '../src/engine/fp.js';
@@ -101,25 +101,22 @@ test('a plain triangle (not symmetric) keeps its old rule and message', () => {
 
 // ---------- the chapter jobs, on the game's drivers ----------
 const judge = (job, sheet) => judgeJob(job, sheet, { jobs: [...JOBS] });
-test('HALF: Cholesky makes par (5,846 cycles); LDLᵀ 5,498; the naive program reads the missing half', () => {
+test('HALF: LDLᵀ takes 7,470 cycles; the naive program reads the missing half; Cholesky stops on a negative pivot', () => {
   const job = jobById('half');
   const ref = judge(job, job.reference);
   assert.equal(ref.ok, true, ref.message);
-  assert.equal(ref.time, 5846);
-  const ldl = judge(job, job.solutions['pivots kept apart'].sheet);
-  assert.equal(ldl.ok, true, ldl.message);
-  assert.equal(ldl.time, 5498);
+  assert.equal(ref.time, 7470);
   const naive = judge(job, job.solutions.naive.sheet);
   assert.equal(naive.ok, false);
   assert.match(naive.message, /A keeps only its lower half \(it is symmetric\), so A\.right cannot be read/);
+  const roots = judge(job, job.solutions['square roots'].sheet);
+  assert.equal(roots.ok, false);
+  assert.equal(roots.tests.find((t) => !t.ok).name, 'first diagonal negative');
 });
 
-test('NO ROOTS: LDLᵀ takes 3,076 cycles; Cholesky fails on a negative pivot', () => {
-  const job = jobById('no-roots');
-  const ref = judge(job, job.reference);
-  assert.equal(ref.ok, true, ref.message);
-  assert.equal(ref.time, 3076);
-  const naive = judge(job, job.solutions.naive.sheet);
-  assert.equal(naive.ok, false);
-  assert.equal(naive.tests.find((t) => !t.ok).name, 'first diagonal negative');
+test('HALF: factoring A again for every b goes over the limit', () => {
+  const job = jobById('half');
+  const again = judge(job, job.solutions['factors again for every b'].sheet);
+  assert.equal(again.ok, false);
+  assert.match(again.message, /3000 cycles/);
 });
