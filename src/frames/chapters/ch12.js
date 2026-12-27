@@ -268,19 +268,10 @@ const takingsJob = {
 };
 
 // ---------- 12.10 ----------
-// The game writes this with acc, its 8-digit register. As with residual in ch03.js, wide arithmetic is a
-// supplied program today; the wished step is D = wide(b * b - 4 * a * c) (R3).
-const discriminant = {
-  params: [N('a'), N('b'), N('c'), N('D', 'out')],
-  does: 'Returns b² − 4ac, worked out with twice as many digits.',
-  native({ scal }, { P }) {
-    const { a, b, c } = scal, W = 2 * P;
-    scal.D = fp.round(fp.sub(fp.mul(b, b, W), fp.mul(fp.mul(fp.fromInt(4, W), a, W), c, W), W), P);
-    return 4;
-  },
-};
+// The game writes this with acc, its 8-digit register; here it is wide(…) (R3 in the report), which replaced
+// the supplied discriminant(a, b, c) (cost 4, the same as the formula inside wide).
 const rootsGame = fromGame(twoRoots, 0.003);
-const PLAIN_D = 'D = b * b - 4 * a * c', WIDE_D = 'D = discriminant(a, b, c)';
+const PLAIN_D = 'D = b * b - 4 * a * c', WIDE_D = 'D = wide(b * b - 4 * a * c)';
 const TEXTBOOK = ['s = sqrt(D)', 'x1 = (-b - s) / (2 * a)', 'x2 = (-b + s) / (2 * a)'];
 const STABLE = ['q = -0.5 * (b + sign(b) * sqrt(D))', 'x1 = 0', 'x2 = 0', 'stop if q = 0', 'x1 = q / a', 'x2 = c / q'];
 const rootsJob = {
@@ -292,14 +283,14 @@ const rootsJob = {
     const scal = fp.cmp(x1, x2) <= 0 ? { ...st.scal } : { ...st.scal, x1: x2, x2: x1 };
     return rootsGame.measure(test, { ...st, scal });
   },
-  routine: 'quadraticRoots', tiles: [], natives: { discriminant },
+  routine: 'quadraticRoots', tiles: [],
   params: [N('a'), N('b'), N('c'), N('x1', 'out'), N('x2', 'out')],
   task: 'Put the two real roots of a·x² + b·x + c = 0 in x1 and x2, in either order.',
   does: 'Returns the two real roots of a·x² + b·x + c = 0.',
-  fresh: 'discriminant(a, b, c) gives b² − 4ac, worked out with twice as many digits.',
+  fresh: 'wide(…) works out the formula inside with twice as many digits, and rounds it once at the end.',
   accept: 'each root is within 0.3%; a root that is exactly 0 must be 0.',
   words: { off: 'the worse root is off by', of: 'of its size' },
-  loops: ['once'], signs: ['stop if'], funcs: ['abs', 'sign', 'sqrt'],
+  loops: ['once'], signs: ['stop if'], funcs: ['abs', 'sign', 'sqrt', 'wide'],
   reference: [once(WIDE_D, ...STABLE)],
   solutions: {
     naive: { sheet: [once(PLAIN_D, ...TEXTBOOK)], expect: 'fail', failsOn: 'one large, one small' },

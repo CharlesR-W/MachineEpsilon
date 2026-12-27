@@ -3,19 +3,6 @@ import * as fp from '../../engine/fp.js';
 import { residue, refine, suspect } from '../../jobs/ch03-trust.js';
 import { M, V, N, loop, once, repeat, fromGame } from '../kit.js';
 
-// Stands in for the notation asked for in docs/frames/reports/ch03.md (R1): a formula worked out with
-// twice as many digits and rounded once, r = wide(b − A·x).
-const longdot = {
-  params: [N('s'), V('a'), V('x'), N('t', 'out')],
-  does: 'Returns s − a·x, worked out with twice as many digits and rounded once at the end.',
-  native({ arrays: { a, x }, scal }, { P }) {
-    let dot = fp.ZERO;
-    for (let j = 0; j < a.r; j++) dot = fp.add(dot, fp.mul(a.d[j][0], x.d[j][0], 2 * P), 2 * P);
-    scal.t = fp.round(fp.sub(scal.s, dot, 2 * P), P);
-    return Math.max(0, 2 * a.r - 1) + 1;
-  },
-};
-
 // SUSPECT is handed the LU factors of A with a list p of row numbers, and Frames has no row numbers.
 // Both solves cost what the game's own loops cost: 2n² + 2n cycles.
 const at = (p, i) => fp.toNumber(p.d[i][0]);
@@ -74,14 +61,15 @@ export const jobs = [
     params: [M('A', 'in', ['m', 'n']), V('x'), V('b', 'in', ['m']), V('r', 'out', ['m'])],
     task: 'Put b − A·x in r, each entry right to 0.2%.',
     does: 'Puts b − A·x in r. Each row is worked out with twice as many digits.',
-    fresh: 'longdot(s, a, x) gives s − a·x, worked out with twice as many digits and rounded once.',
+    fresh: 'wide(…) works out the formula inside with twice as many digits, and rounds each entry once at the end.',
     accept: 'each entry of r is within 0.2% of its exact value.', words: { off: 'the worst entry of r uses', of: 'of its allowance' },
-    loops: ['once', 'rows'], signs: ['-='], funcs: [], parts: [], natives: { longdot },
-    // Wished for (R1 in the report): r = wide(b - A * x)
-    reference: [loop('A', 'rows', ['r.here = longdot(b.here, A.here, x)'])],
+    // R1 in the report: wide(…) replaces the supplied longdot(s, a, x) (cost 2n per row, the same as here).
+    loops: ['once', 'rows'], signs: ['-='], funcs: ['wide'], parts: [],
+    reference: [once('r = wide(b - A * x)')],
     solutions: {
       naive: { sheet: [once('r = b - A * x')], expect: 'fail', failsOn: 'nearly balanced' },
-      'b taken off too late': { sheet: [loop('A', 'rows', ['r.here = b.here + longdot(0, A.here, x)'])], expect: 'fail', failsOn: 'nearly balanced' },
+      'b taken off too late': { sheet: [once('r = b - wide(A * x)')], expect: 'fail', failsOn: 'nearly balanced' },
+      'row by row': { sheet: [loop('A', 'rows', ['r.here = wide(b.here - A.here * x)'])], expect: 'pass' },
       'one column at a time': { sheet: [once('r = b'), loop('A', 'cols', ['r -= A.here * x.here'])], expect: 'fail', failsOn: 'nearly balanced' },
     },
   },
