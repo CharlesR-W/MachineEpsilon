@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { judgeJob, judgeJobAsync, testRun, testsOf, memOf } from '../src/frames/judge.js';
 import { JOBS, jobById, judge } from '../src/frames/jobs.js';
-import { once, repeat } from '../src/frames/kit.js';
+import { once, repeat, V } from '../src/frames/kit.js';
 import { plateOf, operatorOf } from '../src/jobs/ch08-subspaces.js';
 import {
   standingOrderJob, standingOrderProgram, turnJob, turnProgram, nearOneJob, nearOneProgram,
@@ -197,4 +197,60 @@ test('judgeJobAsync: the same verdict in slices; a cancel stops the test running
   assert.equal(v.tests[0].broken, 'cancelled');
   assert.equal(v.tests[0].message, 'The run was stopped');
   assert.ok(v.broken.includes('cancelled'));
+});
+
+// ---------- driver calls as steps; a check's answer ----------
+/** A job in the game's form whose driver calls `calls` in turn; the routine empty does nothing, the supplied poke costs 5. */
+function callerJob(calls, { stepCap = null, check = () => true } = {}) {
+  return {
+    id: 'caller-proof', chapter: 0, title: 'CALLER', P: 7, params: [V('b')],
+    routines: [{ name: 'empty', params: [V('b')], returns: [] }],
+    natives: { poke: { params: [V('b')], returns: [], native: () => 5 } },
+    limits: { stepsPerTest: 1000, stepsStated: true },
+    tests: () => [{ name: 'one', dims: { n: 2 }, inputs: { b: [1, 2] }, ...(stepCap === null ? {} : { stepCap }) }],
+    *driver(ctx) { for (const name of calls) yield* ctx.call(name); },
+    check,
+  };
+}
+const caller = (calls, opts) => { const job = callerJob(calls, opts); return judgeJob(job, { empty: [] }, { jobs: [job] }).tests[0]; };
+
+test("a driver's call is a step, charged before the routine starts (old runner: steps += 1, caps, invoke)", () => {
+  const three = caller(['empty', 'empty', 'empty']);
+  assert.equal(three.ok, true, three.message);
+  assert.equal(three.steps, 3);
+  assert.equal(caller(['empty', 'empty', 'empty'], { stepCap: 3 }).ok, true);
+  const over = caller(['empty', 'empty', 'empty'], { stepCap: 2 });
+  assert.equal(over.broken, 'step-cap');
+  assert.equal(over.message, 'Over the step limit for this job: at most 2 steps on this test');
+  // a supplied program called by the driver: one step; over the cap, it never runs
+  const poke = caller(['poke']);
+  assert.deepEqual([poke.ok, poke.steps, poke.time], [true, 1, 5]);
+  const stopped = caller(['poke', 'poke'], { stepCap: 1 });
+  assert.deepEqual([stopped.broken, stopped.steps, stopped.time], ['step-cap', 2, 5]);
+  // without a driver, the run of the main routine is the call of the old default driver: one step
+  const plain = judgeJob(nearOneJob, nearOneProgram, { jobs }).tests[0];
+  assert.equal(plain.steps, 3); // NEAR ONE's table driver: one call and two steps for the one value
+});
+
+test("a check's malformed answer is not judged; true, false, ok, error (also Infinity) and quantity / tolerance are", () => {
+  const UNJUDGED = "This test could not be judged: the job's check went wrong.";
+  for (const [answer, why] of [
+    [{}, /none of ok, error, or quantity with tolerance/], [[], /an array/], [Promise.resolve(true), /a Promise/],
+    [{ erorr: 0 }, /\(it has erorr\)/], [{ ok: 'yes' }, /ok is yes/], [{ quantity: 0.1 }, /quantity is given without tolerance/],
+    [{ error: NaN }, /error is NaN/], [{ quantity: 1, tolerance: -1 }, /tolerance is -1/], [undefined, /returned nothing/], [1, /returned number 1/],
+  ]) {
+    const t = caller(['empty'], { check: () => answer });
+    assert.equal(t.ok, false, JSON.stringify(answer));
+    assert.equal(t.error, Infinity);
+    assert.equal(t.message, UNJUDGED);
+    assert.match(t.checkError, /^invalid check verdict: /);
+    assert.match(t.checkError, why);
+  }
+  for (const [answer, ok, error] of [
+    [true, true, 0], [false, false, Infinity], [{ ok: true, label: 'x' }, true, 0], [{ error: 0.5 }, true, 0.5],
+    [{ error: Infinity, message: 'no answer' }, false, Infinity], [{ quantity: 1, tolerance: 4 }, true, 0.25], [{ quantity: 3, tolerance: 1 }, false, 3],
+  ]) {
+    const t = caller(['empty'], { check: () => answer });
+    assert.deepEqual([t.ok, t.error, t.checkError], [ok, error, undefined], JSON.stringify(answer));
+  }
 });

@@ -151,6 +151,7 @@ function makeCtx(T) {
     /** yield* ctx.call(name, bindings): named bindings store the results; a positional array returns them. */
     *call(name, bindings = {}) {
       if (!callable(name)) throw new Error(`driver: unknown routine '${name}'`);
+      callStep(T);
       const s0 = meter.steps;
       const { returns } = yield* callRoutine(name, bindings, state, env);
       T.returns[name] = (T.returns[name] || 0) + 1;
@@ -175,6 +176,7 @@ function* testGen(T) {
       const env = { ...T.env, routine: T.main };
       // the results the main routine's signature declares start at 0, as in a call (lang.js callRoutine)
       for (const name of T.seed) if (!Object.hasOwn(T.state.scal, name)) T.state.scal[name] = fp.fromInt(0, T.job.P);
+      callStep(T); // the old runner's default driver calls the routine: one step
       const r = yield* execSheet(T.programMap, T.state, env);
       T.result = r.returns.map((v) => (v === undefined ? null : fp.toNumber(v))); // as ctx.call gives them
     }
@@ -185,15 +187,28 @@ function* testGen(T) {
   T.finished = true;
 }
 
+function stepCapFault(cap, stated) {
+  const steps = `${cap} step${cap === 1 ? '' : 's'}`;
+  return new FrameError(stated ? `Over the step limit for this job: at most ${steps} on this test` : `Over the limit of ${steps} for one test`, null, 'step-cap');
+}
+/**
+ * A driver's ctx.call (and, without a driver, the run of the main routine) is a step, as in the old
+ * runner (src/engine/API.md §2.5, §6.12): charged before the routine starts and checked against the
+ * step cap then (runner.js: steps += 1, checkCaps, invoke). A supplied program called by the driver
+ * thus counts one step; called from a step, it is part of that step.
+ */
+function callStep(T) {
+  const m = T.meter;
+  m.steps++;
+  if (T.stepCap != null && m.steps > T.stepCap) throw stepCapFault(T.stepCap, T.stepsStated);
+}
+
 /** The step cap (old runner: test.stepCap, else limits.stepsPerTest), checked after every step. */
 function* stepCapped(gen, meter, cap, stated) {
   for (;;) {
     const r = gen.next();
     if (r.done) return r.value;
-    if (meter.steps > cap) {
-      const steps = `${cap} step${cap === 1 ? '' : 's'}`;
-      throw new FrameError(stated ? `Over the step limit for this job: at most ${steps} on this test` : `Over the limit of ${steps} for one test`, null, 'step-cap');
-    }
+    if (meter.steps > cap) throw stepCapFault(cap, stated);
     yield r.value;
   }
 }
@@ -216,7 +231,7 @@ export function testRun(job, program, test, opts = {}) {
     job, test, programMap: P.programMap, main: P.main, refusal: P.refusal, state,
     runState: {}, table: [], published: {}, returns: {}, result: undefined, loaded: null,
     driverFailure: null, finished: false, allowance, cap, capFromAllowance: !!limits && test.cycleCap == null && allowance != null,
-    stepCap, quotas,
+    stepCap, stepsStated: !!(limits && limits.stepsStated), quotas,
   };
   // the main routine's results (its `out` numbers, or the names its signature returns): they are the
   // run's result and do not count against limits.registers
@@ -233,7 +248,7 @@ export function testRun(job, program, test, opts = {}) {
   T.seed = sig && Array.isArray(sig.returns) ? returns : []; // declared results (not old `out` numbers)
   T.ctx = makeCtx(T);
   let gen = testGen(T);
-  if (stepCap != null) gen = stepCapped(gen, env.meter, stepCap, !!(limits && limits.stepsStated));
+  if (stepCap != null) gen = stepCapped(gen, env.meter, stepCap, T.stepsStated);
   const run = new Run(gen, { state, env, meter: env.meter, ceiling, trace, tape, drift });
   run.test = test;
   run.verdict = () => verdictOf(T, run);
@@ -241,11 +256,28 @@ export function testRun(job, program, test, opts = {}) {
 }
 
 // ---------- verdicts (§6.3) ----------
+/**
+ * A check's answer as a verdict. Accepted: true or false; or an object with a boolean `ok`, a numeric
+ * `error` ≥ 0 (Infinity allowed), or `quantity` and `tolerance` (finite, ≥ 0), with `label` and `message`
+ * beside them. Anything else (nothing, {}, an array, a Promise, misspelt fields, a field of the wrong
+ * type) is invalid: the test is not judged and checkError says why.
+ */
 function normalizeCheck(c) {
   if (c === true || c === false) c = { ok: c };
-  if (!c || typeof c !== 'object') return invalid('check returned nothing');
+  if (c === undefined || c === null) return invalid('check returned nothing');
+  if (typeof c !== 'object') return invalid(`check returned ${typeof c} ${String(c)}`);
+  if (Array.isArray(c)) return invalid('check returned an array');
+  if (typeof c.then === 'function') return invalid('check returned a Promise (a check must answer at once)');
+  const has = (k) => c[k] !== undefined && c[k] !== null;
+  if (has('ok') && typeof c.ok !== 'boolean') return invalid(`ok is ${String(c.ok)}, not true or false`, c);
+  if (has('error') && (typeof c.error !== 'number' || Number.isNaN(c.error) || c.error < 0)) return invalid(`error is ${String(c.error)}`, c);
   const bad = (v) => v !== undefined && v !== null && (typeof v !== 'number' || !Number.isFinite(v) || v < 0);
-  for (const k of ['error', 'quantity', 'tolerance']) if (bad(c[k])) return invalid(`${k} is ${c[k]}`, c);
+  for (const k of ['quantity', 'tolerance']) if (bad(c[k])) return invalid(`${k} is ${String(c[k])}`, c);
+  if (has('quantity') !== has('tolerance') && !has('error') && !has('ok')) return invalid(`${has('quantity') ? 'quantity' : 'tolerance'} is given without ${has('quantity') ? 'tolerance' : 'quantity'}`, c);
+  if (!has('ok') && !has('error') && !has('quantity')) {
+    const keys = Object.keys(c);
+    return invalid(`it has none of ok, error, or quantity with tolerance${keys.length ? ` (it has ${keys.join(', ')})` : ''}`, c);
+  }
   let error = c.error;
   if (error === undefined || error === null) {
     if (typeof c.quantity === 'number' && typeof c.tolerance === 'number') error = c.tolerance > 0 ? c.quantity / c.tolerance : (c.quantity === 0 ? 0 : Infinity);

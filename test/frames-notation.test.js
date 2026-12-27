@@ -226,6 +226,48 @@ test('registers: a run of a routine may make so many names; results and memory a
   assert.match(e.message, /^In f, step 2 of block 1: too many names: the machine has 1 register for this program's own numbers and temporaries, and d would be one more \(c\)/);
 });
 
+test("registers: a called routine's free names are its own results, not its caller's", () => {
+  const run = (program, signatures) => {
+    const env = makeEnv({ P, program, signatures, registers: 0, returns: ['s'] });
+    const st = state();
+    try { drain(execSheet(program, st, env)); } catch (err) { return { err, st }; }
+    return { err: null, st };
+  };
+  // the main routine's result s is not free inside helper, which returns nothing
+  const { err } = run({ main: [O('helper()', 's = 1')], helper: [O('s = 1')] }, { helper: { params: [], returns: [] } });
+  assert.equal(err && err.kind, 'registers');
+  assert.match(err.message, /^In helper, step 1 of block 1: too many names: the machine has 0 registers .* and s would be one more\. Reuse/);
+  // helper's own results are free in it: an `out` number (not set to 0 beforehand), and a declared result
+  let r = run({ main: [O('s = helper()')], helper: [O('h = 2')] }, { helper: { params: [num('h', 'out')] } });
+  assert.equal(r.err, null);
+  assert.equal(N(r.st.scal.s), 2);
+  r = run({ main: [O('s = helper()')], helper: [O('h = 3')] }, { helper: { params: [], returns: ['h'] } });
+  assert.equal(r.err, null);
+  assert.equal(N(r.st.scal.s), 3);
+});
+
+// ---------- explanation text of a traced step ----------
+test('explanation text: short formulas read in full; a chain of products stays bounded and readable', () => {
+  const M2 = () => state(mat('M', [[0.5, 0.25], [0.25, 0.5]]), vec('x', [1, -2]));
+  let r = runSheet([O('B = M * M * M', "s = -(x' * x) * 2 + sqrt(abs(first(x) - 1))")], M2(), { P });
+  assert.equal(r.error, null);
+  assert.equal(r.stops[1].explain['B:0:0'], '(0.500000 × 0.500000 + 0.250000 × 0.250000) × 0.500000 + (0.500000 × 0.250000 + 0.250000 × 0.500000) × 0.250000');
+  assert.equal(r.stops[2].note, 's = (−(1.00000 × 1.00000 + (-2.00000) × (-2.00000))) × 2.00000 + √|1.00000 − 1.00000| = -10.0000');
+  // 31 copies of M: 30 products of 2 × 2, 360 cycles. Spelt out, each entry would double 30 times.
+  const t0 = Date.now();
+  r = runSheet([O(`B = ${Array(31).fill('M').join(' * ')}`)], M2(), { P });
+  assert.ok(Date.now() - t0 < 2000, `${Date.now() - t0} ms`);
+  assert.equal(r.error, null);
+  assert.equal(r.cost, 360);
+  const texts = Object.values(r.stops.at(-1).explain);
+  assert.equal(texts.length, 4);
+  for (const s of texts) {
+    // the last product with its operands shown by their values: "a × 0.500000 + b × 0.250000"
+    assert.match(s, /^\d\.\d+(e-\d+)? × 0\.\d+ \+ \d\.\d+(e-\d+)? × 0\.\d+$/);
+    assert.ok(s.length < 100, s);
+  }
+});
+
 // ---------- tape ----------
 test('tape: one entry per operation, with its stop; a window; the exact result as text', () => {
   const sheet = [O("s = x' * x", 't = s / 3'), L('x', 'rows', ['x.here = sqrt(x.here)'])];

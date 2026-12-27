@@ -517,7 +517,6 @@ export const describe = (v) => (v.t === 'num' ? 'a number' : v.t === 'mark' ? 'a
 const refText = (nd) => (nd.first ? `first(${nd.name}${nd.part ? '.' + nd.part : ''})` : `${nd.name}${nd.part ? '.' + nd.part : ''}`);
 const wrap = (x, p, min) => (p < min ? `(${x})` : x);
 const prec = (v) => (v.m < 0 ? 0 : 3);
-const fill = (n, v) => new Array(n).fill(v);
 const getArr = (st, n) => (Object.hasOwn(st.arrays, n) ? st.arrays[n] : undefined);
 const CONST = new Map();
 function constOf(P) {
@@ -538,6 +537,41 @@ function num1(cx, r) {
 }
 const srcOf = (cx, nd) => (cx.text && nd.pos ? cx.text.slice(nd.pos[0], nd.pos[1]).trim() : '');
 
+// ---------- explanation text (traced steps only) ----------
+// A traced step composes at most TEXT_BUDGET characters of explanation in full (counted as each entry's
+// text is made, so a chain of products cannot grow it without end). Past the budget an entry is written
+// with its operands shown by their values (the rounded numbers) instead of how they came about, as in
+// "0.000134 × 0.5 + 0.000134 × 0.25"; when that would be longer than ENTRY_TEXT characters, the entry
+// is shown by its own value. A text is never cut inside an expression.
+export const TEXT_BUDGET = 100000;
+const ENTRY_TEXT = 2000;
+/** Charge n characters of explanation to the step; false (nothing charged) when they do not fit. */
+function room(cx, n) {
+  if (n > cx.left) return false;
+  cx.left -= n;
+  return true;
+}
+/**
+ * The text of one entry: build(texts, precs) over its operands (xs: texts, ps: precedences, rs: values),
+ * with `extra` at least the characters build adds. p is the entry's precedence when it is built; the
+ * entry's precedence is left in cx.sp (that of its value when the value is shown instead).
+ */
+function say(cx, xs, ps, rs, extra, build, r, p) {
+  let n = extra;
+  for (let i = 0; i < xs.length; i++) n += xs[i].length;
+  if (room(cx, n)) { cx.sp = p; return build(xs, ps); }
+  const vx = rs.map(fp.toText);
+  n = extra;
+  for (let i = 0; i < vx.length; i++) n += vx[i].length;
+  if (n <= ENTRY_TEXT) { cx.sp = p; return build(vx, rs.map(prec)); }
+  cx.sp = prec(r);
+  return fp.toText(r);
+}
+/** say() for an entry made from one operand: v's entry i, giving value r. */
+function say1(cx, v, i, extra, build, r, p) {
+  return say(cx, [v.x[i]], [v.p[i]], [v.e[i]], extra, (t, q) => build(t[0], q[0]), r, p);
+}
+
 // ---------- one step ----------
 // cx: the state of one routine frame, reused for its steps.
 function makeCx(st, env) {
@@ -547,6 +581,7 @@ function makeCx(st, env) {
     dis: env.disabled && env.disabled.size ? env.disabled : null, op: (env.hooks && env.hooks.op) || null,
     products: env.own ? env.products || null : null, c: constOf(P),
     k: null, modes: null, info: null, res: null, tr: false, text: '', results: null, stop: false,
+    left: TEXT_BUDGET, sp: 3, // characters of explanation the traced step may still make; say()'s precedence
     // registers (DESIGN §6.2): the names this run of the routine has made, when the job limits them
     reg: env.own && env.registers !== null && env.registers !== undefined ? { max: env.registers, names: [], free: env.returns || [] } : null,
   };
@@ -646,7 +681,9 @@ function ev(cx, nd) {
     case 'paren': {
       const v = ev(cx, nd.a);
       if (!cx.tr || !v.x) return v;
-      const o = new Val(v.t, v.r, v.c, v.e, v.x.map((s, i) => wrap(s, v.p[i], 3)), fill(v.e.length, 3));
+      const n = v.e.length, x = new Array(n), p = new Array(n);
+      for (let i = 0; i < n; i++) { x[i] = say1(cx, v, i, 2, (s, q) => wrap(s, q, 3), v.e[i], 3); p[i] = cx.sp; }
+      const o = new Val(v.t, v.r, v.c, v.e, x, p);
       o.origin = v.origin; o.dr = v.dr; o.dc = v.dc;
       return o;
     }
@@ -656,7 +693,10 @@ function ev(cx, nd) {
       for (let i = 0; i < n; i++) e[i] = fp.neg(v.e[i]);
       const o = new Val(v.t, v.r, v.c, e, null, null);
       o.dr = v.dr; o.dc = v.dc;
-      if (cx.tr) { o.x = v.x.map((s, i) => `−${wrap(s, v.p[i], 3)}`); o.p = fill(n, 0); }
+      if (cx.tr) {
+        o.x = new Array(n); o.p = new Array(n);
+        for (let i = 0; i < n; i++) { o.x[i] = say1(cx, v, i, 3, (s, q) => `−${wrap(s, q, 3)}`, e[i], 0); o.p[i] = cx.sp; }
+      }
       return o;
     }
     case 'tr': {
@@ -694,9 +734,13 @@ function arith(cx, op, a, b, t, r, c) {
     o.dc = a.t !== 'num' && a.dc !== null ? a.dc : b.t !== 'num' ? b.dc : null;
   }
   if (cx.tr) {
-    const [sep, ma, mb, p] = OP_TEXT[op], x = new Array(n);
-    for (let i = 0, ia = 0, ib = 0; i < n; i++, ia += da, ib += db) x[i] = `${wrap(a.x[ia], a.p[ia], ma)}${sep}${wrap(b.x[ib], b.p[ib], mb)}`;
-    o.x = x; o.p = fill(n, p);
+    const [sep, ma, mb, p] = OP_TEXT[op], x = new Array(n), xp = new Array(n);
+    const build = (t, q) => `${wrap(t[0], q[0], ma)}${sep}${wrap(t[1], q[1], mb)}`;
+    for (let i = 0, ia = 0, ib = 0; i < n; i++, ia += da, ib += db) {
+      x[i] = say(cx, [a.x[ia], b.x[ib]], [a.p[ia], b.p[ib]], [ae[ia], be[ib]], sep.length + 4, build, e[i], p);
+      xp[i] = cx.sp;
+    }
+    o.x = x; o.p = xp;
   }
   return o;
 }
@@ -732,11 +776,21 @@ function product(cx, a, b, t) {
   if (t !== 'num') { v.dr = a.dr; v.dc = b.dc; } // rows from the left, columns from the right
   if (cx.tr) {
     const x = new Array(R * C), p = new Array(R * C);
+    // operands of an entry: a's row i and b's column j, interleaved (a, b, a, b, …)
+    const build = (t, w) => {
+      const terms = new Array(K);
+      for (let q = 0; q < K; q++) terms[q] = `${wrap(t[2 * q], w[2 * q], 2)} × ${wrap(t[2 * q + 1], w[2 * q + 1], 2)}`;
+      return terms.join(' + ');
+    };
     for (let i = 0, o = 0; i < R; i++) for (let j = 0; j < C; j++, o++) {
       if (K === 0) { x[o] = '0'; p[o] = 3; continue; }
-      const terms = new Array(K);
-      for (let q = 0; q < K; q++) terms[q] = `${wrap(a.x[i * K + q], a.p[i * K + q], 2)} × ${wrap(b.x[q * C + j], b.p[q * C + j], 2)}`;
-      x[o] = terms.join(' + '); p[o] = K === 1 ? 2 : 1;
+      const xs = new Array(2 * K), ps = new Array(2 * K), rs = new Array(2 * K);
+      for (let q = 0; q < K; q++) {
+        const ia = i * K + q, ib = q * C + j;
+        xs[2 * q] = a.x[ia]; ps[2 * q] = a.p[ia]; rs[2 * q] = ae[ia];
+        xs[2 * q + 1] = b.x[ib]; ps[2 * q + 1] = b.p[ib]; rs[2 * q + 1] = be[ib];
+      }
+      x[o] = say(cx, xs, ps, rs, 10 * K, build, e[o], K === 1 ? 2 : 1); p[o] = cx.sp;
     }
     v.x = x; v.p = p;
   }
@@ -791,7 +845,7 @@ function callFn(cx, nd) {
       for (let i = 0; i < n; i++) e[i] = fp.abs(v.e[i]);
       const o = new Val(v.t, v.r, v.c, e, null, null);
       o.origin = v.origin; o.dr = v.dr; o.dc = v.dc;
-      if (cx.tr) { o.x = v.x.map((s) => `|${s}|`); o.p = fill(n, 3); }
+      if (cx.tr) { o.x = new Array(n); o.p = new Array(n); for (let i = 0; i < n; i++) { o.x[i] = say1(cx, v, i, 2, (s) => `|${s}|`, e[i], 3); o.p[i] = cx.sp; } }
       return o;
     }
     case 'sign': { // as on the game's machine, zero takes the positive sign
@@ -799,7 +853,7 @@ function callFn(cx, nd) {
       for (let i = 0; i < n; i++) e[i] = v.e[i].m < 0 ? cx.c.minus : cx.c.one;
       const o = new Val(v.t, v.r, v.c, e, null, null);
       o.dr = v.dr; o.dc = v.dc;
-      if (cx.tr) { o.x = v.x.map((s) => `sign(${s})`); o.p = fill(n, 3); }
+      if (cx.tr) { o.x = new Array(n); o.p = new Array(n); for (let i = 0; i < n; i++) { o.x[i] = say1(cx, v, i, 6, (s) => `sign(${s})`, e[i], 3); o.p[i] = cx.sp; } }
       return o;
     }
     case 'sqrt': {
@@ -810,7 +864,7 @@ function callFn(cx, nd) {
       for (let i = 0; i < n; i++) { e[i] = sq(v.e[i], P); if (hook !== null) hook('sqrt', v.e[i], null, e[i]); }
       const o = new Val(v.t, v.r, v.c, e, null, null);
       o.dr = v.dr; o.dc = v.dc;
-      if (cx.tr) { o.x = v.x.map((s, i) => `√${wrap(s, v.p[i], 3)}`); o.p = fill(n, 3); }
+      if (cx.tr) { o.x = new Array(n); o.p = new Array(n); for (let i = 0; i < n; i++) { o.x[i] = say1(cx, v, i, 3, (s, q) => `√${wrap(s, q, 3)}`, e[i], 3); o.p[i] = cx.sp; } }
       return o;
     }
     case 'max': {
@@ -820,7 +874,7 @@ function callFn(cx, nd) {
       let best = 0;
       for (let i = 1; i < n; i++) if (fp.cmp(v.e[i], v.e[best]) > 0) best = i;
       const o = new Val('num', 1, 1, [v.e[best]], null, null);
-      if (cx.tr) { o.x = [`max(${v.x.join(', ')})`]; o.p = [3]; }
+      if (cx.tr) { o.x = [say(cx, v.x, v.p, v.e, 5 + 2 * n, (t) => `max(${t.join(', ')})`, v.e[best], 3)]; o.p = [cx.sp]; }
       return o;
     }
     case 'argmax': {
@@ -832,7 +886,7 @@ function callFn(cx, nd) {
       for (let i = 1; i < v.r; i++) if (fp.cmp(v.e[i], v.e[best]) > 0) best = i;
       const o = new Val('mark', 1, 1, NO_E, null, null);
       o.row = v.origin + best;
-      if (cx.tr) o.why = `largest of ${v.x.join(', ')}`;
+      if (cx.tr) { const w = say(cx, v.x, v.p, v.e, 11 + 2 * v.r, (t) => `largest of ${t.join(', ')}`, v.e[best], 3); o.why = w.startsWith('largest of ') ? w : `largest of ${v.r} entries, ${w}`; }
       return o;
     }
     default: throw new FrameError(`${nd.fn} does not give a quantity: write it as a step of its own`, nd.pos);
@@ -986,6 +1040,12 @@ function act(cx, nd) {
     const costs = cx.costs, P = cx.P, mul = cx.F.mul, add = cx.F.add, sub = cx.F.sub, hook = cx.op;
     cx.meter.charge(across * (4 * costs['*'] + costs['+'] + costs['-']));
     const cr = cv.e[0], sr = sv.e[0];
+    let ct = '', st_ = '';
+    if (res) { // c and s as written, or by their values when that text would pass the step's budget
+      const whole = room(cx, 2 * across * (cv.x[0].length + sv.x[0].length + 60));
+      ct = whole ? wrap(cv.x[0], cv.p[0], 2) : wrap(fp.toText(cr), prec(cr), 2);
+      st_ = whole ? wrap(sv.x[0], sv.p[0], 2) : wrap(fp.toText(sr), prec(sr), 2);
+    }
     for (const a of arrs) {
       const arr = st.arrays[a.name], n = byRow ? arr.c : arr.r, d = arr.d;
       for (let j = 0; j < n; j++) {
@@ -996,7 +1056,7 @@ function act(cx, nd) {
         if (hook !== null) { hook('*', cr, x, cx_); hook('*', sr, y, sy); hook('+', cx_, sy, n1); hook('*', cr, y, cy); hook('*', sr, x, sx); hook('-', cy, sx, n2); }
         d[p1][q1] = n1; d[p2][q2] = n2;
         if (res) {
-          const xt = fp.toText(x), yt = fp.toText(y), xp = prec(x), yp = prec(y), ct = wrap(cv.x[0], cv.p[0], 2), st_ = wrap(sv.x[0], sv.p[0], 2);
+          const xt = fp.toText(x), yt = fp.toText(y), xp = prec(x), yp = prec(y);
           res.explain[`${a.name}:${p1}:${q1}`] = `${ct} × ${wrap(xt, xp, 2)} + ${st_} × ${wrap(yt, yp, 2)}`;
           res.explain[`${a.name}:${p2}:${q2}`] = `${ct} × ${wrap(yt, yp, 2)} − ${st_} × ${wrap(xt, xp, 2)}`;
         }
@@ -1168,7 +1228,8 @@ function innerEnv(env, name, rec, depth) {
     if (typeof rec.inner === 'function') routines = rec.inner() || {};
     else if (rec.job && rec.job.natives) routines = merged(env.routines, rec.job.natives);
   }
-  return { ...env, depth, routine: name, own: !!rec.own, routines };
+  // returns: the called routine's own results (free names under env.registers), not its caller's
+  return { ...env, depth, routine: name, own: !!rec.own, routines, returns: sigOf(rec, name).rets };
 }
 /** Run a called record to completion (yield* for a sheet). Faults inside a tile or supplied program get a trail entry. */
 function* invoke(env, name, rec, sub, info) {
@@ -1282,7 +1343,7 @@ function* runBlocks(sheet, st, env) {
         const traced = own && !!hooks.stop && (!hooks.tracing || hooks.tracing(meter.stops));
         const c0 = meter.cycles;
         cx.k = k; cx.modes = info ? info.modes : null; cx.info = info;
-        cx.res = traced ? newRes() : null; cx.tr = traced; cx.stop = false; cx.results = null;
+        cx.res = traced ? newRes() : null; cx.tr = traced; cx.stop = false; cx.results = null; cx.left = TEXT_BUDGET;
         try {
           const node = parseStep(orders[o]);
           cx.text = node.text;
