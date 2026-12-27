@@ -27,6 +27,8 @@
 import * as fp from '../engine/fp.js';
 import { makeRng } from '../engine/ref.js';
 import { rowError } from '../jobs/util.js';
+/** The game's table driver (one call per value, a row per value, per-value allowances), for a job that writes its own. */
+export { tableDriver } from '../jobs/util.js';
 import { adaptNative } from './native.js';
 import { runSheet } from './lang.js';
 
