@@ -11,8 +11,8 @@ export const jobs = [
     params: [V('x'), V('y'), N('s', 'out')],
     task: 'Put into s the sum of the products x₁·y₁ + x₂·y₂ + … of two columns x and y of the same length. For x = (1, 2) and y = (3, 4), s is 1·3 + 2·4 = 11. At the start s holds no number: a step must give it one before another step can add to it.',
     does: 'The sum of the products of matching entries of two columns.',
-    fresh: 'A program is made of blocks that hold steps. "loop over the entries of x" runs its steps once for each entry of x, from top to bottom. x.here is the entry it has reached, and y.here is the entry of y beside it. "steps outside a loop" runs once. Use it before the loop to give s its first number. s = 5 stores 5 in s; s += 2 then adds 2 to it. In this job every result is rounded to 3 significant digits (107.5 becomes 108), so s may be slightly off. "Machine operations" shows each rounding.',
-    accept: 's is off by at most 3% of |x₁·y₁| + |x₂·y₂| + …, the products added up without their signs.',
+    fresh: 'A program is made of blocks that hold steps. "loop over the entries of x" runs its steps once for each entry of x, from top to bottom. x.here is the entry it has reached, and y.here is the entry of y beside it. "steps outside a loop" runs once. Use it before the loop to give s its first number. s = 5 stores 5 in s; s += 2 then adds 2 to it. "Machine operations" shows how each result was rounded.',
+    accept: 's is off by at most 3% of |x₁·y₁| + |x₂·y₂| + …, the products added up without their signs. Some error is allowed because the machine rounds every result to 3 significant digits in this job: 107.5 is stored as 108.',
     par: { cycles: 44, size: 3, error: 0.175 },
     hints: [
       'On "two entries", a loop with only the step s = x.here × y.here ends with the last product in s, because every pass replaces s. Instead, s must keep the sum so far, and each pass must add to it.',
