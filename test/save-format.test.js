@@ -1,10 +1,10 @@
-// The save (src/ui/save-format.js, src/ui/store.js): version 4, a version-3 save migrated through
+// The save (src/ui/save-format.js, src/ui/store.js): version 5, a version-3 save migrated through
 // migrateV3toV4 (step B's module), older versions refused, hints opened and the board's chapter kept.
 import test, { beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { blank, blankJob, normalize, VERSION } from '../src/ui/save-format.js';
 
-const KEY = 'machine-epsilon.save.v4', KEY3 = 'machine-epsilon.save.v3';
+const KEY = 'machine-epsilon.save.v5', KEY4 = 'machine-epsilon.save.v4', KEY3 = 'machine-epsilon.save.v3';
 const data = new Map();
 const writes = [];
 const reads = [];
@@ -53,10 +53,10 @@ beforeEach(() => {
 });
 afterEach(() => store.flush());
 
-test('a blank save is version 4 with no unlock, tutorial or notes state', () => {
-  assert.equal(VERSION, 4);
+test('a blank save is version 5 with no unlock, tutorial or notes state', () => {
+  assert.equal(VERSION, 5);
   const s = blank();
-  assert.equal(s.version, 4);
+  assert.equal(s.version, 5);
   assert.deepEqual(s.settings, { sound: false, view: 'value', indices: false, theme: 'auto' });
   assert.deepEqual(s.ui, { reached: -1, chapter: null });
   assert.deepEqual(Object.keys(blankJob()).sort(), ['hints', 'skipped', 'slot', 'slots', 'solved']);
@@ -65,7 +65,7 @@ test('a blank save is version 4 with no unlock, tutorial or notes state', () => 
 test('version 3 goes through the migration: hints opened, figures and acceptance survive; old state is dropped', () => {
   const input = v3Save(), original = structuredClone(input);
   const s = normalize(input, info);
-  assert.equal(s.version, 4);
+  assert.equal(s.version, 5);
   assert.deepEqual(input, original, 'normalizing does not modify the input');
   const r = s.jobs.caller;
   assert.equal(r.hints, 2);
@@ -77,12 +77,12 @@ test('version 3 goes through the migration: hints opened, figures and acceptance
   assert.deepEqual(s.ui, { reached: 4, chapter: null });
   assert.deepEqual(s.settings, { sound: true, view: 'drift', indices: false, theme: 'dark' });
   assert.equal(s.last, 'caller');
-  assert.deepEqual(normalize(s, info), s, 'a version-4 save normalizes to itself');
+  assert.deepEqual(normalize(s, info), s, 'a version-5 save normalizes to itself');
   assert.deepEqual(normalize(JSON.parse(JSON.stringify(s)), info), s, 'and survives JSON');
 });
 
 test('versions 1 and 2, and broken structures, are refused', () => {
-  for (const input of [null, [], { version: 1, jobs: {} }, { version: 2, jobs: {} }, { version: 5, jobs: {} }, { version: 4 },
+  for (const input of [null, [], { version: 1, jobs: {} }, { version: 2, jobs: {} }, { version: 6, jobs: {} }, { version: 5, jobs: {} }, { version: 4 },
     { version: 4, jobs: { caller: { slots: [] } } }, { version: 4, jobs: {}, library: { inner: { version: '7', sources: {} } } },
     { version: 4, jobs: { caller: { ...blankJob(), slots: [{ sources: { run: 3 } }, {}, {}] } } }]) {
     assert.throws(() => normalize(input), /not a usable/, JSON.stringify(input));
@@ -99,9 +99,9 @@ test('migration frees space occupied by v1–v3, and later edits survive a reloa
   quota = 5_000_000;
   reads.length = 0; writes.length = 0;
   store.init(info);
-  assert.deepEqual(reads, [KEY, KEY3, KEY, 'machine-epsilon.save.v1', 'machine-epsilon.save.v2', KEY3]);
+  assert.deepEqual(reads, [KEY, KEY4, KEY3, KEY, 'machine-epsilon.save.v1', 'machine-epsilon.save.v2', KEY3, KEY4]);
   assert.deepEqual(writes, [KEY]);
-  assert.equal(JSON.parse(data.get(KEY)).version, 4);
+  assert.equal(JSON.parse(data.get(KEY)).version, 5);
   assert.deepEqual([...data.keys()].sort(), ['machine-epsilon.demo-save.v3', KEY]);
   assert.equal(store.last(), 'caller');
   store.setSlotSource('caller', 0, 'run', 'return 12');
@@ -156,7 +156,7 @@ test('malformed optional v3 fields leave valid programs, results and progress in
   assert.equal(store.jobRec('inner').accepted, undefined);
 });
 
-test('an edit to an existing v4 save can reclaim space left by a previous migration', () => {
+test('an edit to an existing save can reclaim space left by a previous migration', () => {
   const old = JSON.stringify(v3Save());
   const current = JSON.stringify(normalize(v3Save(), info));
   data.set(KEY3, old);
@@ -197,13 +197,13 @@ test('the fixture keeps its own keys', () => {
   data.set(KEY, JSON.stringify({ ...blank(), last: 'campaign' }));
   reads.length = 0;
   store.init(info, { fixture: true });
-  assert.deepEqual(reads, ['machine-epsilon.fixture-save.v4', 'machine-epsilon.fixture-save.v3']);
+  assert.deepEqual(reads, ['v5', 'v4', 'v3'].map((v) => `machine-epsilon.fixture-save.${v}`));
   assert.equal(store.last(), null);
   store.init(info);
   assert.equal(store.last(), 'campaign');
 });
 
-test('another tab: only the version-4 key is adopted, and unsaved local changes win', () => {
+test('another tab: only the version-5 key is adopted, and unsaved local changes win', () => {
   const notify = events.get('storage');
   const original = store.exportJSON();
   data.set(KEY, JSON.stringify({ ...blank(), last: 'remote' }));
@@ -262,7 +262,7 @@ test('different pins with the same version leave the old compiled result stale',
   assert.equal(P.versionsCurrent(store.jobRec(caller.id).slots[0].result), false);
 });
 
-test('import takes versions 3 and 4; a broken import leaves the save as it was', () => {
+test('import takes versions 3 and 5; a broken import leaves the save as it was', () => {
   for (const s of [v3Save(), normalize(v3Save(), info)]) {
     store.importJSON(JSON.stringify(s));
     assert.deepEqual(JSON.parse(store.exportJSON()), normalize(s, info));
