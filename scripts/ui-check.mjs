@@ -167,7 +167,7 @@ const other = await t.ctx.newPage();
 other.on('pageerror', (e) => t.errors.push(e.message));
 await other.goto(t.base + 'index.html#job/triangle');
 await other.waitForFunction(() => window.__app?.screen?.editor);
-const saveKey = 'machine-epsilon.save.v4';
+const saveKey = 'machine-epsilon.save.v5';
 const flush = (tab) => tab.evaluate(async () => (await import('./src/ui/store.js')).flush());
 await Promise.all([flush(page), flush(other)]);
 async function holdSaveLock() {
@@ -219,9 +219,9 @@ eq(await S((key) => JSON.parse(localStorage.getItem(key)).jobs.add.slots[0].sour
 ok(await page.getByText(/Both tabs edited ADD slot A/).isVisible(), 'the editor says where to find the other version');
 await other.close();
 
-// Fill the origin exactly. The compact v3 fits but its normalized v4 needs more room.
+// Fill the origin exactly. The compact v3 fits but its normalized v5 needs more room.
 const legacyKey = 'machine-epsilon.demo-save.v3';
-const currentKey = 'machine-epsilon.demo-save.v4';
+const currentKey = 'machine-epsilon.demo-save.v5';
 const legacy = JSON.stringify({ version: 3, jobs: { triangle: { slots: [{ sources: { backsolve: 'x = 0' } }, {}, {}] } } });
 const setup = t.base + 'quota-setup';
 await page.route(setup, route => route.fulfill({ contentType: 'text/html', body: '<link rel="icon" href="data:,">' }));
@@ -292,8 +292,8 @@ for (const action of ['import', 'erase']) {
     await page.getByText('Erase everything', { exact: true }).click();
     await page.getByText('Progress erased.', { exact: true }).waitFor();
   }
-  ok(await S(([old, key]) => localStorage.getItem(old) === null && JSON.parse(localStorage.getItem(key))?.version === 4,
-    [legacyKey, currentKey]), `${action}: the reported success persisted v4 and reclaimed the full v3 key`);
+  ok(await S(([old, key]) => localStorage.getItem(old) === null && JSON.parse(localStorage.getItem(key))?.version === 5,
+    [legacyKey, currentKey]), `${action}: the reported success persisted v5 and reclaimed the full v3 key`);
 }
 
 await t.done();

@@ -2,7 +2,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { blank } from '../src/ui/save-format.js';
 
-const key = 'machine-epsilon.save.v4';
+const key = 'machine-epsilon.save.v5';
 let data, locks, quota, tabCount = 0;
 beforeEach(() => {
   data = new Map();
@@ -68,7 +68,7 @@ test('a routine conflict keeps local code active and includes the other text as 
   assert.equal(b.jobRec('add').slots[0].sources.add, saved);
 });
 
-test('a failed migration retries against the v4 another tab committed', async () => {
+test('a failed migration retries against the save another tab committed', async () => {
   const legacy = JSON.stringify({ version: 3, jobs: { triangle: { slots: [{ sources: { backsolve: 'x = 0' } }, {}, {}] } } });
   const key3 = 'machine-epsilon.save.v3';
   data.set(key3, legacy);
