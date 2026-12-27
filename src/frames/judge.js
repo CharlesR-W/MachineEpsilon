@@ -359,6 +359,29 @@ function faultInfo(f, T) {
   };
 }
 
+/**
+ * A verdict's table: { total, rows } (rows thinned for display by job.table), and, worked out from every
+ * row before thinning, worst: the WORST rows with the largest |row[by]|, largest first (thinning keeps one
+ * row per stretch, so the worst few may not all be among rows), and over: how many rows have |row[by]|
+ * over job.tol (not a number, or NaN, counts as over; null when the job has no numeric tol).
+ */
+const WORST = 8;
+function tableOfRun(all, job) {
+  const by = job.table?.by ?? 'error', tol = job.tol;
+  const score = (r) => { const v = r[by]; return typeof v !== 'number' ? -1 : Number.isFinite(v) ? Math.abs(v) : Infinity; };
+  const worst = [];
+  for (const r of all) {
+    const s = score(r);
+    if (worst.length === WORST && s <= score(worst[WORST - 1])) continue;
+    let at = worst.length;
+    while (at > 0 && score(worst[at - 1]) < s) at--;
+    worst.splice(at, 0, r);
+    if (worst.length > WORST) worst.pop();
+  }
+  const over = typeof tol === 'number' && Number.isFinite(tol) ? all.reduce((n, r) => n + (typeof r[by] === 'number' && Math.abs(r[by]) <= tol ? 0 : 1), 0) : null;
+  return { total: all.length, rows: thinRows(all, job.table || {}), worst, over };
+}
+
 function verdictOf(T, run) {
   if (run.running) throw new Error('Frames: verdict() is for a run that is over; finish it first');
   if (run.error) throw run.error;
@@ -366,7 +389,7 @@ function verdictOf(T, run) {
   const base = {
     name: T.test.name, ok: false, error: Infinity, value: Infinity, time: cycles, cost: cycles, steps: m.steps,
     calls: { ...m.calls }, cap: T.cap, allowance: T.allowance, fault: null, broken: null, message: '',
-    result: T.result, table: T.table.length ? { total: T.table.length, rows: thinRows(T.table, T.job.table || {}) } : null,
+    result: T.result, table: T.table.length ? tableOfRun(T.table, T.job) : null,
     published: Object.freeze({ ...T.published }),
   };
   if (T.quotas) base.quotas = { ...T.quotas };

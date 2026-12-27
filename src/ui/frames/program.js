@@ -4,7 +4,7 @@
 import { h, toast } from '../format.js';
 import {
   tokenize, PARTS, partRect, partShape, partsOf, loopWords, paletteOf, isBlock, checkStep, cutOf, previewAt,
-  faultMessage, faultOf, routinesOf, problemsOf, initialState, testsFor, pathOf, isUntil, nestProblem, draftOf, MAX_PASSES,
+  faultOf, routinesOf, problemsOf, initialState, testsFor, pathOf, cutsAt, isUntil, nestProblem, draftOf, needOf, sentence, MAX_PASSES,
 } from '../frames-adapter.js';
 
 // ------------------------------------------------------------------ chips (ported from docs/frames/play.js)
@@ -32,17 +32,18 @@ export function modeFor(kind, modes, name, part) {
   if (!part) return null;
   return kind === 'vec' ? 'vec' : ['both', 'rows', 'cols'].find((x) => partsOf(x).includes(part)) || null;
 }
-function shapeText(arr, mode, part, k) {
+function shapeText(arr, mode, part, k, k2) {
   let t;
   try { t = partShape(arr, mode, part); } catch { return ''; }
-  const r = partRect(arr, mode, part, k);
+  const r = partRect(arr, mode, part, k, k2);
   if (!r) return '';
   const R = r.r1 - r.r0, C = r.c1 - r.c0;
   return t === 'num' ? SIL.num : t === 'col' ? `${SIL.col}${R}` : t === 'row' ? `${SIL.row}${C}` : `${SIL.blk}${R}×${C}`;
 }
 /**
  * A step as chips and signs: [nodes]. ctx = { kinds: { name: 'mat' | 'vec' }, modes, calls: Set of program names }.
- * With a stop ({ arrays, k }) each part also shows its present shape.
+ * With a stop ({ arrays, cuts }: memory and how the running loops cut each array there, cutsAt(rec)) each part
+ * also shows its present shape.
  */
 export function stepChips(text, ctx, stop = null) {
   let toks;
@@ -56,9 +57,10 @@ export function stepChips(text, ctx, stop = null) {
       if (kind && (part || !partRaw)) {
         const mode = part ? modeFor(kind, ctx.modes, name, part) : null;
         let shape = null;
-        const arr = stop?.arrays?.[name];
-        if (arr && (!part || (stop.k !== null && stop.k !== undefined && ctx.modes?.[name] && partsOf(ctx.modes[name]).includes(part)))) {
-          const s = shapeText(arr, part ? ctx.modes[name] : null, part, stop.k ?? 0);
+        const arr = stop?.arrays?.[name], cut = stop?.cuts?.[name];
+        // every array has its own cut at a stop (a loop over pairs, a block inside a block): its mode, k and k2
+        if (arr && (!part || (cut?.mode && partsOf(cut.mode).includes(part)))) {
+          const s = shapeText(arr, part ? cut.mode : null, part, cut?.k ?? 0, cut?.k2 ?? cut?.k ?? null);
           if (s) shape = h('em', {}, s);
         }
         return h('span', { class: 'fr-chip', 'data-ref': name, 'data-part': part || '' }, pic(kind, mode, part), `${name}${part ? '.' + part : ''}`, shape);
@@ -101,23 +103,9 @@ function shift(path, parent, i, j) {
   else if (k === j) out[parent.length] = i;
   return out;
 }
-const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
-/** A fault's reason without its place (the screen shows the place). */
-export const reasonOf = (f) => (f.detail === undefined ? f.message : faultMessage({ detail: f.detail, trail: f.trail, where: null }));
-/** Does a block's own list of steps hold a "stop if" (one inside a block in it does not count)? */
-const ownStop = (orders) => orders.some((x) => typeof x === 'string' && /^\s*stop\s+if\b/i.test(x));
-const blockNoun = (blk) => (blk.kind === 'repeat' ? 'repeat' : blk.kind === 'loop' ? 'loop' : 'block');
-/**
- * What a block still needs before the program can run, said quietly on the block itself: [note, the
- * engine's own sentence for it] or null. While a block is being filled in the live view runs a draft
- * (draftOf), so nothing else on the screen faults; Run all still judges the program as it is.
- */
-function needOf(blk) {
-  const orders = blk.orders || [];
-  if (!orders.length) return [`This ${blockNoun(blk)} has no steps yet. The program runs once it has one.`, `This ${blockNoun(blk)} has no steps. Give it a step, or take it out`];
-  if (isUntil(blk) && !ownStop(orders)) return ['It runs until one of its own “stop if” steps holds, and it has none yet. Give it one.', 'This repeat has no count and no stop if, so it would never end'];
-  return null;
-}
+// What a block still needs (adapter needOf) is said quietly on the block itself. While a block is being
+// filled in the live view runs a draft (draftOf), so nothing else on the screen faults; Run all still
+// judges the program as it is.
 /** How two loops, one inside the other, cut each array between them (lang.js cutOf): null where they clash. */
 function mergeModes(outer, inner) {
   if (!outer || !inner) return outer || inner || null;
@@ -194,6 +182,8 @@ export class ProgramView {
     const card = h('section', { class: 'card fr-routine', 'data-routine': r.name, 'aria-label': `Program ${r.signature}` },
       h('header', { class: 'fr-rhead' }, h('span', { class: 'fr-lab' }, 'Program'), h('code', { class: 'fr-sig' }, r.signature)));
     if (index === 0 && this.notice) card.append(this.notice);
+    // a fault with no place in the program (a step limit met between steps) is the sheet's as a whole
+    if (this.fault && !this.fault.path.length && (this.fault.routine ?? this.routines[0].name) === r.name) card.append(h('div', { class: 'fr-stepmsg fr-sheetmsg', 'data-fault': '' }, this.fault.text));
     sheet.forEach((blk, b) => card.append(this.blockEl(r.name, blk, [b])));
     const tiles = this.blockTiles(r.name, null);
     if (!sheet.length) card.append(h('div', { class: 'fr-empty' }, h('p', {}, 'Start with a block.'), tiles));
@@ -312,17 +302,26 @@ export class ProgramView {
   /** The arrays view moved to another stop. Marks the step being run there without redrawing. */
   setStop(frame) {
     const rec = frame?.rec;
-    this.stop = rec ? { routine: rec.routine, path: pathOf(rec), pos: rec.pos ?? null } : null;
+    // a step that faults before it runs has no place on its record (path [null]): its fault has it
+    const pl = rec && (rec.b === null || rec.b === undefined) ? frame.fault?.place : null;
+    this.stop = !rec ? null : pl ? { routine: pl.routine ?? rec.routine, path: pl.path, pos: pl.pass, inner: pl.inner?.pass ?? null }
+      : rec.b === null || rec.b === undefined ? null
+        : { routine: rec.routine, path: pathOf(rec), pos: rec.pos ?? null, inner: rec.inner?.pass ?? null };
     for (const el of this.el.querySelectorAll('.fr-step.on, .fr-block.on')) el.classList.remove('on');
     if (!this.stop || !this.stop.routine) return;
     // a step, or a block inside a block whose arrival is the stop (it ran no step of its own yet)
     const at = `[data-routine="${CSS.escape(this.stop.routine)}"][data-path="${this.stop.path.join(',')}"]`;
     (this.el.querySelector(`.fr-step${at}`) || this.el.querySelector(`.fr-block${at}`))?.classList.add('on');
   }
-  /** The shown test's run stopped with a fault (a FrameError from the TestView) or ran through (null). */
+  /**
+   * The shown test's run stopped with a fault (a FrameError from the TestView) or ran through (null). The
+   * fault is shown at its step, or on its block, or (no place in the program) on the routine's card.
+   */
   setFault(f) {
-    const pl = f ? faultOf(f)?.place : null;   // its path reaches a step inside a block inside a block
-    const next = pl ? { routine: pl.routine, path: pl.path, reason: reasonOf(f), text: `${pl.at ? cap(pl.at) + ': ' : ''}${reasonOf(f)}` } : null;
+    const F = f ? faultOf(f) : null, pl = F?.place;   // its path reaches a step inside a block inside a block
+    // no place (a step limit met between steps): the sheet as a whole says it, with the routine if it has one
+    const next = !F ? null : pl ? { routine: pl.routine, path: pl.path, reason: F.reason, text: sentence(F.short) }
+      : { routine: f.where?.routine ?? null, path: [], reason: F.reason, text: sentence(F.message) };
     if (JSON.stringify(next) === JSON.stringify(this.fault)) return;
     this.fault = next;
     this.render();
@@ -579,6 +578,18 @@ export class ProgramView {
     const st = this.stop;
     return st && st.routine === routine && startsWith(st.path, bpath) ? st.pos : null;
   }
+  /**
+   * Where the step bar previews: { pos, innerPos }, the positions the arrays view shows the block at (the
+   * shown stop's, or one the player picked there), else the shown stop's when it is in that block.
+   */
+  placeIn(routine, bpath) {
+    const at = this.s.arrays.composeAt?.() || null, st = this.stop;
+    const inStop = st && st.routine === routine && startsWith(st.path, bpath);
+    return {
+      pos: at?.pos ?? (inStop ? st.pos : null),
+      innerPos: bpath.length > 1 ? at?.innerPos ?? (inStop ? st.inner ?? null : null) : null,
+    };
+  }
   /** Put a tile's text (or a part picked on the arrays) at the caret. False when there is no block for it. */
   insert(text) {
     if (!this.comp) {
@@ -637,27 +648,27 @@ export class ProgramView {
     const c = this.comp;
     if (!c || flag.aborted) return;
     if (!this.targetHolds(c)) return;
-    const place = { routine: c.routine, path: [...c.block, c.at], pos: this.posIn(c.routine, c.block) };
+    const place = { routine: c.routine, path: [...c.block, c.at], ...this.placeIn(c.routine, c.block) };
     let p;
     try {
       // the draft: an empty block elsewhere (or this one's until, still without its stop) must not stop the preview
       const prog = draftOf(this.candidate(text)), opts = { saved: this.s.saved(), signal: flag };
       p = await previewAt(this.job, prog, this.s.testIndex, place, opts);
       // the run never reaches the step at the shown position (a stop ended the loop first): show its first visit
-      if (p && p.missing && place.pos !== null && !flag.aborted) p = await previewAt(this.job, prog, this.s.testIndex, { ...place, pos: null }, opts);
+      if (p && p.missing && (place.pos !== null || place.innerPos !== null) && !flag.aborted) p = await previewAt(this.job, prog, this.s.testIndex, { ...place, pos: null, innerPos: null }, opts);
     } catch (e) { console.warn('Frames: preview failed', e); return; }
     if (!p || flag.aborted || this.comp !== c) return;
     if (p.frame) {
       this.s.arrays.setPreview(p);
       // with the memory the step meets, each part on the chips shows its present shape
-      this.drawChips({ arrays: p.before?.arrays, k: p.frame.rec?.k ?? null });
+      this.drawChips({ arrays: p.before?.arrays, cuts: cutsAt(p.frame.rec) });
       const rec = p.frame.rec;
       this.say('ok', `✓${rec?.cost ? ` · time ${rec.cost}` : ''}`);   // TIME, as the top bar calls cycles
     } else if (p.fault) {
       this.s.arrays.setPreview(null);
       const pl = p.info?.place;   // the step being typed faults (also inside an inner block), or an earlier one stops the run
       const here = !!pl && pl.routine === c.routine && same(pl.path, place.path);
-      this.say('bad', here ? `${pl.at ? cap(pl.at) + ': ' : ''}${reasonOf(p.fault)}` : `An earlier step stops: ${p.fault.message}`);
+      this.say('bad', here ? sentence(p.info.short) : `An earlier step stops: ${sentence(p.info?.message ?? p.fault.message).replace(/^[A-Z](?=[a-z])/, (x) => x.toLowerCase())}`);
     }
   }
   commit() {

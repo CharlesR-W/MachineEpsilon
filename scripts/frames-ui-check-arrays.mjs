@@ -7,7 +7,7 @@
 // 3 step into a call: ONE-WAY FLOW opens arnoldi and backs out; a supplied program says it cannot be opened;
 // 4 a faulting step is a stop: a fault inside an inner block (TAKINGS), a runaway (ROOT);
 // 5 arrow keys step only while focus is inside the arrays view;
-// 6 no long task over 100 ms while stepping RELAX and ONE-WAY FLOW; 1366 and 390 px, light and dark.
+// 6 no long task over 100 ms while stepping RELAX and ONE-WAY FLOW, opening arnoldi and seeking to its last stop; 1366 and 390 px, light and dark.
 //   CHROMIUM=/usr/bin/google-chrome node scripts/frames-ui-check-arrays.mjs
 //   SHOTS=/data/tmp/machine-epsilon-ui  also saves p2b-*.png there
 import { join } from 'node:path';
@@ -133,9 +133,13 @@ await go(0); await settle(500);
 await page.waitForSelector(`${AV} [data-fa="into"]`, { timeout: 15000 }).catch(() => {});
 const into = await text(`${AV} [data-fa="into"]`);
 ok(/^Step into arnoldi/.test(into || ''), `ONE-WAY FLOW: stop 1 offers "${into}"`);
+await S(() => { window.__long.length = 0; });
 await page.click(`${AV} [data-fa="into"]`);
 await page.waitForFunction(() => window.__app.screen.arrays.stack.length === 1 && window.__app.screen.arrays.ready, null, { timeout: 30000 });
 await settle(300);
+// opening: the call was kept when the stop listed its calls, so the test is not run again to open it
+long = await S(() => window.__long.filter((x) => x.dur > 100).map((x) => x.dur));
+eq(long, [], `ONE-WAY FLOW: no long task over 100 ms while opening arnoldi (test "${await S(() => window.__app.screen.arrays.view.test?.name)}")`);
 ok(/^Inside arnoldi, called at step 1/.test(await text(`${AV} [data-fa="inside"] .fa-in-where`) || ''), `the strip: "${await text(`${AV} [data-fa="inside"] .fa-in-where`)}"`);
 await page.locator(AV).focus();
 for (let k = 0; k < 6; k++) { await page.keyboard.press('ArrowRight'); await settle(60); }
@@ -150,6 +154,15 @@ for (let k = 0; k < 25; k++) { await page.keyboard.press('ArrowRight'); await se
 await settle(400);
 long = await S(() => window.__long.filter((x) => x.dur > 100).map((x) => x.dur));
 eq(long, [], 'ONE-WAY FLOW: no long task over 100 ms while stepping 25 stops inside arnoldi');
+// seeking to the last stop inside the call: a new window runs arnoldi again, never the program around it
+const lastIn = await S(() => window.__app.screen.arrays.view.count - 1);
+await S(() => { window.__long.length = 0; });
+await page.keyboard.press('End');   // go() (arrays.show) would leave the call: End stays inside it
+await page.waitForFunction((x) => window.__app.screen.arrays.drawnI === x, lastIn, { timeout: 30000 });
+await settle(400);
+eq(await S(() => window.__app.screen.arrays.frame?.rec?.routine), 'arnoldi', `the last stop inside arnoldi (${lastIn + 1}) is shown`);
+long = await S(() => window.__long.filter((x) => x.dur > 100).map((x) => x.dur));
+eq(long, [], `ONE-WAY FLOW: no long task over 100 ms while seeking to the last stop inside arnoldi (${lastIn + 1})`);
 await page.click(`${AV} [data-fa="out"]`);
 await page.waitForFunction(() => window.__app.screen.arrays.stack.length === 0 && window.__app.screen.arrays.drawnI === 0, null, { timeout: 15000 });
 ok(await S(() => document.querySelector('.fr-arrays [data-fa="inside"]').hidden), 'Back out: the strip is gone, stop 1 of the program is shown again');
@@ -170,7 +183,7 @@ let fa = await S(() => window.__app.screen.arrays.view.faultAt);
 ok(fa >= 0, `TAKINGS with a division in the inner block: the fault is stop ${fa + 1}`);
 await go(fa);
 const fg = await gloss();
-ok(/The run stopped at this step\. Division is switched off in this job/.test(fg || ''), `the reason is said at the stop: "${fg}"`);
+ok(/The run stopped at this step\. At entry 1: division is switched off in this job\./.test(fg || ''), `the reason is said at the stop: "${fg}"`);
 ok(await count(`${AV} .fa-lv`) === 2 && await count(`${AV} [data-fa="count"].fa-faulted`) === 1, 'the strip shows both positions; the counter is marked');
 await arraysShot('fault-inner');
 
@@ -180,7 +193,12 @@ rb.orders = rb.orders.filter((x) => !/stop/.test(x)); rb.orders.push('stop if 1 
 await load('root', rt);
 fa = await S(() => window.__app.screen.arrays.view.faultAt);
 const st = await S(() => window.__app.screen.arrays.view.status);
-if (fa >= 0) { await go(fa); ok(/The run stopped/.test(await gloss() || '') && /until.*pass 301/.test(await where() || ''), `ROOT never stopping: "${await gloss()}" · "${await where()}"`); }
+// the faulting step has no record of its own: the strip takes its pass from the fault (faultOf place.pass), the words from the same sentence as the step
+if (fa >= 0) {
+  await go(fa); ok(/The run stopped/.test(await gloss() || '') && /until.*pass 301/.test(await where() || ''), `ROOT never stopping: "${await gloss()}" · "${await where()}"`);
+  const stepSays = await text('.fr-stepmsg[data-fault]');
+  ok(!!stepSays && /^On pass 301: /.test(stepSays) && (await gloss() || '').endsWith(stepSays), `ROOT never stopping: the arrays say what the step says: "${stepSays}"`);
+}
 else ok(st === 'fault' && /The run stopped/.test(await gloss() || ''), `ROOT never stopping: "${await gloss()}" (${st})`);
 
 // ---- 5. arrow keys only with focus inside

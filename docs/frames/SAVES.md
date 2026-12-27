@@ -58,5 +58,7 @@ Over the published list in playing order, `[{ id, chapter, main, hidden, frames 
 **No job is locked.**
 - **Next**: from a main job, the next main job still to do, wrapping round; from a side job, the first main job
   still to do. With the main line done: the rest of this chapter, then the other chapters, then `null` (the board).
-- **Continue**: the job last opened if it is still to do, otherwise the one Next gives.
+- **Continue**: the first main-line job not yet accepted, whatever was opened last (a jump ahead or a side job
+  does not move it). With the main line done: the job last opened if it is still to do, otherwise the one Next
+  gives after it; `null` (the board) when every job is accepted.
 - **A link** to a hidden or unknown job opens the board with a notice; the player's programs stay in the save.

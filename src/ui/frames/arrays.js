@@ -10,7 +10,7 @@
 import { h, fmtNum, fmtInt, esc } from '../format.js';
 import {
   cutOf, cutsFor, callsIn, partRect, partAt, partShape, partWords, JOINS, numText, numValue, pathOf, loopWords, isUntil,
-  cellKind, markText,
+  cellKind, markText, faultOf, sentence,
 } from '../frames-adapter.js';
 import {
   ArrayMap, readTheme, valueColour, driftColour, hatchColour, offColour, markColour, scaleSwatches, css, lum, splitsOf, PAIR_MODES,
@@ -44,7 +44,19 @@ const isSmall = (arr) => arr.r <= SMALL_R && arr.c <= SMALL_C;
 const kindOf = (arr) => (arr.hidden ? 'box' : isSmall(arr) ? 'dom' : 'map');
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const isObj = (x) => !!x && typeof x === 'object';
-const plural = (s) => (s.endsWith('entry') ? `${s.slice(0, -1)}ies` : s.startsWith('pair of') ? `pairs${s.slice(4)}` : `${s}s`);
+/**
+ * A number's text cut to at most `max` characters for a narrow view: -0.0000001000000 → -1.0000e-7,
+ * -0.002038112 → -2.0381e-3 (the arithmetic shown on pointing keeps every digit). The text as it was when even
+ * one digit does not fit, or it is not a number.
+ */
+const shortNum = (t, max) => {
+  const n = Number(t);
+  if (!Number.isFinite(n)) return t;
+  for (let d = 8; d >= 0; d--) { const s = n.toExponential(d).replace('e+', 'e'); if (s.length <= max) return s; }
+  return t;
+};
+/** A fault met between steps, in the words every part of the screen uses (adapter sentence). */
+const lateText = (f) => sentence(faultOf(f)?.message || String(f));
 const hasStop = (blk) => (blk.orders || []).some((x) => typeof x === 'string' && /^\s*stop\s+if\b/i.test(x));
 /** A cell's text where the array keeps numbers or row markers (an old value of a change, say). */
 const valText = (arr, v) => (arr.marks ? (markText(v) ? `row ${markText(v)}` : 'no row') : v ? numText(v) : '—');
@@ -134,10 +146,11 @@ export class ArraysView {
    * job: the Frames job; views: { tape, drift } from the adapter's viewsOf(job);
    * onStop(frame | null): the shown stop changed (frame = { i, rec, state } from TestView.frame); while a
    *   call is open it is not told about the call's own stops (the calling stop stays shown in the program);
-   * onPick(text): the player picked a part on the arrays while composing ('A.below', 'A.hereDown', 'x').
+   * onPick(text): the player picked a part on the arrays while composing ('A.below', 'A.hereDown', 'x');
+   * onMove(): the player moved the position shown while composing (the step bar previews there: composeAt).
    */
-  constructor({ job, views, onStop = () => {}, onPick = () => {} }) {
-    Object.assign(this, { job, views: views || {}, onStop, onPick });
+  constructor({ job, views, onStop = () => {}, onPick = () => {}, onMove = () => {} }) {
+    Object.assign(this, { job, views: views || {}, onStop, onPick, onMove });
     this.P = job.P ?? 4;
     this.jobParams = new Map((job.params || []).map((p) => [p.name, p]));
     this.view = null; this.gen = 0; this.ready = false;
@@ -215,6 +228,16 @@ export class ArraysView {
     if (compose && compose.block) this.#leaveCalls();
     this.compose = compose && compose.block ? { block: compose.block, pos: compose.pos ?? null, routine: compose.routine ?? null, path: compose.path ?? null, innerPos: null } : null;
     this.drag = null; this.#pause(); this.#render();
+  }
+  /**
+   * While a step is composed: the positions the arrays show its block at, { pos, innerPos } (the outer
+   * block's pass and the inner block's, counted from 0 as trace records count them; null where none is
+   * shown), for the step bar's preview. null when nothing is composed.
+   */
+  composeAt() {
+    if (!this.compose) return null;
+    const levels = this.#composeLevels(this.frame?.rec ?? null);
+    return { pos: levels[0]?.pos ?? null, innerPos: levels.length > 1 ? levels[1].pos ?? null : null };
   }
   /** What a step would do (the adapter's previewAt result), drawn over the arrays; null clears. */
   setPreview(preview) {
@@ -354,7 +377,7 @@ export class ArraysView {
     const rec = this.frame?.rec, view = this.view, c = this.compose;
     if (c && !(rec && this.#inCompose(rec))) {
       if (c.path && c.path.length > 1) { if (lv === 0) c.pos = p; else c.innerPos = p; } else c.pos = p;
-      this.#render(); return;
+      this.#render(); this.onMove(); return;
     }
     const levels = this.sc?.cut?.levels || [], state = this.sc?.scene.state;
     if (!rec || !view || !levels[lv]) return;
@@ -454,22 +477,15 @@ export class ArraysView {
     if (!scene.state) return null;
     const prog = this.view?.program, c = this.compose;
     if (c && !scene.preview) {
-      const rec = scene.rec, inner = c.path && c.path.length > 1;
-      const outer = inner ? blockIn(prog, c.routine, [c.path[0]]) : c.block;
-      const here = rec && (!c.routine || rec.routine === c.routine) && c.path && pathOf(rec)[0] === c.path[0];
-      const levels = [{ blk: outer, pos: c.pos ?? (here ? rec.pos : null) }];
-      if (inner) levels.push({ blk: c.block, pos: c.innerPos ?? (here && this.#inCompose(rec) && rec.inner ? rec.inner.pass : null) });
-      for (const L of levels) if (L.blk?.kind === 'loop') L.pos ??= 0;
+      const levels = this.#composeLevels(scene.rec);
       return { at: cutsFor(levels.map((L) => ({ blk: L.blk, pos: L.pos })), scene.state), levels: levels.filter((L) => L.blk), compose: true };
     }
     let rec = scene.rec;
     if (!rec) return { at: {}, levels: [] };
-    // a step that faults before it runs has no place on its record: the fault has it
+    // a step that faults before it runs has no place on its record: the fault has it (pass: the visit, as records count pos)
     const pl = scene.fault?.place;
     if ((rec.b === null || rec.b === undefined) && pl && pl.path?.length) {
-      // a repeat's pass is only in the words ("on pass 301")
-      const pass = /\bpass (\d+)/.exec(pl.at || '');
-      rec = { routine: pl.routine, path: pl.path, pos: pl.position ?? (pass ? +pass[1] - 1 : 0), inner: pl.inner ? { pass: pl.inner.position ?? 0 } : null, cuts: null };
+      rec = { routine: pl.routine, path: pl.path, pos: pl.pass ?? 0, inner: pl.inner ? { pass: pl.inner.pass ?? 0 } : null, cuts: null };
     }
     const path = pathOf(rec), outer = path[0] === null || path[0] === undefined ? null : blockIn(prog, rec.routine, [path[0]]);
     if (!outer) return { at: {}, levels: [] };
@@ -477,6 +493,16 @@ export class ArraysView {
     const inner = path.length > 2 ? outer.orders?.[path[1]] : null;
     if (isObj(inner)) levels.push({ blk: inner, pos: rec.inner?.pass ?? null });
     return { at: rec.cuts || cutsFor(levels, scene.state), levels };
+  }
+  /** The blocks of the step being composed and the positions shown: [{ blk, pos }], the outer block first. */
+  #composeLevels(rec) {
+    const c = this.compose, prog = this.view?.program, inner = c.path && c.path.length > 1;
+    const outer = inner ? blockIn(prog, c.routine, [c.path[0]]) : c.block;
+    const here = rec && (!c.routine || rec.routine === c.routine) && c.path && pathOf(rec)[0] === c.path[0];
+    const levels = [{ blk: outer, pos: c.pos ?? (here ? rec.pos : null) }];
+    if (inner) levels.push({ blk: c.block, pos: c.innerPos ?? (here && this.#inCompose(rec) && rec.inner ? rec.inner.pass : null) });
+    for (const L of levels) if (L.blk?.kind === 'loop') L.pos ??= 0;
+    return levels;
   }
   /** The cut of one array at the shown stop: { mode, k, k2 } or null. */
   #cutAt(name) {
@@ -572,7 +598,7 @@ export class ArraysView {
         labels = info.ks.map((k, p) => (pair ? `${k + 1},${info.k2s[p] + 1}` : String(k + 1)));
         titles = info.ks.map((k, p) => w.at(k, pair ? info.k2s[p] : null));
         if (cur >= 0 && cur < n) words = pair ? `${titles[cur]} · pair ${cur + 1} of ${n}` : `${titles[cur]} of ${info.N}`;
-        else words = `${n} ${plural(w.noun)}`;
+        else words = w.count(n);
       } else words = 'no positions on this test';
     } else if (blk.kind === 'repeat') {
       cur = this.compose && !this.sc.scene.preview ? -1 : L.pos ?? -1;
@@ -598,11 +624,18 @@ export class ArraysView {
     return { el, words };
   }
 
+  /** The most characters a cell's number may take: on a narrow view (a phone) no more than the machine's digits need. */
+  #fit() { const cw = this.el.clientWidth; return cw > 0 && cw < 560 ? this.P + 3 : 16; }
+  /** An entry's number as a cell shows it: the machine's text, or on a narrow view, when that is longer, fewer digits in powers of ten. */
+  #num(v) {
+    const t = v ? numText(v) : '', max = this.#fit();
+    return t.length <= max ? t : shortNum(t, max);
+  }
   #width(name, arr) {
     // Cells never change width while the same test is shown: the widest text seen so far wins.
     let w = Math.max(this.widths.get(name) || 0, arr.marks ? 3 : this.P + 3);
-    if (!arr.marks) for (const row of arr.d) for (const v of row) { const t = v ? numText(v).length : 0; if (t > w) w = t; }
-    w = Math.min(w, 16);
+    if (!arr.marks) for (const row of arr.d) for (const v of row) { const t = v ? this.#num(v).length : 0; if (t > w) w = t; }
+    w = Math.min(w, this.#fit());
     this.widths.set(name, w);
     return w;
   }
@@ -734,7 +767,7 @@ export class ArraysView {
       const kd = cellKind(arr, i, j), part = mode && k !== null ? partAt(arr, mode, i, j, k, k2) : '';
       const v = arr.marks ? arr.d[i]?.[0] : arr.d[i]?.[j];
       let cls = 'fa-c', text = '';
-      if (kd === 'number') text = v ? numText(v) : '';
+      if (kd === 'number') text = v ? this.#num(v) : '';
       else if (kd === 'marker') { text = markText(v); cls += text ? ' mk' : ' mk none'; }
       else if (kd === 'unset') { cls += ' unst'; f.unset = true; }
       else if (kd === 'mirror') { cls += ' mirror'; f.mirror = true; }
@@ -813,13 +846,13 @@ export class ArraysView {
     else if (!this.ready && !this.frame) html = `<span class="dim">${this.stack.length ? 'Running the call…' : 'Running the test…'}</span>`;
     else if (F) {
       // the place is on screen (the program marks the step, the strip its position): the reason alone
-      const placed = !!F.place && rec && rec.b !== null && rec.b !== undefined;
-      html = (rec?.note ? `${esc(rec.note)} ` : '') + `<span class="fa-fault" data-fa="fault"><b>The run stopped at this step.</b> ${esc(placed || (F.place && this.stack.length) ? F.reason : F.message)}</span>`;
-    } else if (this.ready && v.count === 0) html = late ? `<span class="fa-fault" data-fa="fault">The run stopped before its first step. ${esc(late.message || String(late))}</span>` : '<span class="dim">Add a step to see it run.</span>';
+      // (a step that faults before it runs is placed by its fault: the strip and the program show it too)
+      html = (rec?.note ? `${esc(rec.note)} ` : '') + `<span class="fa-fault" data-fa="fault"><b>The run stopped at this step.</b> ${esc(sentence(F.place ? F.short : F.message))}</span>`;
+    } else if (this.ready && v.count === 0) html = late ? `<span class="fa-fault" data-fa="fault">The run stopped before its first step. ${esc(lateText(late))}</span>` : '<span class="dim">Add a step to see it run.</span>';
     else if (!rec) html = this.stack.length ? `The memory as ${esc(v.name)} was handed it, before its first step.` : 'The memory as the test gives it, before the first step.';
     else {
       html = rec.note ? esc(rec.note) : this.#autoWords(rec);
-      if (late && this.drawnI === v.count - 1) html += ` <span class="fa-fault" data-fa="fault">The run stopped after this step. ${esc(late.message || String(late))}</span>`;
+      if (late && this.drawnI === v.count - 1) html += ` <span class="fa-fault" data-fa="fault">The run stopped after this step. ${esc(lateText(late))}</span>`;
     }
     this.$gloss.className = `fa-gloss${cls ? ' ' + cls : ''}`;
     this.$gloss.innerHTML = html;

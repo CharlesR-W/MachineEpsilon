@@ -199,23 +199,94 @@ async function faultAt(id, prog, routine, path) {
 }
 const cases = [
   ['a name not set, in the other routine', 'turn', (p) => { p.rotate[0].orders[1] = 'x = c * x + s * q'; }, 'rotate', [0, 1], /Nothing is called q yet/],
-  ['a sign switched off, inside the block inside a block', 'takings', (p) => { p.main[1].orders[1].orders[0] = 'old = w.here / 2'; }, 'main', [1, 1, 0], /^At entry 1: Division is switched off/],
+  ['a sign switched off, inside the block inside a block', 'takings', (p) => { p.main[1].orders[1].orders[0] = 'old = w.here / 2'; }, 'main', [1, 1, 0], /^At entry 1: division is switched off in this job\.$/],
   ['a call with too many things, inside the pairs loop', 'spectrum', (p) => { p.spectrum[0].orders[0].orders[0] = 'c, s = jacobiRotation(A.here, A.cross, A.there, A.here)'; }, 'spectrum', [0, 0, 0], /jacobiRotation takes 3 things/],
   ['a part the pairs loop does not cut', 'spectrum', (p) => { p.spectrum[0].orders[0].orders[0] = 'c, s = jacobiRotation(A.here, A.cross, A.below)'; }, 'spectrum', [0, 0, 0], /its parts are here, there, cross/],
-  ['overflow (arithmetic)', 'root', (p) => { p.root[1].orders[0] = 'stop if b < 0'; }, 'root', [1, 2], /^On pass \d+: Overflow/],
-  ['over the cycle limit, in a repeat until that never stops', 'root', (p) => { p.root.splice(1, 0, { kind: 'repeat', times: null, orders: ['stop if a < 0'] }); }, 'root', [1, 0], /over the limit of 1000 cycles/i],
+  ['overflow (arithmetic)', 'root', (p) => { p.root[1].orders[0] = 'stop if b < 0'; }, 'root', [1, 2], /^On pass 301: overflow: .*\.$/],
+  ['over the cycle limit, in a repeat until that never stops', 'root', (p) => { p.root.splice(1, 0, { kind: 'repeat', times: null, orders: ['stop if a < 0'] }); }, 'root', [1, 0], /^On pass [\d,]+: over the limit of 1,000 cycles for one test\.$/],
   ['a call with the wrong things', 'in-place', (p) => { p.gaussSeidel[1].orders[2] = 'backsolve(A, r, d, d)'; }, 'gaussSeidel', [1, 2], /backsolve takes 3 things here: U, b, x/],
   ['inside a tile (its trail)', 'in-place', (p) => { p.gaussSeidel[0].orders.push('A = 0'); }, 'gaussSeidel', [1, 2], /inside backsolve: division by zero/i],
   ['nothing stored yet', 'in-place', (p) => { p.gaussSeidel[1].orders[2] = 'backsolve(A, d, r)'; }, 'gaussSeidel', [1, 3], /nothing has been stored in d yet/i],
   ['a loop inside a loop over the same dimension, on the inner block', 'takings', (p) => { p.main[1].orders[1] = { kind: 'loop', of: 'v', how: 'rows', dir: 'fwd', range: 'all', orders: ['t = v.here'] }; }, 'main', [1, 1], /outer loop already runs over the entries of v/],
+  // fault kinds a published job can produce, by the shortest program that does it (test/frames-adapter.test.js FAULT_CASES)
+  ['registers', 'three-vectors', () => ({ lanczos: [{ kind: 'once', orders: ['z = A * b'] }] }), 'lanczos', [0, 0], /^Not enough registers: the temporary z, .* 16 registers beyond its memory\. Keep the numbers in the job's memory\.$/],
+  ['the call quota of a supplied program', 'span', () => ({ arnoldi: [{ kind: 'once', orders: ['lam = dominant(A, b)'] }] }), 'arnoldi', [0, 0], /^Inside dominant \(step 1 of the repeat block, on pass 4\): apply may be called 3 times in one test, and this is call 4\.$/],
+  ['programs calling each other without end', 'small-difference', () => ({ excess: [{ kind: 'once', orders: ['e = excess(x)'] }] }), 'excess', [0, 0], /^Programs call each other without end\.$/],
+  ['a call listing a working array', 'downhill', () => ({ steepestDescent: [{ kind: 'once', orders: ['jacobi(A, f, u, r)'] }] }), 'steepestDescent', [0, 0], /^jacobi takes 3 things here: A, f, u\. Its working array r is its own and is not passed\.$/],
+  ['a function switched off', 'small-difference', () => ({ excess: [{ kind: 'once', orders: ['e = wide(x)'] }] }), 'excess', [0, 0], /^wide is switched off in this job\.$/],
   ['three deep, on the block', 'takings', (p) => { p.main[1].orders[1].orders.push({ kind: 'repeat', times: 1, orders: ['t = 1'] }); }, 'main', [1, 1], /not three deep/],
 ];
 for (const [what, id, change, routine, path, want] of cases) {
-  const p = structuredClone(referenceOf(frameJob(id)));
-  change(p);
+  let p = structuredClone(referenceOf(frameJob(id)));
+  p = change(p) || p;
   const got = await faultAt(id, p, routine, path);
   ok(!!got && want.test(got), `${id}: ${what}: shown at ${routine} ${path.map((x) => x + 1).join('.')}: "${got}"`);
   eq(await count('.fr-stepmsg[data-fault]'), 1, `${id}: ${what}: and only there`);
+}
+
+// ---- 6. join-ups: one wording everywhere, faults with no step, the tests card while a block is unfinished,
+// the step bar's preview and chips inside an inner block, and pairs in the singular and plural
+const outcome = () => text('.fr-outcome');
+const gloss = () => text('.fa-gloss [data-fa="fault"]');
+// a step limit belongs to no step: said under the sheet, never nowhere
+{
+  const got = await faultAt('near-one', { near: [{ kind: 'repeat', times: 101, orders: ['x = 1'] }] }, 'near', [0, 0]);
+  eq(got, null, 'NEAR ONE: a step limit is not put on a step');
+  const sheet = await text('.fr-routine[data-routine="near"] .fr-sheetmsg[data-fault]');
+  ok(/^Over the step limit for this job: at most 100 steps on this test\.$/.test(sheet || ''), `NEAR ONE: a step limit is said under the sheet: "${sheet}"`);
+  eq(await count('.fr-stepmsg[data-fault]'), 1, 'NEAR ONE: and only there');
+}
+// the same sentence on the step, the arrays and (with its numbers grouped) the tests card
+{
+  const p = structuredClone(referenceOf(frameJob('root')));
+  p.root.splice(1, 0, { kind: 'repeat', times: null, orders: ['stop if a < 0'] });
+  const got = await faultAt('root', p, 'root', [1, 0]);
+  await page.waitForFunction(() => document.querySelector('.fa-gloss [data-fa="fault"]'), null, { timeout: 8000 }).catch(() => {});
+  const g = await gloss(), o = await outcome();
+  ok(!!got && !!g && g.endsWith(got), `ROOT running away: the arrays say what the step says: "${g}"`);
+  ok(/1,000/.test(o || '') && !/\d{4}/.test(o || ''), `ROOT running away: the tests card groups its digits: "${o}"`);
+}
+// an unfinished block: the tests card says what it needs, as the block's note does, not a verdict of the draft
+{
+  const p = structuredClone(referenceOf(frameJob('root')));
+  p.root.splice(3, 0, { kind: 'repeat', times: null, orders: ['b = b'] });
+  await setStored('root', 0, p); await fresh('#job/root'); await settle(900);
+  const need = await text(`${blockIn('root', [3])} > .fr-need`);
+  eq(await outcome(), need, 'ROOT with an until without its stop: the tests card says what the block says');
+  p.root[3].orders = [];
+  await setStored('root', 0, p); await fresh('#job/root'); await settle(900);
+  const need2 = await text(`${blockIn('root', [3])} > .fr-need`);
+  ok(/no steps yet/.test(need2 || '') && (await outcome()) === need2, `ROOT with an empty block: the tests card says "${await outcome()}"`);
+}
+// composing inside an inner block: the preview runs at the inner position shown, and the chips cut by it
+{
+  await setStored('takings', 0, referenceOf(frameJob('takings')));
+  await fresh('#job/takings'); await settle(600);
+  await page.click(`${blockIn('main', [1, 1])} > .fr-bbody > .fr-addrow > [data-add-step]`); await settle(150);
+  const AV = '.fr-arrays';
+  // the positions are picked on the arrays (locked while a preview is drawn), then the step is typed, not added
+  const moveTo = async (pos, innerPos) => {
+    await page.fill('input[data-step-input]', ''); await settle(200);
+    for (const [lv, p] of [[0, pos], [1, innerPos]]) { await page.click(`${AV} .fa-dot[data-lv="${lv}"][data-pos="${p}"]`); await settle(120); }
+    await page.fill('input[data-step-input]', 'q = w.below');
+    await page.waitForFunction(([a, b]) => { const r = window.__app.screen.arrays.preview?.frame?.rec; return r && r.pos === a && r.inner?.pass === b; }, [pos, innerPos], { timeout: 6000 }).catch(() => {});
+    await settle(150);
+    return S(() => { const r = window.__app.screen.arrays.preview?.frame?.rec; return [r?.pos ?? null, r?.inner?.pass ?? null, document.querySelector('.fr-chip[data-ref="w"][data-part="below"] em')?.textContent ?? null]; });
+  };
+  // (at the end of the inner block, after its stop if: on this test, entry 4 of v reaches it at entries 1 and 2 of w)
+  const at1 = await moveTo(3, 1), at0 = await moveTo(3, 0);
+  eq([at1[0], at1[1]], [3, 1], 'TAKINGS: the preview runs at the outer and inner positions picked on the arrays');
+  const len = (x) => Number(String(x).replace(/\D/g, ''));
+  eq(len(at0[2]) - len(at1[2]), 1, `TAKINGS: w.below on the chips is cut by the inner loop (${at0[2]} at entry 1, ${at1[2]} at entry 2)`);
+  await page.keyboard.press('Escape'); await settle(150);
+}
+// SPECTRUM: "1 pair of rows", "3 pairs of rows", never "rowss"
+{
+  await setStored('spectrum', 0, referenceOf(frameJob('spectrum')));
+  await fresh('#job/spectrum'); await settle(600);
+  await page.click(`.fr-step${at('spectrum', [0, 0, 0])}`); await settle(500);
+  const body = await S(() => document.body.innerText);
+  ok(!/rowss|pairss|entrys/.test(body), 'SPECTRUM: no "rowss", "pairss" or "entrys" anywhere on the page');
 }
 
 // ---- 5. widths and themes: no sideways scroll, no page error

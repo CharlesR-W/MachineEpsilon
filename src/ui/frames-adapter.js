@@ -9,11 +9,12 @@ import * as fp from '../engine/fp.js';
 import { deckAllowance } from '../engine/platform.js';
 import { JOBS, MAIN_LINE, PUBLISHED, jobById, dependsOn, versionOf, tileOf, earnerOf } from '../frames/jobs.js';
 import { testRun, judgeJobAsync, testsOf } from '../frames/judge.js';
-import { tapeText, openCall as engineOpenCall } from '../frames/run.js';
+import { tapeText, Run } from '../frames/run.js';
 import { tilesFor as engineTiles, offeredOf, checkOffered, tilesEarned } from '../frames/tiles.js';
 import {
   parseOrder, tokenize, refsOf, partRect, partAt, partShape, partWords, partsOf, loopInfo, normBlock,
   sheetSize, makeState, faultMessage, FrameError, PARTS, JOINS, SHAPE_WORD, MAX_PASSES,
+  openedCall, signatureOf as engineSignature,
 } from '../frames/lang.js';
 
 // Straight re-exports: the notation's own tables and helpers, for drawing steps and arrays.
@@ -193,15 +194,20 @@ export function brokenText(v) {
 }
 /**
  * The values of a table job's test (chapter 12: NEAR ONE runs 1,105 values), from its verdict's table:
- * { total, shown, rows: [{ at, value, error, … }], worst } or null for a test without one. rows are thinned
- * for display (job.table); worst is the row with the largest error (in size; errors are signed) among them.
+ * { total, shown, rows: [{ at, value, error, … }], worst, worstRows, over } or null for a test without one.
+ * rows are thinned for display (job.table): shown < total then, and rows are a sample. worstRows: the rows with
+ * the largest error (in size; errors are signed), largest first, from every value when the engine counted them
+ * (its table.worst), else from the kept rows; worst: the first of them. over: how many of all the values are
+ * over the job's tolerance, as the engine counted it before thinning; null when it did not (then only the kept
+ * rows can be counted, and a screen must say "of the N values kept").
  */
 export function tableOf(v) {
   const t = v?.table;
   if (!t || !Array.isArray(t.rows)) return null;
-  let worst = null;
-  for (const r of t.rows) if (r && typeof r.error === 'number' && (!worst || Math.abs(r.error) > Math.abs(worst.error))) worst = r; // errors are signed
-  return { total: t.total, shown: t.rows.length, rows: t.rows, worst };
+  const size = (r) => (r && typeof r.error === 'number' ? (Number.isNaN(r.error) ? Infinity : Math.abs(r.error)) : -1);
+  const worstRows = Array.isArray(t.worst) && t.worst.length ? t.worst.slice()
+    : t.rows.filter((r) => size(r) >= 0).sort((a, b) => size(b) - size(a)).slice(0, 8);
+  return { total: t.total, shown: t.rows.length, rows: t.rows, worst: worstRows[0] ?? null, worstRows, over: Number.isInteger(t.over) ? t.over : null };
 }
 /** Extra views a job turns on: { tape, drift }. A job says so with views: ['tape', 'drift']; until jobs do, rounding chapters get both. */
 export function viewsOf(job) {
@@ -360,15 +366,19 @@ export const HOW = {
 };
 const kindOfParam = (job, name) => [job.params, ...(job.routines || []).map((r) => r.params || [])].flat().find((p) => p.name === name)?.kind;
 /**
- * How a loop block is said: { how, noun, over: 'the rows of A', dir: 'top to bottom', glyph, at(k, k2) }.
- * at(k, k2) names one position, counted from 0: 'row 3', 'diagonal entry 1', 'rows 2 and 5' (pairs).
+ * How a loop block is said: { how, noun, over: 'the rows of A', dir: 'top to bottom', glyph, at(k, k2), count(n) }.
+ * at(k, k2) names one position, counted from 0: 'row 3', 'diagonal entry 1', 'rows 2 and 5' (pairs);
+ * count(n) says how many: '1 pair of rows', '3 pairs of rows', '4 entries'.
  */
 export function loopWords(job, blk) {
   const how = kindOfParam(job, blk.of) === 'vec' && blk.how !== 'pairs' ? 'entries' : blk.how;
   const h = HOW[how] || HOW.rows, dir = blk.dir === 'back' ? 'back' : 'fwd';
   const at = (k, k2 = null) => (how === 'pairs' ? `rows ${k + 1} and ${(k2 ?? k) + 1}` : `${h.noun} ${k + 1}`);
-  return { how, noun: h.noun, over: `${h.of} ${blk.of}`, dir: h[dir], glyph: h.g[dir], at };
+  const count = (n) => `${n.toLocaleString('en-GB')} ${n === 1 ? h.noun : nounPlural(h.noun)}`;
+  return { how, noun: h.noun, over: `${h.of} ${blk.of}`, dir: h[dir], glyph: h.g[dir], at, count };
 }
+/** 'entry' → 'entries', 'pair of rows' → 'pairs of rows', 'row' → 'rows'. */
+const nounPlural = (s) => (s.endsWith('entry') ? `${s.slice(0, -1)}ies` : s.startsWith('pair of ') ? `pairs${s.slice(4)}` : `${s}s`);
 // The loops a routine may run over its arrays, by the rule of tiles.js loopOptions (which works on job.params):
 // a matrix along its diagonal, rows, columns, and pairs of rows when square; columns of one length once.
 const baseOf = (d) => String(d).replace(/\s+/g, '').replace(/[+-]\d+$/, '');
@@ -483,9 +493,13 @@ const placePath = (w) => (w.block === null || w.block === undefined ? []
  *  place: { routine, path, position, inner, at } or null when the fault has no place in the player's
  *    program (a cycle or step limit met between steps, a stopped run). path is as pathOf gives a stop:
  *    [block] for a block as a whole, [block, step], or [block, step, inner step] inside a block inside a
- *    block (step is then the inner block's place among the outer steps); position: the loop position or
- *    repeat pass of the outer block, counted from 0 (null outside a loop); inner: { step, position } or
- *    null; at: 'at row 3' / 'on pass 2' / 'at rows 1 and 4' (outer, as the message says it) or null;
+ *    block (step is then the inner block's place among the outer steps); position: the loop position (k,
+ *    the row or column) or the repeat pass of the outer block, counted from 0 (null outside a loop or
+ *    repeat); pass: which visit of the outer block it was, counted from 0, as trace records count `pos`
+ *    (find() and cutsFor take this one; null when unknown); inner: { step, position, pass, at } or null;
+ *    at: 'at row 3' / 'on pass 2' / 'at rows 1 and 4' (outer, as the message says it) or null;
+ *  short: the reason with only the position in the step's own block in front, for a screen that marks the
+ *    step itself: 'On pass 40001: over the limit of 40000 cycles for one test' (sentence() makes it one);
  *  trail: the tiles and supplied programs it happened inside, outermost first (names).
  * A fault inside a tile is placed at the player's step that called it, with the tile in the trail.
  */
@@ -494,19 +508,40 @@ export function faultOf(f) {
   const kind = f instanceof fp.MachineFault ? 'arithmetic' : (typeof f.kind === 'string' && f.kind) || 'arithmetic';
   if (f.detail === undefined && f.message && f.block !== undefined && !f.where) { // a problemsOf entry (strict, before running)
     const w = { routine: f.routine, block: f.block, step: f.step, inner: f.inner === undefined ? null : { step: f.inner } };
-    return { kind: f.kind === 'disabled' ? 'disabled' : 'not-offered', message: f.message, reason: f.message, detail: f.message, place: { routine: f.routine, path: placePath(w), position: null, inner: w.inner && { step: f.inner, position: null }, at: null }, trail: [] };
+    return { kind: f.kind === 'disabled' ? 'disabled' : 'not-offered', message: f.message, reason: f.message, short: f.message, detail: f.message, place: { routine: f.routine, path: placePath(w), position: null, pass: null, inner: w.inner && { step: f.inner, position: null, pass: null, at: null }, at: null }, trail: [] };
   }
   const detail = f.detail ?? f.message ?? String(f);
   const trailObjs = (f.trail || []).map((t) => (typeof t === 'string' ? { routine: t, where: null } : t));
   const w = f.where || null;
+  // a repeat's pass is in `pass` (its `position`, the loop's k, is null); only a repeat or a loop has an `at`
+  const posOf = (x) => x.position ?? (x.at && Number.isInteger(x.pass) ? x.pass : null);
   const place = w && w.block !== null && w.block !== undefined ? {
-    routine: w.routine ?? null, path: placePath(w), position: w.position ?? null,
-    inner: w.inner ? { step: w.inner.step ?? null, position: w.inner.position ?? null } : null, at: w.at ?? null,
+    routine: w.routine ?? null, path: placePath(w), position: posOf(w), pass: Number.isInteger(w.pass) ? w.pass : null,
+    inner: w.inner ? { step: w.inner.step ?? null, position: posOf(w.inner), pass: Number.isInteger(w.inner.pass) ? w.inner.pass : null, at: w.inner.at ?? null } : null, at: w.at ?? null,
   } : null;
   const message = f instanceof FrameError ? f.message : f.message || faultMessage({ detail, trail: trailObjs, where: w });
   // a strict refusal's detail is "it uses sqrt, …" (made to follow its place): alone it starts with a capital
   const reason = faultMessage({ detail, trail: trailObjs, where: null }).replace(/^it /, 'It ');
-  return { kind, message, reason, detail, place, trail: trailObjs.map((t) => t.routine) };
+  // the position of the step's own block only ("at entry 3": the screen shows the outer one on its block and
+  // the arrays), then the reason lowered as the engine lowers it after a place; a name keeps its case (sentence)
+  const at = place ? place.inner?.at || place.at : null;
+  const short = at ? `${at[0].toUpperCase()}${at.slice(1)}: ${faultMessage({ detail, trail: trailObjs, where: { block: 0, step: 0, about: '\u0000' } }).replace(/^Step 1 of \u0000: /, '')}` : reason;
+  return { kind, message, reason, short, detail, place, trail: trailObjs.map((t) => t.routine) };
+}
+
+/**
+ * Any fault or verdict text as the screen shows it, the same everywhere (the step, the arrays, the tests
+ * bar): one sentence with a capital (not on a name it starts with) and a final full stop, whole numbers of five figures or more written with
+ * separators as the rest of the screen writes them ('40,001'). '' for no text.
+ */
+export function sentence(text) {
+  let t = String(text ?? '').trim();
+  if (!t) return '';
+  // whole numbers only: not a digit of a decimal (0.00012345), an exponent (1e-12345) or a name (x12345)
+  t = t.replace(/(?<![\w.,]|[eE][+-])\d{4,}(?![\w.]\d|\w)/g, (d) => Number(d).toLocaleString('en-GB'));
+  // a capital, except on a name that starts it ("sqrt is switched off", "x has 3 entries", "apply may be called")
+  const name = /^\w+(?:\.\w+)?(?=\(| (?:is|has|was|may|takes|holds|keeps|cannot|does|wants|must|would|gives|ran)\b)/.test(t);
+  return `${name ? t[0] : t[0].toUpperCase()}${t.slice(1)}${/[.!?]$/.test(t) ? '' : '.'}`;
 }
 
 // ------------------------------------------------------------------ judging
@@ -566,6 +601,7 @@ export function cutOf(blk, state, rec = null) {
  */
 export class TestView {
   static WINDOW = 240;
+  #held = new Map(); // stop → Map(which → the call as it was about to run), kept by callsAt for openCall (a few stops)
   constructor(job, program, testIndex, { saved = {}, drift = false, tape = false } = {}, opened = null) {
     Object.assign(this, { job, program, saved, drift, tape, index: testIndex, test: testsOf(job)[testIndex] });
     this.routine = mainName(job); this.start = null; this.results = null;
@@ -627,7 +663,8 @@ export class TestView {
   settle(run) {
     if (!run.running && this.status !== 'cancelled') { try { this.verdict = run.verdict(); } catch (e) { this.error = e; } }
   }
-  #has(w, i) { return i >= w.from - 1 && i < w.run.trace.to; }
+  // a window from 0 also holds the start (-1); any other holds memory before its first stop but not that stop's record
+  #has(w, i) { return i >= (w.from === 0 ? -1 : w.from) && i < w.run.trace.to; }
   /**
    * Stop i with memory after it: { i, rec, state, ops, fault } (fault: faultOf(rec.fault) at the step that
    * faulted, else null); null when i is outside the run or the view was cancelled.
@@ -673,24 +710,41 @@ export class TestView {
    */
   async callsAt(i) {
     if (!Number.isInteger(i) || i < 0 || i >= this.count || i === this.faultAt) return [];
-    const run = this.runner(null, null), out = [];
+    const run = this.runner(null, null), out = [], held = new Map();
     if (!run?.env?.hooks) return [];
     run.env.hooks.call = (stop, which, name) => (stop === i ? (c) => {
       const opens = !!c.rec.sheet;
+      held.set(which, c);
       out.push({ which, name, opens, why: opens ? '' : `${name} is supplied with the job: it has no steps to open.` });
     } : null);
     try { await this.advance(run, i + 1); } finally { run.cancel(); }
-    return this.cancelled ? [] : out;
+    if (this.cancelled) return [];
+    this.#keep(i, held);
+    return out;
+  }
+  #keep(i, held) {
+    this.#held.delete(i); this.#held.set(i, held);
+    if (this.#held.size > 4) this.#held.delete(this.#held.keys().next().value);
   }
   /**
    * Open call `which` (from callsAt) of stop i as a view of its own (CallView: frame, count, find, tapeOf,
    * callsAt, openCall, start, ready, cancel), or null when there is no such call or it is a supplied program.
+   * After callsAt(i) this costs nothing: the call is kept as it was about to run, with what it was handed,
+   * and every run inside the CallView starts from that (the program around it never runs again). Without
+   * it, the program runs to stop i here at once.
    */
   openCall(i, which = 0) {
-    const probe = engineOpenCall((t) => this.runner(t, null), i, { which, trace: null });
-    if (!probe) return null;
-    probe.cancel();
-    return new CallView(this, i, which, probe.call);
+    let held = this.#held.get(i);
+    if (!held) {
+      held = new Map();
+      const run = this.runner(null, null);
+      if (!run?.env?.hooks) return null;
+      run.env.hooks.call = (stop, n) => (stop === i ? (c) => { held.set(n, c); } : null);
+      try { run.advance({ stops: i + 1 }); } finally { run.cancel(); }
+      this.#keep(i, held);
+    }
+    const c = held.get(which);
+    return c && c.rec.sheet ? new CallView(this, i, which, c) : null;
   }
 }
 /**
@@ -702,12 +756,19 @@ export class TestView {
  * machine number). It has no verdict, and no limits apply inside it.
  */
 export class CallView extends TestView {
-  constructor(parent, stop, which, call) {
-    super(parent.job, { [call.name]: call.sheet }, parent.index, { saved: parent.saved, drift: parent.drift, tape: parent.tape }, { parent, stop, which, call });
+  /** held: the call as it was about to run (the engine's env.hooks.call), from TestView.openCall. */
+  constructor(parent, stop, which, held) {
+    const { name, rec } = held;
+    const call = { name, stop, which, sheet: rec.sheet, params: rec.params || [], returns: engineSignature(rec, name).rets, own: !!rec.own };
+    super(parent.job, { [name]: call.sheet }, parent.index, { saved: parent.saved, drift: parent.drift, tape: parent.tape }, { parent, stop, which, call, held });
   }
+  /** A fresh run of the call on a fresh copy of what it was handed (as run.js openCall makes it, without running the program around it again). */
   runner(trace, tape) {
-    const o = this.opened;
-    return engineOpenCall((t) => o.parent.runner(t, null), o.stop, { which: o.which, trace, tape, drift: this.drift });
+    const o = openedCall(this.opened.held);
+    if (!o) return null;
+    const run = new Run(o.gen, { state: o.state, env: o.env, trace, tape, drift: this.drift });
+    run.call = this.opened.call;
+    return run;
   }
   settle(run) {
     const got = run.status === 'done' ? run.result?.returns || [] : [];
@@ -769,6 +830,36 @@ export function draftOf(program) {
     return out;
   };
   return Object.fromEntries(Object.entries(program).map(([name, sheet]) => [name, (sheet || []).map(fix)]));
+}
+
+/** Does a block's own list of steps hold a "stop if" (one inside a block in it does not count)? */
+const ownStop = (orders) => orders.some((x) => typeof x === 'string' && /^\s*stop\s+if\b/i.test(x));
+const blockNoun = (blk) => (blk.kind === 'repeat' ? 'repeat' : blk.kind === 'loop' ? 'loop' : 'block');
+/**
+ * What a block still needs before the program can run (what draftOf stands in for), said quietly on the
+ * block itself and on the tests card: [note, the engine's own sentence for it] or null.
+ */
+export function needOf(blk) {
+  const orders = blk?.orders || [];
+  if (!orders.length) return [`This ${blockNoun(blk)} has no steps yet. The program runs once it has one.`, `This ${blockNoun(blk)} has no steps. Give it a step, or take it out`];
+  if (isUntil(blk) && !ownStop(orders)) return ['It runs until one of its own “stop if” steps holds, and it has none yet. Give it one.', 'This repeat has no count and no stop if, so it would never end'];
+  return null;
+}
+/** The first block of a program that still needs something (needOf), outer blocks before the blocks inside them: { routine, path, note } or null. */
+export function draftNeed(program) {
+  for (const [routine, sheet] of Object.entries(program || {})) {
+    for (const [b, blk] of (sheet || []).entries()) {
+      const walk = (x, path) => {
+        const n = needOf(x);
+        if (n) return { routine, path, note: n[0] };
+        for (const [o, y] of (x.orders || []).entries()) if (isBlock(y)) { const r = walk(y, [...path, o]); if (r) return r; }
+        return null;
+      };
+      const r = walk(blk, [b]);
+      if (r) return r;
+    }
+  }
+  return null;
 }
 
 // ------------------------------------------------------------------ for the arrays view (arrays.js)

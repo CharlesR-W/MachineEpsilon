@@ -87,6 +87,7 @@
 .fr-ic:hover { border-color: var(--rule-strong); background: var(--paper-1); color: var(--ink); }
 .fr-ic[data-delete]:hover { color: var(--fail); }
 .fr-stepmsg { margin: 0 0 4px 30px; padding: 4px 8px; border-left: 3px solid var(--fail); color: var(--fail); font-size: 13.5px; line-height: 19px; }
+.fr-sheetmsg { margin: 4px 0 0; }   /* a fault with no step of its own (a step limit): under the sheet */
 .fr-addrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 3px; }
 .fr-addstep { height: 28px; padding: 0 10px; border: 1px dashed var(--rule-strong); border-radius: 4px; background: none; color: var(--ink-2); font: 500 13.5px var(--ui); cursor: pointer; }
 .fr-addstep:hover { border-color: var(--teal-line); color: var(--teal-deep); background: var(--teal-tint); }

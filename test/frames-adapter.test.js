@@ -769,7 +769,7 @@ test('faults: inside a block inside a block, inside a tile, in a verdict and bef
   ref[b].orders[o].orders.splice(1, 0, 'old = old + t / 0');
   const v = new A.TestView(tk, A.programOf(tk, ref), 0); await v.ready;
   const f = (await v.frame(v.faultAt)).fault;
-  assert.deepEqual(f.place.path, [b, o, 1]); assert.deepEqual(f.place.inner, { step: 1, position: 0 });
+  assert.deepEqual(f.place.path, [b, o, 1]); assert.deepEqual(f.place.inner, { step: 1, position: 0, pass: 0, at: 'at entry 1' });
   assert.match(f.message, /inside the loop over/); assert.doesNotMatch(f.reason, /inside the loop/);
   // the place previewAt gives for that step: the fault, with memory as the step met it
   const pv = await A.previewAt(tk, A.programOf(tk, ref), 0, { routine: f.place.routine, path: f.place.path });
@@ -886,4 +886,271 @@ test('cutsFor: the cuts worked out for composing match the cuts the run records,
     assert.ok(n > 0, `${id}: some stops inside loops`);
   }
   assert.deepEqual(A.cutsFor([], null), {});
+});
+
+// ------------------------------------------------------------------ every reference can be built from the palette
+// A loop over a vector is offered once per length (tiles.js loopOptions: "columns of the same length are cut
+// together, so one stands for all"), so these reference loops have no tile of their own: the player builds the
+// same loop over the offered vector of that length, which cuts every array the same way (checked below: the
+// judged verdict is the same). Not an adapter fault: offeredOf(job).loops.over does not list them either.
+const REF_STAND_INS = [
+  { id: 'suspect', routine: 'cond', at: [4], of: 'x', standIn: 'p' },
+  { id: 'precondition', routine: 'pcg', at: [1], of: 'z', standIn: 'f' },
+  { id: 'precondition', routine: 'pcg', at: [3, 5], of: 'z', standIn: 'f' },
+];
+test('reference blocks: every block of every published reference (inner ones too) is a block tile of its routine, ranges only where offered', async () => {
+  const vecOf = (j, routine, name) => (A.routinesOf(j).find((r) => r.name === routine)?.params || j.params).find((p) => p.name === name)?.kind === 'vec';
+  const fits = (j, routine, b, t) => {
+    if (b.kind !== t.kind) return false;
+    if (b.kind === 'repeat') return A.isUntil(b) === A.isUntil(t);
+    if (b.kind !== 'loop') return true;
+    const how = (h) => (vecOf(j, routine, b.of) && (h === 'rows' || h === 'entries') ? 'rows' : h);
+    return b.of === t.of && how(b.how) === how(t.how);
+  };
+  const missing = [];
+  let n = 0;
+  for (const e of A.PUBLISHED) {
+    const j = job(e.id);
+    if (!j) continue;
+    const pal = A.paletteOf(j), ref = A.referenceOf(j);
+    for (const [routine, sheet] of Object.entries(ref)) {
+      const tiles = (pal.routines[routine] || pal.blocks).map((t) => ({ ...t.block, inner: t.inner }));
+      sheet.forEach((b, bi) => {
+        n++;
+        if (!tiles.some((t) => fits(j, routine, b, t))) missing.push({ id: e.id, routine, at: [bi], of: b.of });
+        if (b.range && b.range !== 'all') assert.ok(pal.ranges, `${e.id} ${routine} block ${bi + 1}: range ${b.range} and the job offers no ranges`);
+        (b.orders || []).forEach((o, oi) => {
+          if (!A.isBlock(o)) return;
+          n++;
+          assert.ok(pal.nest && pal.nest.inner.includes(o.kind), `${e.id} ${routine} block ${bi + 1} step ${oi + 1}: a ${o.kind} inside a block, and the palette nests none`);
+          assert.equal(A.nestProblem(j, b, o, routine), null, `${e.id} ${routine} block ${bi + 1} step ${oi + 1}`);
+          if (!tiles.some((t) => t.inner && fits(j, routine, o, t))) missing.push({ id: e.id, routine, at: [bi, oi], of: o.of });
+          if (o.range && o.range !== 'all') assert.ok(pal.ranges, `${e.id} ${routine} block ${bi + 1} step ${oi + 1}: range ${o.range}`);
+        });
+      });
+    }
+  }
+  assert.ok(n > 100, `${n} blocks looked at`);
+  assert.deepEqual(missing, REF_STAND_INS.map(({ id, routine, at, of }) => ({ id, routine, at, of })), 'reference blocks with no tile (update REF_STAND_INS)');
+  // the stand-in is on the palette and gives the same verdict
+  for (const id of new Set(REF_STAND_INS.map((s) => s.id))) {
+    const j = job(id), ref = A.referenceOf(j), sub = structuredClone(ref);
+    for (const s of REF_STAND_INS.filter((x) => x.id === id)) {
+      const blk = s.at.length === 1 ? sub[s.routine][s.at[0]] : sub[s.routine][s.at[0]].orders[s.at[1]];
+      assert.equal(blk.of, s.of); blk.of = s.standIn;
+      assert.ok(A.paletteOf(j).routines[s.routine].some((t) => t.block.kind === 'loop' && t.block.of === s.standIn), `${id}: ${s.standIn} is offered`);
+    }
+    assert.deepEqual(A.problemsOf({ ...j, strict: true }, sub), []);
+    const [a, b] = [await A.judgeAll(j, ref), await A.judgeAll(j, sub)];
+    assert.ok(a.ok && b.ok, id);
+    assert.deepEqual(b.tests.map((t) => [t.time, t.error]), a.tests.map((t) => [t.time, t.error]), `${id}: the stand-in loop runs the same`);
+  }
+});
+
+test('problemsOf: every published reference uses only what its job offers (signs, functions, parts, tiles, loops), strict or not', () => {
+  for (const e of A.PUBLISHED) {
+    const j = job(e.id);
+    if (!j) continue;
+    const ref = A.referenceOf(j);
+    assert.deepEqual(A.problemsOf(j, ref).map((p) => p.message), [], e.id);
+    assert.deepEqual(A.problemsOf({ ...j, strict: true }, ref).map((p) => p.message), [], `${e.id} (strict)`);
+  }
+  // and problemsOf does find something when it is there (a switched-off function)
+  const sd = job('small-difference'), bad = A.programOf(sd, { excess: [{ kind: 'once', orders: ['e = wide(x)'] }] });
+  assert.deepEqual(A.problemsOf(sd, bad).map((p) => p.kind), ['disabled']);
+});
+
+// ------------------------------------------------------------------ fault kinds the published jobs can produce
+// The shortest program for each, on the job's default test (checked to fault so on the screen's TestView too).
+const FAULT_CASES = [
+  { kind: 'registers', id: 'three-vectors', program: { lanczos: [{ kind: 'once', orders: ['z = A * b'] }] }, path: [0, 0], limit: 'registers', reason: /^Not enough registers: the temporary z, a column of \d+, would take \d+ numbers, and this job's machine has 16 registers beyond its memory/ },
+  { kind: 'call-quota', id: 'span', program: { arnoldi: [{ kind: 'once', orders: ['lam = dominant(A, b)'] }] }, path: [0, 0], limit: 'calls', reason: /^Inside dominant \(step 1 of the repeat block, on pass 4\): apply may be called 3 times in one test, and this is call 4$/, broken: 'apply may be called at most 3 times on this test, and the program called it more.' },
+  { kind: 'step-cap', id: 'near-one', program: { near: [{ kind: 'repeat', times: 101, orders: ['x = 1'] }] }, path: null, limit: 'steps', reason: /^Over the step limit for this job: at most 100 steps on this test$/, broken: 'Over the step limit for this job: at most 100 steps on this test.' },
+  { kind: 'depth', id: 'small-difference', program: { excess: [{ kind: 'once', orders: ['e = excess(x)'] }] }, path: [0, 0], limit: null, reason: /^Programs call each other without end$/ },
+  { kind: 'notation', id: 'downhill', program: { steepestDescent: [{ kind: 'once', orders: ['jacobi(A, f, u, r)'] }] }, path: [0, 0], limit: null, reason: /^jacobi takes 3 things here: A, f, u\. Its working array r is its own and is not passed$/ },
+  { kind: 'disabled', id: 'small-difference', program: { excess: [{ kind: 'once', orders: ['e = wide(x)'] }] }, path: [0, 0], limit: 'disabled', reason: /^wide is switched off in this job$/, broken: 'wide is switched off in this job.' },
+];
+test('fault kinds from published jobs: registers, call quota, step cap, depth, a call listing a working array, a switched-off function', async () => {
+  for (const c of FAULT_CASES) {
+    const j = job(c.id), i = A.defaultTest(j), program = A.programOf(j, c.program), name = `${c.kind} on ${c.id}`;
+    assert.ok(!j.hidden, `${c.id} is playable`);
+    const v = new A.TestView(j, program, i);
+    await v.ready;
+    assert.equal(v.status, 'fault', name);
+    const f = A.faultOf(v.fault);
+    assert.equal(f.kind, c.kind, name);
+    assert.match(f.reason, c.reason, name);
+    assert.deepEqual(f.place?.path ?? null, c.path, name);
+    if (c.path) assert.equal(f.place.routine, A.mainName(j), name);
+    const r = plain(j, program, i); r.finish();
+    const verdict = r.verdict(), b = A.brokenText(verdict);
+    assert.equal(verdict.fault.kind, c.kind, name);
+    assert.equal(b.limit, c.limit, name);
+    if (c.broken) assert.equal(b.text, c.broken, name);
+    else assert.ok(b.text.includes(f.reason.replace(/^./, (x) => x.toLowerCase())) || b.text.includes(f.reason), `${name}: ${b.text}`);
+    assert.doesNotMatch(b.text, /undefined|\[object|NaN/, name);
+  }
+});
+
+// ------------------------------------------------------------------ switched-off blocks no published job switches off
+test('switched-off blocks (nesting, pairs, until): no published job switches them off; a copy that does faults "disabled", in plain words, at the block', () => {
+  for (const e of A.PUBLISHED) for (const k of ['nesting', 'pairs', 'until']) assert.ok(!(job(e.id)?.disabled || []).includes(k), `${e.id} switches off ${k}: give it a real case`);
+  const cases = [
+    { id: 'spectrum', key: 'pairs', reason: 'A loop over pairs is switched off in this job', path: [0, 0] },
+    { id: 'root', key: 'until', reason: 'A repeat until is switched off in this job', path: [1] },
+    { id: 'precondition', key: 'nesting', reason: 'A block inside a block is switched off in this job', path: [3, 5] },
+    { id: 'takings', key: 'nesting', reason: 'A block inside a block is switched off in this job', path: [1, 1] },
+  ];
+  for (const c of cases) {
+    const j0 = job(c.id), j = { ...j0, disabled: [...(j0.disabled || []), c.key] }, ref = A.referenceOf(j0), i = A.defaultTest(j0);
+    const r = plain(j, ref, i); r.finish();
+    const f = A.faultOf(r.fault), name = `${c.id} without ${c.key}`;
+    assert.equal(f.kind, 'disabled', name);
+    assert.equal(f.reason, c.reason, name);
+    assert.deepEqual(f.place.path, c.path, name);
+    assert.match(f.message, new RegExp(`: ${c.reason.replace(/^A/, 'a')}$`), name);
+    const verdict = r.verdict(), b = A.brokenText(verdict);
+    assert.equal(verdict.broken, 'disabled', name);
+    assert.deepEqual(b, { limit: 'disabled', text: `${c.reason}.` }, name);
+    // the same through a verdict-shaped fault (no Run): still a sentence
+    const again = A.brokenText({ ok: false, fault: { kind: 'disabled', message: f.message, detail: f.detail, where: r.fault.where }, quotas: {} });
+    assert.equal(again.text, `${c.reason}.`, name);
+    // and problemsOf says so before running, with kind disabled
+    assert.ok(A.problemsOf(j, ref).length > 0 && A.problemsOf(j, ref).every((p) => p.kind === 'disabled'), name);
+  }
+});
+
+// ------------------------------------------------------------------ join-ups: one wording, positions, counts
+test('sentence: one wording for faults everywhere: digits grouped, a capital unless a name starts it, a full stop', () => {
+  assert.equal(A.sentence('on pass 40001: over the limit of 40000 cycles for one test'), 'On pass 40,001: over the limit of 40,000 cycles for one test.');
+  assert.equal(A.sentence('x is 0.00012345 and 1.5e-12345 and a12345'), 'x is 0.00012345 and 1.5e-12345 and a12345.');
+  assert.equal(A.sentence('sqrt is switched off in this job'), 'sqrt is switched off in this job.');
+  assert.equal(A.sentence('jacobi takes 3 things here: A, f, u'), 'jacobi takes 3 things here: A, f, u.');
+  assert.equal(A.sentence('over the limit.'), 'Over the limit.');
+  assert.equal(A.sentence(''), '');
+});
+
+test('faultOf: a repeat gives its pass as position and pass; short has only the position of the step\'s own block', async () => {
+  const root = job('root'), ri = A.defaultTest(root);
+  const p = structuredClone(A.referenceOf(root)); p.root[1].orders[0] = 'stop if b < 0';
+  const v = new A.TestView(root, p, ri); await v.ready;
+  const F = A.faultOf(v.fault);
+  assert.deepEqual([F.place.path, F.place.position, F.place.pass, F.place.at], [[1, 2], 300, 300, 'on pass 301']);
+  assert.match(A.sentence(F.short), /^On pass 301: overflow: .*\.$/);
+  assert.match(F.message, /^In root, step 3 of the repeat block, on pass 301: overflow/);
+  // a step inside a block inside a block: only the inner position in front (the outer one is on its block)
+  const tk = job('takings'), q = structuredClone(A.referenceOf(tk)); q.main[1].orders[1].orders[0] = 'old = w.here / 2';
+  const r = plain(tk, q, A.defaultTest(tk)); r.finish();
+  assert.equal(A.sentence(A.faultOf(r.fault).short), 'At entry 1: division is switched off in this job.');
+});
+
+test('loopWords count: singular and plural, pairs of rows too', () => {
+  const sp = job('spectrum'), pairs = A.loopWords(sp, A.referenceOf(sp).spectrum[0].orders[0]);
+  assert.deepEqual([pairs.count(1), pairs.count(3)], ['1 pair of rows', '3 pairs of rows']);
+  const tk = job('takings'), ent = A.loopWords(tk, A.referenceOf(tk).main[1]);
+  assert.deepEqual([ent.count(1), ent.count(1105)], ['1 entry', '1,105 entries']);
+});
+
+test('needOf / draftNeed: the first unfinished block, outer before inner, with the note the block shows', () => {
+  const ref = A.referenceOf(job('root'));
+  assert.equal(A.draftNeed(ref), null);
+  const p = structuredClone(ref);
+  p.root.splice(3, 0, { kind: 'repeat', times: null, orders: ['b = b'] });
+  assert.deepEqual(A.draftNeed(p), { routine: 'root', path: [3], note: A.needOf(p.root[3])[0] });
+  assert.match(A.draftNeed(p).note, /stop if/);
+  p.root[3].orders = [];
+  assert.match(A.draftNeed(p).note, /no steps yet/);
+  const tk = structuredClone(A.referenceOf(job('takings')));
+  tk.main[1].orders[1].orders = [];
+  assert.deepEqual(A.draftNeed(tk).path, [1, 1]);
+});
+
+test('tables: the count over the tolerance and the worst rows are of every value, not of the rows kept (NO DIVIDER, x = 1)', async () => {
+  const j = job('no-divider'), i = testsOf(j).findIndex((t) => t.name === 'every a');
+  const program = A.programOf(j, { [A.mainName(j)]: [{ kind: 'once', orders: ['x = 1'] }] });
+  // the engine: worked out before thinning
+  const r = plain(j, program, i); r.finish();
+  const t = r.verdict().table;
+  assert.equal(t.total, 9001);
+  assert.ok(t.rows.length < t.total);
+  assert.equal(t.over, 8997);
+  assert.equal(t.rows.filter((x) => Math.abs(x.error) > j.tol).length < t.over, true);
+  assert.equal(t.worst.length, 8);
+  assert.deepEqual(t.worst.map((x) => x.error), [...t.worst.map((x) => x.error)].sort((a, b) => Math.abs(b) - Math.abs(a)));
+  assert.equal(t.worst[0].error, 9);
+  // the adapter passes them on
+  const T = A.tableOf(r.verdict());
+  assert.equal(T.over, 8997);
+  assert.equal(T.worstRows[0], T.worst);
+  assert.equal(T.worst.error, 9);
+  // an old verdict without them: over unknown (null), the worst from the kept rows
+  const old = A.tableOf({ table: { total: 10, rows: [{ error: 0.1 }, { error: -0.5 }, { error: 0.2 }] } });
+  assert.deepEqual([old.over, old.worstRows.map((x) => x.error)], [null, [-0.5, 0.2, 0.1]]);
+});
+
+test('TestView.frame: scrubbing back across a window boundary keeps every stop\'s record (NEAR ONE, x = 2 - a)', async () => {
+  const j = job('near-one'), i = testsOf(j).findIndex((t) => t.name === 'every a');
+  const v = new A.TestView(j, A.programOf(j, { [A.mainName(j)]: [{ kind: 'once', orders: ['x = 2 - a'] }] }), i);
+  await v.ready;
+  assert.ok(v.count > 400);
+  for (const k of [400, 320, 319, 318, 319, 0, 239, 240, 241, 240]) {
+    const f = await v.frame(k);
+    assert.ok(f && f.state, `frame ${k}`);
+    assert.ok(f.rec && f.rec.i === k, `frame ${k} has its record`);
+  }
+  const s = await v.frame(-1);
+  assert.ok(s && s.state && s.rec === null, 'the start has memory and no record');
+});
+
+test('openCall: the call is kept as it was handed, so the stops inside it are the engine\'s and seeking never runs the program around it again (ONE-WAY FLOW, arnoldi)', async () => {
+  const { openCall: engineOpenCall } = await import('../src/frames/run.js');
+  const o = job('one-way-flow'), ti = testsOf(o).findIndex((t) => t.name === 'eddy 6, corners');
+  assert.ok(ti >= 0);
+  const view = new A.TestView(o, A.referenceOf(o), ti, { tape: true });
+  await view.ready;
+  let at = -1, which = -1;
+  for (let i = 0; i < view.count && at < 0; i++) { const c = (await view.callsAt(i)).find((x) => x.name === 'arnoldi'); if (c) { at = i; which = c.which; } }
+  assert.ok(at >= 0, 'a stop calls arnoldi');
+  // from here on, count every run of the program around the call
+  let outer = 0;
+  const runner = view.runner.bind(view);
+  view.runner = (...a) => { outer++; return runner(...a); };
+  const cv = view.openCall(at, which);
+  await cv.ready;
+  assert.equal(cv.status, 'done');
+  assert.ok(cv.count > 2 * A.TestView.WINDOW, `arnoldi makes ${cv.count} stops, more than two windows`);
+  // the engine's own openCall (it runs the program around the call again) gives the same records and memory
+  const ref = (s) => {
+    const r = engineOpenCall((t) => runner(t, null), at, { which, trace: { from: s, max: 1, maxCells: 200000 } });
+    r.advance({ stops: s + 1 });
+    const out = { rec: r.trace.at(s), state: r.trace.stateAt(s) };
+    r.cancel();
+    return out;
+  };
+  const stops = [0, 7, cv.count - 1, Math.floor(cv.count / 2), 3, cv.count - 2];
+  const want = new Map(stops.map((s) => [s, ref(s)]));
+  outer = 0;
+  for (const s of stops) {
+    const f = await cv.frame(s);
+    assert.ok(f && f.rec && f.rec.i === s, `stop ${s} inside arnoldi`);
+    assert.equal(f.rec.routine, 'arnoldi');
+    assert.deepEqual(f.rec, want.get(s).rec, `record at stop ${s}`);
+    assert.deepEqual(f.state, want.get(s).state, `memory after stop ${s}`);
+  }
+  const far = await cv.tapeOf(cv.count - 1, 20);
+  assert.ok(far.total > 0 && far.entries.length > 0, 'the tape of the last stop inside the call');
+  let inner = -1;
+  for (let i = 0; i < 12 && inner < 0; i++) if ((await cv.callsAt(i)).length) inner = i;
+  assert.ok(inner >= 0, 'arnoldi calls something');
+  const deeper = cv.openCall(inner, 0);
+  await deeper.ready; await deeper.frame(deeper.count - 1);
+  assert.equal(deeper.status, 'done');
+  assert.equal(outer, 0, 'seeking, the tape, calls and a call inside the call never run the program around arnoldi again');
+  // opened without callsAt first: the program runs to the stop once, at the opening, and the stops are the same
+  const v2 = new A.TestView(o, A.referenceOf(o), ti);
+  await v2.ready;
+  const cold = v2.openCall(at, which);
+  await cold.ready;
+  assert.equal(cold.count, cv.count);
+  assert.deepEqual((await cold.frame(cv.count - 1)).rec, want.get(cv.count - 1).rec);
 });

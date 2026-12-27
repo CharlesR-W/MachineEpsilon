@@ -21,9 +21,9 @@
 //   SHOTS=/data/tmp/machine-epsilon-ui  also saves p2c-*.png there
 import { join } from 'node:path';
 import { open } from './frames-ui-lib.mjs';
-import { frameJob, textOf, mainLine, publishedList, limitsOf, testsFor } from '../src/ui/frames-adapter.js';
+import { frameJob, textOf, mainLine, publishedList, limitsOf, testsFor, programOf, mainName } from '../src/ui/frames-adapter.js';
 
-const { t, page, ok, eq, S, count, text, settle, leave, fresh, M, runAll, jobId, sideways, theme } = await open();
+const { t, page, ok, eq, S, count, text, settle, leave, fresh, M, setStored, runAll, jobId, sideways, theme } = await open();
 const SHOTS = process.env.SHOTS || null;
 const shot = async (name, full = false) => { if (SHOTS) { await settle(150); await page.screenshot({ path: join(SHOTS, `p2c-${name}.png`), fullPage: full }); } };
 const size = (width, height) => page.setViewportSize({ width, height });
@@ -303,5 +303,18 @@ if (noticeA) {
   } else ok(false, 'a second conflict offers the other version again');
 }
 await b.close();
+
+// ---- NO DIVIDER, x = 1, test "every a": 9,001 values, 2,000 kept for the table; the count over the tolerance is of all of them
+{
+  const nd = frameJob('no-divider'), ti = testsFor(nd).findIndex((x) => x.name === 'every a');
+  await size(1366, 900);
+  await setStored('no-divider', 0, programOf(nd, { [mainName(nd)]: [{ kind: 'once', orders: ['x = 1'] }] }));
+  await S((i) => sessionStorage.setItem('fr-test:no-divider', String(i)), ti);
+  await fresh('#job/no-divider');
+  await page.waitForSelector('.fr-tabhead', { timeout: 20000 }).catch(() => {});
+  const head = await text('.fr-tabhead');
+  ok(/^9,001 values: 8,997 over the tolerance\. The worst 8:$/.test(head || ''), `NO DIVIDER, x = 1, every a: the count is of every value, not of the 2,000 kept: "${head}"`);
+  eq(await S(() => document.querySelector('.fr-table tbody td')?.textContent), '10', 'and the worst row is the worst of all the values (a = 10)');
+}
 
 await t.done();

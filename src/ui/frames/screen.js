@@ -30,7 +30,7 @@ export class FramesScreen {
     this.gen = store.saveGeneration();
     this.readSlot();
     this.taskOpen = !Object.values(this.program).some((sheet) => hasSteps(sheet));   // a job already begun opens folded
-    this.arrays = new ArraysView({ job, views: this.views, onStop: (f) => this.prog.setStop(f), onPick: (t) => this.insert(t) });
+    this.arrays = new ArraysView({ job, views: this.views, onStop: (f) => this.prog.setStop(f), onPick: (t) => this.insert(t), onMove: () => this.prog.onText() });
     this.trayOpen = true;   // the tiles' tray: open unless the player folds it (this visit only)
     this.prog = new ProgramView(this);
     this.palette = new Palette(this);

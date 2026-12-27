@@ -6,7 +6,7 @@
 import { h, fmtInt, fmtErr, fmtNum } from '../format.js';
 import * as store from '../store.js';
 import * as game from '../frames-game.js';
-import { judgeAll, testsFor, targetsOf, sizeOf, savedFrom, textOf, programOf, limitsOf, brokenText, tableOf, routinesOf } from '../frames-adapter.js';
+import { judgeAll, testsFor, targetsOf, sizeOf, savedFrom, textOf, programOf, limitsOf, brokenText, tableOf, routinesOf, sentence, faultOf, draftNeed } from '../frames-adapter.js';
 
 import { sound } from '../audio.js';
 
@@ -31,7 +31,7 @@ const has = (x) => x !== null && x !== undefined;
 export const failText = (v) => {
   const t = String(brokenText(v).text || v?.message || '').trim();
   if (!t || /undefined|\[object /.test(t)) return 'This test failed.';
-  return `${t[0].toUpperCase()}${t.slice(1)}${/[.!?]$/.test(t) ? '' : '.'}`;
+  return sentence(t);   // the same wording as the program and the arrays (adapter sentence)
 };
 /** A percentage for the player: "0.47 %". */
 const pct = (x) => `${fmtNum(100 * x, 2)} %`;
@@ -161,12 +161,15 @@ export class TestsBar {
   }
   /**
    * The shown test's own run (the TestView) is over. While the player is still building this is only
-   * "so far", drawn in muted ink: red is kept for the results of Run all tests.
+   * "so far", drawn in muted ink: red is kept for the results of Run all tests. While a block still needs
+   * something (the run is of the draft, draftOf), the card says what, as the block's own note does.
    */
   setLive(view) {
     if (view.cancelled || this.dead) return;
+    const need = isEmpty(view.program) ? null : draftNeed(this.s.program);
     this.live = isEmpty(view.program) ? null   // an empty program has nothing to say yet
-      : view.fault ? { index: view.index, ok: false, message: view.fault.message, verdict: view.verdict }
+      : need ? { index: view.index, ok: false, need: true, message: need.note, verdict: null }
+      : view.fault ? { index: view.index, ok: false, message: view.verdict && !view.verdict.ok ? failText(view.verdict) : sentence(faultOf(view.fault)?.message || view.fault.message), verdict: view.verdict }
       : view.verdict ? { index: view.index, ok: view.verdict.ok, message: view.verdict.ok ? view.verdict.message : failText(view.verdict), verdict: view.verdict }
       : view.error ? { index: view.index, ok: false, message: 'This test could not be run.', verdict: null } : null;
     this.paint();
@@ -355,12 +358,12 @@ export class TestsBar {
     } else this.paintDots();
 
     const live = this.liveAt(shown) ? this.live : null;
-    const lc = (m) => (m ? m[0].toLowerCase() + m.slice(1) : m);
+    const lc = (m) => (m ? m.replace(/^[A-Z](?=[a-z])/, (x) => x.toLowerCase()) : m);   // "A is…" keeps its name
     setAttr(this.line, 'data-state', st.state);
     setAttr(this.line, 'data-live', this.liveAt(shown));
     setText(this.name, this.tests[shown]?.name || `Test ${shown + 1}`);
     setText(this.outcome, st.state === 'passed' ? (st.message || 'passed') : st.state === 'failed' ? (st.message || 'failed') : st.state === 'running' ? 'running…'
-      : live ? `so far: ${live.ok ? 'passes' : lc(live.message || 'not yet')}` : '');
+      : live ? (live.need ? live.message : `so far: ${live.ok ? 'passes' : lc(live.message || 'not yet')}`) : '');
     setText(this.listBtn, this.listOpen ? 'Hide the list' : 'All tests');
     setAttr(this.listBtn, 'aria-expanded', String(this.listOpen));
     this.paintDetail(shown);
@@ -403,12 +406,19 @@ export class TestsBar {
     this.detail.replaceChildren(...kids);
     this.detail.hidden = !kids.length;
   }
-  /** A table job's values: how many, then the worst few, each against the tolerance. */
+  /**
+   * A table job's values: how many, then the worst few, each against the tolerance. The count over the
+   * tolerance is the engine's, of every value (tableOf over); without it only the kept rows can be counted,
+   * and the sentence says so rather than pass a count of a sample off as the count of all.
+   */
   tableEl(t, live) {
-    const tol = this.text.tol, over = t.rows.filter((r) => Math.abs(r.error) > tol).length;
-    const rows = [...t.rows].sort((a, b) => Math.abs(b.error) - Math.abs(a.error)).slice(0, TABLE_ROWS);
+    const tol = this.text.tol, isOver = (r) => !(Math.abs(r.error) <= tol);
+    const rows = t.worstRows.slice(0, TABLE_ROWS);
     const of = this.text.words?.of ? ` ${this.text.words.of}` : '';
-    const overText = !over ? 'every one within the tolerance' : t.shown < t.total && over === t.shown ? `at least ${fmtInt(over)} over the tolerance` : `${fmtInt(over)} over the tolerance`;
+    const all = t.over !== null || t.shown >= t.total, over = t.over ?? t.rows.filter(isOver).length;
+    const n = (x) => x.toLocaleString('en-GB');   // as the total beside it (and every sentence: adapter sentence)
+    const overText = all ? (!over ? 'every one within the tolerance' : `${n(over)} over the tolerance`)
+      : `${n(over)} of the ${n(t.shown)} values kept over the tolerance`;
     const head = h('p', { class: 'fr-tabhead' }, h('b', {}, `${t.total.toLocaleString('en-GB')} values`), `: ${overText}. The worst ${rows.length}:`);
     const tr = (cells, tag = 'td') => h('tr', {}, cells.map((c) => h(tag, {}, c)));
     const body = rows.map((r) => {
