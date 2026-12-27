@@ -6,6 +6,9 @@ import { h, fmtErr, fmtInt, toast } from './format.js';
 import { TitleScreen } from './title.js';
 import { Board } from './board.js';
 import { JobScreen } from './jobscreen.js';
+import * as game from './frames-game.js';
+import { FramesScreen } from './frames/screen.js';
+import { frameJob, graphInfo } from './frames-adapter.js';
 import { showManual } from './manual.js';
 import { sound } from './audio.js';
 import { matchKey, SWALLOW } from './keys.js';
@@ -36,6 +39,9 @@ class App {
       if (this.screen instanceof JobScreen) {
         if (remote) this.screen.refreshSources();
         this.renderTop();
+      } else if (this.screen instanceof FramesScreen) {
+        this.screen.onStore(remote);
+        this.renderTop();
       } else if (this.screen instanceof Board && !this.ov) this.reroute();
     });
   }
@@ -53,6 +59,11 @@ class App {
     this.routeSeq = (this.routeSeq || 0) + 1;
     const m = /^#job\/(.+)$/.exec(location.hash);
     const id = m && decodeURIComponent(m[1]);
+    if (id && !game.typed) {
+      const { job, notice } = game.resolve(id);
+      if (job?.frames) return this.showFramesJob(id);
+      if (!job) { this.notice = notice; return this.showBoard(); }
+    }
     if (id && P.campaign.byId.has(id)) return this.showJob(id);
     if (location.hash === '#board' || this.titleShown) return this.showBoard();
     return this.showTitle();
@@ -77,6 +88,14 @@ class App {
     this.renderTop();
   }
 
+  showFramesJob(id) {
+    this.titleShown = true;
+    this.leave();
+    store.setLast(id);
+    this.screen = new FramesScreen(this, frameJob(id));
+    this.renderTop();
+  }
+
   // --------------------------------------------------------------- top bar
   renderTop() {
     const t = this.top, sc = this.screen;
@@ -88,6 +107,10 @@ class App {
       t.append(h('button', { class: 'btn sm quiet line', 'data-nav': 'jobs', title: 'The job board', onclick: () => this.openBoard() }, '‹ Jobs'),
         h('div', { class: 'crumb' }, h('span', { class: 'no' }, `${P.jobNo(job)}`), h('span', { class: 'job' }, job.title)),
         h('span', { class: 'sp' }), sc.figsEl, this.slotsEl(sc));
+    } else if (sc instanceof FramesScreen) {
+      t.append(h('button', { class: 'btn sm quiet line', 'data-nav': 'jobs', title: 'The job board', onclick: () => this.openBoard() }, '‹ Jobs'),
+        h('div', { class: 'crumb' }, h('span', { class: 'no' }, game.no(sc.job.id)), h('span', { class: 'job' }, sc.job.title)),
+        h('span', { class: 'sp' }), ...sc.topEls());
     } else {
       t.append(h('span', { class: 'brand' }, h('i', {}, 'ε'), h('span', { class: 'bn' }, 'MACHINE EPSILON')), h('span', { class: 'sp' }));
     }
@@ -137,6 +160,7 @@ class App {
       for (let k = 0; k < store.SLOTS; k++) if (k !== cur) items.push([`Copy slot ${N[cur]} to slot ${N[k]}`, () => { store.copySlot(job.id, cur, k); toast(`Slot ${N[cur]} copied to slot ${N[k]}.`); this.renderTop(); }]);
       items.push([`Clear slot ${N[cur]}…`, () => this.confirm(`Clear slot ${N[cur]}?`, '<p>The program in this slot goes back to the text the job started with.</p>', 'Clear the slot', () => { store.clearSlot(job.id, cur); sc.slot = -1; sc.setSlot(cur); })]);
     }
+    if (this.screen instanceof FramesScreen) items.push(null, ...this.screen.menuItems());
     items.push(null, ['Save to file…', () => this.exportSave()], ['Load from file…', () => this.importSave()]);
     this.popup(anchor, items);
   }
@@ -284,7 +308,8 @@ async function boot() {
   const demoOn = params.has('demo') && !fixture;
   if (demoOn) ({ chapters, jobs } = (await import('../jobs/ch99-demo.js')).withDemo(chapters, jobs));
   P.initCampaign(chapters, jobs, fixture);
-  await store.init(P.saveInfo(), { fixture, demo: demoOn });
+  game.init(jobs, { typed: params.has('typed') || fixture || demoOn });
+  await store.init({ ...P.saveInfo(), ...graphInfo() }, { fixture, demo: demoOn });
   const app = new App();
   window.__app = app;          // for the checks in scripts/ and the curious
   app.applyTheme();
