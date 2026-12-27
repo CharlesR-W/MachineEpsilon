@@ -1,7 +1,7 @@
 // program.js — the program: one card per routine, its blocks and their steps drawn as chips, and the
 // step bar where a step is built from tiles or typed. Edits never change the program in place (a running
 // TestView may hold it): each one makes a copy and hands it to the screen.
-import { h } from '../format.js';
+import { h, toast } from '../format.js';
 import {
   tokenize, PARTS, partRect, partShape, partsOf, loopWords, paletteOf, isBlock, checkStep, cutOf, previewAt,
   faultMessage, routinesOf, problemsOf, initialState, testsFor, pathOf,
@@ -88,6 +88,18 @@ export function blockAt(program, routine, bpath) {
   let blk = program[routine]?.[bpath[0]];
   for (const i of bpath.slice(1)) blk = blk?.orders?.[i];
   return isBlock(blk) ? blk : null;
+}
+/**
+ * Where `path` is after a change to the list at `parent` (a block path; [] is the routine's own list):
+ * entries i and j swapped, or entry i removed (j null). null: the path was in what was removed.
+ */
+function shift(path, parent, i, j) {
+  if (!startsWith(path, parent)) return path;
+  const k = path[parent.length], out = [...path];
+  if (j === null) { if (k === i) return null; if (k > i) out[parent.length] = k - 1; }
+  else if (k === i) out[parent.length] = j;
+  else if (k === j) out[parent.length] = i;
+  return out;
 }
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 /** A fault's reason without its place (the screen shows the place). */
@@ -329,26 +341,30 @@ export class ProgramView {
     const blk = blockAt(this.program, routine, bpath);
     if (!blk || j < 0 || j >= blk.orders.length) return;
     this.sel = { routine, path: [...bpath, j] };
+    this.follow(routine, bpath, i, j);
     this.edit((p) => { const o = blockAt(p, routine, bpath).orders; [o[i], o[j]] = [o[j], o[i]]; });
+    if (this.comp) this.onText();
     this.focusStep(routine, this.sel.path);
   }
   removeStep(routine, path) {
     const bpath = path.slice(0, -1), i = path.at(-1);
     const n = blockAt(this.program, routine, bpath)?.orders.length ?? 0;
     this.sel = n > 1 ? { routine, path: [...bpath, Math.min(i, n - 2)] } : null;
-    if (this.comp && this.comp.routine === routine && same(this.comp.block, bpath)) this.close(false);
+    this.follow(routine, bpath, i);
     this.edit((p) => { blockAt(p, routine, bpath).orders.splice(i, 1); });
+    if (this.comp) this.onText();
     if (this.sel) this.focusStep(routine, this.sel.path);
   }
   removeBlock(routine, bpath) {
     const blk = blockAt(this.program, routine, bpath);
     const go = () => {
-      if (this.comp && this.comp.routine === routine && startsWith([...this.comp.block, 0], bpath)) this.close(false);
+      this.follow(routine, bpath.slice(0, -1), bpath.at(-1));
       this.sel = null;
       this.edit((p) => {
         if (bpath.length === 1) p[routine].splice(bpath[0], 1);
         else blockAt(p, routine, bpath.slice(0, -1)).orders.splice(bpath.at(-1), 1);
       });
+      if (this.comp) this.onText();
     };
     if (blk && blk.orders.length) this.s.app.confirm('Remove this block?', `<p>Its ${blk.orders.length === 1 ? 'step goes' : `${blk.orders.length} steps go`} with it.</p>`, 'Remove the block', go);
     else go();
@@ -363,6 +379,35 @@ export class ProgramView {
       else { p[routine].push(blk); bpath = [p[routine].length - 1]; }
     });
     this.open(routine, bpath, 0, false, '');
+  }
+  /**
+   * A step or block moved or went (see shift()). The open step bar keeps to its own target: the step it
+   * replaces, or its place in its block. If that is gone the bar closes, and says so.
+   */
+  follow(routine, parent, i, j = null) {
+    const c = this.comp;
+    if (!c || c.routine !== routine) return;
+    if (c.edit) {
+      const p = shift([...c.block, c.at], parent, i, j);
+      if (!p) { this.lost('That step was removed.'); return; }
+      c.block = p.slice(0, -1); c.at = p.at(-1);
+    } else {
+      const b = shift(c.block, parent, i, j);
+      if (!b) { this.lost('That block was removed.'); return; }
+      c.block = b;
+      if (j === null && same(b, parent) && c.at > i) c.at--;
+    }
+    this.barLab.textContent = c.edit ? `Step ${c.at + 1}` : 'New step';
+  }
+  /** Is the open bar's target still there in the program as it now is? (edit: the very step it opened on) */
+  targetHolds(c = this.comp) {
+    const blk = c && blockAt(this.program, c.routine, c.block);
+    return !!blk && (c.edit ? blk.orders[c.at] === c.orig : c.at <= blk.orders.length);
+  }
+  lost(words) {
+    this.close(false);
+    this.input.value = '';
+    toast(words);
   }
   /** Gently point at the block tiles (a tile was clicked with no block to put a step in). */
   pulseBlocks() {
@@ -432,7 +477,7 @@ export class ProgramView {
   }
   open(routine, bpath, at, edit, text) {
     this.abortPreview();
-    this.comp = { routine, block: bpath, at, edit };
+    this.comp = { routine, block: bpath, at, edit, orig: edit ? text : null };
     this.input.value = text;
     this.barLab.textContent = edit ? `Step ${at + 1}` : 'New step';
     this.addBtn.textContent = edit ? 'Replace' : 'Add';
@@ -527,6 +572,7 @@ export class ProgramView {
   async preview(text, flag) {
     const c = this.comp;
     if (!c || flag.aborted) return;
+    if (!this.targetHolds(c)) return;
     const place = { routine: c.routine, path: [...c.block, c.at], pos: this.posIn(c.routine, c.block) };
     let p;
     try {
@@ -555,6 +601,8 @@ export class ProgramView {
     const text = this.input.value.trim().replace(/\s+/g, ' ');
     const chk = text ? checkStep(text) : { ok: false, message: 'Type a step first, or pick tiles.' };
     if (!chk.ok) { this.say(chk.unfinished ? 'unfinished' : 'bad', chk.unfinished ? unfinishedWords(chk.message) : chk.message); this.input.focus(); return; }
+    // last guard: never write over a step the bar was not opened on
+    if (!this.targetHolds(c)) { this.lost(c.edit ? 'That step was removed.' : 'That block was removed.'); this.render(); return; }
     const path = [...c.block, c.at];
     if (c.edit) {
       this.comp = null;
@@ -575,9 +623,17 @@ export class ProgramView {
     this.compEl.scrollIntoView({ block: 'nearest' });
     this.onText();
   }
-  /** The program was replaced from outside (slot, other tab): forget what pointed into the old one. */
+  /**
+   * The program was replaced from outside (slot, other tab, cleared): forget what pointed into the old one.
+   * The step bar stays only if its target is still there, unchanged.
+   */
   reset() {
-    this.close(false);
+    const c = this.comp;
+    if (c && this.targetHolds(c)) {
+      const blk = blockAt(this.program, c.routine, c.block);
+      this.s.arrays.setCompose({ block: blk, pos: null, routine: c.routine, path: c.block });
+      this.onText();
+    } else if (c) this.lost(c.edit ? 'That step was removed.' : 'That block was removed.');
     this.sel = null; this.fault = null;
   }
   destroy() { this.abortPreview(); }

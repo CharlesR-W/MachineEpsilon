@@ -84,18 +84,40 @@ export function viewsOf(job) {
   return { tape: v.includes('tape'), drift: v.includes('drift') };
 }
 export const testsFor = (job) => testsOf(job);
+
+// A test's inputs may act when they are read: chapter 8's tests open their operator then, for the run
+// that reads them (src/frames/chapters/ch08.js, withApply). So the synchronous helpers here read a test's
+// inputs at most once (initialState, kept), and take sizes from dims alone; runs go through the gate below.
+const memo = (cache, key, make) => {
+  if (!cache.has(key)) { try { cache.set(key, { v: make() }); } catch (e) { cache.set(key, { e }); } }
+  const m = cache.get(key);
+  if ('e' in m) throw m.e;
+  return m.v;
+};
+const perJob = (map, job) => map.get(job) || map.set(job, new Map()).get(job);
+const SHAPES = new WeakMap(), STARTS = new WeakMap(), DEFAULTS = new WeakMap();
+/** The arrays a test gives (zeros, its sizes), made from dims without reading its inputs; one per job and dims. */
+function shapesOf(job, test) {
+  return memo(perJob(SHAPES, job), JSON.stringify(test?.dims ?? null), () => makeState(job.params, { dims: test?.dims }, job.P, job.dims).arrays);
+}
 /**
  * The test the screen shows first: the first one whose arrays are big enough to see a loop move
  * (3 to 7 along their longest side), else the first. Tests of one or two entries make a poor picture.
  */
 export function defaultTest(job) {
-  const tests = testsOf(job);
-  const side = (t) => { try { return Math.max(0, ...Object.values(makeState(job.params, t, job.P, job.dims).arrays).map((x) => Math.max(x.r, x.c))); } catch { return 0; } };
-  const i = tests.findIndex((t) => { const n = side(t); return n >= 3 && n <= 7; });
-  return i < 0 ? 0 : i;
+  if (DEFAULTS.has(job)) return DEFAULTS.get(job);
+  const side = (t) => { try { return Math.max(0, ...Object.values(shapesOf(job, t)).map((x) => Math.max(x.r, x.c))); } catch { return 0; } };
+  const i = testsOf(job).findIndex((t) => { const n = side(t); return n >= 3 && n <= 7; });
+  DEFAULTS.set(job, i < 0 ? 0 : i);
+  return DEFAULTS.get(job);
 }
-/** Memory as a test gives it, before any step: { arrays, scal, marks }. */
-export const initialState = (job, test) => makeState(job.params, test, job.P, job.dims);
+const startOf = (job, test) => memo(perJob(STARTS, job), test, () => makeState(job.params, test, job.P, job.dims));
+/** Memory as a test gives it, before any step: { arrays, scal, marks }. Made once per test: read it, do not change it. */
+export function initialState(job, test) {
+  const known = STARTS.get(job)?.has(test);
+  try { return startOf(job, test); }
+  finally { if (!known) reopen(test); }
+}
 /** A machine number as the machine shows it; its float64 shadow is v.s. */
 export const numText = (v) => (v ? fp.toText(v) : '');
 /** The same number as a float64 (v.s is what it would be without the machine's rounding). */
@@ -105,7 +127,7 @@ export const numValue = (v) => fp.toNumber(v);
 /** A program as the store keeps it, { routine: [blocks] }, with every routine of the job present. */
 export function programOf(job, stored) {
   const out = {};
-  const arrays = initialState(job, testsOf(job)[0]).arrays;
+  const arrays = shapesOf(job, testsOf(job)[0]);
   const given = Array.isArray(stored) ? { [mainName(job)]: stored } : stored || {};
   for (const r of routinesOf(job)) out[r.name] = structuredClone(given[r.name] || []).map((b) => normBlock(b, arrays));
   return out;
@@ -183,8 +205,12 @@ export function paletteOf(job) {
   });
   if (off.loops.kinds.includes('repeat')) blocks.push({ block: { kind: 'repeat', times: 2, orders: [] }, label: 'repeat', glyph: '↻', tip: 'Steps that run a number of times, on whole arrays.' });
   if (off.loops.kinds.includes('once')) blocks.push({ block: { kind: 'once', orders: [] }, label: 'steps outside a loop', glyph: '·', tip: 'Steps that run once, on whole arrays.' });
-  return { signs: off.signs, funcs: off.funcs, parts: off.parts, blocks, ranges: off.loops.ranges, nesting: !!job.nesting, products: off.products, strict: !!job.strict, disabled: off.disabled };
+  // a job with no arrays (chapters 0 and 12) is not offered what only acts on rows, columns or entries
+  const arrays = job.params.some((q) => q.kind === 'mat' || q.kind === 'vec');
+  const funcs = arrays ? off.funcs : off.funcs.filter((f) => !ARRAY_ONLY.includes(f));
+  return { signs: off.signs, funcs, parts: off.parts, blocks, ranges: off.loops.ranges, nesting: !!job.nesting, products: off.products, strict: !!job.strict, disabled: off.disabled };
 }
+const ARRAY_ONLY = ['argmax', 'swaprows', 'first', 'rotaterows', 'rotatecols', 'norm'];
 export const BASE_SIGNS = ['=', '+', '-', '*', '/', '(', ')', "'"];
 
 /** The engine's `saved` from the store's tilesFor(id).programs. */
@@ -209,11 +235,49 @@ export function tilesOf(job, saved = {}) {
   });
 }
 
+// ------------------------------------------------------------------ one engine run at a time
+// A run reads its test's inputs when it starts and may depend on what that read did (see above), so runs that
+// go on across awaits take turns: each holds the gate from just before its test's inputs are first read until
+// it is over or stopped. First come, first served. A waiter that is cancelled gives up without running.
+// Never hold it across anything that waits for the player, nor wait for it while holding it.
+const gate = { holder: null, queue: [], sweep: null };
+/** Wait for the gate: resolves to a hold { test, release() }, or null when stopped() came true while waiting. */
+function enter(stopped = () => false) {
+  return new Promise((resolve) => { gate.queue.push({ stopped, resolve }); pump(); });
+}
+function pump() {
+  gate.queue = gate.queue.filter((w) => !(w.stopped() && (w.resolve(null), true)));
+  if (!gate.holder && gate.queue.length) {
+    const w = gate.queue.shift(), hold = { test: null };
+    hold.release = () => { if (gate.holder === hold) { gate.holder = null; pump(); } };
+    gate.holder = hold;
+    w.resolve(hold);
+  }
+  // stop flags are plain objects (no events): look at the waiters now and then while there are any
+  if (gate.queue.length && !gate.sweep) { gate.sweep = setInterval(pump, 30); gate.sweep.unref?.(); }
+  else if (!gate.queue.length && gate.sweep) { clearInterval(gate.sweep); gate.sweep = null; }
+}
+/** After a synchronous first read of `test`'s inputs: give the run that holds the gate its own test back. */
+function reopen(test) {
+  const t = gate.holder?.test;
+  if (t && t !== test) void t.inputs;
+}
+
 // ------------------------------------------------------------------ judging
 const SLICE = 8;
-/** Run every test without holding the page: resolves to the engine's JobVerdict (API.md §6). */
-export function judgeAll(job, program, { saved = {}, signal = null, onTest = null } = {}) {
-  return judgeJobAsync(job, program, { saved, jobs: JOBS, signal, sliceMs: SLICE, onTest });
+/**
+ * Run every test without holding the page: resolves to the engine's JobVerdict (API.md §6). It holds the
+ * gate for the whole call: the job's verdict comes from judgeJobAsync, which has no pause between tests.
+ */
+export async function judgeAll(job, program, { saved = {}, signal = null, onTest = null } = {}) {
+  const opts = { saved, jobs: JOBS, signal, sliceMs: SLICE };
+  const hold = await enter(() => !!signal?.aborted);
+  if (!hold) return judgeJobAsync(job, program, opts);   // aborted while waiting: the cancelled verdict, nothing run
+  const tests = testsOf(job);
+  hold.test = tests[0] ?? null;
+  try {
+    return await judgeJobAsync(job, program, { ...opts, onTest(v, i) { hold.test = tests[i + 1] ?? null; if (onTest) onTest(v, i); } });
+  } finally { hold.release(); }
 }
 
 // ------------------------------------------------------------------ looking at one test, stop by stop
@@ -232,6 +296,8 @@ export function cutOf(blk, state) {
  *   await view.ready;          // the whole test has run (in slices); count, status, fault, verdict are final
  *   await view.frame(i);       // { i, rec, state }: stop i (rec: API.md §8) and memory after it; i = -1 is the start
  *   view.cancel();             // when the program, the test or the screen changes
+ *   view.start                 // memory before the first step: set once known (at the latest when ready resolves), else null
+ * Every run it makes (the test, a window further on, a stop's tape) takes its turn at the gate.
  */
 export class TestView {
   static WINDOW = 240;
@@ -239,9 +305,19 @@ export class TestView {
     Object.assign(this, { job, program, saved, drift, tape, index: testIndex, test: testsOf(job)[testIndex] });
     this.cancelled = false; this.count = 0; this.status = 'ready'; this.fault = null; this.verdict = null; this.error = null;
     this.windows = [];
+    // already known, or nothing runs now that a first read could disturb: no need to wait for the gate
+    this.start = null;
+    if (this.test && (STARTS.get(job)?.has(this.test) || !gate.holder)) try { this.start = startOf(job, this.test); } catch { /* left null */ }
     this.ready = this.#base();
   }
-  cancel() { this.cancelled = true; for (const w of this.windows) w.run.cancel(); }
+  cancel() { this.cancelled = true; for (const w of this.windows) w.run.cancel(); pump(); }
+  /** fn(hold) with the gate held for this view's test; undefined, without running, if the view is cancelled first. */
+  async #gated(fn) {
+    const hold = await enter(() => this.cancelled);
+    if (!hold) return undefined;
+    hold.test = this.test;
+    try { return await fn(hold); } finally { hold.release(); }
+  }
   #make(from) {
     return testRun(this.job, this.program, this.test, {
       saved: this.saved, jobs: JOBS, trace: { from, max: TestView.WINDOW, maxCells: 200000 },
@@ -270,11 +346,16 @@ export class TestView {
   async #base() {
     const self = this;
     try {
-      const w = await this.#window(0);
-      this.windows = [w];
-      await w.run.finishAsync({ sliceMs: SLICE, signal: { get aborted() { return self.cancelled; } } });
-      this.count = w.run.stops; this.status = w.run.status; this.fault = w.run.fault || null; this.cycles = w.run.cycles;
-      if (!w.run.running && this.status !== 'cancelled') { try { this.verdict = w.run.verdict(); } catch (e) { this.error = e; } }
+      const ran = await this.#gated(async () => {
+        if (!this.start) try { this.start = startOf(this.job, this.test); } catch { /* left null */ }
+        const w = await this.#window(0);
+        this.windows = [w];
+        await w.run.finishAsync({ sliceMs: SLICE, signal: { get aborted() { return self.cancelled; } } });
+        this.count = w.run.stops; this.status = w.run.status; this.fault = w.run.fault || null; this.cycles = w.run.cycles;
+        if (!w.run.running && this.status !== 'cancelled') { try { this.verdict = w.run.verdict(); } catch (e) { this.error = e; } }
+        return true;
+      });
+      if (!ran) this.status = 'cancelled';
     } catch (e) { this.error = e; this.status = 'error'; }
     return this;
   }
@@ -285,9 +366,8 @@ export class TestView {
     if (this.cancelled || i < -1 || i >= Math.max(this.count, this.windows[0]?.run.trace.to ?? 0)) return null;
     let w = this.windows.find((x) => this.#has(x, i));
     if (!w) {
-      w = await this.#window(Math.max(0, i - Math.floor(TestView.WINDOW / 3)));
-      if (this.cancelled) return null;
-      w.run.cancel();
+      w = await this.#gated(async () => { const x = await this.#window(Math.max(0, i - Math.floor(TestView.WINDOW / 3))); x.run.cancel(); return x; });
+      if (!w || this.cancelled) return null;
       this.windows = [this.windows[0], w];
       if (!this.#has(w, i)) return null;
     }
@@ -307,10 +387,14 @@ export class TestView {
     const f = this.tape ? await this.frame(i) : null;
     if (!f || !f.ops) return { total: 0, entries: [] };
     const [a, b] = f.ops, n = Math.min(max, b - a);
-    const run = testRun(this.job, this.program, this.test, { saved: this.saved, jobs: JOBS, tape: { from: a, max: n } });
-    await this.#advance(run, i + 1);
-    run.cancel();
-    return { total: b - a, entries: run.tape.entries.map((e) => ({ op: e.op, ...tapeText(e, this.job.P) })) };
+    // frame() above has let go of the gate; this run takes its own turn
+    const entries = await this.#gated(async () => {
+      const run = testRun(this.job, this.program, this.test, { saved: this.saved, jobs: JOBS, tape: { from: a, max: n } });
+      try { await this.#advance(run, i + 1); } finally { run.cancel(); }
+      return run.tape.entries;
+    });
+    if (!entries || this.cancelled) return { total: 0, entries: [] };
+    return { total: b - a, entries: entries.map((e) => ({ op: e.op, ...tapeText(e, this.job.P) })) };
   }
 }
 const samePath = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -323,7 +407,15 @@ const matches = (r, { routine, path, pos = null }) => (!routine || r.routine ===
  * `signal.aborted` ends it early with null.
  */
 export async function previewAt(job, program, testIndex, place, { saved = {}, signal = null, limit = 2000 } = {}) {
-  const run = testRun(job, program, testsOf(job)[testIndex], { saved, jobs: JOBS, trace: { from: 0, max: limit, maxCells: 200000 } });
+  const hold = await enter(() => !!signal?.aborted);
+  if (!hold) return null;
+  try {
+    hold.test = testsOf(job)[testIndex] ?? null;
+    return await previewRun(job, program, hold.test, place, { saved, signal, limit });
+  } finally { hold.release(); }
+}
+async function previewRun(job, program, test, place, { saved, signal, limit }) {
+  const run = testRun(job, program, test, { saved, jobs: JOBS, trace: { from: 0, max: limit, maxCells: 200000 } });
   let seen = 0;
   while (true) {
     if (signal?.aborted) { run.cancel(); return null; }

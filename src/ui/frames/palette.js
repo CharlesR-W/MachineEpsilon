@@ -43,8 +43,12 @@ export class Palette {
     this.job = screen.job;
     this.gloss = h('p', { class: 'fr-gloss', 'aria-live': 'polite' });
     this.body = h('div', { class: 'fr-groups' });
+    // the tray can fold to its heading, giving a long program the column; the screen remembers it this visit
+    this.toggle = h('button', { class: 'btn sm quiet fr-traytoggle', 'data-tray-toggle': '', type: 'button' });
+    this.toggle.addEventListener('click', () => { this.s.trayOpen = !this.s.trayOpen; this.fold(); });
     this.el = h('section', { class: 'card fr-palette', 'aria-label': 'Tiles' },
-      h('header', { class: 'fr-phead' }, h('span', { class: 'fr-lab' }, 'Tiles'), this.gloss), this.body);
+      h('header', { class: 'fr-phead' }, h('span', { class: 'fr-lab' }, 'Tiles'), this.gloss, h('span', { class: 'sp' }), this.toggle), this.body);
+    this.fold();
     // keep the caret in the step bar: a tile press must not take focus from it
     this.el.addEventListener('mousedown', (e) => { if (e.target.closest('[data-tile]') && this.s.prog.comp) e.preventDefault(); });
     this.el.addEventListener('click', (e) => {
@@ -59,6 +63,15 @@ export class Palette {
         this.point(on ? t : null);
       });
     }
+  }
+  /** Draw the tray open or folded (screen.trayOpen; opening the step bar leaves it as the player set it). */
+  fold() {
+    const open = this.s.trayOpen !== false;
+    this.el.classList.toggle('folded', !open);
+    this.body.hidden = !open;
+    this.toggle.textContent = open ? 'Hide' : 'Show';
+    this.toggle.setAttribute('aria-expanded', String(open));
+    this.toggle.title = open ? 'Fold the tiles away' : 'Show the tiles';
   }
   point(t) {
     this.gloss.textContent = t ? t.dataset.tip || '' : this.restGloss();
@@ -104,7 +117,7 @@ export class Palette {
     }
     if (pal.funcs.includes('swaprows') || pal.funcs.includes('rotaterows')) parts.push(this.tile('here', 'here', 'here: the current row (or column) of the loop, for swaprows and rotaterows', { wide: true }));
     if (pal.funcs.includes('rotaterows') || pal.funcs.includes('rotatecols')) parts.push(this.tile('next', 'next', 'next: the row (or column) after the current one', { wide: true }));
-    groups.push(this.group(modes ? 'Parts' : 'Arrays', parts));
+    if (parts.length) groups.push(this.group(modes ? 'Parts' : 'Arrays', parts));
 
     // signs
     const cmp = pal.funcs.includes('stop if') ? ['<=', '<'] : [];

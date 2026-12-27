@@ -31,6 +31,7 @@ export class FramesScreen {
     this.readSlot();
     this.taskOpen = !Object.values(this.program).some((sheet) => hasSteps(sheet));   // a job already begun opens folded
     this.arrays = new ArraysView({ job, views: this.views, onStop: (f) => this.prog.setStop(f), onPick: (t) => this.insert(t) });
+    this.trayOpen = true;   // the tiles' tray: open unless the player folds it (this visit only)
     this.prog = new ProgramView(this);
     this.palette = new Palette(this);
     this.tests = new TestsBar(this);
@@ -54,7 +55,8 @@ export class FramesScreen {
     this.prog.render();
     this.palette.render();
     app.mount(this.root);
-    this.makeView(false);
+    // the first run and the arrays' first drawing come in their own task, so opening a large job is not one long one
+    this.viewTimer = setTimeout(() => this.makeView(false), 0);
   }
   /** The Escape handler of main.js stops a running typed screen; this one has no such mode. */
   get mode() { return 'idle'; }
@@ -69,7 +71,8 @@ export class FramesScreen {
   saved() { return savedFrom(store.tilesFor(this.job.id).programs); }
   /** The programs a step may call: memoised by the save's tile stamp. */
   tiles() {
-    const t = store.tilesFor(this.job.id), key = JSON.stringify(t.stamp);
+    // which tiles have a program of the player's is part of the key: a pin or unpin changes the tags
+    const t = store.tilesFor(this.job.id), key = JSON.stringify([t.stamp, Object.keys(t.programs).sort()]);
     if (key !== this.tilesKey) { this.tilesKey = key; this.tileList = tilesOf(this.job, savedFrom(t.programs)); }
     return this.tileList;
   }
@@ -211,6 +214,7 @@ export class FramesScreen {
     if (stored !== this.programKey) { this.reload(); if (remote) toast('This program was changed in another tab.'); return; }
     this.renderCopies();
     this.prog.render();
+    this.palette.render();   // a pin or unpin (here or in another tab) changes the program tiles' tags
     this.tests.render();
   }
   /** Shortcuts from main.js's key table (Ctrl+Enter / F5 run). True: taken here; false: the browser's. */
@@ -230,7 +234,7 @@ export class FramesScreen {
     clearTimeout(this.viewTimer);
     if (this.view) this.view.cancel();
     this.view = null;
-    this.tests.stop();
+    this.tests.destroy();   // a run still going is dropped: leaving the job records nothing
     this.prog.destroy();
     this.arrays.destroy();
   }

@@ -5,7 +5,7 @@
 // loop position; large ones are canvas maps (arrays-map.js). While the step bar is open (setCompose) every
 // part is a target: a click picks it, a drag across two neighbouring parts picks their join.
 import { h, fmtNum, fmtInt, esc } from '../format.js';
-import { cutOf, partRect, partAt, partShape, partWords, JOINS, numText, numValue, initialState, pathOf, loopWords } from '../frames-adapter.js';
+import { cutOf, partRect, partAt, partShape, partWords, JOINS, numText, numValue, pathOf, loopWords } from '../frames-adapter.js';
 import { ArrayMap, readTheme, valueColour, driftColour, hatchColour, scaleSwatches, css, lum } from './arrays-map.js';
 
 const SMALL_R = 14, SMALL_C = 10;   // up to this size an array is DOM cells with digits
@@ -111,10 +111,7 @@ export class ArraysView {
     this.view = view; this.gen++; this.ready = false; this.drawnI = null; this.tapeKey = null;
     this.#pause();
     if (!keep) this.widths.clear();
-    try { this.start = view?.test ? initialState(this.job, view.test) : null; } catch { this.start = null; }
-    // Decided from the test's own arrays, not temporaries, so the size never changes while stepping.
-    const given = Object.values(this.start?.arrays || {}).filter((a) => !a.temp);
-    this.el.classList.toggle('fa-big', !!given.length && given.reduce((n, a) => n + a.c, 0) <= BIG_C && Math.max(...given.map((a) => a.r)) <= BIG_R);
+    this.#setStart(view?.start ?? null);
     // With keep the old picture stays (dimmed) until the new run is ready, so an edit does not flash.
     if (!keep || !had || !this.frame) { this.frame = null; this.target = -1; this.onStop(null); }
     this.#stale(!!this.frame);
@@ -124,12 +121,22 @@ export class ArraysView {
     view.ready.then(() => {
       if (gen !== this.gen || this.destroyed) return;
       this.ready = true;
-      const n = view.count;
+      const moved = this.#setStart(view.start ?? null), n = view.count;
       const land = n === 0 ? -1 : keep && had && oldI !== null ? Math.min(oldI, n - 1) : n - 1;
       if (this.navGen !== gen) this.#want(land);
+      else if (moved) this.#render();
       else this.#renderTransport();
       if (n === 0) { this.frame = null; this.#stale(false); this.#render(); }
     });
+  }
+  /** The test's memory before any step, from the adapter (null while another run holds the engine). True when it changed. */
+  #setStart(start) {
+    if (start === this.start) return false;
+    this.start = start;
+    // Decided from the test's own arrays, not temporaries, so the size never changes while stepping.
+    const given = Object.values(start?.arrays || {}).filter((a) => !a.temp);
+    this.el.classList.toggle('fa-big', !!given.length && given.reduce((n, a) => n + a.c, 0) <= BIG_C && Math.max(...given.map((a) => a.r)) <= BIG_R);
+    return true;
   }
   /** Go to stop i (-1: memory before the first step). */
   async show(i) {
@@ -362,7 +369,10 @@ export class ArraysView {
     this.$play.title = this.playing ? 'Pause (Space)' : 'Play (Space)';
     this.$play.classList.toggle('on', this.playing);
     const words = !v ? '' : !ready ? 'running the test…' : !n ? 'no steps yet' : t < 0 ? `start · ${fmtInt(n)} step${n === 1 ? '' : 's'}` : `step ${fmtInt(t + 1)} of ${fmtInt(n)}`;
-    this.$count.innerHTML = (ready && n && t >= 0 && !this.preview ? POINTER : '') + esc(words);
+    // While a step is composed without a preview, the cells show where it would run, not the stop: the counter steps back.
+    const aside = !!this.compose && !this.preview;
+    this.$count.classList.toggle('fa-aside', aside);
+    this.$count.innerHTML = (ready && n && t >= 0 && !this.preview && !aside ? POINTER : '') + esc(words);
   }
 
   /** The block of the shown stop (or the one being composed) and its positions, as dots or a bar. */
@@ -581,6 +591,7 @@ export class ArraysView {
     if (!v) html = '';
     else if (v.error) { cls = 'fault'; html = `This test could not be run: ${esc(v.error.message || String(v.error))}`; }
     else if (scene.preview) html = rec?.note ? esc(rec.note) : 'What this step would do here.';
+    else if (this.compose) html = `<span class="dim">${esc(this.#composeWords())}</span>`;
     else if (!this.ready && !this.frame) html = '<span class="dim">Running the test…</span>';
     else if (this.ready && v.count === 0) html = fault ? `<span class="fa-fault">The program stopped before its first step was done. ${why}</span>` : '<span class="dim">Add a step to see it run.</span>';
     else if (!rec) html = 'The memory as the test gives it, before the first step.';
@@ -590,6 +601,13 @@ export class ArraysView {
     }
     this.$gloss.className = `fa-gloss${cls ? ' ' + cls : ''}`;
     this.$gloss.innerHTML = html;
+  }
+  /** Where a step being composed would run, in the position line's own words. */
+  #composeWords() {
+    const blk = this.sc.cut?.blk, pos = this.$posWords.textContent;
+    if (!blk || blk.kind === 'once') return 'A new step here runs once, on whole arrays.';
+    if (blk.kind === 'repeat') return `A new step here runs on every pass${pos ? ` (${pos})` : ''}, on whole arrays.`;
+    return `Where a new step here would run${pos ? `: ${pos}` : ''}. Pick parts on the arrays.`;
   }
   #autoWords(rec) {
     const names = (list) => [...new Set((list || []).map((x) => (x.part ? `${x.arr}.${x.part}` : x.arr)))];

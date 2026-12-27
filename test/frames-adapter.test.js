@@ -392,3 +392,86 @@ test('event-loop gaps stay short while a TestView and a judgeAll of one-way-flow
   console.log(`event-loop gap: TestView.ready ${tView.toFixed(0)} ms total, longest gap ${afterView.toFixed(1)} ms; whole run (+ far frame + judgeAll) longest gap ${worst.toFixed(1)} ms over ${n} ticks`);
   assert.ok(worst < 100, `longest gap ${worst.toFixed(1)} ms`);
 });
+
+// ------------------------------------------------------------------ 9. one engine run at a time (chapter 8's operator)
+// span's tests open their operator when their inputs are read (ch08.js withApply): runs take turns at the
+// adapter's gate, and the synchronous helpers read a test's inputs at most once.
+const settle = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+test('gate: span judged alone passes', async () => {
+  const j = job('span');
+  const v = await A.judgeAll(j, A.referenceOf(j));
+  assert.ok(v.ok, v.message); assert.equal(v.tests.length, testsOf(j).length);
+});
+
+test('gate: span still passes while the helpers, a TestView and a previewAt run beside the judging', async () => {
+  const j = job('span'), prog = A.referenceOf(j), tests = testsOf(j);
+  const judged = A.judgeAll(j, prog);
+  let stop = false, k = 0;
+  const helpers = (async () => {
+    while (!stop) {
+      A.programOf(j, j.reference); A.defaultTest(j);
+      A.initialState(j, tests[k++ % tests.length]);
+      await settle();
+    }
+  })();
+  await settle(1);
+  const view = new A.TestView(j, prog, tests.length - 1);
+  const pv = A.previewAt(j, prog, 1, { routine: 'nosuch', path: [42] });
+  const v = await judged;
+  stop = true; await helpers;
+  assert.ok(v.ok, v.message);
+  await view.ready;
+  assert.equal(view.fault, null, view.fault && view.fault.message);
+  assert.equal(view.status, 'done');
+  const f = await view.frame(Math.floor(view.count / 2));
+  assert.ok(f && f.state);
+  assert.equal(view.start, A.initialState(j, tests[tests.length - 1]));
+  const p = await pv;
+  assert.ok(p && !p.fault, JSON.stringify(p).slice(0, 200));
+  // judged again afterwards, still the same verdict
+  assert.ok((await A.judgeAll(j, prog)).ok);
+});
+
+test('gate: an aborted judgeAll lets go; a cancelled waiting TestView does not hold up later ones', async () => {
+  const j = job('span'), prog = A.referenceOf(j);
+  const signal = { aborted: false };
+  const judged = A.judgeAll(j, prog, { signal });
+  await settle(5);
+  signal.aborted = true;
+  const after = new A.TestView(j, prog, 0);
+  assert.equal((await judged).cancelled, true);
+  await after.ready;
+  assert.equal(after.status, 'done'); assert.equal(after.fault, null);
+  // aborted while still waiting: gives up without running
+  const busy = new A.TestView(j, prog, 1);
+  const s2 = { aborted: false };
+  const waiting = A.judgeAll(j, prog, { signal: s2 });
+  s2.aborted = true;
+  const w = await waiting;
+  assert.equal(w.cancelled, true); assert.equal(w.tests.length, 0);
+  // a TestView cancelled while it waits: its ready resolves without running, and the next one still runs
+  const cancelled = new A.TestView(j, prog, 2);
+  const next = new A.TestView(j, prog, 3);
+  cancelled.cancel();
+  await cancelled.ready;
+  assert.equal(cancelled.status, 'cancelled'); assert.equal(cancelled.count, 0);
+  await busy.ready; await next.ready;
+  assert.equal(busy.status, 'done'); assert.equal(next.status, 'done'); assert.equal(next.fault, null);
+  // an aborted waiting previewAt gives null
+  const blocker = new A.TestView(j, prog, 4);
+  const ctl = new AbortController();
+  const pv = A.previewAt(j, prog, 0, { routine: 'nosuch', path: [1] }, { signal: ctl.signal });
+  ctl.abort();
+  assert.equal(await pv, null);
+  await blocker.ready;
+});
+
+test('defaultTest and programOf do not read test inputs; initialState reads each test once', () => {
+  const j = job('one-way-flow'), tests = testsOf(j);
+  const before = A.defaultTest(j);
+  A.programOf(j, j.reference);
+  const a = A.initialState(j, tests[0]);
+  assert.equal(A.initialState(j, tests[0]), a, 'kept');
+  assert.equal(A.defaultTest(j), before);
+  assert.equal(json(a), json(testRun(j, A.referenceOf(j), tests[0], { jobs: JOBS }).state), 'same memory as a run starts with');
+});

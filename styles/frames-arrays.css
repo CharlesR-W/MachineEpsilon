@@ -17,6 +17,7 @@
 .fa-ptr { width: 9px; height: 11px; margin-right: 6px; vertical-align: -1px; fill: var(--brass); }
 .fa-count { flex: none; min-width: 9.5em; text-align: right; font: 500 13px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--ink-2); white-space: nowrap; }
 
+.fa-count.fa-aside { color: var(--ink-3); opacity: .6; }
 .fa-scrub { flex: 1 1 auto; min-width: 60px; margin: 0 10px; height: 22px; background: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; }
 .fa-scrub::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--rule); }
 .fa-scrub::-moz-range-track { height: 4px; border-radius: 2px; background: var(--rule); }
