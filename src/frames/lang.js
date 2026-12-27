@@ -9,7 +9,7 @@
 // a routine run made with "t = <column or matrix>"; it is not memory, and goes when the run ends.
 //
 // Execution (DESIGN §3, §8): execSheet and callRoutine are generators that yield once after every
-// executed step, at any depth. A step that calls programs runs in two phases: the calls in a step run
+// executed step, at any depth (and IDLE after an inner block that ran no step). A step that calls programs runs in two phases: the calls in a step run
 // first, left to right (a call's arguments before the call); then the formula is worked out with their
 // results. Steps are parsed once (cached on the text) and the per-number explanation strings are made
 // only for a step that is being traced. Nothing here touches the DOM or Node-only APIs.
@@ -603,11 +603,13 @@ function costsOf(env) {
 /**
  * One per test, shared by everyone who spends: { cycles, steps, stops, runs, calls, ceiling, quotas,
  * charge(n), count(name) }. steps = steps executed at any depth; stops = steps of the player's program
- * (numbered from 0 for the whole test); runs = top-level runs (execSheet / driver calls).
+ * (numbered from 0 for the whole test); runs = top-level runs (execSheet / driver calls); idle = inner
+ * blocks run that ran no step (a repeat of 0, a loop over nothing): not steps, but they count against the
+ * step cap beside them, and each yields IDLE, so a run of nothing but those can still be stopped.
  */
 export function makeMeter({ ceiling = Infinity, quotas = null } = {}) {
   return {
-    cycles: 0, steps: 0, stops: 0, runs: 0, calls: {}, ceiling, quotas,
+    cycles: 0, steps: 0, stops: 0, runs: 0, idle: 0, calls: {}, ceiling, quotas,
     charge(n) {
       const c = this.cycles + n;
       if (c > this.ceiling) throw fault(`Over the limit of ${this.ceiling} cycles for one test`, 'cycle-cap');
@@ -907,11 +909,17 @@ function halfOf(cx, tgt) {
 function halfRead(cx, arr, nd, rect) {
   const h = cx.half, R = rect.r1 - rect.r0, C = rect.c1 - rect.c0;
   if (R !== h.R || C !== h.C) throw storedFault(arr, refText(nd), 'read', nd.pos, nd, cx);
-  const e = new Array(R * C), d = arr.d;
+  const e = new Array(R * C), d = arr.d, un = arr.unset && arr.unset.n ? arr.unset.m : null;
+  let gap = false; // a kept entry read with nothing stored in it yet (private scratch, say)
   for (let i = 0, q = 0; i < R; i++) for (let j = 0; j < C; j++, q++) {
-    if (kept(arr.mask, rect.r0 + i, rect.c0 + j)) e[q] = d[rect.r0 + i][rect.c0 + j];
+    if (kept(arr.mask, rect.r0 + i, rect.c0 + j)) { e[q] = d[rect.r0 + i][rect.c0 + j]; if (un && un[(rect.r0 + i) * arr.c + rect.c0 + j]) gap = true; }
     else if (h.keep[q]) throw holeFault(cx, arr.name, nd.pos);
     else e[q] = null;
+  }
+  if (gap) { // the usual unset fault, over the kept entries alone (the other half is never stored)
+    const at = [];
+    for (let i = rect.r0; i < rect.r1; i++) for (let j = rect.c0; j < rect.c1; j++) if (kept(arr.mask, i, j)) at.push({ r0: i, r1: i + 1, c0: j, c1: j + 1 });
+    throw unsetFault(arr, refText(nd), at, nd.pos);
   }
   if (cx.res) cx.res.reads.push({ arr: nd.name, part: nd.part, rect, half: arr.mask });
   const v = nameDims(cx, new Val(shapeOf(cx, arr, nd), R, C, e, null, null), arr, nd);
@@ -2248,6 +2256,8 @@ export function dropTemps(st) {
 // ---------- blocks inside blocks, repeat until ----------
 /** The most passes a repeat without a count makes before it faults (kind 'runaway'); also the largest count. */
 export const MAX_PASSES = 1000000;
+/** What the run yields for an inner block that ran no step (meter.idle): no step, no stop; Run does not count it. */
+export const IDLE = -2;
 /** An entry of a block's orders that is itself a block (a loop or a repeat inside a loop or a repeat). */
 const isBlock = (x) => x !== null && typeof x === 'object' && Array.isArray(x.orders);
 /** Does a list of steps hold a "stop if" of its own (not one inside a block in it)? */
@@ -2349,7 +2359,11 @@ function* runBlocks(sheet, st, env, up = null) {
       for (let o = 0; o < orders.length; o++) {
         if (isBlock(orders[o])) {
           if (cx.dis !== null) try { blockOff(cx.dis, 'nesting'); } catch (e) { throw placeError(e, env, st, b, o, k, pass, blk, info, up, k2); }
+          const s0 = meter.steps;
           yield* runBlocks([orders[o]], st, env, { cx, b, o, k, k2, pass, blk, info, L });
+          // it ran no step (0 passes): metered all the same, else repeat(1000000, repeat(0, …)) runs unseen.
+          // Every other dispatch is tied to a step: an inner block holds no block, and a pass of it a step
+          if (meter.steps === s0) { meter.idle++; yield IDLE; }
           continue;
         }
         const traced = own && !!hooks.stop && (!hooks.tracing || hooks.tracing(meter.stops));

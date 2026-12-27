@@ -17,7 +17,7 @@
 //
 // No DOM and no Node-only API here.
 
-import { FrameError, openedCall } from './lang.js';
+import { FrameError, openedCall, IDLE } from './lang.js';
 import { MachineFault, toNumber, toText, exactText } from '../engine/fp.js';
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -290,15 +290,19 @@ export class Run {
     const t0 = ms === Infinity ? 0 : now(), m = this.meter;
     // the clock is read every 16 steps, or sooner once CLOCK_CYCLES have passed since the last reading:
     // 16 long steps (GMRES at k = 64 has steps of 18,000 cycles) took 12–20 ms against a slice of 8
-    let n = 0, s = 0, c = m ? m.cycles : 0;
+    // an IDLE yield (an inner block that ran no step) is not a step, but it is a turn for the clock
+    let n = 0, s = 0, t = 0, c = m ? m.cycles : 0;
     try {
       for (;;) {
         const r = this.gen.next();
         if (r.done) { this.result = r.value; this.status = 'done'; return this.status; }
-        n++;
-        if (r.value >= 0) s++;
-        if (n >= steps || s >= stops) break;
-        if (t0 && ((n & 15) === 0 || (m && m.cycles - c >= CLOCK_CYCLES))) {
+        t++;
+        if (r.value !== IDLE) {
+          n++;
+          if (r.value >= 0) s++;
+          if (n >= steps || s >= stops) break;
+        }
+        if (t0 && ((t & 15) === 0 || (m && m.cycles - c >= CLOCK_CYCLES))) {
           if (now() - t0 >= ms) break;
           if (m) c = m.cycles;
         }

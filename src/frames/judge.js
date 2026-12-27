@@ -210,15 +210,18 @@ function stepCapFault(cap, stated) {
 function callStep(T) {
   const m = T.meter;
   m.steps++;
-  if (T.stepCap != null && m.steps > T.stepCap) throw stepCapFault(T.stepCap, T.stepsStated);
+  if (T.stepCap != null && m.steps + m.idle > T.stepCap) throw stepCapFault(T.stepCap, T.stepsStated);
 }
 
-/** The step cap (old runner: test.stepCap, else limits.stepsPerTest), checked after every step. */
+/**
+ * The step cap (old runner: test.stepCap, else limits.stepsPerTest), checked after every step. An inner
+ * block that ran no step (meter.idle, lang.js) counts against it as one, though it is not a step.
+ */
 function* stepCapped(gen, meter, cap, stated) {
   for (;;) {
     const r = gen.next();
     if (r.done) return r.value;
-    if (meter.steps > cap) throw stepCapFault(cap, stated);
+    if (meter.steps + meter.idle > cap) throw stepCapFault(cap, stated);
     yield r.value;
   }
 }

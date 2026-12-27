@@ -2,11 +2,13 @@
 // FrameError, never a raw TypeError, and nothing silently works that should not. identity beside a hidden or
 // sparse matrix; a tile writing a marker column it was given as `in`; half-stored arrays through wide and
 // identity; blocks with no steps; private marker scratch; rotaterows on a marker column; nesting, pairs and
-// until switched off by `disabled`.
+// until switched off by `disabled`. Re-review: inner blocks that run no step are metered; half-stored
+// private scratch read across its diagonal before anything is stored in it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fp from '../src/engine/fp.js';
-import { makeState, runSheet } from '../src/frames/lang.js';
+import { makeState, runSheet, IDLE } from '../src/frames/lang.js';
+import { judgeJob, testRun } from '../src/frames/judge.js';
 import { M, V, loop, once, repeat, until, pairs } from '../src/frames/kit.js';
 
 const P = 6;
@@ -146,4 +148,61 @@ test('disabled nesting, pairs and until fault at the block, also inside a tile t
   const routines = { halve: tile([V('x', 'inout')], UNTIL) };
   assert.deepEqual(faultOf([once('halve(x)')], fresh, { routines, disabled: ['until'] }),
     ['disabled', 'Step 1 of block 1: inside halve (block 1 (the repeat block), on pass 1): a repeat until is switched off in this job']);
+});
+
+// ---------- 8. inner blocks that run no step (re-review) ----------
+/** A job with one test and no driver; stepsPerTest null: no step cap. */
+const idleJob = (stepsPerTest) => ({ id: 'idle-proof', chapter: 0, title: 'IDLE', P: 7, params: [V('b', 'inout')],
+  limits: stepsPerTest === null ? {} : { stepsPerTest }, tests: () => [{ name: 'one', dims: { n: 2 }, inputs: { b: [1, 2] } }] });
+const ZERO = (inner) => ({ main: [repeat(1000000, ...Array.from({ length: inner }, () => repeat(0, 'b = 0')))] });
+test('a repeat of inner blocks that run no step meets the step cap at once, and can be stopped without one', () => {
+  for (const [inner, cap] of [[1, 100], [100, 1000]]) {
+    const job = idleJob(cap), t0 = Date.now(), v = judgeJob(job, ZERO(inner), { jobs: [job] }).tests[0];
+    assert.deepEqual([v.broken, v.message, v.steps], ['step-cap', `Over the limit of ${cap} steps for one test`, 1]); // the one step is the run of main
+    assert.ok(Date.now() - t0 < 1000, `${inner} inner: ${Date.now() - t0} ms`);
+  }
+  // no step cap: a slice of 10 ms ends near 10 ms, and the run can be cancelled
+  const job = idleJob(null), run = testRun(job, ZERO(100), job.tests()[0]), t0 = performance.now();
+  assert.equal(run.advance({ ms: 10 }), 'paused');
+  assert.ok(performance.now() - t0 < 200, `slice took ${performance.now() - t0} ms`);
+  assert.ok(run.meter.idle > 0 && run.steps === 1);
+  assert.equal(run.cancel(), 'cancelled');
+});
+test('a repeat of 0 inside a block stays legal and free: no cycle, no step, and stepping skips it', () => {
+  const r = runSheet([repeat(3, repeat(0, 'x = 2 * x'), 'x = x + x')], vFresh(), { P });
+  assert.equal(r.error, null);
+  assert.equal(r.cost, 6); // the three passes' x + x, two entries each
+  // a yield for it, but not a step: advance() stops at the next real step; it counts against the cap
+  const prog = { main: [repeat(2, repeat(0, 'b = 0'), 'b = 2 * b')] }, step = (cap) => {
+    const job = idleJob(cap), run = testRun(job, prog, job.tests()[0]), seen = [];
+    while (run.running) { run.advance(); seen.push([run.steps, run.stops, run.meter.idle]); }
+    return [run.status, run.fault && run.fault.kind, seen];
+  };
+  // steps: the run of main, then b = 2 * b twice; and the two empty repeats: 5 in all against the cap
+  assert.deepEqual(step(5), ['done', null, [[2, 1, 1], [3, 2, 2], [3, 2, 2]]]);
+  assert.deepEqual(step(4), ['fault', 'step-cap', [[2, 1, 1], [3, 2, 2]]]); // after the step that is one too many
+  assert.equal(IDLE, -2);
+});
+
+// ---------- 9. half-stored private scratch read before it is set (re-review) ----------
+test('a tile\'s half-stored scratch W read across its diagonal before anything is stored: the usual unset fault', () => {
+  const W = M('W', 'scratch', ['n', 'n'], 'lower', { symmetric: true });
+  const run = (sheet, n = 2) => {
+    const routines = { f: tile([M('B', 'inout'), W], sheet) };
+    const B = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => i + j + 1));
+    return both([once('f(B)')], () => makeState([M('B', 'inout')], { inputs: { B } }, P, { n }), { routines });
+  };
+  const UNSET = 'Step 1 of block 1: inside f (step 1 of block 1): nothing has been stored in W yet';
+  for (const s of ['W = identity - W', 'W = wide(W + W)', 'W -= W', 'W = W\'']) {
+    assert.deepEqual(run([once(s, 'first(B) = first(W)')]).f, ['notation', UNSET], s);
+  }
+  // stored whole first, the same steps work
+  for (const s of ['W = identity - W', 'W = wide(W + W)']) {
+    const { st, r } = run([once('W = identity', s, 'first(B) = first(W)')]);
+    assert.equal(r.error, null, s);
+    assert.equal(num(st.arrays.B)[0][0], s.startsWith('W = identity') ? 0 : 2, s);
+  }
+  // partly stored: the kept entries with nothing in them are named, never the half that is not stored
+  assert.deepEqual(run([loop('W', 'diag', ['W.here = 1']), once('W = identity - W')], 3).f,
+    ['notation', 'Step 1 of block 1: inside f (step 1 of block 2): W has nothing stored yet at row 2, column 1; row 3, column 1 and row 3, column 2']);
 });

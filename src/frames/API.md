@@ -142,7 +142,7 @@ strict, disabled and `job.maxCost` apply to a prototype-format job.
 |---|---|---|
 | strict | `job.strict` | before running: the first use not offered; fault `not-offered` or `disabled`, 0 cycles |
 | disabled | `job.disabled` | fault `disabled` at the use |
-| step cap | `test.stepCap`, else `limits.stepsPerTest`; steps at any depth, plus one per driver call (see **steps** at the top) | fault `step-cap` after the step that is one too many; a driver call that is one too many faults before its routine starts; `limits.stepsStated` picks the wording |
+| step cap | `test.stepCap`, else `limits.stepsPerTest`; steps at any depth, plus one per driver call (see **steps** at the top), plus one per inner block that ran no step (`meter.idle`, §13 fixeng) | fault `step-cap` after the step that is one too many; a driver call that is one too many faults before its routine starts; `limits.stepsStated` picks the wording |
 | cycle cap | `test.cycleCap`, else 5 × allowance, else `limits.cyclesPerTest`, else `job.maxCost`, else 10⁹ | fault `cycle-cap`, before the step that would pass it is computed |
 | call quota | `test.calls[name]`, else `limits.calls[name]`; every call in the test, whoever makes it | fault `call-quota` at the call one too many |
 | registers | `limits.registers` | fault `registers` when a number, a temporary or a working array would pass R (§11, rule 3) |
@@ -360,6 +360,8 @@ Changes of the engine rounds since (blocks, wide, marks, calls, ops, low, mid, t
   - `rotaterows`/`rotatecols` refuse a column of row markers ("p holds row markers, so its rows cannot be rotated. Exchange them with swaprows"); it used to throw a TypeError.
   - `identity` beside a hidden, sparse or marker value gives that value's own fault; `identity` and `wide` on a half-stored array work out the kept half and leave the rest as holes, so a product that needs the other half gives the half-stored fault ("this step needs entries of A across its diagonal, …"), as does a hidden product of such a column. These used to throw TypeErrors or read entries not stored.
   - A tile's private working array keeps `marks` and `symmetric` in the short call form (it was made as a plain numeric array). Storing a marker into an `in` column of markers no longer writes the caller's.
+  - An inner block that runs no step (a `repeat(0, …)`, a loop over nothing) is still free in cycles and is not a step, but it is metered: `meter.idle` counts it, the step cap compares `steps + idle` (same `step-cap` fault), and the generator yields `IDLE` (−2, `lang.js`) after it, which `Run.advance` does not count as a step or a stop but does count for its clock. `repeat(1000000, repeat(0, …))` under a cap of 100 now faults in milliseconds (it ran 0.2 s unseen; 100 empty repeats a pass, 15 s), and without a cap a slice of `advance({ ms })` ends on time and `cancel()` works. A driver or test that drains a generator itself sees the extra −2 yields.
+  - A half-stored array read across its diagonal (as in `W = identity - W`, `W = wide(W + W)`, `W -= W`, `W = W'`) checks its kept entries for unset ones, with the usual fault ("nothing has been stored in W yet", or "W has nothing stored yet at row 2, column 1; …", naming kept entries only). A tile's private half-stored scratch used to read its zeros.
 
 ## 14. Where later notation attaches
 
