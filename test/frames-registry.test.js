@@ -68,7 +68,7 @@ test('renamed tiles: each name has its one earner', () => {
 });
 
 // Single jobs dropped from the published list; they stay in JOBS and keep passing.
-const DROPPED = ['inverse'];
+const DROPPED = ['inverse', 'short-memory', 'angle'];
 test('chapter 10 and the dropped jobs are hidden, and still in JOBS', () => {
   const ch10 = JOBS.filter((j) => j.chapter === 10);
   assert.ok(ch10.length > 0);
