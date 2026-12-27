@@ -1,11 +1,14 @@
 // Frames prototype v0.3: the job screen. The program (with its editing line and the tiles) is at
 // the left, the arrays at the right. A program is a list of blocks (see src/frames/lang.js).
 import * as fp from '../../src/engine/fp.js';
-import { parseOrder, execOrder, runSheet, cloneState, tokenize, refsOf, partRect, partAt, partShape, partWords, partsOf, loopInfo, normBlock, FrameError, SHAPE_WORD, PARTS, JOINS } from '../../src/frames/lang.js';
+import { parseOrder, execOrder, runSheet, cloneState, tokenize, refsOf, partRect, partAt, partShape, partWords, partsOf, loopInfo, normBlock, FrameError, SHAPE_WORD, PARTS, JOINS, faultMessage } from '../../src/frames/lang.js';
 import { JOBS, jobById, decksOf, loadDeck, routinesFor, envFor, measure, judge, arraysOf } from '../../src/frames/jobs.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// A fault's message begins with its place ("Step 2 of the loop over the rows of A, at row 3: …"). Where the
+// page already shows the place, it shows this instead: the reason, after any tiles it happened inside.
+const reason = (e) => (e.detail === undefined ? e.message : faultMessage({ detail: e.detail, trail: e.trail, where: null }));
 const KEY = 'frames.v3';
 const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })();
 const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* private mode */ } };
@@ -67,7 +70,7 @@ function context() {
     return before && !before.error ? { stop: before } : { why: 'An earlier step stops with an error at this position.' };
   }
   const last = here[here.length - 1];
-  if (last.error) return { why: last.o < 0 ? last.error.message : `Step ${last.o + 1} stops with an error at this position. Correct it first (click it).` };
+  if (last.error) return { why: last.o < 0 ? reason(last.error) : `Step ${last.o + 1} stops with an error at this position. Correct it first (click it).` };
   return { stop: last };
 }
 function preview() {
@@ -219,6 +222,7 @@ function renderTests() {
   const bad = v.decks.findIndex((d) => !d.ok);
   box.className = v.ok ? 'ok' : 'bad';
   box.innerHTML = v.ok ? `<b>Passed all ${v.decks.length} tests.</b> ${esc(S.job.earns)}`
+    : bad < 0 ? `<b>Failed</b>: ${esc(v.message)}`
     : `<b>Failed</b> test “${esc(v.decks[bad].name)}”: ${v.decks[bad].fault ? esc(v.decks[bad].fault.message) : offWords(v.decks[bad].value)}. Its numbers are now shown.`;
   $('scores').innerHTML = `<span>time <b>${v.time}</b><i>cycles</i></span><span>size <b>${v.size}</b><i>steps</i></span><span>error <b class="${v.ok ? '' : 'bad'}">${Number.isFinite(v.error) ? v.error.toFixed(2) : '—'}</b><i>of allowance</i></span>`;
 }
@@ -252,9 +256,9 @@ function renderProgram() {
       const bad = fault && fault.at.o === o;
       const where = bad ? whereWords(blk, fault.at) : '';
       return `<div class="ord${on ? ' on' : ''}${bad ? ' bad' : ''}" data-b="${b}" data-o="${o}" title="click to edit this step"><span class="no">${o + 1}</span><span class="tx">${pretty(t, b)}</span><button class="x" data-del="${b}:${o}" title="remove this step">×</button></div>`
-        + (bad ? `<div class="ordmsg">${esc(fault.message)} (${where ? where + ', ' : ''}test “${esc(deck().name)}”)</div>` : '');
+        + (bad ? `<div class="ordmsg">${esc(reason(fault))} (${where ? where + ', ' : ''}test “${esc(deck().name)}”)</div>` : '');
     }).join('');
-    const headFault = fault && fault.at.o < 0 ? `<div class="ordmsg">${esc(fault.message)}</div>` : '';
+    const headFault = fault && fault.at.o < 0 ? `<div class="ordmsg">${esc(reason(fault))}</div>` : '';
     const slot = b === S.active && !S.editing ? '<div class="slot" id="slot"></div>' : '';
     return `<div class="blk${b === S.active ? ' active' : ''}${blk.kind === 'loop' ? '' : ' plain'}" data-b="${b}"><div class="bhead" data-b="${b}">${blockHead(blk, b)}</div>${headFault}${orders}${slot}</div>`;
   }).join('');
@@ -456,7 +460,7 @@ function renderGloss(base, pv) {
   if (S.hover) { g.className = 'hover'; g.innerHTML = S.hover; return; }
   if (pv) { g.className = ''; g.innerHTML = pv.res ? '<span class="key wr"></span> would be written <span class="key rd"></span> read · point at a written entry to see its arithmetic' : ''; return; }
   const blk = S.sheet[base.b];
-  if (base.error) { const where = whereWords(blk, base); g.className = 'fault'; g.innerHTML = `<b>Error</b>${base.o >= 0 ? ` in step ${base.o + 1}` : ''}${where ? `, ${where}` : ''}: ${esc(base.error.message)}`; return; }
+  if (base.error) { const where = whereWords(blk, base); g.className = 'fault'; g.innerHTML = `<b>Error</b>${base.o >= 0 ? ` in step ${base.o + 1}` : ''}${where ? `, ${where}` : ''}: ${esc(reason(base.error))}`; return; }
   g.className = '';
   if (!blk) { g.innerHTML = 'Point at any entry to see which part it belongs to.'; return; }
   const last = S.cursor === S.run.stops.length - 1 && !S.run.error;
@@ -539,7 +543,8 @@ function runAll() {
   S.verdict = judge(S.job, S.sheet, saved);
   if (S.verdict.ok) { (saved[S.job.id] ||= {}).accepted = structuredClone(S.sheet); persist(); }
   else {
-    S.deck = S.verdict.decks.findIndex((d) => !d.ok);
+    const bad = S.verdict.decks.findIndex((d) => !d.ok);
+    if (bad >= 0) S.deck = bad; // every test can pass and the job still fail (its size or total time)
     rerun(); S.cursor = Math.max(0, S.run.stops.length - 1); const s = curStop(); if (s) S.active = s.b;
   }
   render();
