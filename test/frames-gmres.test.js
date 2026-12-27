@@ -63,7 +63,7 @@ test('STAIRCASE: hessenbergQR (reference and a player\'s) passes the game\'s tes
       assert.equal(t.cap, stairCap(k));
       assert.ok(t.time <= t.cap);
     }
-    for (const name of ['H all zero', 'H[0, 0] = 0', 'g = (5, 0, …, 0)']) assert.ok(v.tests.find((t) => t.name === name).ok);
+    for (const name of ['H all zero', 'top left entry 0', 'g = (5, 0, …, 0)']) assert.ok(v.tests.find((t) => t.name === name).ok);
     assert.equal(v.tests[0].calls.givens ?? 0, who === 'reference' ? 2 : 0);
   }
 });

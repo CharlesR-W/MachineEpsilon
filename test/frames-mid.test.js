@@ -72,7 +72,7 @@ test('mirror: a column of zeros gives alpha = 0 and beta = 0, and no fault', () 
   assert.equal(r.error, null);
   assert.equal(N(st.scal.alpha), 0);
   assert.equal(N(st.scal.beta), 0);
-  assert.deepEqual(st.arrays.v.d.map(([x]) => N(x)), [0, 0, 0]);
+  assert.deepEqual(st.arrays.v.d.map(([x]) => N(x)), [1, 0, 0]); // first(v) not zero: TRIANGLE BY MIRRORS divides by it
 });
 
 test('mirror: the guard does not change a nonzero column', () => {
