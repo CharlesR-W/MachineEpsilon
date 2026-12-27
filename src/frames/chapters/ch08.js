@@ -44,24 +44,41 @@ const shiftedCg = written(
   ]);
 
 /**
- * SPAN's check: the game's, then H against A·Q = Q·H (the larger error is reported). For each column j < m:
- * H[0..j, j] = Qᵀ·A·q_j and |H[j+1, j]| = the length of the part of A·q_j outside columns 0 to j, each within
- * 10⁻⁴·|A·q_j|, the game's allowance for the recurrence.
+ * SPAN's check: the game's (which takes Q[:, 0] along b either way), then what GMRES (ONE-WAY FLOW) relies on
+ * from the tile, the larger error reported. Q[:, 0] points the way b does (GMRES starts from |b|·Q[:, 0]), and
+ * for each column j < m, within 10⁻⁴·|A·q_j| (the game's allowance for the recurrence):
+ * H[0..j, j] = Qᵀ·A·q_j; H[j+1, j] = q_{j+1}ᵀ·A·q_j, sign included, while q_{j+1} is one of the m columns
+ * (so A·Q[:, :m-1] = Q[:, :m]·H as stored), and for the last column, whose new direction is not kept, the
+ * length of the rest of A·q_j either way; H[i, j] = 0 for i > j + 1 (hessenbergQR reads H as Hessenberg).
  */
+const H_RULES = {
+  up: "Down to the diagonal, its entries must be Q' * w for w = A * (this column of Q), one for each column of Q so far",
+  sub: 'The entry just below the diagonal must be s itself, where the next column of Q is w / s, not −s: A·Q = Q·H must hold with the signs as stored',
+  last: 'The entry just below the diagonal must be the length of what is left of A times this column of Q',
+  low: 'The entries further below the diagonal must be 0',
+};
 function spanCheck(test, mem, info) {
   const c = span.check(test, mem, info);
   if (c.ok === false || !(c.error >= 0)) return c;
-  const { A } = operatorOf(test), Q = mem.Q, H = mem.H, m = mem.m;
-  let worst = 0, at = 0;
+  const { A } = operatorOf(test), Q = mem.Q, H = mem.H, m = mem.m, b = info.loaded.b;
+  if (!(Q.reduce((s, row, l) => s + row[0] * b[l], 0) > 0)) {
+    return { ok: false, label: 'Q', message: 'The first column of Q points against b: it must be b / |b|, not −b / |b|, so that A·Q = Q·H starts from b itself' };
+  }
+  let worst = 0, at = 0, why = 'up';
   for (let j = 0; j < m; j++) {
-    const q = Q.map((row) => row[j]), y = A.map((row) => row.reduce((s, a, i) => s + a * q[i], 0));
+    const q = Q.map((row) => row[j]), y = A.map((row) => row.reduce((s, a, i) => s + a * q[i], 0)), size = Math.hypot(...y);
     const h = Array.from({ length: j + 1 }, (_, i) => Q.reduce((s, row, l) => s + row[i] * y[l], 0));
     const rest = y.map((v, l) => h.reduce((s, x, i) => s - x * Q[l][i], v));
-    const off = Math.max(...h.map((x, i) => Math.abs(H[i][j] - x)), Math.abs(Math.abs(H[j + 1][j]) - Math.hypot(...rest)));
-    const e = off === 0 ? 0 : off / Math.hypot(...y);
-    if (!(e <= worst)) { worst = e; at = j; }
+    const sub = j + 1 < m ? Math.abs(H[j + 1][j] - Q.reduce((s, row, l) => s + row[j + 1] * y[l], 0))
+      : Math.abs(Math.abs(H[j + 1][j]) - Math.hypot(...rest));
+    const offs = { up: Math.max(...h.map((x, i) => Math.abs(H[i][j] - x))), [j + 1 < m ? 'sub' : 'last']: sub,
+      low: Math.max(0, ...H.slice(j + 2).map((row) => Math.abs(row[j]))) };
+    for (const [w, off] of Object.entries(offs)) {
+      const e = off === 0 ? 0 : off / size;
+      if (!(e <= worst)) { worst = e; at = j; why = w; }
+    }
   }
-  const h = verdict(worst, 1e-4, 'H', `H against A·Q, worst at column ${at + 1}`);
+  const h = verdict(worst, 1e-4, 'H', `H against A·Q, worst at column ${at + 1}${worst > 1e-4 ? `. ${H_RULES[why]}` : ''}`);
   return h.error === undefined || h.error > c.error ? h : c;
 }
 
@@ -93,6 +110,8 @@ const spanBy = (passesMade, stop = 'stop if s <= 0.001 * a') => [
   ]),
 ];
 const clean = ["d = Q.hereLeft' * w", 'w -= Q.hereLeft * d', 'H.hereUp += d'];
+/** A sheet with one step put in place of another, wherever it is. */
+const swap = (sheet, from, to) => sheet.map((b) => ({ ...b, orders: b.orders.map((o) => (o === from ? to : o)) }));
 
 /** S = QᵀAQ from SPAN's H: its upper triangle, mirrored (for symmetric A, H is tridiagonal but for rounding). */
 const sFromH = loop('Q', 'cols', ['S.hereUp = H.hereUp', "S.left = S.above'"]);
@@ -142,7 +161,7 @@ export const jobs = [
     task: 'Fill Q with perpendicular columns of length one: the first j span b, A·b, …, Aʲ⁻¹·b. Fill H so that A·Q = Q·H on the columns made. Stop where nothing new is left; m counts the columns.',
     does: 'Perpendicular columns Q of length one spanning b, A·b, A²·b, …, with A·Q = Q·H (H one row taller than wide); m counts them.',
     fresh: 'A is hidden: A * Q.here is all it allows, one call of the job\'s apply each, k calls a test.',
-    accept: 'the rule of the game job, and each column j < m of H within 0.01% of |A·Q[:, j]|: Qᵀ·A·Q[:, j] down to the diagonal, and below it the length of the rest of A·Q[:, j]',
+    accept: 'the rule of the game job; the first column of Q is b / |b| (not −b / |b|); and each column j < m of H within 0.01% of |A·Q[:, j]|: Qᵀ·A·Q[:, j] down to the diagonal, just below it Q[:, j+1]ᵀ·A·Q[:, j] with its sign (for the last column, the length of the rest of A·Q[:, j]), and 0 further below, so that A·Q = Q·H holds with H as stored',
     loops: ['once', 'cols'], signs: ['-=', '+=', '/=', 'stop if'], parts: ['Q.hereLeft', 'H.hereUp'],
     reference: spanBy(twice(clean)),
     solutions: {
@@ -155,6 +174,11 @@ export const jobs = [
       onePass: fails('low bulk', ...spanBy([clean])),
       noStop: fails('no new direction', ...spanBy(twice(clean), '')),
       stopAtZero: fails('three notes', ...spanBy(twice(clean), 'stop if s <= 0')),
+      // Q and H right but for signs, which the game's Q alone cannot see; GMRES (ONE-WAY FLOW) fails with either.
+      minusBelow: fails('three stations', ...swap(spanBy(twice(clean)), 'first(H.below) = s', 'first(H.below) = -s')),
+      fromMinusB: fails('three stations', ...swap(spanBy(twice(clean)), 'w = b', 'w = -b')),
+      // H not cleared: the old numbers below its diagonal stay, and hessenbergQR would take them for entries
+      oldBelow: fails('old numbers in Q', ...swap(spanBy(twice(clean)), 'H = 0', 'm = 0')),
     },
   },
   // ---------- 8.2 ----------

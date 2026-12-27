@@ -292,6 +292,9 @@ const channel = {
   task: 'The columns of Q are perpendicular and of length one. Make v perpendicular to all of them and of length one, and keep in c and s what you took off: the old v is Q·c + s·v.',
   does: 'Makes v perpendicular to the columns of Q and of length one; the old v is Q·c + s·v.',
   loops: ['rows', 'cols', 'repeat', 'once'], signs: ['+=', '-=', '/='], funcs: ['sqrt'], tiles: ['timesT', 'norm'],
+  // wide is switched off (the game had no acc here): one pass with v - Q·(Qᵀ·v) inside wide passes (wideOnce),
+  // and the lesson is that a second pass brings back what one pass loses.
+  disabled: ['wide'],
   maxCost: undefined,
   tests: () => gameTests(old.channelByChannel)().map(({ name, A }) => {
     const n = A.length, j = A[0].length - 1;
@@ -312,6 +315,8 @@ channel.reference = byRows;
 channel.solutions = {
   naive: { sheet: [loop('Q', 'cols', ["c.here = Q.here' * v", 'v -= Q.here * c.here']), once(...FIN)], expect: 'fail', failsOn: 'nearly parallel' },
   'all columns at once, once': { sheet: [once("c = Q' * v", 'v -= Q * c', ...FIN)], expect: 'fail', failsOn: 'nearly parallel' },
+  // passes with wide on; switched off, it faults on the first test
+  wideOnce: { sheet: [once("c = Q' * v", "v = wide(v - Q * (Q' * v))", ...FIN)], expect: 'fail', failsOn: 'two columns' },
 };
 channel.drum = {
   allowance: ({ n, k }) => 54 * n * k * k + 300 * n * k + 1000,
