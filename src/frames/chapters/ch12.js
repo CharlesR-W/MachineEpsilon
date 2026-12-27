@@ -260,7 +260,7 @@ const takingsJob = {
   task: 'Put the sum of the entries of v in s.', does: 'Returns the sum of a column.', fresh: '', earns: 'Nothing yet.',
   accept: 's is within 0.8% of the exact sum.',
   words: { off: 's is off by', of: 'of the exact sum' }, loops: ['once', 'entries'], signs: ['+=', 'stop if'],
-  reference: [loop('v', 'rows', ['carry(v.here, w)']), once('s = 0'), loop('w', 'rows', ['s = w.here + s'])],
+  reference: [once('w = 0'), loop('v', 'rows', ['carry(v.here, w)']), once('s = 0'), loop('w', 'rows', ['s = w.here + s'])],
   solutions: {
     naive: { sheet: [once('s = 0'), loop('v', 'rows', ['s += v.here'])], expect: 'fail', failsOn: 'odd length' },
     compensated: { sheet: [once('s = 0', 'c = 0'), loop('v', 'rows', ['y = v.here - c', 't = s + y', 'c = (t - s) - y', 's = t'])], expect: 'fail', failsOn: 'steady takings' },

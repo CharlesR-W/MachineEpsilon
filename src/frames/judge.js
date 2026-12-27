@@ -82,6 +82,8 @@ function quotasOf(job, test, P) {
 }
 
 // ---------- memory as plain numbers ----------
+// An entry with nothing stored in it yet (a scratch array the test did not load; lang.js `unset`) holds
+// 0, and drivers and checkers read it as 0.
 function plainArray(a) {
   if (a.marks) return a.d.map(([v]) => (v === null ? -1 : v)); // a column of row markers: rows from 0, −1 for none
   return a.kind === 'vec' ? a.d.map((row) => fp.toNumber(row[0])) : a.d.map((row) => row.map(fp.toNumber));
@@ -123,6 +125,7 @@ function makeCtx(T) {
         if (!values[i] || values[i].length !== a.c) throw new Error(`load: row ${i} of '${name}' needs ${a.c} numbers`);
         for (let j = 0; j < a.c; j++) a.d[i][j] = fp.fromValue(values[i][j], P);
       }
+      if (a.unset) delete a.unset; // every entry now holds a number
     },
     get state() { return T.runState; },
     keep(record) { T.table.push(checkRow(record)); },
@@ -248,6 +251,7 @@ export function testRun(job, program, test, opts = {}) {
     registers: limits ? limits.registers ?? null : null, returns,
   });
   env.judge = { test, job: job.id, state: T.runState }; // what an old supplied program's io sees (native.js)
+  env.dims = { ...(job.dims || {}), ...(test.dims || {}) }; // sizes for the working arrays of the player's own routines
   T.env = env; T.meter = env.meter;
   T.seed = sig && Array.isArray(sig.returns) ? returns : []; // declared results (not old `out` numbers)
   T.ctx = makeCtx(T);

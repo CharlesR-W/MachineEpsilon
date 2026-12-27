@@ -422,15 +422,57 @@ export function refsOf(node) {
 // ---------- state ----------
 export function cloneState(st) {
   const arrays = {};
-  for (const [name, a] of Object.entries(st.arrays)) arrays[name] = { ...a, d: a.d.map((row) => row.slice()) };
+  for (const [name, a] of Object.entries(st.arrays)) {
+    const c = arrays[name] = { ...a, d: a.d.map((row) => row.slice()) };
+    if (a.unset) c.unset = { n: a.unset.n, m: a.unset.m.slice() };
+    if (a.cow) c.cow = false;
+  }
   return { arrays, scal: { ...st.scal }, marks: { ...st.marks } };
+}
+
+// ---------- unset entries ----------
+// An array whose entries start with nothing stored in them (a routine's private scratch; a `scratch`
+// entry of the job's memory that the test does not load) has unset = { n, m }: m[i * c + j] is 1 while
+// entry (i, j) has nothing stored, n counts those. Its entries hold 0 meanwhile, which is what drivers,
+// checkers, supplied programs and the screen read; only a step of a program faults on reading one. An
+// array without unset, or with n = 0, costs nothing to check.
+const allUnset = (r, c) => ({ n: r * c, m: new Uint8Array(r * c).fill(1) });
+function anyUnset(arr, rect) {
+  const m = arr.unset.m, c = arr.c;
+  for (let i = rect.r0; i < rect.r1; i++) for (let j = rect.c0; j < rect.c1; j++) if (m[i * c + j]) return true;
+  return false;
+}
+/** Mark the entries of rect as stored. */
+function markSet(arr, rect) {
+  const u = arr.unset, c = arr.c;
+  for (let i = rect.r0; i < rect.r1 && u.n; i++) for (let j = rect.c0; j < rect.c1; j++) { const q = i * c + j; if (u.m[q]) { u.m[q] = 0; u.n--; } }
+}
+/** "Nothing has been stored in w yet", or which entries of the rectangle have nothing stored. */
+function unsetFault(arr, label, rect, pos) {
+  const miss = [], m = arr.unset.m, c = arr.c, vec = arr.kind === 'vec';
+  for (let i = rect.r0; i < rect.r1; i++) for (let j = rect.c0; j < rect.c1; j++) if (m[i * c + j]) miss.push(vec ? `${i + 1}` : `row ${i + 1}, column ${j + 1}`);
+  if (miss.length === (rect.r1 - rect.r0) * (rect.c1 - rect.c0)) return new FrameError(`Nothing has been stored in ${label} yet`, pos);
+  const one = miss.length === 1, sep = vec ? ', ' : '; ';
+  const list = miss.length > 4 ? `${miss.slice(0, 3).join(sep)} and ${miss.length - 3} others` : one ? miss[0] : `${miss.slice(0, -1).join(sep)} and ${miss[miss.length - 1]}`;
+  return new FrameError(vec ? `Entr${one ? 'y' : 'ies'} ${list} of ${arr.name} ha${one ? 's' : 've'} nothing stored in ${one ? 'it' : 'them'} yet` : `${arr.name} has nothing stored yet at ${list}`, pos);
+}
+/**
+ * An `in` array is its caller's numbers shared until the routine first writes to it (cow: true); then it
+ * gets its own copy. Every write to an array of a routine's scope goes through here first.
+ */
+export function ownArray(arr) {
+  arr.d = arr.d.map((row) => row.slice());
+  if (arr.unset) arr.unset = { n: arr.unset.n, m: arr.unset.m.slice() };
+  arr.cow = false;
+  return arr;
 }
 
 /**
  * Memory for one test (was jobs.js loadDeck): params as in kit.js (M, V, N), test = { inputs, dims },
  * dims = the job's default dimension sizes (job.dims; test.dims wins). A dimension may be a name, a number
- * or 'k+1' / 'k-1' (the size of k plus or minus one). Unloaded arrays are zero; `out` numbers are not
- * made. Dimension names are stored in their written form ('k+1').
+ * or 'k+1' / 'k-1' (the size of k plus or minus one). Unloaded arrays are zero; an unloaded `scratch`
+ * array is also unset (a step reading it before writing faults); `out` numbers are not made. Dimension
+ * names are stored in their written form ('k+1').
  */
 export function makeState(params, test, P, dims = null) {
   const st = { arrays: {}, scal: {}, marks: {} };
@@ -454,6 +496,7 @@ export function makeState(params, test, P, dims = null) {
     const d = Array.from({ length: r }, (_, i) => Array.from({ length: c }, (_, j) => fp.fromValue(given ? (q.kind === 'vec' ? given[i] : given[i][j]) : 0, P)));
     st.arrays[q.name] = { name: q.name, kind: q.kind, r, c, dims: qd.map(normDim), mask: q.mask || null, d };
     if (q.symmetric && q.mask) st.arrays[q.name].symmetric = true;
+    if (q.role === 'scratch' && !given && r * c) st.arrays[q.name].unset = allUnset(r, c);
   }
   return st;
 }
@@ -505,9 +548,9 @@ export const MAX_DEPTH = 8;
  * of the player's routines in `program`), `returns` (names execSheet hands back), hooks.tracing(i) (does
  * the stop about to be made get explanation strings) and hooks.enter({ b, k, pass, routine, depth })
  * (arriving at a pass of a block; used by runSheet). `maxCost` becomes the meter's ceiling.
- * `registers` (null or a number): how many names one run of a routine of the player's program may make
- * (named numbers, row markers and temporaries not there when it starts; its results and `returns` are
- * free); one more is the fault kind 'registers'. Tiles and supplied programs are not limited.
+ * `registers` (null or a number): the most numbers the running program may hold at one time beyond the
+ * job's memory (`held`, below); one more is the fault kind 'registers'. `dims`: sizes for the working
+ * arrays of the player's own routines that their arguments leave open (the judge's job.dims and test.dims).
  */
 export function makeEnv(f = {}) {
   const d = f.disabled;
@@ -527,7 +570,12 @@ export function makeEnv(f = {}) {
     routine: f.routine || 'main',
     own: f.own ?? !(f.depth > 0),
     returns: f.returns || null,
-    registers: f.registers ?? null, // job.limits.registers: names one run of a routine of the player's may make
+    registers: f.registers ?? null, // job.limits.registers: numbers held at one time beyond memory
+    // held: what the call stack holds now against `registers` (shared by every routine of a run);
+    // frame: the frame of the routine about to run (set by invoke and execSheet)
+    held: f.held ?? (f.registers !== null && f.registers !== undefined ? { max: f.registers, n: 0, frames: [] } : null),
+    frame: f.frame || null,
+    dims: f.dims || null,
     maxCost: f.maxCost,
     [READY]: true,
   };
@@ -614,18 +662,51 @@ function makeCx(st, env) {
     products: env.own ? env.products || null : null, c: constOf(P),
     k: null, modes: null, info: null, res: null, tr: false, text: '', results: null, stop: false, half: null,
     left: TEXT_BUDGET, sp: 3, // characters of explanation the traced step may still make; say()'s precedence
-    // registers (DESIGN §6.2): the names this run of the routine has made, when the job limits them
-    reg: env.own && env.registers !== null && env.registers !== undefined ? { max: env.registers, names: [], free: env.returns || [] } : null,
+    // registers: this routine run's frame of env.held, when the job limits them
+    reg: env.held ? env.frame : null,
   };
 }
 const newRes = () => ({ reads: [], writes: [], explain: {}, note: '', shape: null });
 
-/** A routine run makes a new name (a number, a row marker or a temporary): count it against env.registers. */
+// ---------- registers ----------
+// limits.registers = R is the most numbers the program holds at one time beyond the job's memory. Every
+// routine run of a sheet (the player's, its helpers, tiles; not supplied programs) has a frame on
+// env.held while it runs: each new named number or row marker counts 1, a temporary its entries, its
+// private scratch its entries. Names there when the run starts (memory, parameters) and the routine's
+// own results (`free`) count nothing. The frame is let go when the run ends.
+const newFrame = (routine, free) => ({ routine, free: free || [], names: [], temps: {}, scratch: 0, scratchNames: null, n: 0 });
+function pushFrame(held, fr) { held.frames.push(fr); return fr; }
+function dropFrame(held, fr) {
+  const i = held.frames.lastIndexOf(fr);
+  if (i >= 0) { held.frames.splice(i, 1); held.n -= fr.n; }
+}
+/** Take k more registers for frame fr, or fault saying what would not fit (what) and what holds them now. */
+function take(held, fr, k, what, advice, pos) {
+  if (held.n + k <= held.max) { held.n += k; fr.n += k; return; }
+  const R = held.max, used = held.n, items = [];
+  if (used) {
+    if (fr.scratch) items.push(`the working arrays of ${fr.routine}: ${fr.scratch}`);
+    items.push(...fr.names);
+    for (const t in fr.temps) if (fr.temps[t]) items.push(`${t}: ${fr.temps[t]}`);
+    for (let i = held.frames.length - 1; i >= 0; i--) { const f = held.frames[i]; if (f !== fr && f.n) items.push(`${f.n} in ${f.routine}`); }
+  }
+  throw fault(`Not enough registers: ${what}, and this job's machine has ${R} register${R === 1 ? '' : 's'} beyond its memory${used ? `, ${used >= R ? 'all' : used} in use (${items.join(', ')})` : ''}${advice ? `. ${advice}` : ''}`, 'registers', pos);
+}
+/** A routine run makes a new name (a number or a row marker): it holds one more number. */
 function newName(cx, name, pos) {
   const g = cx.reg;
   if (g === null || g.free.includes(name) || g.names.includes(name)) return;
-  if (g.names.length >= g.max) throw fault(`Too many names: the machine has ${g.max} register${g.max === 1 ? '' : 's'} for this program's own numbers and temporaries, and ${name} would be one more${g.names.length ? ` (${g.names.join(', ')})` : ''}. Reuse a name, or keep numbers in an array`, 'registers', pos);
+  take(cx.env.held, g, 1, `${name} would be one more number`, "Reuse a name, or keep numbers in the job's memory", pos);
   g.names.push(name);
+}
+/** A temporary of the routine run is made or remade with `size` entries. */
+function holdTemp(cx, name, size, v, pos) {
+  const g = cx.reg;
+  if (g === null) return;
+  const was = Object.hasOwn(g.temps, name) ? g.temps[name] : 0;
+  if (size > was) take(cx.env.held, g, size - was, was ? `${name} would grow to ${describe(v)}, ${size - was} more number${size - was === 1 ? '' : 's'}` : `the temporary ${name}, ${describe(v)}, would take ${size} number${size === 1 ? '' : 's'}`, "Keep the numbers in the job's memory", pos);
+  else { cx.env.held.n -= was - size; g.n -= was - size; }
+  g.temps[name] = size;
 }
 /** How the loop running now cuts arr (a temporary may be newer than the loop, or have changed size). */
 function modeOf(cx, arr) {
@@ -791,6 +872,7 @@ function readRef(cx, nd) {
     if (arr.symmetric && cx.half && !nd.first) return halfRead(cx, arr, nd, rect);
     throw storedFault(arr, refText(nd), 'read', nd.pos, nd, cx);
   }
+  if (arr.unset && arr.unset.n && anyUnset(arr, rect)) throw unsetFault(arr, refText(nd), rect, nd.pos);
   if (cx.res) cx.res.reads.push({ arr: nd.name, part: nd.part, rect });
   const { r0, r1, c0, c1 } = rect, R = r1 - r0, C = c1 - c0, e = new Array(R * C), d = arr.d;
   for (let i = r0, q = 0; i < r1; i++) { const row = d[i]; for (let j = c0; j < c1; j++) e[q++] = row[j]; }
@@ -1157,8 +1239,8 @@ function makeTemp(cx, tgt, v, nd, old) {
   if (v.t === 'ident') throw new FrameError(`identity has no size of its own: store it into a square matrix, as in Q = identity`, nd.pos);
   if (!old) {
     if (Object.hasOwn(st.scal, name) || Object.hasOwn(st.marks, name)) throw new FrameError(`${name} already holds ${Object.hasOwn(st.scal, name) ? 'a number' : 'a row marker'}, so it cannot become ${describe(v)}. A temporary needs a name not yet used`, nd.pos);
-    newName(cx, name, tgt.pos);
   }
+  holdTemp(cx, name, v.r * v.c, v, tgt.pos); // registers: a temporary holds its entries
   const vec = v.t === 'col', R = v.r, C = v.c, e = v.e, d = new Array(R);
   for (let i = 0, q = 0; i < R; i++) { const row = new Array(C); for (let j = 0; j < C; j++) row[j] = e[q++]; d[i] = row; }
   st.arrays[name] = { name, kind: vec ? 'vec' : 'mat', r: R, c: C, dims: vec ? [v.dr] : [v.dr, v.dc], mask: null, d, temp: true };
@@ -1210,6 +1292,7 @@ function assign(cx, tgt, v, nd, op) {
   needArith(v, nd.expr || nd);
   const spread = v.t === 'num' && tshape !== 'num' && op === '=';
   if (!spread && (v.t !== tshape || v.r !== R || v.c !== C)) throw new FrameError(`${refText(tgt)} is ${describe({ t: tshape, r: R, c: C })}, and the right side is ${describe(v)}`, nd.pos);
+  if (arr.cow) ownArray(arr);
   const e = v.e, d = arr.d;
   if (half) {
     const keep = half.keep;
@@ -1218,11 +1301,13 @@ function assign(cx, tgt, v, nd, op) {
       const x = e[spread ? 0 : q];
       if (x === null) throw holeFault(cx, v.holes || arr.name, nd.pos);
       d[r0 + i][c0 + j] = x;
+      if (arr.unset && arr.unset.n) markSet(arr, { r0: r0 + i, r1: r0 + i + 1, c0: c0 + j, c1: c0 + j + 1 });
       if (res) res.explain[`${tgt.name}:${r0 + i}:${c0 + j}`] = v.x[spread ? 0 : q];
     }
     if (res) { res.writes.push({ arr: tgt.name, part: tgt.part, rect, half: arr.mask }); res.shape = { t: spread ? tshape : v.t, r: R, c: C }; }
     return;
   }
+  if (arr.unset && arr.unset.n) markSet(arr, rect);
   if (spread) { const x = e[0]; for (let i = 0; i < R; i++) { const row = d[r0 + i]; for (let j = 0; j < C; j++) row[c0 + j] = x; } }
   else for (let i = 0, q = 0; i < R; i++) { const row = d[r0 + i]; for (let j = 0; j < C; j++) row[c0 + j] = e[q++]; }
   if (res) {
@@ -1298,7 +1383,9 @@ function act(cx, nd) {
     }
     for (const a of arrs) {
       const arr = st.arrays[a.name];
+      if (arr.cow && r1 !== r2) ownArray(arr);
       if (r1 !== r2) { const t = arr.d[r1]; arr.d[r1] = arr.d[r2]; arr.d[r2] = t; }
+      if (r1 !== r2 && arr.unset && arr.unset.n) { const m = arr.unset.m, c = arr.c; for (let j = 0; j < c; j++) { const t = m[r1 * c + j]; m[r1 * c + j] = m[r2 * c + j]; m[r2 * c + j] = t; } }
       if (res && r1 !== r2) res.writes.push({ arr: a.name, rect: { r0: r1, r1: r1 + 1, c0: 0, c1: arr.c } }, { arr: a.name, rect: { r0: r2, r1: r2 + 1, c0: 0, c1: arr.c } });
     }
     if (res) res.note = r1 === r2 ? `rows ${r1 + 1} and ${r2 + 1} are the same row: nothing moves` : `rows ${r1 + 1} and ${r2 + 1} change places`;
@@ -1315,6 +1402,10 @@ function act(cx, nd) {
       if (arr.mask) throw new FrameError(`${a.name} stores only a triangle, so its ${what}s cannot be rotated`, a.pos);
       if (!byRow && arr.kind === 'vec') throw new FrameError(`${a.name} is a single column: rotatecols needs a matrix`, a.pos);
       if (Math.max(i1, i2) >= (byRow ? arr.r : arr.c)) throw new FrameError(`${a.name} has no ${what} ${Math.max(i1, i2) + 1}`, a.pos);
+      if (arr.unset && arr.unset.n) for (const i of [i1, i2]) {
+        const rect = byRow ? { r0: i, r1: i + 1, c0: 0, c1: arr.c } : { r0: 0, r1: arr.r, c0: i, c1: i + 1 };
+        if (anyUnset(arr, rect)) throw unsetFault(arr, `${what} ${i + 1} of ${a.name}`, rect, a.pos);
+      }
       across += byRow ? arr.c : arr.r;
     }
     const costs = cx.costs, P = cx.P, mul = cx.F.mul, add = cx.F.add, sub = cx.F.sub, hook = cx.op;
@@ -1327,7 +1418,7 @@ function act(cx, nd) {
       st_ = whole ? wrap(sv.x[0], sv.p[0], 2) : wrap(fp.toText(sr), prec(sr), 2);
     }
     for (const a of arrs) {
-      const arr = st.arrays[a.name], n = byRow ? arr.c : arr.r, d = arr.d;
+      const arr = st.arrays[a.name], n = byRow ? arr.c : arr.r, d = (arr.cow ? ownArray(arr) : arr).d;
       for (let j = 0; j < n; j++) {
         const p1 = byRow ? i1 : j, q1 = byRow ? j : i1, p2 = byRow ? i2 : j, q2 = byRow ? j : i2;
         const x = d[p1][q1], y = d[p2][q2];
@@ -1387,7 +1478,10 @@ function normParam(q) {
 /**
  * What a record takes and gives. With `returns` (DESIGN §2): every param is passed and the returns are
  * the routine's own numbers, starting at 0 (so "m += 1" works). Without (the prototype form): the `out`
- * numbers among the params are the results, and must be set.
+ * numbers among the params are the results, and must be set. `scratch` params are the routine's own
+ * working arrays, made afresh for each call and not passed: ins are the params a call lists, all the old
+ * list with them (still accepted for now, lending the caller's arrays), text the short form
+ * "lam = dominant(A, v)".
  */
 function sigOf(rec, name) {
   let s = SIGS.get(rec);
@@ -1396,11 +1490,20 @@ function sigOf(rec, name) {
   const isOut = (q) => q.kind === 'num' && q.role === 'out';
   // returns naming `out` numbers among the params (tiles.js records of prototype jobs) is the prototype form
   const legacy = !Array.isArray(rec.returns) || rec.returns.some((r) => params.some((q) => q.name === String(r) && isOut(q)));
-  const ins = legacy ? params.filter((q) => !isOut(q)) : params;
+  const all = legacy ? params.filter((q) => !isOut(q)) : params;
+  const scratch = all.filter((q) => q.role === 'scratch' && q.kind !== 'num');
+  const ins = scratch.length ? all.filter((q) => !scratch.includes(q)) : all;
   const rets = !Array.isArray(rec.returns) ? params.filter(isOut).map((q) => q.name) : rec.returns.map(String);
-  s = { ins, rets, legacy, text: `${rets.length ? rets.join(', ') + ' = ' : ''}${name}(${ins.map((q) => q.name).join(', ')})` };
+  s = { ins, all, scratch, rets, legacy, text: `${rets.length ? rets.join(', ') + ' = ' : ''}${name}(${ins.map((q) => q.name).join(', ')})` };
   SIGS.set(rec, s);
   return s;
+}
+/** What a record takes and gives (sigOf): { ins, all, scratch, rets, legacy, text }, for tiles.js. */
+export const signatureOf = (rec, name) => sigOf(rec, name);
+/** The fault for a call listing the wrong number of things: "dominant takes 2 things here: A, v". */
+function takesFault(fn, sig, pos) {
+  const n = sig.ins.length;
+  return new FrameError(`${fn} takes ${n ? `${n} thing${n === 1 ? '' : 's'} here: ${sig.ins.map((q) => q.name).join(', ')}` : 'nothing here'}`, pos);
 }
 const OWN = new WeakMap();
 function ownRecord(env, name, pos) {
@@ -1439,8 +1542,10 @@ function checkWant(c, sig) {
 
 /**
  * Bind one array parameter to (a part of) a caller's array. A whole array handed to a parameter the
- * program writes is shared (same numbers, the parameter's own name and dimension names); a part, or
- * anything handed to an `in` parameter, is a copy, written back after the call unless `in`.
+ * program writes is shared (same numbers, the parameter's own name and dimension names); a part is a
+ * copy, written back after the call unless `in`. A whole array handed to an `in` parameter is the
+ * routine's own copy, made lazily: it shares the caller's numbers (cow) until the routine first writes
+ * to it (ownArray). Unset entries stay unset in the parameter.
  */
 function bindArray(name, q, arr, rect, shape, whole, label, part, pos, sub, binds, lens) {
   const want = q.kind === 'vec' ? 'column' : 'matrix';
@@ -1474,10 +1579,12 @@ function bindArray(name, q, arr, rect, shape, whole, label, part, pos, sub, bind
     if (val < 0) throw new FrameError(`${name} wants ${q.name} to have ${normDim(dn)} ${axis}, and ${label} has only ${len}`, pos);
     lens[base] = { val, len, off, name: q.name };
   }
-  const written = q.role !== 'in', byRef = whole && written && !flip;
-  let d;
-  if (byRef) d = arr.d;
-  else {
+  const written = q.role !== 'in', byRef = whole && written && !flip, cow = whole && !written && !flip;
+  let d, unset = null;
+  if (byRef || cow) {
+    if (byRef && arr.cow) ownArray(arr); // the caller's own `in` copy, about to be written through
+    d = arr.d; unset = arr.unset || null;
+  } else {
     d = new Array(R);
     for (let x = 0; x < R; x++) {
       const row = new Array(C);
@@ -1485,20 +1592,50 @@ function bindArray(name, q, arr, rect, shape, whole, label, part, pos, sub, bind
       else { const src = arr.d[rect.r0 + x]; for (let y = 0; y < C; y++) row[y] = src[rect.c0 + y]; }
       d[x] = row;
     }
+    if (arr.unset && arr.unset.n && anyUnset(arr, rect)) {
+      const m = arr.unset.m, ac = arr.c;
+      unset = { n: 0, m: new Uint8Array(R * C) };
+      for (let x = 0; x < R; x++) for (let y = 0; y < C; y++) {
+        if (m[flip ? rect.r0 * ac + rect.c0 + x : (rect.r0 + x) * ac + rect.c0 + y]) { unset.m[x * C + y] = 1; unset.n++; }
+      }
+    }
   }
-  sub.arrays[q.name] = { name: q.name, kind: q.kind, r: R, c: C, dims: dims.slice(), mask: q.mask || null, d };
-  if (q.marks) sub.arrays[q.name].marks = true;
-  if (q.symmetric && q.mask) sub.arrays[q.name].symmetric = true;
-  binds.push({ param: q.name, array: arr.name, part, arr, rect, flip, R, C, written, byRef });
+  const p = sub.arrays[q.name] = { name: q.name, kind: q.kind, r: R, c: C, dims: dims.slice(), mask: q.mask || null, d };
+  if (q.marks) p.marks = true;
+  if (q.symmetric && q.mask) p.symmetric = true;
+  if (unset) p.unset = unset;
+  if (cow) p.cow = true;
+  binds.push({ param: q.name, array: arr.name, part, arr, rect, flip, R, C, written, byRef, cow });
+}
+/**
+ * After binding: an `in` parameter sharing its numbers with a parameter the routine writes through (the
+ * same array handed twice, as in lowersolve(A, x, x)) takes its own copy now, so that it keeps the
+ * numbers the call was given.
+ */
+function unalias(binds, sub) {
+  for (const b of binds) {
+    if (!b.cow) continue;
+    const p = sub.arrays[b.param];
+    if (binds.some((w) => w.byRef && sub.arrays[w.param].d === p.d)) ownArray(p);
+  }
 }
 /** Write back what a program wrote into copied parts; note reads and writes for a traced step. */
 function copyOut(binds, sub, res) {
   for (const b of binds) {
     if (b.written && !b.byRef) {
-      const d = sub.arrays[b.param].d, { arr, rect, flip, R, C } = b;
+      const p = sub.arrays[b.param], d = p.d, { arr, rect, flip, R, C } = b;
+      if (arr.cow) ownArray(arr);
       for (let x = 0; x < R; x++) {
         if (flip) arr.d[rect.r0][rect.c0 + x] = d[x][0];
         else { const dst = arr.d[rect.r0 + x], src = d[x]; for (let y = 0; y < C; y++) dst[rect.c0 + y] = src[y]; }
+      }
+      // what the routine stored is now stored in the caller's array (entries it never set stay unset)
+      if (arr.unset && arr.unset.n) {
+        const m = arr.unset.m, ac = arr.c, pm = p.unset && p.unset.n ? p.unset.m : null;
+        for (let x = 0; x < R; x++) for (let y = 0; y < C; y++) {
+          const at = flip ? rect.r0 * ac + rect.c0 + x : (rect.r0 + x) * ac + rect.c0 + y;
+          if (m[at] && !(pm && pm[x * C + y])) { m[at] = 0; arr.unset.n--; }
+        }
       }
     }
     if (res) (b.written ? res.writes : res.reads).push({ arr: b.array, part: b.part, rect: b.rect });
@@ -1521,23 +1658,78 @@ function innerEnv(env, name, rec, depth) {
     else if (rec.job && rec.job.natives) routines = merged(env.routines, rec.job.natives);
   }
   // returns: the called routine's own results (free names under env.registers), not its caller's
-  return { ...env, depth, routine: name, own: !!rec.own, routines, returns: sigOf(rec, name).rets };
+  return { ...env, depth, routine: name, own: !!rec.own, routines, returns: sigOf(rec, name).rets, frame: null };
 }
-/** Run a called record to completion (yield* for a sheet). Faults inside a tile or supplied program get a trail entry. */
-function* invoke(env, name, rec, sub, info) {
+/**
+ * The routine's private working arrays, made afresh in sub: unset, sized from the dimension names its
+ * arguments settled (lens), then from the defaults of the tile's own job (the running job's, for the
+ * player's own routines). A working array already bound (lent by a driver) is left alone. Returns
+ * { total: entries made, names }.
+ */
+function freshScratch(env, name, rec, sub, lens) {
+  const qs = sigOf(rec, name).scratch, D = rec.own ? env.dims : rec.job && rec.job.dims, zero = constOf(env.P).zero;
+  let total = 0;
+  const names = [];
+  for (const q of qs) {
+    if (Object.hasOwn(sub.arrays, q.name)) continue;
+    const size = (dn) => {
+      const { base, off } = parseDim(dn);
+      if (base === null) return off;
+      const v = Object.hasOwn(lens, base) ? lens[base].val : D && Object.hasOwn(D, base) ? Number(D[base]) : undefined;
+      if (v === undefined) throw new FrameError(`The working array ${q.name} needs a size for ${base}, and nothing given to ${name} settles it`);
+      if (!(Number.isInteger(v + off) && v + off >= 0)) throw new FrameError(`The working array ${q.name} would have ${normDim(dn)} = ${v + off} ${q.kind === 'vec' ? 'entries' : 'rows or columns'}, which is not a size`);
+      return v + off;
+    };
+    const r = size(q.dims[0]), c = q.kind === 'vec' ? 1 : size(q.dims[1]);
+    const d = new Array(r);
+    for (let i = 0; i < r; i++) d[i] = new Array(c).fill(zero);
+    sub.arrays[q.name] = { name: q.name, kind: q.kind, r, c, dims: q.dims.slice(), mask: q.mask || null, d, unset: allUnset(r, c) };
+    total += r * c;
+    names.push(q.name);
+  }
+  return { total, names };
+}
+/**
+ * Run a called record to completion (yield* for a sheet). Faults inside a tile or supplied program get a
+ * trail entry. lens (the sizes the arguments settled) is given when the call is in the short form: the
+ * routine's working arrays are then made afresh. A sheet holds registers in a frame of its own while it runs.
+ */
+function* invoke(env, name, rec, sub, info, lens = null) {
   const depth = (env.depth || 0) + 1;
   if (depth > MAX_DEPTH) throw fault('Programs call each other without end', 'depth');
   env.meter.count(name);
   const inner = innerEnv(env, name, rec, depth);
+  const held = rec.sheet ? env.held : null;
+  if (!rec.sheet) { inner.held = null; inner.registers = null; } // supplied programs hold no registers
+  let fr = null;
   try {
+    const made = lens && sigOf(rec, name).scratch.length ? freshScratch(env, name, rec, sub, lens) : null;
+    if (held) {
+      fr = newFrame(name, inner.returns);
+      if (made && made.total) {
+        const n = made.total;
+        take(held, fr, n, `the working arrays of ${name} (${made.names.join(', ')}) would take ${n} number${n === 1 ? '' : 's'}`, '', null);
+        fr.scratch = n; fr.scratchNames = made.names;
+      }
+      inner.frame = pushFrame(held, fr);
+    }
     if (rec.sheet) yield* runBlocks(rec.sheet, sub, inner);
     else if (typeof rec.native === 'function') {
+      // a program in the Frames form may write sub's numbers directly: its `in` arrays are copied now
+      // (an adapted old one writes through native.js, which copies on its first write)
+      if (!rec.adapted) for (const k in sub.arrays) if (sub.arrays[k].cow) ownArray(sub.arrays[k]);
       let cost;
       try { cost = rec.native(sub, inner, info); } catch (e) {
         if (e instanceof FrameError || e instanceof fp.MachineFault || e instanceof TypeError || e instanceof ReferenceError || e instanceof SyntaxError || e instanceof RangeError) throw e;
         throw fault(e && e.message ? e.message : String(e), (e && e.kind) || 'arithmetic');
       }
       env.meter.charge(Number(cost) || 0);
+      // a supplied program sets what it may write: its out, inout and working arrays count as stored
+      // (it writes numbers directly, so which entries it set is not known)
+      for (const q of sigOf(rec, name).all) {
+        const a = q.role !== 'in' && sub.arrays[q.name];
+        if (a && a.unset && a.unset.n) { a.unset.m.fill(0); a.unset.n = 0; }
+      }
     } else if (typeof rec.run === 'function') throw new Error(`Frames: ${name} is a supplied program in the old game's form ({ run(io) }); judge.js must adapt it`);
     else throw new FrameError(`${name} has no program to run yet`);
   } catch (e) {
@@ -1546,6 +1738,8 @@ function* invoke(env, name, rec, sub, info) {
     f.trail.unshift({ routine: name, where: f.where });
     f.where = null;
     throw f.compose();
+  } finally {
+    if (fr) dropFrame(held, fr);
   }
 }
 function results(sig, sub, name) {
@@ -1561,10 +1755,14 @@ function* callPhase(cx, node) {
   for (const c of node.calls) {
     const rec = resolve(env, c.fn, c.pos), sig = sigOf(rec, c.fn);
     checkWant(c, sig);
-    if (c.args.length !== sig.ins.length) throw new FrameError(`${c.fn} takes ${sig.ins.length} thing${sig.ins.length === 1 ? '' : 's'}: ${sig.text}`, c.pos);
+    // TEMPORARY (until the chapter files call tiles in the short form): a call listing every parameter,
+    // working arrays included, lends the caller's arrays as before. tiles.js lentCalls lists such calls.
+    const lend = c.args.length !== sig.ins.length && sig.scratch.length > 0 && c.args.length === sig.all.length;
+    const qs = lend ? sig.all : sig.ins;
+    if (c.args.length !== qs.length) throw takesFault(c.fn, sig, c.pos);
     const sub = { arrays: {}, scal: {}, marks: {} }, binds = [], lens = {};
-    for (let i = 0; i < sig.ins.length; i++) {
-      const q = sig.ins[i], a = c.args[i];
+    for (let i = 0; i < qs.length; i++) {
+      const q = qs[i], a = c.args[i];
       if (q.kind === 'num') {
         const v = ev(cx, a);
         if (v.t !== 'num') throw new FrameError(`${c.fn} wants a number for ${q.name}, and this is ${describe(v)}`, a.pos);
@@ -1576,8 +1774,9 @@ function* callPhase(cx, node) {
       bindArray(c.fn, q, arr, rectOf(cx, arr, a), shapeOf(cx, arr, a), !a.part, refText(a), a.part, a.pos, sub, binds, lens);
     }
     if (!sig.legacy) for (const r of sig.rets) sub.scal[r] = cx.c.zero;
+    unalias(binds, sub);
     const c0 = cx.meter.cycles;
-    yield* invoke(env, c.fn, rec, sub, { name: c.fn, binds, state: st, env });
+    yield* invoke(env, c.fn, rec, sub, { name: c.fn, binds, state: st, env }, lend ? null : lens);
     copyOut(binds, sub, cx.res);
     cx.results.set(c, results(sig, sub, c.fn));
     if (cx.res) { const n = cx.meter.cycles - c0; cx.res.note = `${c.fn} ran: ${n} cycle${n === 1 ? '' : 's'}`; }
@@ -1680,7 +1879,10 @@ export function* execSheet(sheet, state, env) {
     sheet = sheet[name];
   }
   if (!env.depth) env.meter.runs++;
-  yield* runBlocks(sheet, state, env);
+  if (env.held && !env.frame) { // registers: the run's own frame (memory and env.returns are free)
+    const held = env.held, fr = pushFrame(held, newFrame(env.routine, env.returns));
+    try { yield* runBlocks(sheet, state, { ...env, frame: fr }); } finally { dropFrame(held, fr); }
+  } else yield* runBlocks(sheet, state, env);
   dropTemps(state); // a fault leaves them in place, marked temp: true, for the screen to show
   return { returns: env.returns ? env.returns.map((n) => state.scal[n]) : [] };
 }
@@ -1727,9 +1929,15 @@ export function* callRoutine(name, bindings, state, env) {
   env = ready(env);
   const rec = resolve(env, name, null), sig = sigOf(rec, name), P = env.P;
   const positional = Array.isArray(bindings), named = !positional && bindings ? bindings : {};
-  if (positional && bindings.length !== sig.ins.length) throw new Error(`Frames: ${name} takes ${sig.ins.length} argument${sig.ins.length === 1 ? '' : 's'} (${sig.text}), and the call gives ${bindings.length}`);
+  // Working arrays: made afresh, except (TEMPORARY, as in callPhase) a positional list of every
+  // parameter, and, by name, one the bindings name or memory has (the job's main routine works in its
+  // memory's scratch, which the screen shows).
+  const lent = !sig.scratch.length ? [] : positional ? (bindings.length !== sig.ins.length && bindings.length === sig.all.length ? sig.scratch : [])
+    : sig.scratch.filter((q) => Object.hasOwn(named, q.name) || getArr(state, q.name));
+  const qs = lent.length ? sig.all.filter((q) => !sig.scratch.includes(q) || lent.includes(q)) : sig.ins;
+  if (positional && bindings.length !== qs.length) throw new Error(`Frames: ${name} takes ${sig.ins.length} argument${sig.ins.length === 1 ? '' : 's'} (${sig.text}), and the call gives ${bindings.length}`);
   const sub = { arrays: {}, scal: {}, marks: {} }, binds = [], lens = {};
-  sig.ins.forEach((q, i) => {
+  qs.forEach((q, i) => {
     const b = positional ? bindings[i] : Object.hasOwn(named, q.name) ? named[q.name] : q.name;
     if (q.kind === 'num') {
       if (!positional && typeof b === 'string') {
@@ -1749,8 +1957,9 @@ export function* callRoutine(name, bindings, state, env) {
     bindArray(name, q, arr, rect, shape, whole, label, null, null, sub, binds, lens);
   });
   if (!sig.legacy) for (const r of sig.rets) sub.scal[r] = constOf(P).zero;
+  unalias(binds, sub);
   if (!env.depth) env.meter.runs++;
-  yield* invoke(env, name, rec, sub, { name, binds, state, env });
+  yield* invoke(env, name, rec, sub, { name, binds, state, env }, lens);
   copyOut(binds, sub, null);
   const out = results(sig, sub, name);
   if (!positional) sig.rets.forEach((r, i) => { state.scal[Object.hasOwn(named, r) && typeof named[r] === 'string' ? named[r] : r] = out[i]; });

@@ -173,7 +173,7 @@ test("registers: the job's out numbers are the result and do not count", () => {
   assert.ok(Array.isArray(t.result) && t.result.length === 1 && typeof t.result[0] === 'number');
   const r = judgeJob(job, [once("t = v' * v", 's = sqrt(t)')], { jobs }).tests[0];
   assert.equal(r.broken, 'registers');
-  assert.match(r.message, /^Step 1 of block 1: too many names: the machine has 0 registers .* and t would be one more\. Reuse/);
+  assert.match(r.message, /^Step 1 of block 1: not enough registers: t would be one more number, and this job's machine has 0 registers beyond its memory\. Reuse/);
 });
 
 test('strict: a loop the job does not offer is refused before the test runs', () => {

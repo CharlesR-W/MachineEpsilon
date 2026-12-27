@@ -85,9 +85,11 @@ const pairsweep = {
 // ---------- programs ----------
 const RAMP = [once('t = 0'), loop('v', 'rows', ['t += 1', 'v.here = t'])];
 const START = [...RAMP, once('v = v / norm(v)')];
+const ramp = (n) => Array.from({ length: n }, (_, i) => i + 1); // the game's fixed start, 1, 2, …, n
 const swap = (sheet, from, to) => sheet.map((b) => ({ ...b, orders: b.orders.flatMap((o) => (o === from ? to : [o])) }));
 
-const DOMINANT = [...START, repeat(400, 'w = A * v', "lam = v' * w", 'r = w - lam * v', 'stop if norm(r) <= 0.000003 * abs(lam)', 'v = w / norm(w)')];
+// The tile starts from the v it is given (the job's tests give the game's fixed start).
+const DOMINANT = [once('v = v / norm(v)'), repeat(400, 'w = A * v', "lam = v' * w", 'r = w - lam * v', 'stop if norm(r) <= 0.000003 * abs(lam)', 'v = w / norm(w)')];
 const fixedRounds = (times) => [...RAMP, repeat(times, 'v = A * v', 'v = v / norm(v)'), once('w = A * v', "lam = v' * w")];
 
 const QUOTIENT = [...START, once('old = 0'), repeat(400, 'w = A * v', "lam = v' * w", 'v = w / norm(w)', 'stop if abs(lam - old) <= 0.0000001 * abs(lam)', 'old = lam')];
@@ -195,9 +197,10 @@ const guarded = (...orders) => [once('c = 1', 's = 0', 'stop if b = 0', ...order
 export const jobs = [
   {
     ...fromGame(dominant, 0.00002), routine: 'dominant',
-    params: [M('A'), V('v', 'out'), N('lam', 'out'), ...scratch('w', 'r')],
-    task: 'Find the eigenvalue of largest size of the symmetric A, and its eigenvector v.',
-    does: 'Puts the eigenvalue of largest size of a symmetric A in lam and its eigenvector in v. w and r are working space.',
+    tests: () => fromGame(dominant, 0.00002).tests().map((t) => ({ ...t, inputs: { ...t.inputs, v: ramp(t.dims.n) } })),
+    params: [M('A'), V('v', 'inout'), N('lam', 'out'), ...scratch('w', 'r')],
+    task: 'Find the eigenvalue of largest size of the symmetric A, and its eigenvector v, starting from the v given.',
+    does: 'Returns the eigenvalue of largest size of a symmetric A and leaves its eigenvector, of length 1, in v. The search starts from v.',
     fresh: 'repeat runs its steps a fixed number of times, or until a stop step.',
     loops: ['rows', 'entries', 'repeat', 'once'], signs: ['+=', '-=', '/='], funcs: ['abs', 'sqrt', 'first'], parts: [],
     reference: DOMINANT,
@@ -206,7 +209,7 @@ export const jobs = [
       naive: { sheet: [once('v = 1'), repeat(100, 'v = A * v', 'v = v / norm(v)'), once('w = A * v', "lam = v' * w")], expect: 'fail', failsOn: 'eigenvector (1, 0, -1)' },
       'length as the eigenvalue': { sheet: [...RAMP, repeat(100, 'v = A * v', 'lam = norm(v)', 'v = v / lam')], expect: 'fail', failsOn: 'largest one negative' },
       '30 rounds': { sheet: fixedRounds(30), expect: 'fail', failsOn: 'close second eigenvalue' },
-      'stop when lam settles': { sheet: swap(DOMINANT, 'r = w - lam * v', []).map((b) => (b.kind === 'repeat' ? { ...b, orders: ['w = A * v', 'old = lam', "lam = v' * w", 'stop if abs(lam - old) <= 0.00001 * abs(lam)', 'v = w / norm(w)'] } : b)).toSpliced(2, 0, once('lam = 0')), expect: 'fail', failsOn: 'close second eigenvalue' },
+      'stop when lam settles': { sheet: swap(DOMINANT, 'r = w - lam * v', []).map((b) => (b.kind === 'repeat' ? { ...b, orders: ['w = A * v', 'old = lam', "lam = v' * w", 'stop if abs(lam - old) <= 0.00001 * abs(lam)', 'v = w / norm(w)'] } : b)).toSpliced(1, 0, once('lam = 0')), expect: 'fail', failsOn: 'close second eigenvalue' },
       'fixed threshold': { sheet: swap(DOMINANT, 'stop if norm(r) <= 0.000003 * abs(lam)', ['stop if norm(r) <= 0.00001']), expect: 'fail', failsOn: 'random ×0.001, n = 5' },
       '60 rounds, no stop': { sheet: fixedRounds(60), expect: 'pass' },
     },
@@ -222,7 +225,7 @@ export const jobs = [
     reference: QUOTIENT,
     solutions: {
       intended: { sheet: QUOTIENT, expect: 'pass' },
-      naive: { sheet: [once('lam = dominant(A, v, w, r)')], expect: 'fail', failsOn: 'close second, n = 8' },
+      naive: { sheet: [...RAMP, once('lam = dominant(A, v, w, r)')], expect: 'fail', failsOn: 'close second, n = 8' }, // RAMP: dominant starts from v
       '55 rounds': { sheet: fixedRounds(55), expect: 'fail', failsOn: 'close second, n = 8' },
       '80 rounds': { sheet: fixedRounds(80), expect: 'fail', failsOn: EASY },
       'loose threshold': { sheet: swap(QUOTIENT, 'stop if abs(lam - old) <= 0.0000001 * abs(lam)', ['stop if abs(lam - old) <= 0.00003 * abs(lam)']), expect: 'fail', failsOn: 'close second, n = 8' },
@@ -240,8 +243,8 @@ export const jobs = [
     reference: NEAREST,
     solutions: {
       intended: { sheet: NEAREST, expect: 'pass' },
-      naive: { sheet: [once('lam = dominant(A, v, w, r)')], expect: 'fail', failsOn: 'mu = 5.5, nearest is 6' },
-      'shifted, not inverted': { sheet: [once('F = A - mu * identity', 'lam = dominant(F, v, w, r)', 'lam += mu')], expect: 'fail', failsOn: 'mu = 5.5, nearest is 6' },
+      naive: { sheet: [...RAMP, once('lam = dominant(A, v, w, r)')], expect: 'fail', failsOn: 'mu = 5.5, nearest is 6' }, // RAMP: dominant starts from v
+      'shifted, not inverted': { sheet: [once('F = A - mu * identity'), ...RAMP, once('lam = dominant(F, v, w, r)', 'lam += mu')], expect: 'fail', failsOn: 'mu = 5.5, nearest is 6' },
       'eliminating every round': { sheet: [once('G = A - mu * identity'), ...START, repeat(15, 'F = G', 'solve(F, v, w)', 'v = w / norm(w)'), once('w = A * v', "lam = v' * w")], expect: 'fail', failsOn: 'near the limits, n = 7' },
       'residual against lam': { sheet: swap(NEAREST, 'stop if norm(r) <= 0.000003 * sqrt(z)', ['stop if norm(r) <= 0.000003 * abs(lam)']), expect: 'fail', failsOn: 'eigenvalue 0.00005' },
       '15 rounds, no stop': { sheet: [once('F = A - mu * identity', 'factor(F, p)'), ...START, repeat(15, 'resolve(F, p, v, w)', 'v = w / norm(w)'), once('w = A * v', "lam = v' * w")], expect: 'pass' },
@@ -293,7 +296,7 @@ export const jobs = [
     solutions: {
       'intended, as today allows': { sheet: passes(12), expect: 'pass' },
       'intended, with a pairs loop': { sheet: [repeat(5, 'pairsweep(A)'), READ_DIAGONAL], expect: 'pass' },
-      naive: { sheet: [loop('lam', 'rows', ['lam.here = dominant(A, v, w, r)', "A -= lam.here * v * v'"])], expect: 'fail', failsOn: 'eigenvalues 5, -5 and 0' },
+      naive: { sheet: [...RAMP, loop('lam', 'rows', ['lam.here = dominant(A, v, w, r)', "A -= lam.here * v * v'"])], expect: 'fail', failsOn: 'eigenvalues 5, -5 and 0' }, // RAMP: dominant starts from v (then from the last eigenvector)
       'two sweeps': { sheet: [repeat(2, 'pairsweep(A)'), READ_DIAGONAL], expect: 'fail' },
       'neighbours only': { sheet: [...Array(15).fill(swap([PASS_DOWN], 'rotaterows(A, here, next, s, -c)', ['rotaterows(A, here, next, c, s)'])).map(([b]) => swap([b], 'rotatecols(A, here, next, s, -c)', ['rotatecols(A, here, next, c, s)'])[0]), READ_DIAGONAL], expect: 'fail' },
     },
