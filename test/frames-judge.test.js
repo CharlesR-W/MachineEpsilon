@@ -149,7 +149,7 @@ test('steps: the game step cap, and the driver failing a value', () => {
   assert.equal(v.tests[0].broken, 'cycle-cap');
   assert.equal(v.tests[0].message, 'In near, step 1 of the repeat block, on pass 20: over the limit of 20 cycles for one test');
   assert.equal(v.tests[4].broken, 'error');
-  assert.equal(v.tests[4].message, 'value 0.9 took 32 cycles; at most 20 are allowed');
+  assert.equal(v.tests[4].message, 'Value 0.9 took 32 cycles; at most 20 are allowed');
 });
 
 test('disabled / and sqrt (LENGTH): a fault naming the step; the Frames length job still passes', () => {

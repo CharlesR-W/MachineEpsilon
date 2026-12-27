@@ -49,7 +49,7 @@ test('working arrays: a call lists only what the routine takes; its working arra
 
 test('working arrays: a size the arguments do not settle comes from the tile’s own job, else it is a fault', () => {
   assert.deepEqual(fault(go([O('far(a)')], [vec('a', [1, 2])]).r),
-    ['notation', 'Step 1 of block 1: inside far: the working array w needs a size for m, and nothing given to far settles it']);
+    ['notation', 'Step 1 of block 1: inside far: the working array w needs a size for m, and nothing in the call settles it']);
   const routines = tiles();
   routines.far.job.dims = { m: 3 };
   assert.equal(runSheet([O('far(a)')], state(vec('a', [1, 2])), { P, routines }).error, null);
@@ -78,7 +78,7 @@ test("working arrays: the player's own routines get them afresh too, sized from 
   assert.deepEqual(Object.keys(st.arrays), ['x']);
   const env = makeEnv({ P, program, signatures });
   assert.throws(() => drain(execSheet(program, state(vec('x', [1, 2])), env)),
-    (e) => e.message === 'Step 1 of block 1: the working array u needs a size for k, and nothing given to f settles it');
+    (e) => e.message === 'Step 1 of block 1: inside f: the working array u needs a size for k, and nothing in the call settles it');
 });
 
 // ---------- unset until written ----------
@@ -110,10 +110,10 @@ test('unset: reading it is a notation fault that says which entries; writing set
   assert.deepEqual(fault(runSheet([O('s = t')], state(vec('x', [1])), { P })), ['notation', 'Step 1 of block 1: nothing is called t yet']);
 });
 
-test('unset: a rotation reads both its lines; the first with a gap is named', () => {
+test('unset: a rotation reads both its lines; every gap in them is named', () => {
   const st = mem([V('x'), M('W', 'scratch')], { x: [1, 2] }, { n: 2 });
   const r = runSheet([L('W', 'rows', ['first(W.here) = 1'], { range: 'butLast' }), L('W', 'diag', ['rotaterows(W, here, next, 1, 0)'], { range: 'butLast' })], st, { P });
-  assert.deepEqual(fault(r), ['notation', 'Step 1 of the loop over the diagonal of W, at diagonal entry 1: W has nothing stored yet at row 1, column 2']); // the first line with a gap is named
+  assert.deepEqual(fault(r), ['notation', 'Step 1 of the loop over the diagonal of W, at diagonal entry 1: W has nothing stored yet at row 1, column 2; row 2, column 1 and row 2, column 2']); // both lines' gaps are named
 });
 
 test('unset: a part handed to a routine keeps its unset entries; what the routine stores comes back stored', () => {
@@ -193,11 +193,11 @@ test('registers: memory and results are free; working arrays and tiles count, su
   };
   const three = state(vec('a', [1, 2, 3]));
   assert.deepEqual(fault(runSheet([O('big(a)')], three, { P, routines, registers: 2 })),
-    ['registers', "Step 1 of block 1: inside big: not enough registers: the working arrays of big (w) would take 3 numbers, and this job's machine has 2 registers beyond its memory"]);
+    ['registers', "Step 1 of block 1: inside big: not enough registers: the working array w would take 3 numbers, and this job's machine has 2 registers beyond its memory"]);
   assert.equal(runSheet([O('big(a)')], state(vec('a', [1, 2, 3])), { P, routines, registers: 3 }).error, null);
   // the caller's names count while the tile runs
   assert.deepEqual(fault(runSheet([O('s = 1', 'big(a)')], state(vec('a', [1, 2, 3])), { P, routines, registers: 3 })),
-    ['registers', "Step 2 of block 1: inside big: not enough registers: the working arrays of big (w) would take 3 numbers, and this job's machine has 3 registers beyond its memory, 1 in use (1 in main)"]);
+    ['registers', "Step 2 of block 1: inside big: not enough registers: the working array w would take 3 numbers, and this job's machine has 3 registers beyond its memory, 1 in use (1 in main). Hold fewer numbers of your own when you call big"]);
   assert.equal(runSheet([O('nat(a, a)')], state(vec('a', [1, 2, 3])), { P, routines, registers: 0 }).error, null);
 });
 

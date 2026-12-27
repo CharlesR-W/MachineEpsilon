@@ -17,7 +17,7 @@
 //
 // No DOM and no Node-only API here.
 
-import { FrameError } from './lang.js';
+import { FrameError, openedCall } from './lang.js';
 import { MachineFault, toNumber, toText, exactText } from '../engine/fp.js';
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -211,6 +211,31 @@ function worstOf(state) {
 export function replayTo(makeRun, i, { from = i, max = 4000, maxCells = 200000 } = {}) {
   const run = makeRun({ from: Math.min(from, i), max, maxCells });
   run.advance({ stops: i + 1 });
+  return run;
+}
+
+/**
+ * Open the call of a tile (or of one of the player's routines) made at stop i as a run of its own, for the
+ * screen to show what happens inside it. makeRun(traceOptions) must return a fresh Run of the same test
+ * (as for replayTo); it is run again, untraced, as far as stop i, where the call is caught as it is about
+ * to run. which: the call's place among the calls of that step, from 0 (`c, s = givens(a, b)` has one;
+ * `x = f(u) + g(v)` two). → a new Run, not started, of the called program on exactly what it was handed
+ * (same machine digits, costs and switched-off operations; cycles from 0; no cycle ceiling, call quotas or
+ * register limit), traced as asked, with run.call = { name, stop: i, which }; its result is
+ * { returns } in the order of the program's results. null when stop i makes no such call (or the run
+ * ended before it) or the program called is a supplied one (it has no steps). Opening a call inside the
+ * opened run works the same way: openCall((t) => openCall(makeRun, i, { trace: t }), j).
+ */
+export function openCall(makeRun, i, { which = 0, trace = true, tape = null, drift = null } = {}) {
+  const outer = makeRun(null);
+  if (!outer.env || !outer.env.hooks) throw new Error('Frames: openCall needs a Run made with its env');
+  let held = null;
+  outer.env.hooks.call = (stop, n) => (stop === i && n === which ? (c) => { held = c; } : null);
+  try { outer.advance({ stops: i + 1 }); } finally { outer.cancel(); }
+  const o = held && openedCall(held);
+  if (!o) return null;
+  const run = new Run(o.gen, { state: o.state, env: o.env, trace, tape, drift });
+  run.call = { name: held.name, stop: i, which };
   return run;
 }
 

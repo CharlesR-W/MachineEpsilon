@@ -58,17 +58,20 @@ export const earnerOf = (name) => {
   const j = registry(JOBS).earners[name]?.[0];
   return j && !registry(JOBS).problemOf(j) ? j.id : null;
 };
-const DEPENDS = new Map();
+const DEPENDS = new WeakMap(); // registry → Map(job object → ids): no cache is keyed by a job id
 /**
  * The ids of the jobs whose tiles this job can call, transitively (offered to it, offered inside those
  * tiles, …), dependencies first, without repeats, never the job itself. Offered, not called: a player's
  * program may call any offered tile, so this lists more than the reference needs. [] for an unknown id.
  */
 export function dependsOn(id) {
-  if (DEPENDS.has(id)) return [...DEPENDS.get(id)];
   const job = jobById(id);
   if (!job) return [];
-  const reg = registry(JOBS), out = [], seen = new Set([job]);
+  const reg = registry(JOBS);
+  let known = DEPENDS.get(reg);
+  if (!known) DEPENDS.set(reg, (known = new Map()));
+  if (known.has(job)) return [...known.get(job)];
+  const out = [], seen = new Set([job]);
   const visit = (j) => {
     for (const e of reg.offers(j)) {
       if (seen.has(e)) continue;
@@ -78,7 +81,7 @@ export function dependsOn(id) {
     }
   };
   visit(job);
-  DEPENDS.set(id, out);
+  known.set(job, out);
   return [...out];
 }
 export const arraysOf = (job) => job.params.filter((p) => p.kind !== 'num');

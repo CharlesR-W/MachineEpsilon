@@ -72,7 +72,7 @@ test('a value over its allowance fails the table and is named, though the deck i
   const t = v.tests[0];
   assert.ok(t.time < t.cap, 'the deck as a whole is under its cap');
   assert.deepEqual(v.broken, ['error']);
-  assert.equal(v.message, 'On the test "every a": value 1.05 took 26 cycles; at most 20 are allowed');
+  assert.equal(v.message, 'On the test "every a": Value 1.05 took 26 cycles; at most 20 are allowed');
 });
 
 test('a single value over its allowance is stopped by the cap', () => {

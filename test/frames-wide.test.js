@@ -99,7 +99,7 @@ test('wide: switched off by disabled, also inside a tile; the operations inside 
   assert.equal(run(['t = twice(a)'], { routines: { twice } }).out.error, null);
   e = fault(['t = wide(a / 3)'], { disabled: ['/'] });
   assert.equal(e.kind, 'disabled');
-  assert.equal(e.detail, 'division is switched off in this job');
+  assert.equal(e.detail, 'Division is switched off in this job');
 });
 
 test('wide: offered through job.funcs; a job that does not offer it names it', () => {
