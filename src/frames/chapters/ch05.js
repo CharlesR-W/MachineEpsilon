@@ -2,7 +2,8 @@
 import * as fp from '../../engine/fp.js';
 import { ref } from '../../engine/index.js';
 import { dominant, quotient, nearest, fast, noShear, spectrum, threeDiagonals, fullSpectrum } from '../../jobs/ch05-resonance.js';
-import { M, V, N, loop, once, repeat, pairs, fromGame, written, runWritten } from '../kit.js';
+import { M, V, N, loop, once, repeat, pairs, fromGame, written } from '../kit.js';
+import { makeRng } from '../../engine/ref.js';
 
 // ---------- supplied programs ----------
 const num = (x, P) => fp.fromValue(x, P);
@@ -20,26 +21,6 @@ const shifted = {
     if (!got) throw new Error('A − sigma·I cannot be solved');
     got.forEach((v, i) => { x.d[i][0] = num(v, P); });
     return 300;
-  },
-};
-/**
- * One sweep of rotations over every pair p < q, as the game's program does it: SPECTRUM, LARGER's solutions
- * still call it (SPECTRUM itself now writes the sweep as a loop over pairs, SWEEPS).
- */
-const pairsweep = {
-  params: [M('A', 'inout')],
-  does: 'Rotates every pair of rows and columns once, clearing each off-diagonal entry in turn.',
-  native({ arrays: { A } }, env) {
-    const { P } = env, n = A.r, d = A.d, add = (a, b) => fp.add(a, b, P), sub = (a, b) => fp.sub(a, b, P), mul = (a, b) => fp.mul(a, b, P);
-    let cost = 0;
-    for (let p = 0; p < n - 1; p++) for (let q = p + 1; q < n; q++) {
-      const st = { arrays: {}, scal: { a: d[p][p], b: d[p][q], d: d[q][q] }, marks: {} };
-      cost += runWritten(JACOBI, st, env) + 12 * n; // the rotation's steps are charged as they run
-      const { c, s } = st.scal;
-      for (let k = 0; k < n; k++) { const x = d[k][p], y = d[k][q]; d[k][p] = add(mul(c, x), mul(s, y)); d[k][q] = sub(mul(c, y), mul(s, x)); }
-      for (let k = 0; k < n; k++) { const x = d[p][k], y = d[q][k]; d[p][k] = add(mul(c, x), mul(s, y)); d[q][k] = sub(mul(c, y), mul(s, x)); }
-    }
-    return cost;
   },
 };
 
@@ -60,6 +41,8 @@ const NEAREST = [
   loop('A', 'rows', ["z += A.here * A.here'"]), ...START,
   repeat(100, 'lusolve(F, p, v, w)', 'v = w / norm(w)', 'w = A * v', "lam = v' * w", 'r = w - lam * v', 'stop if norm(r) <= 0.000003 * sqrt(z)'),
 ];
+/** NEAREST with a new elimination every round, for a fixed number of rounds. */
+const eliminating = (times) => [once('G = A - mu * identity'), ...START, repeat(times, 'F = G', 'solve(F, v, w)', 'v = w / norm(w)'), once('w = A * v', "lam = v' * w")];
 const FAST = [
   once('z = 0'), loop('A', 'rows', ["z += A.here * A.here'"]), once('v = s / norm(s)'),
   repeat(20, 'w = A * v', "lam = v' * w", 'r = w - lam * v', 'stop if norm(r) <= 0.000003 * sqrt(z)', 'shifted(A, lam, v, w)', 'v = w / norm(w)'),
@@ -90,17 +73,8 @@ const TRIDIAGONAL = [loop('A', 'diag', [
 ], 'fwd', 'butLast')];
 const NUDGED = [{ ...TRIDIAGONAL[0], orders: ['first(A.below) += 1e-30', ...TRIDIAGONAL[0].orders] }];
 
-// ---------- SPECTRUM, LARGER: supplied programs ----------
-// Wished for (requests R2 and R7), with nothing supplied but qrstep:
-//   once: tridiagonalize(A)
-//   for each diagonal entry of A, last to first, not the first
-//     repeat 30 times                                      (T = A.upToHere: rows and columns up to here)
-//       stop if abs(last(A.left)) <= 1e-6 * (abs(A.here) + abs(last(A.aboveLeft)))
-//       c, s = jacobiRotation(last(A.aboveLeft), last(A.left), A.here)
-//       mu = A.here - last(A.left) * s / c
-//       qrstep(A.upToHere, mu)
-//   for each diagonal entry of A
-//     lam.here = A.here
+// ---------- LAST ROW and SPECTRUM, LARGER ----------
+// Two programs supplied to LAST ROW. SPECTRUM, LARGER is supplied nothing: it uses LAST ROW's tile, settle.
 const corner = written([M('T'), N('a', 'out'), N('b', 'out'), N('d', 'out')],
   'Copies out the last two diagonal entries, a and d, and the entry b beside them.',
   [once('a = 0', 'b = 0', 'd = 1'), loop('T', 'diag', ['a = T.here', 'b = first(T.below)', 'd = first(T.belowRight)'], 'fwd', 'butLast')]);
@@ -113,19 +87,16 @@ const qrstep = written([M('T', 'inout'), N('mu'), V('c', 'scratch'), V('s', 'scr
     loop('T', 'diag', ['rotatecols(T, here, next, c.here, s.here)'], 'fwd', 'butLast'),
     loop('T', 'diag', ['T.here += mu']),
   ]);
-/** The part of the job that should become a job of its own: QR steps until T's last row is clear. */
-const settleWith = (...shift) => written([M('T', 'inout')],
-  'QR steps on a tridiagonal T until the last entry beside the diagonal is negligible.',
-  [repeat(40, 'a, b, d = corner(T)', 'stop if abs(b) <= 0.000001 * (abs(a) + abs(d))', ...shift, 'qrstep(T, mu)')]);
-const settle = settleWith('f, g = jacobiRotation(a, b, d)', 'mu = d - b * g / f'); // mu: the eigenvalue of the last 2×2 nearer d
-const settleByCorner = settleWith('mu = d');
-const settleUnshifted = settleWith('mu = 0');
+/** LAST ROW: QR steps until T's last row is clear. shift: the steps that set mu from a, b and d. */
+const STOP_SMALL = 'stop if abs(b) <= 0.000001 * (abs(a) + abs(d))';
+const settleWith = (stop, ...shift) => [repeat(40, 'a, b, d = corner(T)', ...stop, ...shift, 'qrstep(T, mu)')];
+const BOTTOM_EIGENVALUE = ['c, s = jacobiRotation(a, b, d)', 'mu = d - b * s / c']; // the eigenvalue of the last 2×2 nearer d
+const SETTLE = settleWith([STOP_SMALL], ...BOTTOM_EIGENVALUE);
 const LARGER = [
   once('tridiagonalize(A)', 'settle(A)'),
   loop('A', 'diag', ['settle(A.aboveLeft)'], 'back', 'butFirst'),
   READ_DIAGONAL,
 ];
-const withSettle = (name) => LARGER.map((b) => ({ ...b, orders: b.orders.map((o) => o.replace('settle(', `${name}(`)) }));
 
 // ---------- tests and measures ----------
 /** QUOTIENT's extra test: one large eigenvalue, 56, the rest at most 1. Any fixed number of rounds that
@@ -135,6 +106,37 @@ const easy14 = () => {
   const u = [1, 3, -1, 2, 2, -2, 3, 1, 2, -1, 3, 2, 1, 2];
   return { name: EASY, dims: { n: 14 }, inputs: { A: u.map((a, i) => u.map((b, j) => a * b + (i === j ? (i % 3) - 1 : 0))) } };
 };
+/** NEAREST's extra test, 10 by 10: eliminating again every round goes over the limit here, factoring once does
+ *  not. A = Q·diag(values)·Qᵀ to three decimals, Q a product of two reflections; mu is 0.38 times as far
+ *  from the eigenvalue wanted, 1, as from the next. */
+const TEN = 'eigenvalue near 1, n = 10';
+const ten = () => {
+  const u = [-2, 3, 0, 3, 2, -2, 0, -3, -2, 3], w = [-3, -2, 3, 0, -3, -2, -3, -3, 0, 1], values = [1, 3, -5, -6, -4, 6, 7, 9, -7, -6];
+  const reflect = (x) => { const xx = x.reduce((t, a) => t + a * a, 0); return x.map((a, i) => x.map((b, j) => (i === j ? 1 : 0) - 2 * a * b / xx)); };
+  const H = reflect(u), K = reflect(w), Q = H.map((row) => K[0].map((_, j) => row.reduce((t, a, k) => t + a * K[k][j], 0)));
+  const entry = (i, j) => Number(values.reduce((t, v, k) => t + v * Q[i][k] * Q[j][k], 0).toFixed(3));
+  return { name: TEN, dims: { n: 10 }, inputs: { A: u.map((_, i) => u.map((__, j) => entry(Math.min(i, j), Math.max(i, j)))), mu: 1.551 } };
+};
+/** LAST ROW's tests: symmetric tridiagonal matrices, given by their diagonal and the entries beside it. */
+function lastRowTests() {
+  const rng = makeRng('settle');
+  const tri = (d, e) => d.map((x, i) => d.map((_, j) => (i === j ? x : Math.abs(i - j) === 1 ? e[Math.min(i, j)] : 0)));
+  const random = (n) => tri(Array.from({ length: n }, () => rng.int(-9, 9)), Array.from({ length: n - 1 }, () => rng.choice([-1, 1]) * rng.int(1, 9)));
+  return [
+    ['two by two', tri([3, 1], [1])], ['5 and 5 on the diagonal, 2 beside', tri([5, 5], [2])], ['eigenvalues 1 and -1', tri([0, 0], [1])],
+    ['0 beside the last entry', tri([2, 3, 4], [1, 0])], ['three by three', tri([2, 2, 2], [-1, -1])], ['four by four', tri([-7, -3, -8, -2], [1, -4, 3])],
+    ['entries in thousands', tri([4000, 1000, -3000, 2000], [1000, 2000, -3000])], ['zeros on the diagonal', tri([0, 0, 0, 0, 0], [1, 2, 3, 4])],
+    ...[6, 8, 11, 11, 11].map((n, k) => [`random ${k + 1}, n = ${n}`, random(n)]),
+  ].map(([name, T]) => ({ name, dims: { n: T.length }, inputs: { T } }));
+}
+/** LAST ROW's measure: eigenvalues and shape as in TRIDIAGONAL, and the entry beside the last diagonal entry. */
+function lastRowError(test, st) {
+  const T = st.arrays.T.d.map((row) => row.map(fp.toNumber)), n = T.length;
+  const beside = Math.max(Math.abs(T[n - 1][n - 2]), Math.abs(T[n - 2][n - 1])) / ref.normFro(test.inputs.T);
+  return Math.max(beside, tridiagonalError({ inputs: { A: test.inputs.T } }, { arrays: { A: st.arrays.T } }));
+}
+/** The tests of a game job, some renamed: a name that counts rows from 0 or names an array Frames has not. */
+const renamed = (src, names) => fromGame(src, 1).tests().map((t) => ({ ...t, name: names[t.name] ?? t.name }));
 /** TRIDIAGONAL's measure: T is left in A, zeros included, with the eigenvalues of the A given. */
 function tridiagonalError(test, st) {
   const A = test.inputs.A, T = st.arrays.A.d.map((row) => row.map(fp.toNumber));
@@ -152,14 +154,26 @@ const scratch = (...names) => names.map((name) => V(name, 'scratch'));
 const guarded = (...orders) => [once('c = 1', 's = 0', 'stop if b = 0', ...orders)];
 
 // ---------- jobs ----------
+const NORM_A = '‖A‖, the Frobenius norm of A (the square root of the sum of its squared entries)';
+const eigenAccept = (tol) => `the length of v is within ${tol} of 1. The length of A·v − lam·v and the error of lam are each at most ${tol} times ${NORM_A}.`;
+const ALLOWANCE = { off: 'the largest of the three errors uses', of: 'of its allowance' };
+const eigenvaluesWords = { off: 'the worst eigenvalue is off by', of: 'of ‖A‖' };
+
 export const jobs = [
   {
     ...fromGame(dominant, 0.00002), routine: 'dominant',
-    tests: () => fromGame(dominant, 0.00002).tests().map((t) => ({ ...t, inputs: { ...t.inputs, v: ramp(t.dims.n) } })),
+    tests: () => renamed(dominant, { 'row 0 is (1, 0, 0)': 'first row is (1, 0, 0)', 'old numbers in v': 'eigenvalues 3, 6 and 9' }).map((t) => ({ ...t, inputs: { ...t.inputs, v: ramp(t.dims.n) } })),
     params: [M('A'), V('v', 'inout'), N('lam', 'out'), ...scratch('w', 'r')],
-    task: 'Find the eigenvalue of largest size of the symmetric A, and its eigenvector v, starting from the v given.',
-    does: 'Returns the eigenvalue of largest size of a symmetric A and leaves its eigenvector, of length 1, in v. The search starts from v.',
-    fresh: 'repeat runs its steps a fixed number of times, or until a stop step.',
+    task: 'Find lam, the eigenvalue of A that is largest in absolute value, and leave its eigenvector, of length 1, in v. An eigenvector is a column that A only rescales: A·v = lam·v, and the number lam is its eigenvalue. A is symmetric. The eigenvalue wanted may be negative, and it is at least 1.25 times every other in absolute value. v arrives holding 1, 2, …, n, which is within 80° of the eigenvector. w and r are working space.',
+    does: 'Returns the eigenvalue of a symmetric A that is largest in absolute value and leaves its eigenvector, of length 1, in v. The search starts from the v given.',
+    accept: eigenAccept('0.00002'), words: ALLOWANCE, views: [],
+    earns: 'dominant is now a tile in later jobs. It starts from whatever v holds.',
+    par: { cycles: 47996, size: 7, error: 0.13 },
+    hints: [
+      'On two by two, A is [3 1; 1 1] and v arrives as (1, 2). Multiply v by A and rescale it to length 1, again and again. v settles where A·v = 3.41421·v.',
+      "Put the multiplying and rescaling in a repeat. Once v has length 1, lam = v' * (A * v). The length of A·v has no sign, and on largest one negative the eigenvalue is −4.16228.",
+      'This is power iteration. Scale v to length 1 first. Each pass: w = A * v, lam from v and w, and r = w - lam * v. Stop if norm(r) is at most about 0.000003 * abs(lam); otherwise v is w over its length. Waiting for lam to settle stops too early on close second eigenvalue. A fixed threshold fails on random ×0.001, n = 5, where all entries are small.',
+    ],
     loops: ['rows', 'entries', 'repeat', 'once'], signs: ['+=', '-=', '/='], funcs: ['abs', 'sqrt', 'first'], parts: [],
     reference: DOMINANT,
     solutions: {
@@ -174,11 +188,18 @@ export const jobs = [
   },
   {
     ...fromGame(quotient, 0.00001), routine: 'quotient',
-    tests: () => [...fromGame(quotient, 1).tests(), easy14()],
+    tests: () => [...renamed(quotient, { 'old numbers in v': 'eigenvalues 3, 6 and 9' }), easy14()],
     params: [M('A'), V('v', 'scratch'), N('lam', 'out'), V('w', 'scratch')],
-    task: 'Find only the eigenvalue of largest size, in fewer cycles.',
-    does: 'Puts the eigenvalue of largest size of a symmetric A in lam.',
-    fresh: 'Only lam is judged.',
+    task: 'Find lam, the eigenvalue of A that is largest in absolute value, in at most 23,000 cycles on each test. Only lam is checked: no eigenvector is asked for. A is symmetric, and the eigenvalue wanted is at least 1.1 times every other in absolute value. Its eigenvector is within 80° of the column 1, 2, …, n. v and w are working space, and v starts unset.',
+    does: 'Returns the eigenvalue of a symmetric A that is largest in absolute value, without its eigenvector.',
+    accept: `lam is within 0.00001 times ${NORM_A} of the right eigenvalue.`,
+    words: { off: 'lam is off by', of: 'of ‖A‖' }, views: [],
+    par: { cycles: 52286, size: 12, error: 0.42 },
+    hints: [
+      'On close second, n = 8 the second eigenvalue is about 0.9 times the first, and dominant(A, v) goes over 23,000 cycles. Watch lam there: its digits settle about twice as fast as those of v.',
+      "If v has length 1 and is off by a small amount e, then v' * (A * v) is off by about e² times the size of A. When v has 3 digits right, lam has 6. So lam is finished while v is still rough, and there is no need to work out A·v − lam·v.",
+      "Fill v with 1, 2, …, n in a loop over v, using a counter, and scale it to length 1. In a repeat: w = A * v, lam = v' * w, then v is w over its length. Keep the lam of the pass before in old. Stop if lam has changed by at most about 0.0000001 * abs(lam). A threshold of 0.00003 * abs(lam) stops too early on close second, n = 8.",
+    ],
     loops: ['rows', 'entries', 'repeat', 'once'], signs: ['+=', '-=', '/='], funcs: ['abs', 'sqrt', 'first'], parts: [],
     reference: QUOTIENT,
     solutions: {
@@ -191,10 +212,19 @@ export const jobs = [
   },
   {
     ...fromGame(nearest, 0.00002), routine: 'nearest',
+    maxCost: 10700, // 6900 in the game, where 12 rounds of eliminating again pass. With TEN they do not, and the reference has 13% room.
+    tests: () => [...renamed(nearest, { 'old numbers in v and F': 'old numbers in v' }), ten()],
     params: [M('A'), N('mu'), V('v', 'out'), N('lam', 'out'), M('F', 'scratch'), M('G', 'scratch'), V('p', 'scratch', ['n'], { marks: true }), ...scratch('w', 'r')],
-    task: 'Find the eigenvalue of A nearest mu, and its eigenvector.',
-    does: 'Puts the eigenvalue of a symmetric A nearest mu in lam and its eigenvector in v. F, G, p, w and r are working space.',
-    fresh: 'lufactor keeps an elimination, and lusolve solves with it again and again.',
+    task: 'Find lam, the eigenvalue of A nearest to the number mu, and leave its eigenvector, of length 1, in v. A is symmetric. mu is at most 0.4 times as far from the eigenvalue wanted as from any other, and it is never exactly an eigenvalue. The eigenvector is within 80° of the column 1, 2, …, n. v may hold old numbers. F, G, w and r are working space, and p is working space for row numbers. The limit is 10,700 cycles on each test.',
+    does: 'Returns the eigenvalue of a symmetric A nearest to mu and puts its eigenvector, of length 1, in v.',
+    fresh: 'identity is the matrix with ones on the diagonal and zeros elsewhere. A - mu * identity takes mu off every diagonal entry of A.',
+    accept: eigenAccept('0.00002'), words: ALLOWANCE, views: [],
+    par: { cycles: 32012, size: 17, error: 0.12 },
+    hints: [
+      'On mu = 5.5, nearest is 6, the eigenvalues are 3, 6 and 9, and dominant(A, v) finds 9. A - mu * identity has the same eigenvectors, with eigenvalues −2.5, 0.5 and 3.5. The one you want is now the smallest in absolute value.',
+      'The inverse of A − mu·I has eigenvalues −0.4, 2 and 0.286 there, so the one you want is the largest. Multiplying v by that inverse means solving (A − mu·I)·w = v. The matrix is the same every round: call lufactor(F, p) once, before the repeat, and lusolve(F, p, v, w) inside it.',
+      "This is inverse iteration. Factor F = A - mu * identity and start v as 1, 2, …, n over its length. Each pass: solve for w, set v to w over its length, and take lam = v' * (A * v). Stop when A·v − lam·v is no longer than about 0.000003 times ‖A‖. Do not compare with abs(lam), which is tiny on eigenvalue 0.00005. v may change sign every pass, so do not wait for it to settle.",
+    ],
     loops: ['diag', 'rows', 'entries', 'repeat', 'once'], signs: ['+=', '-=', '/='], funcs: ['abs', 'sqrt', 'identity'], parts: [],
     // Request R3: the shifted matrix is written F = A - mu * identity, in place of a copy and a loop down the diagonal.
     reference: NEAREST,
@@ -202,8 +232,11 @@ export const jobs = [
       intended: { sheet: NEAREST, expect: 'pass' },
       naive: { sheet: [...RAMP, once('lam = dominant(A, v)')], expect: 'fail', failsOn: 'mu = 5.5, nearest is 6' }, // RAMP: dominant starts from v
       'shifted, not inverted': { sheet: [once('F = A - mu * identity'), ...RAMP, once('lam = dominant(F, v)', 'lam += mu')], expect: 'fail', failsOn: 'mu = 5.5, nearest is 6' },
-      'eliminating every round': { sheet: [once('G = A - mu * identity'), ...START, repeat(15, 'F = G', 'solve(F, v, w)', 'v = w / norm(w)'), once('w = A * v', "lam = v' * w")], expect: 'fail', failsOn: 'near the limits, n = 7' },
+      'eliminating every round': { sheet: eliminating(15), expect: 'fail', failsOn: TEN },
+      'eliminating for 9 rounds': { sheet: eliminating(9), expect: 'fail', failsOn: TEN },
+      'eliminating for 8 rounds': { sheet: eliminating(8), expect: 'fail', failsOn: 'near the limits, n = 7' },
       'residual against lam': { sheet: swap(NEAREST, 'stop if norm(r) <= 0.000003 * sqrt(z)', ['stop if norm(r) <= 0.000003 * abs(lam)']), expect: 'fail', failsOn: 'eigenvalue 0.00005' },
+      'waiting for v to settle': { sheet: [once('F = A - mu * identity', 'lufactor(F, p)'), ...START, repeat(100, 'r = v', 'lusolve(F, p, v, w)', 'v = w / norm(w)', 'r -= v', 'stop if norm(r) <= 0.000003'), once('w = A * v', "lam = v' * w")], expect: 'fail', failsOn: 'mu = 6.8, nearest is 6' },
       '15 rounds, no stop': { sheet: [once('F = A - mu * identity', 'lufactor(F, p)'), ...START, repeat(15, 'lusolve(F, p, v, w)', 'v = w / norm(w)'), once('w = A * v', "lam = v' * w")], expect: 'pass' },
     },
   },
@@ -211,29 +244,45 @@ export const jobs = [
     ...fromGame(fast, 0.00002), routine: 'polish',
     params: [M('A'), V('s'), V('v', 'out'), N('lam', 'out'), ...scratch('w', 'r')],
     natives: { shifted },
-    task: 'Sharpen the sketch s into an eigenvector v of A with its eigenvalue lam.',
-    does: 'Sharpens a rough eigenvector s of a symmetric A into v, with its eigenvalue lam. w and r are working space.',
-    fresh: 'shifted solves with A − sigma·I for a flat 300 cycles.',
+    task: 'Sharpen s, a rough eigenvector of A, into an eigenvector v of length 1, and find its eigenvalue lam. A is symmetric, and s is within 25° of the eigenvector wanted. The program shifted(A, sigma, b, x) is supplied: it solves (A − sigma·I)·x = b for x and always costs 300 cycles. sigma may be as close to an eigenvalue as you like. The limit is 2,900 cycles on each test. w and r are working space.',
+    does: 'Sharpens a rough eigenvector s of a symmetric A into an eigenvector v of length 1, and returns its eigenvalue.',
+    fresh: 'shifted(A, sigma, b, x) is supplied for this job only. sigma can be a different number at every call.',
+    accept: eigenAccept('0.00002'), words: ALLOWANCE, views: [],
+    par: { cycles: 14060, size: 11, error: 0.025 },
+    hints: [
+      "s' * (A * s) / (s' * s) is a first estimate of the eigenvalue. Using it as sigma in every round, as mu was used in NEAREST, goes over 2,900 cycles on sketch 22° off, n = 4: each round shrinks the error of v only by a factor of about 0.8.",
+      "After one round v is better than s, so v' * (A * v) is a better estimate than the first one. Its error is about the square of the error of v. Work it out again in every round and use the newest one as sigma. The number of correct digits then about triples each round.",
+      "This is Rayleigh quotient iteration. Start from v = s / norm(s). In a repeat: w = A * v, lam = v' * w and r = w - lam * v. Stop if norm(r) is at most about 0.000003 times ‖A‖. Otherwise call shifted(A, lam, v, w) and set v to w over its length. Testing r before the call saves the last 300 cycles.",
+    ],
     loops: ['rows', 'repeat', 'once'], signs: ['+=', '-=', '/='], funcs: ['abs', 'sqrt'], parts: [],
     reference: FAST,
     solutions: {
       intended: { sheet: FAST, expect: 'pass' },
       naive: { sheet: [once('v = s / norm(s)', 'w = A * v', "mu = v' * w"), repeat(20, 'shifted(A, mu, v, w)', 'v = w / norm(w)', 'w = A * v', "lam = v' * w", 'r = w - lam * v', 'stop if norm(r) <= 0.000003 * abs(lam)')], expect: 'fail', failsOn: 'sketch 22° off, n = 4' },
-      '2 rounds': { sheet: fastRounds(2), expect: 'fail' },
+      'nearest, from the first estimate': { sheet: [once('v = s / norm(s)', 'w = A * v', "mu = v' * w", 'lam = nearest(A, mu, v)')], expect: 'fail', failsOn: 'sketch 22° off, n = 4' },
+      '2 rounds': { sheet: fastRounds(2), expect: 'fail', failsOn: 'sketch 22° off, n = 4' },
       '3 rounds, no stop': { sheet: fastRounds(3), expect: 'pass' },
     },
   },
   {
     ...fromGame(noShear, 0.000001), routine: 'jacobiRotation',
     params: [N('a'), N('b'), N('d'), N('c', 'out'), N('s', 'out')],
-    task: 'Find the rotation c, s of at most 45° that makes the symmetric matrix [a b; b d] diagonal.',
-    does: 'The rotation c, s, of at most 45°, that makes [a b; b d] diagonal.',
-    fresh: 'A stop step in a once block ends the program.',
+    task: 'Find the rotation c, s that makes the symmetric matrix [a b; b d] diagonal. c and s are the cosine and sine of an angle of at most 45°, so c² + s² = 1 and |s| is at most c. After the rotation the entry off the diagonal is (c² − s²)·b + c·s·(d − a), and it must be 0. b is 0, or between 10⁻³⁰ and 10³⁰ in size. a and d are at most 10³⁰ in size.',
+    does: 'Returns the c and s of the rotation, of at most 45°, that makes [a b; b d] diagonal.',
+    accept: 'c² + s² is within 0.000003 of 1, |s| is at most c + 0.000001, and the entry off the diagonal is at most 0.000001 times √(a² + 2b² + d²).',
+    words: ALLOWANCE, views: ['tape', 'drift'],
+    par: { cycles: 593, size: 7, error: 0.33 },
+    hints: [
+      'On a = 3, b = 2, d = 0 the answer is c = 0.894427, s = 0.447214. Put t = s/c and tau = (a − d)/(2·b). The entry off the diagonal is 0 when t² + 2·tau·t − 1 = 0. Here tau is 0.75 and t is 0.5. From t, c = 1/√(1 + t²) and s = t·c.',
+      'On a = 3, b = 0.0003, d = 1, tau is 3333.33, and the small root √(tau² + 1) − tau cancels to 0 in 7 digits. s is then 0 and b stays where it was. On b = 0, working out tau divides by 0. There c = 1, s = 0 is the answer, and a stop if step can end the program.',
+      'This is the Jacobi rotation. The two roots multiply to −1. The large one adds two numbers of the same sign, abs(tau) and sqrt(tau * tau + 1), so nothing cancels. The small one is 1 over that sum, with the sign of tau: it is never more than 1 in size. sign(0) is 1, so a = d gives t = 1, as it should.',
+    ],
     loops: ['once'], signs: ['+=', '-=', '/='], funcs: ['abs', 'sign', 'sqrt'], parts: [],
     reference: JACOBI,
     solutions: {
       intended: { sheet: JACOBI, expect: 'pass' },
       naive: { sheet: guarded('tau = (d - a) / (2 * b)', 't = tau - sign(tau) * sqrt(tau * tau + 1)', 'c = 1 / sqrt(t * t + 1)', 's = t * c'), expect: 'fail', failsOn: 'a = 3, b = 0.0003, d = 1' },
+      'givens in its place': { sheet: [once('c, s = givens(a, b)')], expect: 'fail', failsOn: 'a = 3, b = 2, d = 0' },
       'no sign': { sheet: swap(JACOBI, T_SMALL, ['t = 1 / (tau + sqrt(tau * tau + 1))']), expect: 'fail', failsOn: 'a = 1, b = 0.0003, d = 3' },
       'no guard': { sheet: [once(...JACOBI[0].orders.slice(3))], expect: 'fail', failsOn: 'b = 0' },
       'larger root': { sheet: swap(JACOBI, T_SMALL, ['t = -sign(tau) * (abs(tau) + sqrt(tau * tau + 1))']), expect: 'fail', failsOn: 'a = 3, b = 2, d = 0' },
@@ -244,30 +293,50 @@ export const jobs = [
   {
     ...fromGame(spectrum, 0.0001), routine: 'spectrum',
     params: [M('A', 'inout'), V('lam', 'out'), V('v', 'scratch')],
-    task: 'Find every eigenvalue of the symmetric A.',
-    does: 'Puts every eigenvalue of a symmetric A in lam, overwriting A.',
-    fresh: 'rotaterows and rotatecols combine two rows or two columns with c and s.',
+    task: 'Put every eigenvalue of A in lam, in any order. A is symmetric, up to 6 by 6, and may be overwritten. An eigenvalue that occurs twice goes in twice, and two eigenvalues may differ only in sign. lam may hold old numbers. v is working space.',
+    does: 'Puts every eigenvalue of a symmetric A in lam. A is overwritten.',
+    fresh: 'A loop over the pairs of rows of A takes rows 1 and 2, then 1 and 3, and so on, each pair once. here and there are the two rows. A.here and A.there are their diagonal entries, and A.cross is the entry in row here and column there. rotaterows(A, here, there, c, s) turns the two rows, and rotatecols(A, here, there, c, s) turns the two columns.',
+    accept: `with both lists sorted, each entry of lam is within 0.0001 times ${NORM_A} of its eigenvalue.`,
+    words: eigenvaluesWords, views: [],
+    par: { cycles: 30856, size: 7, error: 0.028 },
+    hints: [
+      'On two by two, A is [3 2; 2 0]. Take c and s from jacobiRotation(3, 2, 0), turn the two rows with them, then the two columns. That leaves [4 0; 0 −1], with the eigenvalues on the diagonal. Turning rows and columns with the same c and s keeps the eigenvalues of a matrix of any size.',
+      'In a loop over the pairs of rows of A, use A.here, A.cross and A.there to choose c and s, then turn the two rows and the two columns. A.cross becomes 0. A later pair puts a number back there, as on three by hand, but every rotation lowers the sum of the squares of all the entries off the diagonal.',
+      'This is the Jacobi eigenvalue method. Put the loop over pairs inside a repeat: its steps are jacobiRotation, rotaterows and rotatecols. Two sweeps over the pairs are too few on random 1, n = 6, and five are enough. Ten can overflow inside jacobiRotation, when A.cross is almost 0. Last, a loop along the diagonal of A copies A.here into lam.here.',
+    ],
     loops: ['diag', 'rows', 'pairs', 'repeat', 'once'], nesting: true, ranges: true, signs: ['+=', '-=', '/='], funcs: ['abs', 'first', 'rotaterows', 'rotatecols'], parts: ['A.below', 'A.belowRight'],
     reference: SWEEPS(5),
     solutions: {
       'intended, with a pairs loop': { sheet: SWEEPS(5), expect: 'pass' },
       'without pairs, passes down': { sheet: passes(12), expect: 'pass' },
       naive: { sheet: [...RAMP, loop('lam', 'rows', ['lam.here = dominant(A, v)', "A -= lam.here * v * v'"])], expect: 'fail', failsOn: 'eigenvalues 5, -5 and 0' }, // RAMP: dominant starts from v (then from the last eigenvector)
-      'two sweeps': { sheet: SWEEPS(2), expect: 'fail' },
-      'neighbours only': { sheet: [...Array(15).fill(swap([PASS_DOWN], 'rotaterows(A, here, next, s, -c)', ['rotaterows(A, here, next, c, s)'])).map(([b]) => swap([b], 'rotatecols(A, here, next, s, -c)', ['rotatecols(A, here, next, c, s)'])[0]), READ_DIAGONAL], expect: 'fail' },
+      'rows only': { sheet: [repeat(5, { ...SWEEP, orders: SWEEP.orders.slice(0, 2) }), READ_DIAGONAL], expect: 'fail', failsOn: 'two by two' },
+      'one sweep': { sheet: [SWEEP, READ_DIAGONAL], expect: 'fail', failsOn: 'three by hand' },
+      'two sweeps': { sheet: SWEEPS(2), expect: 'fail', failsOn: 'random 1, n = 6' },
+      'ten sweeps': { sheet: SWEEPS(10), expect: 'fail', failsOn: 'old numbers in lam' }, // jacobiRotation overflows: tau is too large when A.cross is almost 0
+      'neighbours only': { sheet: [...Array(15).fill(swap([PASS_DOWN], 'rotaterows(A, here, next, s, -c)', ['rotaterows(A, here, next, c, s)'])).map(([b]) => swap([b], 'rotatecols(A, here, next, s, -c)', ['rotatecols(A, here, next, c, s)'])[0]), READ_DIAGONAL], expect: 'fail', failsOn: 'three by hand' },
     },
   },
   {
     ...fromGame(threeDiagonals, 0.0001), routine: 'tridiagonalize', measure: tridiagonalError,
+    tests: () => renamed(threeDiagonals, { 'old numbers in d and e': '2 on the diagonal, 1 elsewhere' }),
     params: [M('A', 'inout'), ...scratch('v', 'w', 'lam')],
-    task: 'Make A tridiagonal without changing its eigenvalues.',
-    does: 'Makes a symmetric A tridiagonal with the same eigenvalues.',
-    fresh: 'Nothing new: mirror again.',
+    task: 'Make A tridiagonal without changing its eigenvalues. A matrix is tridiagonal when it is 0 everywhere except on the diagonal and right beside it. A is symmetric, up to 11 by 11. Leave the result in A: it must be symmetric, with the zeros written in. The limit is 9,000 cycles on each test. v, w and lam are working space.',
+    does: 'Makes a symmetric A tridiagonal and symmetric, with the same eigenvalues.',
+    accept: `every eigenvalue is within 0.0001 times ${NORM_A} of the right one. The new A is symmetric and tridiagonal to the same accuracy.`,
+    words: { off: 'the worst eigenvalue or entry is off by', of: 'of ‖A‖' }, views: [],
+    par: { cycles: 12699, size: 7, error: 0.0046 },
+    hints: [
+      'On three by hand, a reflection applied to the rows only, as in TRIANGLE BY MIRRORS, changes the eigenvalues. Applying the same reflection to the rows and then to the columns keeps them.',
+      'Use a loop along the diagonal of A that skips the last position. The reflection made from A.below turns that column into one number, alpha, with zeros under it. It acts on A.belowRight, on its rows and on its columns, so the zeros made earlier are not touched.',
+      "This is Householder tridiagonalization. Each pass starts with alpha, beta = mirror(A.below, v.below). Reflect the rows: A.belowRight -= beta * v.below * (v.below' * A.belowRight). Reflect the columns in the same way, with A.belowRight * v.below. Then write 0 in A.below, alpha in its first entry, and the same numbers in A.right.",
+    ],
     loops: ['diag', 'once'], ranges: true, signs: ['+=', '-=', '/='], funcs: ['first'], parts: ['A.below', 'A.right', 'A.belowRight', 'v.below'],
     reference: TRIDIAGONAL,
     solutions: {
       intended: { sheet: TRIDIAGONAL, expect: 'pass' },
       naive: { sheet: swap(TRIDIAGONAL, "A.belowRight -= beta * (A.belowRight * v.below) * v.below'", []), expect: 'fail', failsOn: 'three by hand' },
+      'row not written': { sheet: swap(TRIDIAGONAL, "A.right = A.below'", []), expect: 'fail', failsOn: 'three by hand' },
       // passed before mirror returned beta = 0 for a column of zeros; 'no guard' (now the reference) failed on 'two columns already done'
       'nudged for a cleared column': { sheet: NUDGED, expect: 'pass' },
       'turn to diagonal': { sheet: [once('spectrum(A, lam)')], expect: 'fail', failsOn: 'random 1, n = 11' },
@@ -275,24 +344,60 @@ export const jobs = [
     },
   },
   {
-    ...fromGame(fullSpectrum, 0.0001), routine: null, earns: '',
+    // The first half of the game's SPECTRUM, LARGER, split off because the player otherwise never writes the
+    // shift. No game job has this id. The limit: the reference 6715 on its dearest test, no shift 34338.
+    id: 'last-row', chapter: 5, title: 'LAST ROW', P: fullSpectrum.precision, routine: 'settle',
+    tests: lastRowTests, measure: lastRowError, tol: 0.00001, maxCost: 9000,
+    params: [M('T', 'inout')],
+    natives: { corner, qrstep },
+    task: 'Bring the entry beside the last diagonal entry of T down to almost 0, without changing the eigenvalues of T. The last diagonal entry is then an eigenvalue. T is symmetric and tridiagonal, up to 11 by 11, and must stay so. Two programs are supplied. a, b, d = corner(T) reads the last two diagonal entries, a and d, and the entry b beside them. qrstep(T, mu) replaces T by another symmetric tridiagonal matrix with the same eigenvalues, in which b is usually smaller. How much smaller depends on the number mu, which you choose at each call. The limit is 9,000 cycles on each test.',
+    does: 'Brings the entry beside the last diagonal entry of a symmetric tridiagonal T down to almost 0. The eigenvalues stay the same.',
+    fresh: 'corner and qrstep are supplied for this job only.',
+    accept: 'the entry beside the last diagonal entry, and the error of every eigenvalue, are at most 0.00001 times ‖T‖, the Frobenius norm of T (the square root of the sum of its squared entries). T is still symmetric and tridiagonal, to the same accuracy.',
+    words: { off: 'the worst eigenvalue or entry is off by', of: 'of ‖T‖' }, views: [],
+    earns: 'settle is now a tile in later jobs. It also works on a square part of a matrix.',
+    par: { cycles: 22639, size: 6, error: 0.071 },
+    hints: [
+      'With mu = 0 every call, b shrinks slowly: random 4, n = 11 goes over 9,000 cycles. The closer mu is to an eigenvalue of T, the faster b shrinks. The entries a, b and d give an estimate of one.',
+      'mu = d never gets anywhere on 5 and 5 on the diagonal, 2 beside: qrstep returns the same T. An estimate that also uses b is the eigenvalue of [a b; b d] nearer to d. jacobiRotation(a, b, d) gives the c and s that make this matrix diagonal, and the eigenvalue follows from them.',
+      "This is the shifted QR algorithm with Wilkinson's shift. In a repeat, up to 40 times: a, b, d = corner(T), then stop if abs(b) is at most about 0.000001 * (abs(a) + abs(d)). Otherwise take c, s = jacobiRotation(a, b, d), set mu = d - b * s / c, and call qrstep(T, mu).",
+    ],
+    loops: ['repeat', 'once'], signs: ['+=', '-=', '/='], funcs: ['abs'], parts: [],
+    reference: SETTLE,
+    solutions: {
+      intended: { sheet: SETTLE, expect: 'pass' },
+      naive: { sheet: settleWith([STOP_SMALL], 'mu = d'), expect: 'fail', failsOn: '5 and 5 on the diagonal, 2 beside' },
+      'no shift': { sheet: settleWith([STOP_SMALL], 'mu = 0'), expect: 'fail', failsOn: 'random 4, n = 11' },
+      'the other eigenvalue': { sheet: settleWith([STOP_SMALL], 'c, s = jacobiRotation(a, b, d)', 'mu = a + b * s / c'), expect: 'fail', failsOn: 'three by three' },
+      'stop only at 0': { sheet: settleWith(['stop if b = 0'], ...BOTTOM_EIGENVALUE), expect: 'fail', failsOn: 'random 3, n = 11' },
+      '3 rounds': { sheet: [repeat(3, 'a, b, d = corner(T)', ...BOTTOM_EIGENVALUE, 'qrstep(T, mu)')], expect: 'fail', failsOn: 'random 4, n = 11' },
+      '5 rounds, no stop': { sheet: [repeat(5, 'a, b, d = corner(T)', ...BOTTOM_EIGENVALUE, 'qrstep(T, mu)')], expect: 'pass' },
+    },
+  },
+  {
+    ...fromGame(fullSpectrum, 0.0001), routine: null, earns: 'This job earns no tile.',
     maxCost: 30000, // 40000 in the game: there SPECTRUM's method with 4 sweeps would pass here
     params: [M('A', 'inout'), V('lam', 'out')],
-    natives: { corner, qrstep, settle, settleByCorner, settleUnshifted, pairsweep }, // the last three only for solutions
-    task: 'Find every eigenvalue of a larger symmetric A.',
-    does: 'Puts every eigenvalue of a larger symmetric A in lam.',
-    fresh: 'settle makes the last entry beside the diagonal negligible.',
-    loops: ['diag', 'repeat', 'once'], ranges: true, signs: ['+=', '-=', '/='], funcs: ['abs'], parts: ['A.aboveLeft'],
+    task: 'Put every eigenvalue of A in lam, in any order. A is symmetric, up to 11 by 11, and may be overwritten. lam may hold old numbers. The limit is 30,000 cycles on each test.',
+    does: 'Puts every eigenvalue of a symmetric A, up to 11 by 11, in lam.',
+    fresh: 'In a loop along the diagonal, A.aboveLeft is the square block of A above and to the left of the current diagonal entry. A tile can work on it as on a whole matrix.',
+    accept: `with both lists sorted, each entry of lam is within 0.0001 times ${NORM_A} of its eigenvalue.`,
+    words: eigenvaluesWords, views: [],
+    par: { cycles: 82000, size: 6, error: 0.0075 },
+    hints: [
+      'spectrum(A, lam) goes over 30,000 cycles on random 1, n = 11, because each rotation puts numbers back where earlier ones made zeros. Call tridiagonalize(A) first: the matrix it leaves has the same eigenvalues and is mostly zeros.',
+      'settle(A) then makes the last diagonal entry an eigenvalue. The rest of its row and column is almost 0, so the other eigenvalues are those of the block without the last row and column. Call settle on that smaller block next.',
+      'First tridiagonalize(A) and settle(A). Then use a loop along the diagonal of A, from last to first, that skips the first position. Its one step is settle(A.aboveLeft), on a block one row smaller each time. Last, a second loop along the diagonal copies A.here into lam.here.',
+    ],
+    loops: ['diag', 'pairs', 'repeat', 'once'], nesting: true, ranges: true, signs: ['+=', '-=', '/='], funcs: ['abs'], parts: ['A.aboveLeft'],
     reference: LARGER,
     solutions: {
       intended: { sheet: LARGER, expect: 'pass' },
       naive: { sheet: [once('spectrum(A, lam)')], expect: 'fail', failsOn: 'random 1, n = 11' },
-      'SPECTRUM with 3 sweeps': { sheet: [repeat(3, 'pairsweep(A)'), READ_DIAGONAL], expect: 'fail', failsOn: 'random 1, n = 11' },
-      'SPECTRUM with 4 sweeps': { sheet: [repeat(4, 'pairsweep(A)'), READ_DIAGONAL], expect: 'fail', failsOn: 'random 1, n = 11' },
+      'SPECTRUM with 3 sweeps': { sheet: SWEEPS(3), expect: 'fail', failsOn: 'random 1, n = 11' },
+      'SPECTRUM with 4 sweeps': { sheet: SWEEPS(4), expect: 'fail', failsOn: 'random 1, n = 11' },
       'without making it tridiagonal': { sheet: swap(LARGER, 'tridiagonalize(A)', []), expect: 'fail', failsOn: 'random 1, n = 11' },
       'settled once': { sheet: [once('tridiagonalize(A)', 'settle(A)'), READ_DIAGONAL], expect: 'fail', failsOn: 'random 1, n = 11' },
-      'shift by the last entry': { sheet: withSettle('settleByCorner'), expect: 'fail', failsOn: 'two by two' },
-      'no shift': { sheet: withSettle('settleUnshifted'), expect: 'fail', failsOn: 'random 1, n = 11' },
     },
   },
 ];
