@@ -38,6 +38,10 @@ function placeText(w) {
     ? `Block ${w.block + 1}${w.about ? ` (${w.about})` : ''}`
     : `Step ${w.step + 1} of ${w.about || `block ${w.block + 1}`}`;
   if (w.at) s += `, ${w.at}`;
+  if (w.inner) { // a block inside a block: the inner place first, then the outer block's
+    const n = w.inner;
+    s = `${n.step === null || n.step === undefined ? cap(n.about) : `Step ${n.step + 1} of ${n.about}`}${n.at ? `, ${n.at}` : ''}, inside ${w.about}${w.at ? `, ${w.at}` : ''}`;
+  }
   if (w.depth > 0 && w.own) s = `In ${w.routine}, ${lowerFirst(s)}`;
   return s;
 }
@@ -67,6 +71,7 @@ function asFault(e) {
 const SPAN = {
   above: (k) => [0, k], here: (k) => [k, k + 1], below: (k, n) => [k + 1, n],
   hereDown: (k, n) => [k, n], hereUp: (k) => [0, k + 1], all: (k, n) => [0, n],
+  there: (k, n, k2) => [k2, k2 + 1], // the second position of a loop over pairs
 };
 // part → [row span, column span, shape], for each way a loop can cut an array ("mode")
 const TABLE = {
@@ -77,12 +82,18 @@ const TABLE = {
     belowLeft: ['below', 'above', 'blk'], belowRight: ['below', 'below', 'blk'],
     hereDown: ['hereDown', 'here', 'col'], hereUp: ['hereUp', 'here', 'col'],
     hereLeft: ['here', 'hereUp', 'row'], hereRight: ['here', 'hereDown', 'row'],
-    rightDown: ['hereDown', 'below', 'blk'],
+    rightDown: ['hereDown', 'below', 'blk'], row: ['here', 'all', 'row'], col: ['all', 'here', 'col'],
   },
   rows: { above: ['above', 'all', 'blk'], here: ['here', 'all', 'row'], below: ['below', 'all', 'blk'], hereDown: ['hereDown', 'all', 'blk'], hereUp: ['hereUp', 'all', 'blk'] },
   cols: { left: ['all', 'above', 'blk'], here: ['all', 'here', 'col'], right: ['all', 'below', 'blk'], hereLeft: ['all', 'hereUp', 'blk'], hereRight: ['all', 'hereDown', 'blk'] },
   vec: { above: ['above', 'all', 'col'], here: ['here', 'all', 'num'], below: ['below', 'all', 'col'], hereDown: ['hereDown', 'all', 'col'], hereUp: ['hereUp', 'all', 'col'] },
+  // a loop over the pairs (i, j), i < j, of a square matrix: here is i, there is j
+  pairs: { here: ['here', 'here', 'num'], there: ['there', 'there', 'num'], cross: ['here', 'there', 'num'] },
+  pairRows: { here: ['here', 'all', 'row'], there: ['there', 'all', 'row'] },
+  pairCols: { here: ['all', 'here', 'col'], there: ['all', 'there', 'col'] },
+  pairVec: { here: ['here', 'all', 'num'], there: ['there', 'all', 'num'] },
 };
+const PAIR_MODES = new Set(['pairs', 'pairRows', 'pairCols', 'pairVec']);
 const WORDS = {
   both: {
     here: 'the current diagonal entry', left: 'the current row, left of the diagonal', right: 'the current row, right of the diagonal',
@@ -92,14 +103,22 @@ const WORDS = {
     hereDown: 'the current column, from the diagonal entry down', hereUp: 'the current column, from the top to the diagonal entry',
     hereLeft: 'the current row, from its start to the diagonal entry', hereRight: 'the current row, from the diagonal entry to its end',
     rightDown: 'every column right of the current one, from the current row down',
+    row: 'the whole current row', col: 'the whole current column',
   },
   rows: { above: 'the rows above the current row', here: 'the current row', below: 'the rows below the current row', hereDown: 'the rows from the current row down', hereUp: 'the rows from the top to the current row' },
   cols: { left: 'the columns left of the current column', here: 'the current column', right: 'the columns right of the current column', hereLeft: 'the columns from the first to the current one', hereRight: 'the columns from the current one to the last' },
   vec: { above: 'the entries above the current entry', here: 'the current entry', below: 'the entries below the current entry', hereDown: 'the entries from the current one down', hereUp: 'the entries from the top to the current one' },
+  pairs: { here: 'the diagonal entry of the first row of the pair', there: 'the diagonal entry of the second row of the pair', cross: 'the entry in the first row and the second column of the pair' },
+  pairRows: { here: 'the first row of the pair', there: 'the second row of the pair' },
+  pairCols: { here: 'the first column of the pair', there: 'the second column of the pair' },
+  pairVec: { here: 'the first entry of the pair', there: 'the second entry of the pair' },
 };
 export const PARTS = [...new Set(Object.values(TABLE).flatMap((t) => Object.keys(t)))];
 const PART_BY_LOWER = Object.fromEntries(PARTS.map((p) => [p.toLowerCase(), p]));
-export const MODE_WORDS = { both: 'along its diagonal', rows: 'by rows', cols: 'by columns', vec: 'by entries' };
+export const MODE_WORDS = {
+  both: 'along its diagonal', rows: 'by rows', cols: 'by columns', vec: 'by entries',
+  pairs: 'at a pair of rows and the same pair of columns', pairRows: 'by pairs of rows', pairCols: 'by pairs of columns', pairVec: 'by pairs of entries',
+};
 export const partsOf = (mode) => (mode ? Object.keys(TABLE[mode]) : []);
 export const partWords = (mode, part) => (mode && WORDS[mode][part]) || '';
 /** The joined parts and the two neighbours each is made of (for dragging across the arrays). */
@@ -108,27 +127,38 @@ export const JOINS = {
   rows: { hereDown: ['here', 'below'], hereUp: ['above', 'here'] },
   cols: { hereLeft: ['left', 'here'], hereRight: ['here', 'right'] },
   vec: { hereDown: ['here', 'below'], hereUp: ['above', 'here'] },
+  pairs: {}, pairRows: {}, pairCols: {}, pairVec: {},
 };
 export const SHAPE_WORD = { num: 'number', col: 'column', row: 'row', blk: 'block' };
 export const FUNCS = ['abs', 'sign', 'sqrt', 'max', 'argmax', 'first', 'swaprows', 'rotaterows', 'rotatecols'];
-const RESERVED = [...FUNCS, 'here', 'next', 'identity', 'stop', 'if'];
+const RESERVED = [...FUNCS, 'here', 'next', 'there', 'identity', 'stop', 'if'];
 
-/** Rectangle (half-open) of a part of `arr` cut in `mode` at position k; null if the mode has no such part. */
-export function partRect(arr, mode, part, k) {
+/**
+ * Rectangle (half-open) of a part of `arr` cut in `mode` at position k; null if the mode has no such part.
+ * k2 is the second position: in a loop over pairs, j (k is i); otherwise the column position, which differs
+ * from k only for an array cut both ways by two nested loops (rows at k, columns at k2).
+ */
+export function partRect(arr, mode, part, k, k2 = k) {
   if (part === null || part === undefined) return { r0: 0, r1: arr.r, c0: 0, c1: arr.c };
   const row = mode && TABLE[mode][part];
   if (!row) return null;
-  const [a, b] = SPAN[row[0]](k, arr.r), [c, d] = SPAN[row[1]](k, arr.c);
+  const kc = PAIR_MODES.has(mode) ? k : k2;
+  const [a, b] = SPAN[row[0]](k, arr.r, k2), [c, d] = SPAN[row[1]](kc, arr.c, k2);
   const cl = (x, n) => Math.max(0, Math.min(x, n));
   return { r0: cl(a, arr.r), r1: cl(b, arr.r), c0: cl(c, arr.c), c1: cl(d, arr.c) };
 }
 export const partShape = (arr, mode, part) => (part ? TABLE[mode][part][2] : arr.kind === 'vec' ? 'col' : 'blk');
-/** Which (unjoined) part the cell (i, j) belongs to at position k; '' if the array is not cut. */
-export function partAt(arr, mode, i, j, k) {
+/** Which (unjoined) part the cell (i, j) belongs to at position k (k2: as partRect); '' if the array is not cut. */
+export function partAt(arr, mode, i, j, k, k2 = k) {
   if (!mode || k === null) return '';
+  if (PAIR_MODES.has(mode)) {
+    const at = (x) => (x === k ? 'here' : x === k2 ? 'there' : '');
+    if (mode === 'pairs') return i === k && j === k ? 'here' : i === k2 && j === k2 ? 'there' : i === k && j === k2 ? 'cross' : '';
+    return at(mode === 'pairCols' ? j : i);
+  }
   const v = i < k ? 'above' : i > k ? 'below' : 'here';
   if (mode === 'vec' || mode === 'rows') return v;
-  const h = j < k ? 'left' : j > k ? 'right' : 'here';
+  const h = j < k2 ? 'left' : j > k2 ? 'right' : 'here';
   if (mode === 'cols') return h;
   if (v === 'here') return h;
   return h === 'here' ? v : v + h[0].toUpperCase() + h.slice(1);
@@ -160,12 +190,11 @@ function dimSize(d, D) {
 }
 
 // ---------- blocks ----------
-/** A block in the present form: { kind: 'loop' | 'once' | 'repeat', of, how, dir, range, times, orders }. */
-// LATER (DESIGN §4, room for later notation): "repeat until" is a repeat block with `until: '<comparison>'`
-// (parsed like "stop if", checked after each pass in runBlocks); a loop inside a loop is a block whose
-// `orders` may hold blocks (runBlocks then recurses per pass, the inner loop's position kept beside the
-// outer one in cx); a loop over pairs is `{ kind: 'loop', how: 'pairs', of }` whose positions loopInfo
-// lists as [i, j]. Each is a new `kind` or field here, so existing sheets keep their meaning.
+/**
+ * A block in the present form: { kind: 'loop' | 'once' | 'repeat', of, how, dir, range, times, orders }.
+ * how is 'diag' | 'rows' | 'cols' | 'pairs'; a repeat whose times is null runs until its own "stop if".
+ * An entry of a loop's or repeat's orders may itself be a loop or a repeat (one level deep).
+ */
 export function normBlock(blk, arrays) {
   if (blk.kind) return blk;
   if (blk.sweep) { // the v0.2 form
@@ -175,29 +204,58 @@ export function normBlock(blk, arrays) {
   }
   return { kind: 'once', orders: blk.orders };
 }
-/** How a loop (from loopInfo) cuts array `a`: 'both' | 'rows' | 'cols' | 'vec' | null. By base name. */
+/**
+ * The cut rule, the one copy (tiles.js uses it too): how a loop of kind `how` ('diag' | 'rows' | 'cols' |
+ * 'pairs') over the dimension base names `set` cuts an array of kind `kind` whose dimensions have the base
+ * names d0 (rows) and d1 (columns; null for a column). isA: the array is the one looped over.
+ *  - along the diagonal: by every dimension that has a looped name ('both' when both have);
+ *  - over rows: by rows when the array's rows have the looped name, else by columns; over columns the
+ *    mirror image (columns first), when the looped matrix has the name on both dimensions (squareA), so
+ *    a square X beside a square A is cut the way the loop runs. Beside a loop over an array that does not
+ *    have the name twice (Q, n × k; a column), a matrix with the name on both dimensions is still cut both
+ *    ways, as before: H in Arnoldi and R in Gram–Schmidt over the columns of Q (H.hereUp, R.above);
+ *  - over pairs: as along the diagonal, in the pair modes ('pairs' | 'pairRows' | 'pairCols' | 'pairVec').
+ * → 'both' | 'rows' | 'cols' | 'vec' | a pair mode | null.
+ */
+export function cutBy(how, set, kind, d0, d1, isA, squareA = true) {
+  let rows = d0 !== null && set.has(d0), cols = kind === 'mat' && d1 !== null && set.has(d1);
+  if (isA && kind === 'mat') { rows = how !== 'cols'; cols = how !== 'rows'; }
+  else if (!squareA && rows && cols) { /* a square beside a loop over a non-square array: both ways */ }
+  else if (how === 'rows' && rows) cols = false;
+  else if (how === 'cols' && cols) rows = false;
+  if (how === 'pairs') return kind === 'vec' ? (rows ? 'pairVec' : null) : rows && cols ? 'pairs' : rows ? 'pairRows' : cols ? 'pairCols' : null;
+  return kind === 'vec' ? (rows ? 'vec' : null) : rows && cols ? 'both' : rows ? 'rows' : cols ? 'cols' : null;
+}
+/** How a loop (from loopInfo) cuts array `a`. By base name (cutBy). */
 function cutMode(info, a) {
-  const set = info.bases, d0 = baseDim(a.dims[0]), d1 = a.kind === 'mat' ? baseDim(a.dims[1]) : null;
-  let rows = d0 !== null && set.has(d0), cols = d1 !== null && set.has(d1);
-  if (a === info.A && a.kind === 'mat') { rows = info.how !== 'cols'; cols = info.how !== 'rows'; }
-  return a.kind === 'vec' ? (rows ? 'vec' : null) : rows && cols ? 'both' : rows ? 'rows' : cols ? 'cols' : null;
+  const A = info.A;
+  return cutBy(info.how, info.bases, a.kind, baseDim(a.dims[0]), a.kind === 'mat' ? baseDim(a.dims[1]) : null, a === A,
+    A.kind === 'mat' && baseDim(A.dims[0]) === baseDim(A.dims[1]));
 }
 /**
- * Positions of a loop and how it cuts each array: { N, ks, modes: { name: mode | null }, how, A, bases }.
+ * Positions of a loop and how it cuts each array: { N, ks, k2s, modes: { name: mode | null }, how, A, bases }
+ * (k2s: for a loop over pairs, the second position beside each of ks; else null).
  * Every array with a dimension of the same base name as the looped one is cut (k+1 along with k);
  * a temporary made later in the loop is cut by the same rule (cutMode).
  */
 export function loopInfo(blk, arrays) {
   const A = Object.hasOwn(arrays, blk.of) ? arrays[blk.of] : null;
   if (!A) throw new FrameError(`This loop runs over ${blk.of}, and no array has that name`);
+  if (blk.how === 'pairs' && (A.kind !== 'mat' || A.r !== A.c)) throw new FrameError(`A loop over pairs runs over a square matrix, and ${blk.of} is ${A.kind === 'vec' ? `a column of ${A.r} ${A.r === 1 ? 'entry' : 'entries'}` : `${A.r} × ${A.c}`}`);
   const how = A.kind === 'vec' ? 'rows' : blk.how;
-  const ds = how === 'diag' ? [A.dims[0], A.dims[1]] : how === 'rows' ? [A.dims[0]] : [A.dims[1]];
+  const ds = how === 'diag' || how === 'pairs' ? [A.dims[0], A.dims[1]] : how === 'rows' ? [A.dims[0]] : [A.dims[1]];
   if (ds.some((d) => d === null)) throw new FrameError(`${blk.of} was made from a part of an array, so its size has no name and no loop can run over it`);
   const bases = new Set(ds.map(baseDim));
-  // LATER: a loop over pairs lists its positions as [i, j] here (ks), and cuts by both bases.
-  const N = how === 'diag' ? Math.min(A.r, A.c) : how === 'rows' ? A.r : A.c;
-  const info = { N, ks: null, modes: {}, how, A, bases };
+  const N = how === 'diag' ? Math.min(A.r, A.c) : how === 'rows' || how === 'pairs' ? A.r : A.c;
+  const info = { N, ks: null, k2s: null, modes: {}, how, A, bases };
   for (const a of Object.values(arrays)) info.modes[a.name] = cutMode(info, a);
+  if (how === 'pairs') { // (i, j), i < j, in the order (1,2), (1,3), …, (n−1,n); k2s holds the j beside each i
+    const ks = [], k2s = [];
+    for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) { ks.push(i); k2s.push(j); }
+    if (blk.dir === 'back') { ks.reverse(); k2s.reverse(); }
+    info.ks = ks; info.k2s = k2s;
+    return info;
+  }
   let ks = Array.from({ length: N }, (_, i) => i);
   if (blk.range === 'butFirst') ks = ks.slice(1);
   if (blk.range === 'butLast') ks = ks.slice(0, -1);
@@ -211,15 +269,16 @@ function aboutBlock(blk, info, st) {
   if (blk.kind === 'repeat') return 'the repeat block';
   const arr = st && Object.hasOwn(st.arrays, blk.of) ? st.arrays[blk.of] : null;
   const how = info ? info.how : blk.how;
-  const what = how === 'diag' ? 'diagonal' : arr && arr.kind === 'vec' ? 'entries' : how === 'rows' ? 'rows' : 'columns';
+  const what = how === 'pairs' ? 'pairs of rows' : how === 'diag' ? 'diagonal' : arr && arr.kind === 'vec' ? 'entries' : how === 'rows' ? 'rows' : 'columns';
   return `the loop over the ${what} of ${blk.of}`;
 }
-function atText(blk, info, st, k, pass) {
+function atText(blk, info, st, k, pass, k2 = null) {
   if (!blk || !blk.kind) return null;
   if (blk.kind === 'repeat') return `on pass ${pass + 1}`;
   if (blk.kind !== 'loop' || k === null || k === undefined) return null;
   const arr = st && Object.hasOwn(st.arrays, blk.of) ? st.arrays[blk.of] : null;
   const how = info ? info.how : blk.how;
+  if (how === 'pairs') return `at rows ${k + 1} and ${k2 + 1}`;
   const unit = how === 'diag' ? 'diagonal entry' : arr && arr.kind === 'vec' ? 'entry' : how === 'rows' ? 'row' : 'column';
   return `at ${unit} ${k + 1}`;
 }
@@ -581,6 +640,7 @@ function makeCx(st, env) {
     dis: env.disabled && env.disabled.size ? env.disabled : null, op: (env.hooks && env.hooks.op) || null,
     products: env.own ? env.products || null : null, c: constOf(P),
     k: null, modes: null, info: null, res: null, tr: false, text: '', results: null, stop: false,
+    k2: null, up: null, blk: null, // the second position of a loop over pairs; the loop around this one; this loop's block
     left: TEXT_BUDGET, sp: 3, // characters of explanation the traced step may still make; say()'s precedence
     // registers (DESIGN §6.2): the names this run of the routine has made, when the job limits them
     reg: env.own && env.registers !== null && env.registers !== undefined ? { max: env.registers, names: [], free: env.returns || [] } : null,
@@ -601,25 +661,42 @@ function modeOf(cx, arr) {
   if (arr.temp && cx.info !== null) return cutMode(cx.info, arr);
   return Object.hasOwn(cx.modes, arr.name) ? cx.modes[arr.name] : null;
 }
+/**
+ * How the loops running now cut arr: { mode, k, k2 } (k the row position and k2 the column one; i and j
+ * in a loop over pairs), or null. Inside a loop inside a loop, an array cut by one loop keeps that loop's
+ * position; one cut by both (rows by one, columns by the other) is cut both ways ('both', the single
+ * entry at row k, column k2); a loop over pairs cannot share an array with another loop ({ mode: null, clash }).
+ */
+function cutOf(cx, arr) {
+  const m = modeOf(cx, arr), u = cx.up;
+  const mu = u === null ? null : arr.temp ? cutMode(u.info, arr) : u.modes[arr.name] ?? null;
+  if (!mu) return m ? { mode: m, k: cx.k, k2: cx.k2 ?? cx.k } : null;
+  if (!m) return { mode: mu, k: u.k, k2: u.k2 ?? u.k };
+  if (m === 'rows' && mu === 'cols') return { mode: 'both', k: cx.k, k2: u.k };
+  if (m === 'cols' && mu === 'rows') return { mode: 'both', k: u.k, k2: cx.k };
+  return { mode: null, clash: [mu, m] };
+}
 
 function rectOf(cx, arr, nd) {
   let rect;
   if (nd.part === null || nd.part === undefined) rect = { r0: 0, r1: arr.r, c0: 0, c1: arr.c };
   else {
     if (cx.k === null) throw new FrameError(`${nd.name}.${nd.part} exists only inside a loop, where the arrays are cut at the current position`, nd.pos);
-    const mode = modeOf(cx, arr);
+    const cut = cutOf(cx, arr), mode = cut && cut.mode;
     if (!mode) {
+      if (cut) throw new FrameError(`Both loops cut ${nd.name}, the outer one ${MODE_WORDS[cut.clash[0]]} and the inner one ${MODE_WORDS[cut.clash[1]]}, so ${nd.name} has no parts here. Use ${nd.name} whole`, nd.pos);
       if (arr.temp && (arr.dims[0] === null || (arr.kind === 'mat' && arr.dims[1] === null))) throw new FrameError(`${nd.name} was made from a part of an array, so its size has no name and it can be used only whole`, nd.pos);
       throw new FrameError(`This loop does not cut ${nd.name}, so ${nd.name} has no parts here. Use ${nd.name} whole`, nd.pos);
     }
     // An array shorter than the loop (Q [n, k] in a loop over the diagonal of H [k+1, k+1]) has no parts
     // at the positions past its end; that is a fault only when a step uses one.
-    const k = cx.k, shortRows = mode !== 'cols' && k >= arr.r, shortCols = (mode === 'cols' || mode === 'both') && k >= arr.c;
+    const k = cut.k, pair = PAIR_MODES.has(mode), kr = pair ? Math.max(k, cut.k2) : k, kc = pair ? kr : cut.k2;
+    const shortRows = mode !== 'cols' && mode !== 'pairCols' && kr >= arr.r, shortCols = (mode === 'cols' || mode === 'both' || mode === 'pairs' || mode === 'pairCols') && kc >= arr.c;
     if (shortRows || shortCols) {
       const [n, w] = shortRows ? [arr.r, arr.kind === 'vec' ? 'entr' : 'row'] : [arr.c, 'column'];
       throw new FrameError(`${nd.name} has only ${n} ${w === 'entr' ? (n === 1 ? 'entry' : 'entries') : n === 1 ? w : w + 's'}, so ${nd.name}.${nd.part} does not exist at this position`, nd.pos);
     }
-    rect = partRect(arr, mode, nd.part, k);
+    rect = partRect(arr, mode, nd.part, k, cut.k2);
     if (!rect) throw new FrameError(`${nd.name} is cut ${MODE_WORDS[mode]} in this loop: its parts are ${partsOf(mode).join(', ')}`, nd.pos);
   }
   if (nd.first) {
@@ -628,12 +705,12 @@ function rectOf(cx, arr, nd) {
   }
   return rect;
 }
-const shapeOf = (cx, arr, nd) => (nd.first ? 'num' : partShape(arr, nd.part ? modeOf(cx, arr) : null, nd.part));
+const shapeOf = (cx, arr, nd) => (nd.first ? 'num' : partShape(arr, nd.part ? cutOf(cx, arr).mode : null, nd.part));
 /** The dimension names a read of arr (whole, or a part) spans whole; a cut side is anonymous. */
 function nameDims(cx, v, arr, nd) {
   if (v.t === 'num') return v;
   let rAll = true, cAll = true;
-  if (nd.part) { const row = TABLE[modeOf(cx, arr)][nd.part]; rAll = row[0] === 'all'; cAll = row[1] === 'all'; }
+  if (nd.part) { const row = TABLE[cutOf(cx, arr).mode][nd.part]; rAll = row[0] === 'all'; cAll = row[1] === 'all'; }
   if (v.t !== 'row' && rAll) v.dr = arr.dims[0] ?? null;
   if (v.t !== 'col' && cAll && arr.kind === 'mat') v.dc = arr.dims[1] ?? null;
   return v;
@@ -652,7 +729,7 @@ function readRef(cx, nd) {
     if (Object.hasOwn(st.scal, nd.name)) return num1(cx, st.scal[nd.name]);
     if (Object.hasOwn(st.marks, nd.name)) throw new FrameError(`${nd.name} is a row marker. It names a row for swaprows, and cannot be used in arithmetic`, nd.pos);
     if (nd.name === 'identity') return new Val('ident', 0, 0, NO_E, null, null);
-    if (nd.name === 'here' || nd.name === 'next') throw new FrameError(`"${nd.name}" alone names a row or column for swaprows and rotaterows. A part is written with its array, as in A.here`, nd.pos);
+    if (nd.name === 'here' || nd.name === 'next' || nd.name === 'there') throw new FrameError(`"${nd.name}" alone names a row or column for swaprows and rotaterows. A part is written with its array, as in A.here`, nd.pos);
     throw new FrameError(`Nothing is called ${nd.name} yet`, nd.pos);
   }
   if (nd.first && cx.dis !== null && cx.dis.has('first')) throw disabledFault('first', nd.pos);
@@ -993,8 +1070,12 @@ function lineArgs(cx, c, count, what, example) {
     const a = c.args[i];
     if (a.k !== 'ref' || a.part || a.first) break;
     if (getArr(st, a.name)) { if (lines.length) throw fail(); arrs.push(a); }
-    else if (a.name === 'here' || a.name === 'next') {
+    else if (a.name === 'there') { // the second row of a loop over pairs
+      if (cx.k2 === null) throw new FrameError(`"there" is the second ${what} of a loop over pairs, and exists only inside one`, a.pos);
+      lines.push(cx.k2);
+    } else if (a.name === 'here' || a.name === 'next') {
       if (cx.k === null) throw new FrameError(`"${a.name}" is the ${a.name === 'here' ? 'current' : 'following'} ${what} of a loop, and exists only inside one`, a.pos);
+      if (a.name === 'next' && cx.k2 !== null) throw new FrameError(`"next" has no meaning in a loop over pairs: its two ${what}s are here and there`, a.pos);
       lines.push(a.name === 'here' ? cx.k : cx.k + 1);
     } else if (Object.hasOwn(st.marks, a.name)) lines.push(st.marks[a.name]);
     else if (lines.length < 2) throw new FrameError(`${a.name} is neither an array nor a ${what} marker`, a.pos);
@@ -1292,15 +1373,57 @@ function* callPhase(cx, node) {
   }
 }
 
-function placeError(e, env, st, b, o, k, pass, blk, info) {
+// up (a step of a block inside a block): the outer block's place { b, o, k, k2, pass, blk, info }; the
+// place then names both levels ("Step 2 of the loop over the entries of w, at entry 3, inside …").
+function placeError(e, env, st, b, o, k, pass, blk, info, up = null, k2 = null) {
   const f = asFault(e);
   if (!f) return e;
-  if (!env.depth && !f.top) f.top = { b, k, pos: pass, o: o === null ? -1 : o };
+  if (!env.depth && !f.top) f.top = up ? coords(up, b, o === null ? -1 : o, k, k2, pass) : { b, k, pos: pass, o: o === null ? -1 : o, ...(k2 === null ? {} : { k2 }) };
   if (!f.where) {
-    f.where = { routine: env.routine, depth: env.depth || 0, own: !!env.own, block: b, step: o, position: k, pass, about: aboutBlock(blk, info, st), at: atText(blk, info, st, k, pass) };
+    const here = { step: o, position: k, pass, about: aboutBlock(blk, info, st), at: atText(blk, info, st, k, pass, k2) };
+    f.where = up
+      ? { routine: env.routine, depth: env.depth || 0, own: !!env.own, block: up.b, step: up.o, position: up.k, pass: up.pass, about: aboutBlock(up.blk, up.info, st), at: atText(up.blk, up.info, st, up.k, up.pass, up.k2), inner: here }
+      : { routine: env.routine, depth: env.depth || 0, own: !!env.own, block: b, ...here };
     f.compose();
   }
   return f;
+}
+/**
+ * Where a stop is: the outermost block's b, o, k, pass (and pos, the same as pass); inside a block inside a
+ * block, o is that inner block's place among the outer steps and inner: { o, k, pass } is the place in it.
+ * A loop over pairs adds k2 (its second position) beside its k.
+ */
+function coords(up, b, o, k, k2, pass) {
+  if (!up) return k2 === null ? { b, o, k, pos: pass, pass } : { b, o, k, k2, pos: pass, pass };
+  const r = { b: up.b, o: up.o, k: up.k, pos: up.pass, pass: up.pass, inner: k2 === null ? { o, k, pass } : { o, k, k2, pass } };
+  if (up.k2 !== null) r.k2 = up.k2;
+  return r;
+}
+/**
+ * A fault about shapes in a step that uses a part of a matrix cut in a way the player may not expect gets
+ * the reason added ("…, because the loop over the diagonal of A cuts M along both its dimensions …").
+ */
+const SHAPE_FAULT = /\b(?:a number|an? (?:row|column) of \d+|a \d+ × \d+ block|is a (?:number|row|column|block))\b/;
+function cutHint(e, cx, text) {
+  if (!(e instanceof FrameError) || e.where || e.hinted || e.kind !== 'notation' || cx.k === null || !SHAPE_FAULT.test(e.detail)) return e;
+  let node;
+  try { node = parseStep(text); } catch { return e; }
+  for (const r of refsOf(node)) {
+    const arr = r.part ? getArr(cx.st, r.name) : null;
+    if (!arr || arr.kind !== 'mat') continue;
+    const cut = cutOf(cx, arr), mode = cut && cut.mode, M = r.name;
+    if (mode !== 'both' && mode !== 'rows' && mode !== 'cols') continue;
+    const byUp = cx.up !== null && !modeOf(cx, arr), L = byUp ? cx.up : cx;
+    const about = aboutBlock(L.blk, L.info, cx.st), [d0, d1] = arr.dims.map((d) => (d === null ? null : normDim(d)));
+    const nested = mode === 'both' && cx.up !== null && !byUp && modeOf(cx, arr) !== 'both';
+    e.detail += nested ? `, because the two loops cut ${M} both ways, the rows by one and the columns by the other: ${M}.here is the single entry where they meet`
+      : mode === 'both' ? `, because ${about} cuts ${M} along both its dimensions (${d0 === d1 ? `both are ${d0}` : `${d0} and ${d1}`}): ${M}.row is its whole current row, ${M}.col its whole current column`
+      : mode === 'rows' ? `, because ${about} cuts ${M} by rows (its rows are ${d0}): ${M}.here is its current row`
+      : `, because ${about} cuts ${M} by columns (its columns are ${d1}): ${M}.here is its current column`;
+    e.hinted = true;
+    break;
+  }
+  return e;
 }
 
 /** Copies of the temporaries of a scope, for a traced stop (null when there are none). */
@@ -1321,28 +1444,101 @@ export function dropTemps(st) {
  * The blocks of one sheet on scope `st`. Yields after every step: the stop's number for a step of the
  * player's program, -1 for a step of a tile or supplied sheet.
  */
-function* runBlocks(sheet, st, env) {
-  const meter = env.meter, hooks = env.hooks, own = !!env.own, cx = makeCx(st, env);
+// ---------- blocks inside blocks, repeat until ----------
+/** The most passes a repeat without a count makes before it faults (kind 'runaway'); also the largest count. */
+export const MAX_PASSES = 1000000;
+/** An entry of a block's orders that is itself a block (a loop or a repeat inside a loop or a repeat). */
+const isBlock = (x) => x !== null && typeof x === 'object' && Array.isArray(x.orders);
+/** Does a list of steps hold a "stop if" of its own (not one inside a block in it)? */
+const ownStop = (orders) => orders.some((x) => { if (typeof x !== 'string') return false; try { return parseStep(x).k === 'stop'; } catch { return false; } });
+/** What is wrong with one block on its own (its count, its range), or null. */
+function blockFault(blk) {
+  if (blk.kind === 'repeat') {
+    const t = blk.times;
+    if (t === null || t === undefined) { if (!ownStop(blk.orders || [])) return 'This repeat has no count and no stop if, so it would never end'; }
+    else if (!(Number.isInteger(t) && t >= 0 && t <= MAX_PASSES)) return `A repeat runs a whole number of times, from 0 to ${MAX_PASSES}, and this one says ${t}`;
+  }
+  if (blk.kind === 'loop' && blk.how === 'pairs' && blk.range && blk.range !== 'all') return 'A loop over pairs runs over every pair, so it cannot skip its first or last position';
+  return null;
+}
+/**
+ * How a sheet's blocks are put together, checked before anything runs: [detail, b, o] for the first fault
+ * (o: the place among the outer steps of the block inside a block at fault, else null), or null.
+ */
+function sheetFault(sheet) {
+  for (let b = 0; b < sheet.length; b++) {
+    const blk = sheet[b], orders = blk.orders || [], kind = blk.kind || (blk.sweep ? 'loop' : 'once');
+    const bad = blockFault(blk);
+    if (bad) return [bad, b, null];
+    for (let o = 0; o < orders.length; o++) {
+      const x = orders[o];
+      if (!isBlock(x)) continue;
+      if (kind === 'once') return ['Only a loop or a repeat can hold another block, and these are steps outside a loop', b, o];
+      if (x.kind !== 'loop' && x.kind !== 'repeat') return ['Only a loop or a repeat can go inside a block', b, o];
+      if (x.orders.some(isBlock)) return ['Blocks go one inside another, not three deep', b, o];
+      const inner = blockFault(x);
+      if (inner) return [inner, b, o];
+    }
+  }
+  return null;
+}
+function refuse([detail, b, o], env, st, sheet) {
+  let blk = sheet[b];
+  try { blk = normBlock(blk, st.arrays); } catch { /* the place then names the block by its number */ }
+  const f = new FrameError(detail);
+  if (!env.depth) f.top = { b, k: null, pos: 0, o: o === null ? -1 : o };
+  f.where = { routine: env.routine, depth: env.depth || 0, own: !!env.own, block: b, step: o, position: null, pass: 0, about: aboutBlock(blk, null, st), at: null };
+  return f.compose();
+}
+/** A loop inside a loop runs over dimensions the outer one does not: else the two would cut the same arrays. */
+function nestFault(outer, info, st) {
+  const shared = [...info.bases].filter((d) => outer.info.bases.has(d));
+  if (!shared.length) return;
+  const over = aboutBlock(outer.blk, outer.info, st).replace(/^the loop /, '');
+  throw new FrameError(`The outer loop already runs ${over} (${shared.join(', ')}), so a loop inside it cannot run over ${shared.join(' and ')} again: loop over an array with a different dimension${outer.info.how === 'pairs' ? '' : ', or use a loop over pairs'}`);
+}
+/** Point cx at a loop frame L = { blk, info, modes, k, k2, up } (null: no loop runs). */
+function setCut(cx, L) {
+  if (L === null) { cx.k = null; cx.k2 = null; cx.modes = null; cx.info = null; cx.up = null; cx.blk = null; return; }
+  cx.k = L.k; cx.k2 = L.k2; cx.modes = L.modes; cx.info = L.info; cx.up = L.up; cx.blk = L.blk;
+}
+/** How the loops running now cut each array, for a traced stop: { name: { mode, k, k2 } }. */
+function cutsOf(cx) {
+  const out = {};
+  for (const name in cx.st.arrays) { const c = cutOf(cx, cx.st.arrays[name]); if (c && c.mode) out[name] = { mode: c.mode, k: c.k, k2: c.k2 }; }
+  return out;
+}
+
+/**
+ * The blocks of one sheet on scope `st`. Yields after every step: the stop's number for a step of the
+ * player's program, -1 for a step of a tile or supplied sheet. A block inside a block runs here too, as
+ * runBlocks([that block], …, up) with up the outer block's place and its cx (so registers and the outer
+ * loop's cut are shared); it runs whole on each outer pass, and its "stop if" ends only itself.
+ */
+function* runBlocks(sheet, st, env, up = null) {
+  const meter = env.meter, hooks = env.hooks, own = !!env.own, cx = up ? up.cx : makeCx(st, env);
+  if (!up) { const bad = sheetFault(sheet); if (bad) throw refuse(bad, env, st, sheet); }
+  const outer = up ? up.L : null; // the loop this block is inside, if any
   for (let b = 0; b < sheet.length; b++) {
     let blk, info = null;
     try {
       blk = normBlock(sheet[b], st.arrays);
       if (blk.kind === 'loop') info = loopInfo(blk, st.arrays);
-    } catch (e) { throw placeError(e, env, st, b, null, null, 0, sheet[b], null); }
+      if (info && outer) nestFault(outer, info, st);
+    } catch (e) { throw placeError(e, env, st, b, null, null, 0, sheet[b], null, up); }
     const orders = blk.orders || [];
-    const n = info ? info.ks.length : blk.kind === 'repeat' ? Math.max(0, Math.min(blk.times | 0, 1000)) : 1;
+    const until = blk.kind === 'repeat' && (blk.times === null || blk.times === undefined); // ends by its own stop if
+    const n = info ? info.ks.length : blk.kind === 'repeat' ? (until ? MAX_PASSES : blk.times) : 1;
     let stopped = false; // a "stop if" that holds ends this block (a plain block: the whole sheet)
-    // LATER: "repeat until" checks its comparison after each pass here (like a "stop if" at the end);
-    // a loop over pairs takes k = [i, j] from info.ks.
     for (let pass = 0; pass < n && !stopped; pass++) {
-      const k = info ? info.ks[pass] : null;
-      if (own && hooks.enter) hooks.enter({ b, k, pass, routine: env.routine, depth: env.depth });
-      // LATER: a loop inside a loop: an entry of `orders` that is a block runs here as yield* of a
-      // runBlocks-like generator over that one block, with this pass's k and modes kept for its parts.
+      const k = info ? info.ks[pass] : null, k2 = info && info.k2s ? info.k2s[pass] : null;
+      const L = info ? { blk, info, modes: info.modes, k, k2, up: outer } : outer;
+      if (own && hooks.enter) hooks.enter({ ...coords(up, b, -1, k, k2, pass), routine: env.routine, depth: env.depth });
       for (let o = 0; o < orders.length; o++) {
+        if (isBlock(orders[o])) { yield* runBlocks([orders[o]], st, env, { cx, b, o, k, k2, pass, blk, info, L }); continue; }
         const traced = own && !!hooks.stop && (!hooks.tracing || hooks.tracing(meter.stops));
         const c0 = meter.cycles;
-        cx.k = k; cx.modes = info ? info.modes : null; cx.info = info;
+        setCut(cx, L);
         cx.res = traced ? newRes() : null; cx.tr = traced; cx.stop = false; cx.results = null; cx.left = TEXT_BUDGET;
         try {
           const node = parseStep(orders[o]);
@@ -1350,17 +1546,17 @@ function* runBlocks(sheet, st, env) {
           // LATER: a conditional step works out its comparison first and skips both phases when it fails.
           if (node.calls.length) { cx.results = new Map(); yield* callPhase(cx, node); }
           runStep(cx, node);
-        } catch (e) { throw placeError(e, env, st, b, o, k, pass, blk, info); }
+        } catch (e) { throw placeError(cutHint(e, cx, orders[o]), env, st, b, o, k, pass, blk, info, up, k2); }
         meter.steps++;
         if (own) {
           const i = meter.stops++;
           if (hooks.stop) {
             const r = cx.res || newRes();
             hooks.stop({
-              i, routine: env.routine, depth: env.depth, call: meter.runs - 1, b, o, k, pos: pass, pass,
+              i, routine: env.routine, depth: env.depth, call: meter.runs - 1, ...coords(up, b, o, k, k2, pass),
               cycles: meter.cycles, cost: meter.cycles - c0, note: r.note, explain: r.explain, reads: r.reads,
               writes: r.writes, shape: r.shape, stop: cx.stop, numbers: traced ? { ...st.scal } : null,
-              temps: traced ? tempsOf(st) : null, changes: null,
+              temps: traced ? tempsOf(st) : null, changes: null, cuts: traced && cx.k !== null ? cutsOf(cx) : null,
             });
           }
           yield i;
@@ -1368,6 +1564,7 @@ function* runBlocks(sheet, st, env) {
         if (cx.stop) { stopped = true; break; }
       }
     }
+    if (until && !stopped) throw placeError(new FrameError(`This repeat has run ${MAX_PASSES} times without stopping`, null, 'runaway'), env, st, b, null, null, MAX_PASSES - 1, blk, null, up);
     if (stopped && blk.kind === 'once') break;
   }
 }
@@ -1499,10 +1696,11 @@ export function runSheet(sheet, st, env = {}, { trace = true } = {}) {
   const c0 = meter.cycles, cost = () => meter.cycles - c0;
   const room = () => (stops.length < STOP_LIMIT ? true : ((truncated = true), false));
   const hooks = trace ? {
-    enter: (p) => { if (!p.depth && room()) stops.push({ ...cloneState(st), cost: cost(), b: p.b, k: p.k, pos: p.pass, o: -1 }); },
+    // a stop inside a block inside a block keeps the outer b, k, pos, o and adds inner: { o, k, pass } (o -1 on arriving)
+    enter: (p) => { if (!p.depth && room()) stops.push({ ...cloneState(st), cost: cost(), b: p.b, k: p.k, pos: p.pass, o: p.o ?? -1, ...(p.k2 === undefined ? {} : { k2: p.k2 }), ...(p.inner ? { inner: p.inner } : {}) }); },
     stop: (r) => {
       if (r.depth || !room()) return;
-      stops.push({ ...cloneState(st), b: r.b, k: r.k, pos: r.pass, o: r.o, reads: r.reads, writes: r.writes, explain: r.explain, note: r.note, shape: r.shape, stop: r.stop, cost: cost(), costDelta: r.cost });
+      stops.push({ ...cloneState(st), b: r.b, k: r.k, pos: r.pass, o: r.o, ...(r.k2 === undefined ? {} : { k2: r.k2 }), ...(r.inner ? { inner: r.inner } : {}), reads: r.reads, writes: r.writes, explain: r.explain, note: r.note, shape: r.shape, stop: r.stop, cost: cost(), costDelta: r.cost });
     },
     tracing: () => stops.length < STOP_LIMIT,
   } : null;
@@ -1520,7 +1718,8 @@ export function runSheet(sheet, st, env = {}, { trace = true } = {}) {
   return { stops, cost: cost(), error, state: st, truncated };
 }
 
-/** Steps of a sheet (a loop or repeat counts one more for its header); a program sums its routines. */
+/** Steps of a sheet (a loop or repeat counts one more for its header, a block inside a block too); a program sums its routines. */
+const blockSize = (blk) => blk.orders.reduce((s, x) => s + (isBlock(x) ? blockSize(x) : 1), 0) + (blk.kind ? (blk.kind === 'once' ? 0 : 1) : blk.sweep ? 1 : 0);
 export const sheetSize = (sheet) => (Array.isArray(sheet)
-  ? sheet.reduce((s, blk) => s + blk.orders.length + (blk.kind ? (blk.kind === 'once' ? 0 : 1) : blk.sweep ? 1 : 0), 0)
+  ? sheet.reduce((s, blk) => s + blockSize(blk), 0)
   : Object.values(sheet).reduce((s, sh) => s + sheetSize(sh), 0));

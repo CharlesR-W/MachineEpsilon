@@ -8,7 +8,7 @@ import * as fp from '../../engine/fp.js';
 import {
   nearOne, noDivider, root, length, growth, tenToTheK, angle, evenError, takings, twoRoots, FACT, sineErr,
 } from '../../jobs/ch12-small-routines.js';
-import { V, N, loop, once, repeat, fromGame, gameTests, written } from '../kit.js';
+import { V, N, loop, once, repeat, until, fromGame, gameTests } from '../kit.js';
 
 /**
  * A game job that is called once per value, as one test per value. input, output: the names of the two
@@ -76,10 +76,11 @@ const recip = {
   },
 };
 
-// b = a·100^(−j) in [1, 100), and f = 10^j: multiplying by 100 or 0.01 rounds nothing.
+// b = a·100^(−j) in [1, 100), and f = 10^j: multiplying by 100 or 0.01 rounds nothing. Each is a repeat
+// until (no count: it runs until its stop if holds; it was repeat 200 times, more than a needs).
 const SCALE = [
-  repeat(200, 'stop if b < 100', 'b = 0.01 * b', 'f = 10 * f'),
-  repeat(200, 'stop if b >= 1', 'b = 100 * b', 'f = 0.1 * f'),
+  until('stop if b < 100', 'b = 0.01 * b', 'f = 10 * f'),
+  until('stop if b >= 1', 'b = 100 * b', 'f = 0.1 * f'),
 ];
 const HERON = (n) => repeat(n, 'x = 0.5 * (x + b * recip(x))');
 const rootJob = {
@@ -90,7 +91,7 @@ const rootJob = {
   does: 'Returns the square root of any number that is not negative.',
   fresh: 'recip(y) gives 1/y for y between 1 and 10.',
   accept: 'on every value of a, r is within 0.3% of the square root; the root of 0 is 0.',
-  words: REL('the square root'), loops: ['once', 'repeat'], signs: ['+=', 'stop if'], funcs: ['abs', 'sign'],
+  words: REL('the square root'), loops: ['once', 'repeat', 'until'], signs: ['+=', 'stop if'], funcs: ['abs', 'sign'],
   reference: [once('r = 0', 'stop if a = 0', 'b = a', 'f = 1'), ...SCALE, once('x = 1 + 0.09 * b'), HERON(4), once('r = f * x')],
   solutions: {
     naive: { sheet: [once('b = a', 'x = 1 + 0.09 * b'), HERON(4), once('r = x')], expect: 'fail', failsOn: 'a = 3e111' },
@@ -233,34 +234,24 @@ const evenJob = {
 };
 
 // ---------- 12.9: a loop inside a loop ----------
-// The wished program (docs/frames/reports/ch12.md, R1). w has one entry for each power of two up to n, all
-// zero at the start; w.here holds a sum of 1, 2, 4, … readings, or 0 when it is free:
-//   for each entry of v:
-//     t = v.here
-//     for each entry of w:
-//       old = w.here
-//       w.here = t
-//       stop if old = 0
-//       t = old + t
-//       w.here = 0
-//   once: s = 0
-//   for each entry of w: s = w.here + s
-// Today the inner loop is run by a supplied program, in the interpreter, so its rounding and cost are real.
-const CARRY = [loop('w', 'rows', ['old = w.here', 'w.here = t', 'stop if old = 0', 't = old + t', 'w.here = 0'])];
-const carry = written([N('t'), V('w', 'inout', ['l'])],
-  'Puts t in the first free entry of w, adding in and clearing the full entries before it.', CARRY);
+// The game's program (docs/frames/reports/ch12.md, R1), written with a loop in a loop. w has one entry for
+// each power of two up to n, all zero at the start; w.here holds a sum of 1, 2, 4, … readings, or 0 when it
+// is free. The inner loop carries t into the first free entry of w, adding in and clearing the full entries
+// before it; its stop if ends the inner loop only.
+const CARRY = loop('w', 'rows', ['old = w.here', 'w.here = t', 'stop if old = 0', 't = old + t', 'w.here = 0']);
 const takingsJob = {
-  ...fromGame(takings, 0.008), routine: null, tiles: [], natives: { carry },
-  // maxCost: was 1642 (game), now 3700: comparisons cost 1 cycle (each pass of carry's loop runs 'stop if').
+  ...fromGame(takings, 0.008), routine: null, tiles: [],
+  // maxCost: was 1642 (game), now 3700: comparisons cost 1 cycle (each pass of the inner loop runs 'stop if').
   // The game's cap is floor(1.6·n) + 4 for each test (1642 at n = 1024). The reference needs 3081 at n = 1024
-  // (20% room); compensated (4 steps an entry) needs 4096 and still fails on the cap.
+  // (20% room; the same as when the inner loop was a supplied program, carry); compensated (4 steps an
+  // entry) needs 4096 and still fails on the cap.
   maxCost: 3700,
   tests: () => gameTests(takings)().map(({ name, dims: { n }, inputs: { v } }) => ({ name, dims: { n, l: Math.floor(Math.log2(n)) + 1 }, inputs: { v } })),
   params: [V('v'), V('w', 'scratch', ['l']), N('s', 'out')],
   task: 'Put the sum of the entries of v in s.', does: 'Returns the sum of a column.', fresh: '', earns: 'Nothing yet.',
   accept: 's is within 0.8% of the exact sum.',
-  words: { off: 's is off by', of: 'of the exact sum' }, loops: ['once', 'entries'], signs: ['+=', 'stop if'],
-  reference: [loop('v', 'rows', ['carry(v.here, w)']), once('s = 0'), loop('w', 'rows', ['s = w.here + s'])],
+  words: { off: 's is off by', of: 'of the exact sum' }, loops: ['once', 'entries'], nesting: true, signs: ['+=', 'stop if'],
+  reference: [loop('v', 'rows', ['t = v.here', CARRY]), once('s = 0'), loop('w', 'rows', ['s = w.here + s'])],
   solutions: {
     naive: { sheet: [once('s = 0'), loop('v', 'rows', ['s += v.here'])], expect: 'fail', failsOn: 'odd length' },
     compensated: { sheet: [once('s = 0', 'c = 0'), loop('v', 'rows', ['y = v.here - c', 't = s + y', 'c = (t - s) - y', 's = t'])], expect: 'fail', failsOn: 'steady takings' },

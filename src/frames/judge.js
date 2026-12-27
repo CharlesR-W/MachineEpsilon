@@ -341,7 +341,7 @@ function faultInfo(f, T) {
   const w = f.where;
   return {
     kind, message, detail,
-    where: w ? { routine: w.routine, block: w.block, step: w.step ?? null, position: w.position ?? null } : null,
+    where: w ? { routine: w.routine, block: w.block, step: w.step ?? null, position: w.position ?? null, ...(w.inner ? { inner: { step: w.inner.step ?? null, position: w.inner.position ?? null } } : {}) } : null,
     trail: (f.trail || []).map((t) => t.routine),
     gameKind: f.gameKind,
   };

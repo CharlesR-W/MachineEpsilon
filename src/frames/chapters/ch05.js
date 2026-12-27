@@ -2,7 +2,7 @@
 import * as fp from '../../engine/fp.js';
 import { ref } from '../../engine/index.js';
 import { dominant, quotient, nearest, fast, noShear, spectrum, threeDiagonals, fullSpectrum } from '../../jobs/ch05-resonance.js';
-import { M, V, N, loop, once, repeat, fromGame, written, runWritten } from '../kit.js';
+import { M, V, N, loop, once, repeat, pairs, fromGame, written, runWritten } from '../kit.js';
 
 // ---------- supplied programs ----------
 const num = (x, P) => fp.fromValue(x, P);
@@ -62,8 +62,8 @@ const givens = written([N('a'), N('b'), N('c', 'out'), N('s', 'out')],
   [once('c = 1', 's = 0', 'stop if b = 0', 'm = abs(a) + abs(b)', 'x = a / m', 'y = b / m', 'r = sqrt(x * x + y * y)', 'c = x / r', 's = y / r')]);
 
 /**
- * One sweep of rotations over every pair p < q, as the game's program does it: stands in for
- * the loop over pairs that Frames lacks (request R1).
+ * One sweep of rotations over every pair p < q, as the game's program does it: SPECTRUM, LARGER's solutions
+ * still call it (SPECTRUM itself now writes the sweep as a loop over pairs, SWEEPS).
  */
 const pairsweep = {
   params: [M('A', 'inout')],
@@ -106,20 +106,16 @@ const fastRounds = (times) => [once('v = s / norm(s)'), repeat(times, 'w = A * v
 const T_SMALL = 't = sign(tau) / (abs(tau) + sqrt(tau * tau + 1))';
 const JACOBI = [once('c = 1', 's = 0', 'stop if b = 0', 'tau = (a - d) / (2 * b)', T_SMALL, 'c = 1 / sqrt(t * t + 1)', 's = t * c')];
 
-// Wished for (requests R1 and R2), in place of the many passes below:
-//   repeat 5 times
-//     for each pair of positions of A, here before there
-//       c, s = jacobiRotation(A.here, A.cross, A.there)
-//       rotaterows(A, here, there, c, s)
-//       rotatecols(A, here, there, c, s)
-//   for each diagonal entry of A
-//     lam.here = A.here
+// The game's program (requests R1 and R2, now in Frames): 5 sweeps of a loop over the pairs of rows of A,
+// each rotation clearing A.cross. SWEEPS(k) is that, k sweeps, then the diagonal read out (READ_DIAGONAL).
+const SWEEP = pairs('A', ['c, s = jacobiRotation(A.here, A.cross, A.there)', 'rotaterows(A, here, there, c, s)', 'rotatecols(A, here, there, c, s)']);
 //
-// Today: clears the entry beside the diagonal with the other rotation, the one of more than 45°, which also
-// exchanges the two rows and columns: row 1 travels down and meets every other row.
+// Before nesting and pairs: clears the entry beside the diagonal with the other rotation, the one of more
+// than 45°, which also exchanges the two rows and columns: row 1 travels down and meets every other row.
 const PASS_DOWN = loop('A', 'diag', ['c, s = jacobiRotation(A.here, first(A.below), first(A.belowRight))', 'rotaterows(A, here, next, s, -c)', 'rotatecols(A, here, next, s, -c)'], 'fwd', 'butLast');
 const READ_DIAGONAL = loop('A', 'diag', ['lam.here = A.here']);
 const passes = (k) => [...Array.from({ length: k }, () => PASS_DOWN), READ_DIAGONAL];
+const SWEEPS = (k) => [repeat(k, SWEEP), READ_DIAGONAL];
 
 // Wished for (request R6): 'skip if v.below' * v.below = 0' in place of the 1e-30 step.
 const TRIDIAGONAL = [loop('A', 'diag', [
@@ -284,17 +280,16 @@ export const jobs = [
   {
     ...fromGame(spectrum, 0.0001), routine: 'spectrum',
     params: [M('A', 'inout'), V('lam', 'out'), ...scratch('v', 'w', 'r')],
-    natives: { pairsweep }, // only for the solution that stands for the wished program; remove with R1
     task: 'Find every eigenvalue of the symmetric A.',
     does: 'Puts every eigenvalue of a symmetric A in lam, overwriting A. v, w and r are working space.',
     fresh: 'rotaterows and rotatecols combine two rows or two columns with c and s.',
-    loops: ['diag', 'rows', 'repeat', 'once'], ranges: true, signs: ['+=', '-=', '/='], funcs: ['abs', 'first', 'rotaterows', 'rotatecols'], parts: ['A.below', 'A.belowRight'],
-    reference: passes(12),
+    loops: ['diag', 'rows', 'pairs', 'repeat', 'once'], nesting: true, ranges: true, signs: ['+=', '-=', '/='], funcs: ['abs', 'first', 'rotaterows', 'rotatecols'], parts: ['A.below', 'A.belowRight'],
+    reference: SWEEPS(5),
     solutions: {
-      'intended, as today allows': { sheet: passes(12), expect: 'pass' },
-      'intended, with a pairs loop': { sheet: [repeat(5, 'pairsweep(A)'), READ_DIAGONAL], expect: 'pass' },
+      'intended, with a pairs loop': { sheet: SWEEPS(5), expect: 'pass' },
+      'without pairs, passes down': { sheet: passes(12), expect: 'pass' },
       naive: { sheet: [loop('lam', 'rows', ['lam.here = dominant(A, v, w, r)', "A -= lam.here * v * v'"])], expect: 'fail', failsOn: 'eigenvalues 5, -5 and 0' },
-      'two sweeps': { sheet: [repeat(2, 'pairsweep(A)'), READ_DIAGONAL], expect: 'fail' },
+      'two sweeps': { sheet: SWEEPS(2), expect: 'fail' },
       'neighbours only': { sheet: [...Array(15).fill(swap([PASS_DOWN], 'rotaterows(A, here, next, s, -c)', ['rotaterows(A, here, next, c, s)'])).map(([b]) => swap([b], 'rotatecols(A, here, next, s, -c)', ['rotatecols(A, here, next, c, s)'])[0]), READ_DIAGONAL], expect: 'fail' },
     },
   },
