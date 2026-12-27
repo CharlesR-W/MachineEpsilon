@@ -102,7 +102,7 @@ test('THREE VECTORS: 16 registers; a basis kept in a temporary or inside a tile 
   assert.match(basis.message, /the temporary Z, a 150 × 30 block, would take 4500 numbers/);
   const tile = regs([once('v = b', 'lam = dominant(A, v)')]);
   assert.equal(tile.kind, 'registers');
-  assert.equal(tile.message, "Step 2 of block 1: inside dominant: not enough registers: the working arrays of dominant (w, r) would take 300 numbers, and this job's machine has 16 registers beyond its memory");
+  assert.equal(tile.message, "Step 2 of block 1: inside dominant: not enough registers: the working arrays w, r would take 300 numbers, and this job's machine has 16 registers beyond its memory");
   const job = jobById('three-vectors');
   assert.equal(job.limits.registers, 16);
   const v = judgeJob(job, job.reference, { jobs: JOBS });
@@ -113,7 +113,7 @@ test('THREE VECTORS: 16 registers; a basis kept in a temporary or inside a tile 
 test('SHORT MEMORY: 16 registers; gmres (its columns its own) and a temporary are stopped, GCR(5) on lent columns fits', () => {
   const tile = runOn('short-memory', [once('gmres(A, f, u)')]);
   assert.equal(tile.kind, 'registers');
-  assert.equal(tile.message, "Step 1 of block 1: inside gmres: not enough registers: the working arrays of gmres (Q, H, g, y, W, r) would take 22865 numbers, and this job's machine has 16 registers beyond its memory");
+  assert.equal(tile.message, "Step 1 of block 1: inside gmres: not enough registers: the working arrays Q, H, g, y, W, r would take 22865 numbers, and this job's machine has 16 registers beyond its memory");
   const temp = runOn('short-memory', [once('t = f')]);
   assert.equal(temp.kind, 'registers');
   assert.match(temp.message, /the temporary t, a column of 144, would take 144 numbers/);

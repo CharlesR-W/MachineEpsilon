@@ -198,8 +198,12 @@ function offerMap(reg, job) {
  * (lang.js hiddenProduct) with `sealed` set to that name, and is neither offered nor callable by name.
  */
 const sealedOf = (job) => (job.params || []).find((q) => q.hidden)?.name ?? null;
-/** The record with `signature`: how a call to it is written, "lam = dominant(A, v)" (working arrays are not listed). */
-const signed = (rec) => { rec.signature = signatureOf(rec, rec.name).text; return rec; };
+/**
+ * The record with `signature`: how a call to it is written, "lam = dominant(A, v)" (working arrays are not
+ * listed), and `sizes`: what each parameter must be, { A: 'n rows, n columns, hidden (only multiplied by
+ * columns)', b: 'n or more entries', … } (lang.js signatureOf).
+ */
+const signed = (rec) => { const s = signatureOf(rec, rec.name); rec.signature = s.text; rec.sizes = s.sizes; return rec; };
 function nativeRecord(name, r, owner) {
   return signed({ ...r, name, params: r.params, returns: r.returns ?? numOuts(r.params), job: owner, mine: false, supplied: true, operator: r.operator === true, does: r.does });
 }

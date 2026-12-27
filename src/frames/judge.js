@@ -190,7 +190,8 @@ function* testGen(T) {
       T.result = r.returns.map((v) => (v === undefined ? null : fp.toNumber(v))); // as ctx.call gives them
     }
   } catch (e) {
-    if (e instanceof DriverFailure) { T.driverFailure = e.message; return; }
+    // the game's ctx.fail texts may start in lower case (src/jobs): the player reads a capital
+    if (e instanceof DriverFailure) { T.driverFailure = e.message ? e.message[0].toUpperCase() + e.message.slice(1) : e.message; return; }
     throw e;
   }
   T.finished = true;
