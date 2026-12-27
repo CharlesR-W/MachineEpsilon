@@ -155,7 +155,7 @@ test('wide: the shadow follows the operations; the explanation shows the roundin
 });
 
 // ---------- identity in arithmetic ----------
-test('identity: a multiple added to or taken from a square block, n cycles, both orders', () => {
+test('identity: a multiple added to or taken from a square matrix, n cycles, both orders', () => {
   const cases = [
     ['F = A - 2 * identity', [[-0.766, 2.345], [3.456, 2.567]]],
     ['F = A - identity * 2', [[-0.766, 2.345], [3.456, 2.567]]],
@@ -197,15 +197,15 @@ test('identity: wide around a shifted matrix works it out with twice the digits'
 });
 
 test('identity: every other use is one fault that says what identity can do', () => {
-  const USE = 'identity can be stored whole into a square matrix, as in Q = identity, or a multiple of it added to or taken from a square block, as in F = A - mu * identity';
+  const USE = 'identity can be stored whole into a square matrix, as in Q = identity, or a multiple of it added to or taken from a square matrix, as in F = A - mu * identity';
   for (const step of ['r = identity * x', 'F = identity + identity', 'stop if identity < 1', 'r = A * identity', 'F = identity / 2', 'F = 2 * (3 * identity)', "s = x' * identity * x"]) {
     const e = fault([step]);
     assert.equal(e.kind, 'notation', step);
     assert.equal(e.detail, USE, step);
   }
   const st = state(); st.arrays.B = mat('B', [[1, 2, 3], [4, 5, 6]], ['m', 'n']);
-  assert.equal(fault(['r = x - identity']).detail, 'identity is added to or taken from a square block, and this is a column of 2');
-  assert.equal(fault(['F = B + identity'], { st }).detail, 'identity is added to or taken from a square block, and this is a 2 × 3 block');
+  assert.equal(fault(['r = x - identity']).detail, 'identity is added to or taken from a square matrix, and this is a column of 2');
+  assert.equal(fault(['F = B + identity'], { st }).detail, 'identity is added to or taken from a square matrix, and this is a 2 × 3 matrix');
   assert.equal(fault(['F = A - identity'], { disabled: ['-'] }).kind, 'disabled');
 });
 

@@ -26,7 +26,7 @@ const faultOf = (sheet, fresh, env) => { const { f } = both(sheet, fresh, env); 
 const SP = [M('H', 'in', ['n', 'n'], null, { hidden: true }), M('S', 'in', ['n', 'n'], null, { sparse: true }), V('p', 'inout', ['n'], { marks: true })];
 const spFresh = () => makeState(SP, { inputs: { S: [[1, 0], [0, 2]], p: [1, 0] } }, P, { n: 2 });
 const HID = 'H is hidden: it cannot be used in arithmetic or copied. It can only multiply a column, as in H * u, or be handed whole to a program';
-const SPARSE = 'S is kept sparse: it can multiply a column or a block (as in S * u or S\' * u), be handed whole to a program, or be copied whole (as in F = S). Other arithmetic needs a copy';
+const SPARSE = 'S is kept sparse: it can multiply a column or a matrix (as in S * u or S\' * u), be handed whole to a program, or be copied whole (as in F = S). Other arithmetic needs a copy';
 test('identity with a hidden or a sparse matrix: the matrix\'s own fault, either order, traced or not', () => {
   for (const [name, why] of [['H', HID], ['S', SPARSE]]) {
     for (const step of [`F = ${name} + identity`, `F = identity + ${name}`, `F = ${name} - 2 * identity`, `F = -identity - ${name}`, `F = (${name}) + identity`]) {

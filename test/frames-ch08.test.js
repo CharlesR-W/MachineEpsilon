@@ -97,7 +97,7 @@ test('THREE VECTORS: 16 registers; a basis kept in a temporary or inside a tile 
   assert.equal(column.message, "Step 1 of block 1: not enough registers: the temporary z, a column of 150, would take 150 numbers, and this job's machine has 16 registers beyond its memory. Keep the numbers in the job's memory");
   const basis = regs([once("Z = b * d'")]);
   assert.equal(basis.kind, 'registers');
-  assert.match(basis.message, /the temporary Z, a 150 × 30 block, would take 4500 numbers/);
+  assert.match(basis.message, /the temporary Z, a 150 × 30 matrix, would take 4500 numbers/);
   const tile = regs([once('v = b', 'lam = dominant(A, v)')]);
   assert.equal(tile.kind, 'registers');
   assert.equal(tile.message, "Step 2 of block 1: inside dominant: not enough registers: the working arrays w, r would take 300 numbers, and this job's machine has 16 registers beyond its memory");
