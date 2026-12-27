@@ -197,22 +197,30 @@ const EXPO = (step, cut, fix) => [
   ...(fix ? [once(fix)] : []), HORNER('z'),
   once('y = f * y', 'stop if x >= 0', 'y = 1 / y'),
 ];
+const TENK_CYCLES = 350;
 const expJob = {
-  // 300 cycles, 1,000 steps for each x.
+  // 350 cycles, 1,000 steps for each x.
+  // limit: was 300 cycles for each x (game). Comparisons cost 1 cycle in Frames, and the repeat runs up to 44 of
+  // them. The reference takes at most 263; GROWTH's term-by-term sum, which is accurate enough, takes 304.
   // changed from the game: / is offered (the game switched off / and sqrt here; sqrt stays off), accepted by the
   // owner, as in GROWTH. wide is switched off (the game had no acc here): it works k·2.303 out exactly, so any
   // two 4-digit parts of ln 10 pass (twoPartsWide) and the lesson, a first part whose multiples are exact, is lost.
-  ...table(tenToTheK, 0.003, { ...COEFFS, calls: { expo: 'exp' } }), disabled: ['sqrt', 'wide'],
+  ...table(tenToTheK, 0.003, COEFFS), disabled: ['sqrt', 'wide'],
+  tests: () => gameTests(tenToTheK)().map((t) => ({ ...t, cycleCap: TENK_CYCLES * t.values.length })),
+  driver: tableDriver({
+    routine: 'exp', values: (t) => t.values, args: (x) => [x, 'c'], cycles: TENK_CYCLES, steps: 1000, format: fmtValue,
+    row: (x, [y]) => ({ at: x, value: y, error: (y - Math.exp(x)) / Math.exp(x) }),
+  }),
   routine: 'exp', tiles: ['recip'],
   params: [N('x'), V('c', 'in', ['m']), N('y', 'out')],
   task: 'Put eˣ in y, for x from −100 to 100. c holds 1/k! for k = 0 to 40, the numbers of the series for eˣ. The tests run your program on 3,346 values of x, one at a time.',
   does: 'Returns eˣ for x from −100 to 100.', fresh: 'sqrt and wide are switched off.',
-  accept: 'on every value of x, y is within 0.3% of eˣ and the program takes at most 300 cycles.',
+  accept: 'on every value of x, y is within 0.3% of eˣ and the program takes at most 350 cycles.',
   par: { cycles: 356114, size: 15, error: 0.301 }, views: ['tape', 'drift'],
   hints: [
     'At x = 100 the program from GROWTH gives 2.021 × 10³², and eˣ is 2.688 × 10⁴³: 41 terms are too few for a large x. Use eˣ = 10ᵏ·e^(x − k·ln 10), with ln 10 = 2.302585, and choose k so that x − k·ln 10 is small. Multiplying by 10 changes no digit.',
     'Let z be abs(x). In a repeat, subtract ln 10 from z, add 1 to k and multiply f by 10, and stop when z is small. Sum the series at z, multiply by f, and use 1 / y for negative x. If you subtract 2.303 each time, its error of 0.0004 is made up to 43 times, and that is too much.',
-    'Split ln 10 into 2.3 and 0.002585. z - 2.3 is always exact here. Stop when z <= 1.151, half of ln 10. After the repeat, subtract k * 0.002585 from z in one step. If a value goes over 300 cycles, sum the series as in GROWTH, from the last entry of c to the first: that takes only 2 cycles for each entry.',
+    'Split ln 10 into 2.3 and 0.002585. z - 2.3 is always exact here. Stop when z <= 1.151, half of ln 10. After the repeat, subtract k * 0.002585 from z in one step. If a value goes over 350 cycles, sum the series as in GROWTH, from the last entry of c to the first: that takes only 2 cycles for each entry.',
   ],
   words: REL('eˣ'), loops: ['once', 'entries', 'repeat'], signs: ['+=', 'stop if'], funcs: ['abs', 'sign'],
   reference: EXPO('2.3', '1.151', 'z = z - k * 0.002585'),
@@ -224,7 +232,7 @@ const expJob = {
     powers: {
       sheet: [...EXPO('2.3', '1.151', 'z = z - k * 0.002585').slice(0, 3), once('p = 1'),
         loop('c', 'rows', ['y += c.here * p', 'p = p * z']), once('y = f * y', 'stop if x >= 0', 'y = 1 / y')],
-      expect: 'fail', failsOn: 'x = -100',
+      expect: 'pass',
     },
     // Terms in increasing order, stopping when they no longer count: a third of the time.
     stopEarly: {

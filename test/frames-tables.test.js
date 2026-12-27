@@ -17,7 +17,7 @@ const firstBad = (v) => { const t = v.tests.find((x) => !x.ok); assert.ok(t, 'a 
 test('table jobs: the game\'s full decks, and caps of values × the per-value allowance', () => {
   const want = {
     'near-one': [1105, 20], 'no-divider': [9007, 30], root: [2339, 1000], growth: [3094, 250],
-    'ten-to-the-k': [3346, 300], angle: [3453, 200], 'even-error': [27575, 7],
+    'ten-to-the-k': [3346, 350], angle: [3453, 200], 'even-error': [27575, 7],
   };
   for (const [id, [values, per]] of Object.entries(want)) {
     const tests = testsOf(byId(id));
