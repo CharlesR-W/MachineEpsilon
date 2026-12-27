@@ -256,7 +256,8 @@ function screenTools(job) {
   for (const j of JOBS) { j.signs.forEach((s) => signs.add(s)); j.funcs.forEach((f) => funcs.add(f)); if (j === job) break; }
   if (job.loops.includes('repeat') || signs.has('stop if')) funcs.add('stop if');
   signs.delete('stop if');
-  return { signs: [...signs], funcs: [...funcs] };
+  const off = (x) => !(job.disabled || []).includes(x); // ch12 switches off sqrt (engine/tables); src/ui does not hide it yet
+  return { signs: [...signs].filter(off), funcs: [...funcs].filter(off) };
 }
 function screenLoops(job) {
   const out = [], seen = new Set();

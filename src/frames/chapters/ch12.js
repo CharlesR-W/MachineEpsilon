@@ -1,39 +1,30 @@
 // Chapter 12: small routines. The job format is described in ../kit.js.
 //
-// Most jobs here turn one number into another, and the game calls the routine once for every value on a
-// deck, with a cycle allowance for each value. Until the judge can do that, perValue makes each value a
-// test of its own, so maxCost is the allowance for one value. `forbid` (signs that may not be used) is
-// written on the jobs that need it, and nothing enforces it yet.
+// Most jobs here turn one number into another. The game judges them with a table driver (sweep and
+// tableDriver in src/jobs/): for each value on a deck it calls the routine once, keeps a row { at, value,
+// error, cycles, steps }, and fails the deck when one value takes more than its allowance of cycles or
+// steps; the checker takes the worst row. fromGame(src, tol, { full: true }) brings that driver, the
+// checker, the per-value allowances, the decks (all of their values) and the switched-off operations
+// unchanged; the jobs below add memory, the reference and the solutions.
 import * as fp from '../../engine/fp.js';
 import {
-  nearOne, noDivider, root, length, growth, tenToTheK, angle, evenError, takings, twoRoots, FACT, sineErr,
+  nearOne, noDivider, root, length, growth, tenToTheK, angle, evenError, takings, twoRoots, FACT, fmtValue,
 } from '../../jobs/ch12-small-routines.js';
-import { V, N, loop, once, repeat, until, fromGame, gameTests } from '../kit.js';
+import { V, N, loop, once, repeat, until, fromGame, gameTests, tableDriver } from '../kit.js';
 
-/**
- * A game job that is called once per value, as one test per value. input, output: the names of the two
- * numbers; exact(v): the right answer; err(y, v): the signed error (relative if left out); cap: cycles for
- * one value; every: keep one value in this many (and the last) of lists longer than 100; more: inputs loaded
- * for each value; dims: their sizes.
- */
-function perValue(src, tol, { input, output, exact, err, cap, every = 1, more = {}, dims = {} }) {
-  const errorOf = err || ((y, v) => { const t = exact(v); return t === 0 ? (y === 0 ? 0 : Infinity) : (y - t) / t; });
-  return {
-    ...fromGame(src, tol), maxCost: cap,
-    tests: () => gameTests(src)().flatMap(({ name, values }) => values
-      .filter((v, i) => values.length <= 100 || i % every === 0 || i === values.length - 1)
-      .map((v) => ({ name: values.length === 1 ? name : `${name}: ${v}`, dims, inputs: { ...more, [input]: v } }))),
-    measure: (test, st) => (output in st.scal ? Math.abs(errorOf(fp.toNumber(st.scal[output]), test.inputs[input])) : Infinity),
-  };
+/** A game table job judged the game's way. Its decks bring their own inputs; more: inputs to put in instead. */
+function table(src, tol, { more = null, dims = {}, calls = null } = {}) {
+  const job = { ...fromGame(src, tol, { full: true, calls }), dims };
+  if (more) job.tests = () => gameTests(src)().map((t) => ({ ...t, inputs: { ...t.inputs, ...more } }));
+  return job;
 }
-const NO_UNITS = ['/', 'sqrt'];
 const REL = (what) => ({ off: 'the worst answer is off by', of: `of ${what}` });
-const COEFFS = { more: { c: FACT }, dims: { m: FACT.length } }; // c = 1/k!, k = 0 … 40
+const COEFFS = { dims: { m: FACT.length } }; // c = 1/k!, k = 0 … 40, as the game's decks give it
 
 // ---------- 12.1 to 12.3: no division, no square root ----------
 const near = {
-  ...perValue(nearOne, 0.003, { input: 'a', output: 'x', exact: (a) => 1 / a, cap: 20 }),
-  routine: 'near', forbid: NO_UNITS, tiles: [],
+  ...table(nearOne, 0.003), // 20 cycles and 100 steps for each a; / and sqrt switched off (the game's)
+  routine: 'near', tiles: [],
   params: [N('a'), N('x', 'out')],
   task: 'Put 1/a in x without dividing. a is between 0.9 and 1.1.',
   does: 'Returns 1/a for a between 0.9 and 1.1.',
@@ -46,13 +37,14 @@ const near = {
     twoTerms: { sheet: [once('t = 1 - a', 'x = 1 + t * (1 + t)')], expect: 'pass' },
     powers: { sheet: [once('t = 1 - a', 'p = 1', 'x = 1'), repeat(6, 'p = p * t', 'x += p')], expect: 'pass' },
     corrections: { sheet: [once('x = 2 - a'), repeat(2, 'x = x * (2 - a * x)')], expect: 'pass' },
-    // With forbid enforced: { sheet: [once('x = 1 / a')], expect: 'fail' }. Today it passes.
+    divides: { sheet: [once('x = 1 / a')], expect: 'fail', failsOn: 'a = 1' },
+    dividesInPlace: { sheet: [once('x = 1', 'x /= a')], expect: 'fail', failsOn: 'a = 1' },
   },
 };
 
 const recip = {
-  ...perValue(noDivider, 0.003, { input: 'a', output: 'x', exact: (a) => 1 / a, cap: 30, every: 10 }),
-  routine: 'recip', forbid: NO_UNITS, tiles: ['near'],
+  ...table(noDivider, 0.003), // 30 cycles and 200 steps for each a
+  routine: 'recip', tiles: ['near'],
   params: [N('a'), N('x', 'out')],
   task: 'Put 1/a in x without dividing. a is between 1 and 10.',
   does: 'Returns 1/a for a between 1 and 10.',
@@ -84,8 +76,8 @@ const SCALE = [
 ];
 const HERON = (n) => repeat(n, 'x = 0.5 * (x + b * recip(x))');
 const rootJob = {
-  ...perValue(root, 0.003, { input: 'a', output: 'r', exact: Math.sqrt, cap: 1000, every: 8 }),
-  routine: 'root', forbid: NO_UNITS, tiles: ['recip'],
+  ...table(root, 0.003), // 1,000 cycles and 3,000 steps for each a
+  routine: 'root', tiles: ['recip'],
   params: [N('a'), N('r', 'out')],
   task: 'Put the square root of a in r without / or sqrt. a is 0, or anything from 10⁻³⁰⁰ to 10³⁰⁰.',
   does: 'Returns the square root of any number that is not negative.',
@@ -136,7 +128,9 @@ const lengthJob = {
 
 const HORNER = (x) => loop('c', 'rows', [`y = y * ${x} + c.here`], 'back');
 const growthJob = {
-  ...perValue(growth, 0.006, { input: 'x', output: 'y', exact: Math.exp, cap: 250, every: 8, ...COEFFS }),
+  // 250 cycles and 500 steps for each x. The game switches off / and sqrt here too; Frames gives / back
+  // (docs/frames/reports/ch12.md: e^x = 1/e^-x is one step; without it, ROOT's scaling again: withRecip).
+  ...table(growth, 0.006, { ...COEFFS, calls: { grow: 'main' } }), disabled: ['sqrt'],
   routine: null, tiles: ['recip'],
   params: [N('x'), V('c', 'in', ['m']), N('y', 'out')],
   task: 'Put eˣ in y, for x from −10 to 10. c holds 1/k! for k = 0 to 40.',
@@ -167,7 +161,7 @@ const EXPO = (step, cut, fix) => [
   once('y = f * y', 'stop if x >= 0', 'y = 1 / y'),
 ];
 const expJob = {
-  ...perValue(tenToTheK, 0.003, { input: 'x', output: 'y', exact: Math.exp, cap: 300, every: 8, ...COEFFS }),
+  ...table(tenToTheK, 0.003, { ...COEFFS, calls: { expo: 'exp' } }), disabled: ['sqrt'], // 300 cycles, 1,000 steps for each x; / as in GROWTH
   routine: 'exp', tiles: ['recip'],
   params: [N('x'), V('c', 'in', ['m']), N('y', 'out')],
   task: 'Put eˣ in y, for x from −100 to 100. c holds 1/k! for k = 0 to 40.',
@@ -197,7 +191,7 @@ const REDUCE = (step, cut) => [
   repeat(100, `stop if r <= ${cut}`, `r = r - ${step}`, 'k += 1', 'g = -g'),
 ];
 const angleJob = {
-  ...perValue(angle, 0.003, { input: 'x', output: 's', exact: Math.sin, err: sineErr, cap: 200, every: 8, more: { c: SINE }, dims: { m: SINE.length } }),
+  ...table(angle, 0.003, { more: { c: SINE }, dims: { m: SINE.length } }), // 200 cycles and 1,000 steps for each x
   routine: 'sine', tiles: [],
   params: [N('x'), V('c', 'in', ['m']), N('s', 'out')],
   task: 'Put sin x in s, for x from −100 to 100. sin x = x·(c₁ + c₂·x² + c₃·x⁴ + …).',
@@ -215,9 +209,19 @@ const angleJob = {
 
 // The old job asked for three numbers and evaluated the polynomial itself. Here the player writes the
 // polynomial, and seven cycles for each x leave room for three coefficients and not for a fourth.
+// The game's decks, checker and switched-off operations; the driver is the game's table driver, calling the
+// player's routine once for each x with 7 cycles for each (no step allowance; the deck's cap is 7 per value).
+const evenTable = {
+  ...fromGame(evenError, 0.0015, { full: true }),
+  tests: () => gameTests(evenError)().map(({ name, values }) => ({ name, values, cycleCap: 7 * values.length })),
+  driver: tableDriver({
+    routine: 'main', values: (t) => t.values, cycles: 7, format: fmtValue,
+    row: (x, [s]) => ({ at: x, value: s, error: (s - Math.sin(x)) / Math.sin(x) }),
+  }),
+};
 const POLY = (a, b, c) => [once('z = x * x', `s = x * (${a} - z * (${b} - z * ${c}))`)];
 const evenJob = {
-  ...perValue(evenError, 0.0015, { input: 'x', output: 's', exact: Math.sin, cap: 7, every: 40 }),
+  ...evenTable,
   routine: null, tiles: [],
   params: [N('x'), N('s', 'out')],
   task: 'Put sin x in s, for x from 0.001 to 1.571, in at most 7 cycles.',
@@ -239,14 +243,15 @@ const evenJob = {
 // is free. The inner loop carries t into the first free entry of w, adding in and clearing the full entries
 // before it; its stop if ends the inner loop only.
 const CARRY = loop('w', 'rows', ['old = w.here', 'w.here = t', 'stop if old = 0', 't = old + t', 'w.here = 0']);
+// The game's 1.6 cycles a reading, times 2.25. The reference takes 3.01·n (3081 at n = 1024: 20% room under
+// 3690; 1963 at n = 655: 20%; 13 at n = 4, cap 18); compensated summation takes 4·n and is still stopped.
+const TAKE_RATE = 3.6;
 const takingsJob = {
-  ...fromGame(takings, 0.008), routine: null, tiles: [],
-  // maxCost: was 1642 (game), now 3700: comparisons cost 1 cycle (each pass of the inner loop runs 'stop if').
-  // The game's cap is floor(1.6·n) + 4 for each test (1642 at n = 1024). The reference needs 3081 at n = 1024
-  // (20% room; the same as when the inner loop was a supplied program, carry); compensated (4 steps an
-  // entry) needs 4096 and still fails on the cap.
-  maxCost: 3700,
-  tests: () => gameTests(takings)().map(({ name, dims: { n }, inputs: { v } }) => ({ name, dims: { n, l: Math.floor(Math.log2(n)) + 1 }, inputs: { v } })),
+  ...fromGame(takings, 0.008, { full: true }), routine: null, tiles: [],
+  // limit: was floor(1.6·n) + 4 for each test (game), now floor(TAKE_RATE·n) + 4: comparisons cost 1 cycle
+  // in Frames, and each pass of the inner loop runs 'stop if'. See TAKE_RATE.
+  tests: () => gameTests(takings)().map(({ name, dims: { n }, inputs: { v }, stepCap }) => (
+    { name, dims: { n, l: Math.floor(Math.log2(n)) + 1 }, inputs: { v }, cycleCap: Math.floor(TAKE_RATE * n) + 4, stepCap })),
   params: [V('v'), V('w', 'scratch', ['l']), N('s', 'out')],
   task: 'Put the sum of the entries of v in s.', does: 'Returns the sum of a column.', fresh: '', earns: 'Nothing yet.',
   accept: 's is within 0.8% of the exact sum.',
