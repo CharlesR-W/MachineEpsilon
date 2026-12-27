@@ -30,7 +30,7 @@ export const HIDDEN_CHAPTERS = new Set([9, 10]);
 export function publishedList(oldJobs = []) {
   const out = JOBS.map((j) => ({ id: j.id, chapter: j.chapter, main: isMain(j.id), hidden: HIDDEN_CHAPTERS.has(j.chapter) || !!j.hidden, frames: true, title: j.title }));
   const have = new Set(out.map((e) => e.id));
-  for (const j of oldJobs) if (!have.has(j.id)) out.push({ id: j.id, chapter: j.chapter, main: false, hidden: HIDDEN_CHAPTERS.has(j.chapter) || !!j.hidden, frames: false, title: j.title });
+  for (const j of oldJobs) if (!have.has(j.id) && have.add(j.id)) out.push({ id: j.id, chapter: j.chapter, main: false, hidden: HIDDEN_CHAPTERS.has(j.chapter) || !!j.hidden, frames: false, title: j.title });
   return out;
 }
 
@@ -75,8 +75,8 @@ export function textOf(job) {
 }
 /** What a result is held against: null where the job sets no limit. error is always "at most 1 × what is allowed". */
 export function targetsOf(job) {
-  const l = job.limits || {};
-  return { size: l.size ?? null, time: l.cycles ?? null, perTest: l.cyclesPerTest ?? job.maxCost ?? null };
+  const l = job.limits || {}, num = (v) => (v == null ? null : Number.isFinite(Number(v)) ? Number(v) : null); // a job may give a lazy cap (valueOf)
+  return { size: num(l.size), time: num(l.cycles), perTest: num(l.cyclesPerTest ?? job.maxCost) };
 }
 /** Extra views a job turns on: { tape, drift }. A job says so with views: ['tape', 'drift']; until jobs do, rounding chapters get both. */
 export function viewsOf(job) {
@@ -116,7 +116,11 @@ export function checkStep(text) {
   catch (e) {
     if (!(e instanceof FrameError)) throw e;
     const message = e.detail ?? e.message;
-    return { ok: false, message, unfinished: !!(e.pos && e.pos[0] >= text.trimEnd().length) };
+    const t = text.trimEnd(), low = t.toLowerCase(), word = /\.([A-Za-z]*)$/.exec(t);
+    // unfinished: the error is at the end of the text, or the text ends in a part's name that is cut short ("x." / "x.he")
+    const cutPart = !!word && (word[1] === '' || PARTS.some((p) => p.toLowerCase().startsWith(word[1].toLowerCase())));
+    // ... or the text is a cut-short "stop if" or a number cut at its exponent ("1.6e", "1e-")
+    return { ok: false, message, unfinished: !t || (low.length > 0 && 'stop if'.startsWith(low) && /^s/.test(low)) || /[0-9.][eE][+-]?$/.test(t) || !!(e.pos && (e.pos[0] >= t.length || (cutPart && e.pos[1] >= t.length))) };
   }
 }
 /** Names a sheet sets itself: [{ name, kind: 'number' | 'row marker' | 'temporary' }]. */
@@ -244,9 +248,11 @@ export class TestView {
   async #window(from) {
     const run = this.#make(from), w = { from, run, ops: [], states: new Map() };
     await this.#advance(run, from);
+    let t0 = performance.now();
     for (let i = from; i < from + TestView.WINDOW && run.running && !this.cancelled; i++) {
       w.ops.push(run.tape ? run.tape.count : 0);
       await this.#advance(run, i + 1);
+      if (performance.now() - t0 >= SLICE) { await tick(); t0 = performance.now(); }  // stops that finish inside one slice must not add up to a long stretch
     }
     w.ops.push(run.tape ? run.tape.count : 0);
     return w;

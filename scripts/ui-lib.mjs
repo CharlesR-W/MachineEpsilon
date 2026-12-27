@@ -11,11 +11,32 @@ import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
 
-/** Serve ROOT on a free local port. Returns { base, close }. */
+/**
+ * The page's query for a game: `typed` (the old game, which every existing check drives) unless
+ * `frames`; `fixture` and `demo` load the test or demonstration jobs (both are typed games).
+ */
+export function gameQuery({ fixture = false, demo = false, frames = false } = {}) {
+  const q = [fixture ? 'fixture' : demo ? 'demo' : null, frames ? 'frames' : 'typed'].filter(Boolean);
+  return `?${q.join('&')}`;
+}
+
+/**
+ * Serve ROOT on a free local port. Returns { base, close }.
+ * The checks were written for the typed game, and some open pages by hand (`base + 'index.html#job/x'`):
+ * a request for the game without `typed` or `frames` in its query is redirected to the same address
+ * with `typed` added (the browser keeps the #hash across the redirect). `?frames` opens the Frames game.
+ */
 export async function serve() {
   const server = createServer(async (req, res) => {
     try {
-      const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+      const url = new URL(req.url, 'http://x');
+      const path = decodeURIComponent(url.pathname);
+      if ((path === '/' || path === '/index.html') && !url.searchParams.has('typed') && !url.searchParams.has('frames')) {
+        url.searchParams.append('typed', '');
+        res.writeHead(302, { location: `${url.pathname}?${url.searchParams.toString().replace(/=(?=&|$)/g, '')}`, 'cache-control': 'no-store' });
+        res.end();
+        return;
+      }
       const file = normalize(join(ROOT, path === '/' ? 'index.html' : path));
       if (file !== ROOT && !file.startsWith(ROOT + sep)) throw new Error('outside the folder');
       const body = await readFile(file);
@@ -54,9 +75,14 @@ export async function start({ width = 1366, height = 768, outDir = null, theme =
       await page.waitForTimeout(150);
       await page.screenshot({ path: join(out, `${name}.png`) });
     },
-    /** Open the game at a hash; `fixture` loads the test jobs. Waits for the screen. */
-    async open(hash = '', { fixture = false, demo = false } = {}) {
-      await page.goto(`${srv.base}index.html${fixture ? '?fixture' : demo ? '?demo' : ''}${hash}`);
+    /** The address of the game at a hash: the typed game unless `frames`; `fixture`, `demo` as in open(). */
+    url: (hash = '', opts = {}) => `${srv.base}index.html${gameQuery(opts)}${hash}`,
+    /**
+     * Open the game at a hash and wait for the screen. The typed game by default (every older check);
+     * `frames: true` opens the Frames game; `fixture` loads the test jobs, `demo` the demonstration jobs.
+     */
+    async open(hash = '', opts = {}) {
+      await page.goto(t.url(hash, opts));
       await page.waitForFunction(() => window.__app && window.__app.screen, null, { timeout: 15000 });
       await page.waitForTimeout(250);
     },

@@ -1,1 +1,92 @@
-/* frames-board.css */
+/* frames-board.css — the job board of the Frames game (src/ui/frames-board.js). Class prefix fb-.
+   Desktop: the nav on the left, the pane on the right, each scrolling by itself.
+   Under 800 px: the nav is a strip across the top that scrolls sideways. */
+
+.fb { height: 100%; display: flex; flex-direction: column; max-width: 1480px; margin: 0 auto; }
+.fb-notice { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--note); border-bottom: 1px solid var(--rule); font-size: 14.5px; color: var(--ink); }
+.fb-notice > span { flex: 1 1 auto; min-width: 0; }
+.fb-notice > .btn { flex: none; }
+.fb-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); }
+
+/* ---- nav */
+.fb-nav { overflow-y: auto; scrollbar-width: thin; padding: 18px 12px 24px 16px; border-right: 1px solid var(--rule); display: flex; flex-direction: column; gap: 2px; }
+.fb-nav-item { flex: none; display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 7px 10px; border: 0; border-radius: var(--r);
+  background: none; text-align: left; font: 400 15px/20px var(--ui); color: var(--ink); cursor: pointer; }
+.fb-nav-item:hover { background: var(--paper-3); }
+.fb-nav-item.on { background: var(--paper-2); box-shadow: inset 3px 0 0 var(--teal), 0 0 0 1px var(--rule); font-weight: 600; }
+.fb-nav-item .fb-no { font: 600 14px var(--mono); color: var(--teal); }
+.fb-nav-item .fb-nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-nav-item[data-board-nav="main"] .fb-nm { grid-column: 1 / 3; font-family: var(--serif); letter-spacing: .04em; }
+.fb-nav-item[data-board-nav="main"] { margin-bottom: 8px; }
+.fb-count { font: 400 13px var(--mono); color: var(--ink-3); }
+.fb-nav-item.done .fb-count { color: var(--teal); font-weight: 600; }
+
+/* ---- pane */
+.fb-pane { overflow-y: auto; scrollbar-width: thin; padding: 22px 32px 32px; min-width: 0; }
+.fb-head { display: flex; align-items: baseline; gap: 4px 14px; flex-wrap: wrap; padding-bottom: 8px; margin-bottom: 16px; border-bottom: 2px solid var(--ink); }
+.fb-head h1 { font: 400 28px/34px var(--serif); letter-spacing: .04em; }
+.fb-kicker { font: 600 13px var(--ui); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
+.fb-continue { margin: 0 0 20px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-all { margin: 0 0 20px; font: 400 16px/24px var(--serif); color: var(--teal); }
+
+/* ---- rows */
+.fb-jobs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.fb-row { min-height: 64px; display: grid; align-items: center; column-gap: 14px; padding: 8px 16px; text-align: left; text-decoration: none; font: inherit; font-weight: 400; color: var(--ink);
+  grid-template-columns: 32px minmax(0, 1fr) auto auto; grid-template-areas: "no main tile st";
+  border: 1px solid var(--rule); border-radius: var(--r); background: var(--paper-1); }
+.fb-row:hover { background: var(--paper-2); border-color: var(--rule-strong); }
+.fb-row.is-next { border-color: var(--teal); box-shadow: inset 4px 0 0 var(--teal); }
+.fb-row .fb-no { grid-area: no; font: 600 15px var(--mono); color: var(--teal); }
+.fb-main { grid-area: main; min-width: 0; display: flex; flex-direction: column; }
+.fb-title { font: 400 17px/24px var(--serif); letter-spacing: .08em; overflow-wrap: anywhere; }
+.fb-does { font-size: 14.5px; line-height: 20px; color: var(--ink-2); overflow-wrap: anywhere; }
+.fb-tile { grid-area: tile; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 0; }
+.fb-chip { font: 500 13px/20px var(--mono); padding: 0 8px; border: 1px solid var(--rule-strong); border-radius: 4px; background: var(--paper-2); color: var(--ink); white-space: nowrap; }
+.fb-tile small { font-size: 12px; line-height: 16px; color: var(--ink-3); white-space: nowrap; }
+.fb-tile[data-tile-from="player"] .fb-chip { border-color: var(--teal-line); background: var(--teal-tint); }
+.fb-tile[data-tile-from="player"] small { color: var(--teal); }
+.fb-state { grid-area: st; display: flex; align-items: center; justify-content: flex-end; gap: 10px; font-size: 14px; color: var(--ink-3); }
+.fb-tick { font-style: normal; font-weight: 700; font-size: 17px; color: var(--teal); width: 16px; text-align: center; }
+.fb-figs { display: flex; gap: 12px; font: 500 14px var(--mono); color: var(--ink); white-space: nowrap; }
+.fb-figs small { font: 400 11.5px var(--ui); letter-spacing: .04em; color: var(--ink-3); margin-right: 4px; }
+.fb-tag { font: 500 12.5px var(--ui); padding: 1px 8px; border: 1px solid var(--rule-strong); border-radius: 10px; color: var(--ink-2); white-space: nowrap; }
+.fb-next-tag { border-color: var(--teal); color: var(--teal); }
+.fb-again { border-color: var(--brass); color: var(--brass); }
+.fb-row.is-again .fb-figs { color: var(--ink-3); }
+
+/* ---- the main line's spine: a line down the left, a node per job */
+.fb-spine { position: relative; gap: 8px; }
+.fb-spine::before { content: ""; position: absolute; left: 11px; top: 24px; bottom: 24px; width: 2px; background: var(--rule-strong); }
+.fb-spine > li { position: relative; padding-left: 34px; }
+.fb-spine > li::before { content: ""; position: absolute; left: 5px; top: 50%; width: 10px; height: 10px; margin-top: -7px; border-radius: 50%;
+  border: 2px solid var(--rule-strong); background: var(--paper-0); }
+.fb-spine > li.is-done::before { background: var(--teal); border-color: var(--teal); }
+.fb-spine > li.is-again::before { background: var(--brass); border-color: var(--brass); }
+.fb-spine > li.is-next::before { left: 3px; width: 14px; height: 14px; margin-top: -9px; border-color: var(--teal); box-shadow: 0 0 0 3px var(--paper-0); }
+
+/* ---- smaller windows: the tile and the state go under the title */
+@media (max-width: 1099px) {
+  .fb-body { grid-template-columns: minmax(200px, 240px) minmax(0, 1fr); }
+  .fb-pane { padding: 16px 18px 24px; }
+  .fb-row { grid-template-columns: 32px minmax(0, 1fr) auto; grid-template-areas: "no main st" "no tile tile"; row-gap: 6px; }
+  .fb-tile { flex-direction: row; align-items: baseline; justify-content: flex-start; flex-wrap: wrap; gap: 4px 8px; }
+  .fb-figs small { display: none; }
+}
+@media (max-width: 799px) {
+  .fb-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .fb-nav { flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 8px 10px; gap: 4px; border-right: 0; border-bottom: 1px solid var(--rule); }
+  .fb-nav-item { display: flex; gap: 6px; white-space: nowrap; padding: 6px 10px; }
+  .fb-nav-item.on { box-shadow: inset 0 -3px 0 var(--teal), 0 0 0 1px var(--rule); }
+  .fb-nav-item .fb-nm { overflow: visible; }
+  .fb-nav-item[data-board-nav="main"] { margin-bottom: 0; }
+  .fb-pane { padding: 14px 12px 24px; }
+  .fb-head h1 { font-size: 24px; line-height: 30px; }
+  .fb-row { grid-template-columns: 24px minmax(0, 1fr); grid-template-areas: "no main" "no tile" "no st"; padding: 8px 12px; column-gap: 10px; }
+  .fb-state { justify-content: flex-start; flex-wrap: wrap; }
+  .fb-figs { gap: 10px; }
+  .fb-spine > li { padding-left: 28px; }
+  .fb-spine::before { left: 9px; }
+  .fb-spine > li::before { left: 3px; }
+  .fb-spine > li.is-next::before { left: 1px; }
+  .fb-notice { padding: 8px 12px; }
+}

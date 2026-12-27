@@ -1,0 +1,149 @@
+// palette.js — the tiles a step is built from: parts of the arrays, signs, functions, numbers and the
+// programs this job may call. A tile puts its text into the step bar; pointing at one says what it does
+// and lights the part on the arrays.
+import { h } from '../format.js';
+import { partsOf, partWords, JOINS, BASE_SIGNS, variablesOf } from '../frames-adapter.js';
+import { pic, modeFor } from './program.js';
+
+const TIPS = {
+  '=': 'becomes: the part on the left is replaced by the right side',
+  '-=': 'subtract the right side from what is there', '+=': 'add the right side to what is there',
+  '/=': 'divide what is there by the right side', '*=': 'multiply what is there by the right side',
+  '+': 'add: both sides must have the same shape', '-': 'subtract: both sides must have the same shape',
+  '/': 'divide by a number (4 cycles; + − × take 1)', '(': 'group', ')': 'group',
+  ',': 'separates the things a program takes, or several results',
+  "'": 'transpose: a column becomes a row, a row becomes a column',
+  '<=': 'at most, for “stop if”', '<': 'less than, for “stop if”', '>=': 'at least, for “stop if”', '>': 'more than, for “stop if”',
+  abs: 'abs(…): the sizes of the entries, without their signs',
+  sign: 'sign(number): −1 for a negative number, +1 otherwise (also for 0)',
+  sqrt: 'sqrt(…): square root (8 cycles)',
+  max: 'max(…): the largest entry',
+  argmax: 'argmax(column): which row holds the largest entry. Keep it in a name: p = argmax(…)',
+  swaprows: 'swaprows(arrays…, row, row): exchange two rows in each array listed, e.g. swaprows(A, b, here, p)',
+  first: 'first(part): the first entry of a part, e.g. first(A.below) is the entry just below the diagonal',
+  rotaterows: 'rotaterows(arrays…, row, row, c, s): the first row becomes c × first + s × second, the second c × second − s × first',
+  rotatecols: 'rotatecols(arrays…, column, column, c, s): the same for two columns',
+  identity: 'identity: 1 on the diagonal, 0 elsewhere. Stored whole into a square matrix: Q = identity',
+  'stop if': 'stop if a ≤ b: ends this block when the comparison holds (outside a loop: ends the program)',
+};
+const FACE = { '-': '−', '*': '×', '-=': '−=', '*=': '×=', '<=': '≤', '>=': '≥', "'": 'ᵀ' };
+const WORD_TILES = ['identity', 'stop if'];
+const SHOWN_PROGRAMS = 5;
+
+function timesTip(products) {
+  const has = (x) => !products || products.includes(x);
+  const known = [['row col', 'a row × a column is one number'], ['col row', 'a column × a row is a block'], ['blk col', 'a matrix × a column is a column'], ['row blk', 'a row × a matrix is a row']]
+    .filter(([x]) => has(x)).map(([, w]) => w);
+  return `times. A number × anything scales it${known.length ? ' · ' + known.join(' · ') : ''}${products && known.length < 4 ? ' · other products come in later jobs' : ''}`;
+}
+
+export class Palette {
+  constructor(screen) {
+    this.s = screen;
+    this.job = screen.job;
+    this.gloss = h('p', { class: 'fr-gloss', 'aria-live': 'polite' });
+    this.body = h('div', { class: 'fr-groups' });
+    this.el = h('section', { class: 'card fr-palette', 'aria-label': 'Tiles' },
+      h('header', { class: 'fr-phead' }, h('span', { class: 'fr-lab' }, 'Tiles'), this.gloss), this.body);
+    // keep the caret in the step bar: a tile press must not take focus from it
+    this.el.addEventListener('mousedown', (e) => { if (e.target.closest('[data-tile]') && this.s.prog.comp) e.preventDefault(); });
+    this.el.addEventListener('click', (e) => {
+      const t = e.target.closest('[data-tile]');
+      if (t) this.s.insert(t.dataset.tile);
+    });
+    for (const [ev, on] of [['mouseover', true], ['focusin', true], ['mouseout', false], ['focusout', false]]) {
+      this.el.addEventListener(ev, (e) => {
+        const t = e.target.closest('[data-tile]');
+        if (!t) return;
+        if (!on && e.relatedTarget && t.contains(e.relatedTarget)) return;
+        this.point(on ? t : null);
+      });
+    }
+  }
+  point(t) {
+    this.gloss.textContent = t ? t.dataset.tip || '' : this.restGloss();
+    this.gloss.classList.toggle('on', !!t);
+    const ref = t?.dataset.ref;
+    if (ref) { const [name, part] = ref.split('.'); this.s.arrays.highlight([{ name, part: part || null }]); }
+    else this.s.arrays.highlight(null);
+  }
+  restGloss() {
+    return this.s.prog.comp ? 'Pick tiles, or parts on the arrays, or type.' : 'Point at a tile to see what it does.';
+  }
+  tile(text, face, tip, { ref = null, wide = false, ghost = false } = {}) {
+    return h('button', {
+      class: `fr-tile${wide ? ' wide' : ''}${ghost ? ' ghost' : ''}`, 'data-tile': text, 'data-tip': tip || '', 'data-ref': ref, title: tip || '', 'aria-label': tip ? `${text}: ${tip}` : text,
+    }, face);
+  }
+  group(name, kids) {
+    return h('div', { class: 'fr-group', 'data-group': name.toLowerCase() }, h('span', { class: 'fr-glab' }, name), h('div', { class: 'fr-tiles' }, kids));
+  }
+  render() {
+    const job = this.job, pal = this.s.prog.pal, prog = this.s.prog;
+    const { routine, blk } = prog.contextBlock();
+    const rt = prog.routines.find((r) => r.name === routine) || prog.routines[0];
+    const arrays = rt.params.filter((p) => p.kind === 'mat' || p.kind === 'vec');
+    const modes = blk ? prog.modesOf(blk) : null;
+    const tiles = this.s.tiles();
+    const groups = [];
+
+    // arrays and parts: the parts the block's cut gives each array, then the whole array
+    const parts = [];
+    for (const a of arrays) {
+      const m = modes?.[a.name];
+      if (m) {
+        const joined = new Set(Object.keys(JOINS[m] || {}));
+        const own = partsOf(m).filter((p) => !joined.has(p));
+        const extra = pal.parts.filter((r) => r.startsWith(a.name + '.')).map((r) => r.split('.')[1]).filter((p) => !own.includes(p));
+        for (const p of [...own, ...extra]) {
+          const mode = modeFor(a.kind, modes, a.name, p);
+          parts.push(this.tile(`${a.name}.${p}`, [pic(a.kind, mode, p), `${a.name}.${p}`], `${a.name}.${p}: ${partWords(mode, p) || 'a part'}`, { ref: `${a.name}.${p}`, wide: true }));
+        }
+      }
+      parts.push(this.tile(a.name, [pic(a.kind, null, null), a.name], `${a.name}: the whole ${a.kind === 'mat' ? 'matrix' : 'column'}`, { ref: a.name, wide: true }));
+    }
+    if (pal.funcs.includes('swaprows') || pal.funcs.includes('rotaterows')) parts.push(this.tile('here', 'here', 'here: the current row (or column) of the loop, for swaprows and rotaterows', { wide: true }));
+    if (pal.funcs.includes('rotaterows') || pal.funcs.includes('rotatecols')) parts.push(this.tile('next', 'next', 'next: the row (or column) after the current one', { wide: true }));
+    groups.push(this.group(modes ? 'Parts' : 'Arrays', parts));
+
+    // signs
+    const cmp = pal.funcs.includes('stop if') ? ['<=', '<'] : [];
+    const signs = ['=', ...pal.signs, ...BASE_SIGNS.slice(1), ...(tiles.length || pal.funcs.length ? [','] : []), ...cmp];
+    groups.push(this.group('Signs', signs.map((t) => this.tile(t, FACE[t] || t, t === '*' ? timesTip(pal.products) : TIPS[t]))));
+
+    if (pal.funcs.length) {
+      groups.push(this.group('Functions', pal.funcs.map((f) => (WORD_TILES.includes(f)
+        ? this.tile(f, f, TIPS[f], { wide: true })
+        : this.tile(`${f}( )`, [h('span', { class: 'fr-fn' }, f), '( )'], TIPS[f] || f, { wide: true })))));
+    }
+
+    // numbers: the test's numbers, names the program set, a new name, and plain numbers
+    const vars = variablesOf(job, prog.program[routine] || []);
+    const used = new Set([...vars.map((v) => v.name), ...job.params.map((p) => p.name), ...rt.params.map((p) => p.name)]);
+    const free = ['t', 's', 'm', 'r', 'v', 'w'].find((n) => !used.has(n)) || 't2';
+    const nums = [
+      ...rt.params.filter((p) => p.kind === 'num').map((p) => this.tile(p.name, p.name, p.role === 'out' ? `${p.name}: the number this program must give` : `${p.name}: a number the test gives`, { wide: true })),
+      ...vars.map((v) => this.tile(v.name, v.name, `${v.name}: a ${v.kind} a step of yours sets`, { wide: true })),
+      this.tile(`${free} =`, `+ name`, `A name keeps one number for later steps: ${free} = …`, { wide: true, ghost: true }),
+      ...['0', '1', '2'].map((n) => this.tile(n, n, `the number ${n} (any number can be typed)`)),
+    ];
+    groups.push(this.group('Numbers', nums));
+
+    if (tiles.length) {
+      const items = tiles.map((t) => {
+        const tag = t.from === 'yours' ? 'your program' : t.from === 'bureau' ? 'the Bureau’s stand-in' : '';
+        const tip = `${t.label}: ${t.does || 'a program'}${tag ? ` (${tag})` : ''}`;
+        return h('button', { class: 'fr-tile fr-prog', 'data-tile': t.call, 'data-tip': tip, title: tip, 'aria-label': `${t.label}: ${tip}` },
+          h('code', {}, t.call), tag ? h('small', { class: `fr-tag ${t.from}` }, tag) : null);
+      });
+      const shown = items.slice(0, SHOWN_PROGRAMS), more = items.slice(SHOWN_PROGRAMS);
+      const kids = [...shown];
+      if (more.length) kids.push(h('details', { class: 'fr-more', open: this.moreOpen || null, ontoggle: (e) => { this.moreOpen = e.target.open; } },
+        h('summary', {}, `${more.length} more`), h('div', { class: 'fr-tiles' }, more)));
+      groups.push(this.group('Programs', kids));
+    }
+    this.body.replaceChildren(...groups);
+    this.gloss.textContent = this.restGloss();
+    this.gloss.classList.remove('on');
+  }
+}

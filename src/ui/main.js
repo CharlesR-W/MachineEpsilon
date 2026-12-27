@@ -5,6 +5,7 @@ import * as P from './progress.js';
 import { h, fmtErr, fmtInt, toast } from './format.js';
 import { TitleScreen } from './title.js';
 import { Board } from './board.js';
+import { FramesBoard } from './frames-board.js';
 import { JobScreen } from './jobscreen.js';
 import * as game from './frames-game.js';
 import { FramesScreen } from './frames/screen.js';
@@ -43,6 +44,7 @@ class App {
         this.screen.onStore(remote);
         this.renderTop();
       } else if (this.screen instanceof Board && !this.ov) this.reroute();
+      else if (this.screen instanceof FramesBoard) this.screen.render();
     });
   }
 
@@ -62,7 +64,12 @@ class App {
     if (id && !game.typed) {
       const { job, notice } = game.resolve(id);
       if (job?.frames) return this.showFramesJob(id);
-      if (!job) { this.notice = notice; return this.showBoard(); }
+      if (!job) {
+        // the board shows the notice once; the address becomes the board's, so a reload does not repeat it
+        this.notice = notice;
+        history.replaceState(null, '', `${location.pathname}${location.search}#board`);
+        return this.showBoard();
+      }
     }
     if (id && P.campaign.byId.has(id)) return this.showJob(id);
     if (location.hash === '#board' || this.titleShown) return this.showBoard();
@@ -78,7 +85,7 @@ class App {
     document.getElementById('tooltip').hidden = true;
   }
   showTitle() { this.leave(); this.titleShown = true; this.screen = new TitleScreen(this); this.renderTop(); }
-  showBoard() { this.titleShown = true; this.leave(); this.screen = new Board(this); this.renderTop(); }
+  showBoard() { this.titleShown = true; this.leave(); this.screen = game.typed ? new Board(this) : new FramesBoard(this); this.renderTop(); }
   showJob(id) {
     const job = P.campaign.byId.get(id);
     this.titleShown = true;
@@ -153,7 +160,8 @@ class App {
 
   menu(anchor) {
     const sc = this.screen instanceof JobScreen ? this.screen : null;
-    const items = [['Manual', () => showManual(this), { kbd: 'F1' }], ['Settings', () => this.showSettings()]];
+    // The manual teaches the typed game's Python: the Frames game explains itself on screen instead.
+    const items = [...(game.typed ? [['Manual', () => showManual(this), { kbd: 'F1' }]] : []), ['Settings', () => this.showSettings()]];
     if (sc) {
       const job = sc.job, cur = sc.slot, N = store.SLOT_NAMES;
       items.push(null);
@@ -235,6 +243,7 @@ class App {
     const t = store.settings().theme || 'auto';
     document.documentElement.dataset.theme = t === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t;
     if (this.screen instanceof JobScreen) { this.screen.mem.retheme(); if (this.screen.views) this.screen.views.retheme(); }
+    else if (this.screen instanceof FramesScreen) this.screen.retheme?.();   // optional: canvases that read the colours
   }
 
   // --------------------------------------------------------------- save files
@@ -250,7 +259,7 @@ class App {
     this.applyTheme();
     this.titleShown = true;
     toast('Save loaded.');
-    const job = P.continueTarget();
+    const job = game.typed ? P.continueTarget() : game.resume();
     if (job) this.openJob(job.id); else this.openBoard();
     return true;
   }
@@ -277,7 +286,10 @@ class App {
     const id = matchKey(e);
     if (sc && SWALLOW.includes(e.key)) e.preventDefault();       // F5 must never reload the page from the console
     if (!id) return;
-    if (id === 'manual') { e.preventDefault(); showManual(this); return; }
+    if (id === 'manual') { if (game.typed) { e.preventDefault(); showManual(this); } return; }
+    // The shortcuts below drive the typed JobScreen. A Frames screen may take a key action itself by
+    // defining keyAction(id, e) and returning true; otherwise the key does what the browser does.
+    if (!this.ov && this.screen instanceof FramesScreen && this.screen.keyAction?.(id, e)) { e.preventDefault(); return; }
     if (this.ov || !sc) return;
     // every shortcut is an F-key or a Ctrl/Alt chord: none of them may reach the editor
     e.preventDefault(); e.stopPropagation();
