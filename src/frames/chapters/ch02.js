@@ -7,9 +7,9 @@ const TOL = 0.02;
 const WORDS = { off: 'the worst equation is off by', of: 'of its size (the sizes of its coefficients times the largest unknown, plus b)' };
 const ACCEPT = 'each equation is off by at most 2% of its size.';
 
-// The game's chapter 2 jobs have no job-wide limit, only a cycleCap on each test, which today's judge
-// ignores. cap is the largest of them (the one for n = 40), so it catches the same slow programs.
-const capped = (src, cap) => ({ ...fromGame(src, TOL), maxCost: cap });
+// The game's chapter 2 jobs have no job-wide limit, only a cycleCap on each test (25 cycles per unknown
+// for BAND and ARROW, 12 per entry of the inverse for INVERSE): judged as the game judges them.
+const capped = (src) => fromGame(src, TOL, { full: true });
 
 // HALF and NO ROOTS: the game's driver calls a factor routine once, then a solve routine for each of
 // three vectors b (cycleCap 4000 per test, from the game's tests). A is half-stored: symmetric, its lower
@@ -38,7 +38,7 @@ const LDL_SOLVE = [
 
 export const jobs = [
   {
-    ...capped(ch2.band, 1000), routine: 'bandsolve',
+    ...capped(ch2.band), routine: 'bandsolve',
     params: [M('A', 'inout'), V('b', 'inout'), V('x', 'out')],
     task: 'Solve A·x = b. A is tridiagonal: zero except on the diagonal and next to it.',
     does: 'Solves A·x = b for a tridiagonal A. Overwrites A and b.',
@@ -65,7 +65,7 @@ export const jobs = [
     //   loop back along the diagonal of A, reach 1:    x.here = (b.here - A.right * x.below) / A.here
   },
   {
-    ...capped(ch2.arrow, 1000), routine: 'arrowsolve',
+    ...capped(ch2.arrow), routine: 'arrowsolve',
     params: [M('A', 'inout'), V('b', 'inout'), V('x', 'out')],
     task: 'Solve A·x = b. A is an arrowhead matrix: zero except in its first row, its first column and on its diagonal.',
     does: 'Solves A·x = b for an arrowhead A. Overwrites A and b.',
@@ -144,7 +144,7 @@ export const jobs = [
     },
   },
   {
-    ...capped(ch2.inverse, 19200), routine: null, // a tile (tridiagonalInverse) that no later job wants
+    ...capped(ch2.inverse), routine: null, // a tile (tridiagonalInverse) that no later job wants
     // X's columns have a dimension of their own, so that a loop along the diagonal of A cuts X by rows.
     tests: () => fromGame(ch2.inverse, TOL).tests().map((t) => ({ ...t, dims: { ...t.dims, k: t.dims.n } })),
     params: [M('A', 'inout'), M('X', 'out', ['n', 'k']), V('l', 'scratch'), V('u', 'scratch'), V('r', 'scratch', ['k']), V('e', 'scratch', ['k']), M('F', 'scratch')],

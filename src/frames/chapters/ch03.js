@@ -1,43 +1,20 @@
 // Chapter 3: trust. The job format is described in ../kit.js.
-import * as fp from '../../engine/fp.js';
 import { residue, refine, suspect } from '../../jobs/ch03-trust.js';
 import { M, V, N, loop, once, repeat, fromGame } from '../kit.js';
 
-// SUSPECT is handed the LU factors of A with a list p of row numbers, and Frames has no row numbers.
-// Both solves cost what the game's own loops cost: 2n² + 2n cycles.
-const at = (p, i) => fp.toNumber(p.d[i][0]);
-const FACTORS = [M('F'), V('p'), V('c'), V('y', 'out')];
-const lusolve = {
-  params: FACTORS, does: 'Solves A·y = c with the factors of A in F and p.',
-  native({ arrays: { F: { d: F }, p, c, y } }, { P }) {
-    const n = p.r, w = [];
-    let cost = 0;
-    const less = (v, f, x) => { cost += 2; return fp.sub(v, fp.mul(f, x, P), P); };
-    for (let i = 0; i < n; i++) { w[i] = c.d[at(p, i)][0]; for (let j = 0; j < i; j++) w[i] = less(w[i], F[i][j], w[j]); }
-    for (let i = n - 1; i >= 0; i--) {
-      for (let j = i + 1; j < n; j++) w[i] = less(w[i], F[i][j], w[j]);
-      w[i] = fp.div(w[i], F[i][i], P); cost += 4;
-    }
-    w.forEach((v, i) => { y.d[i][0] = v; });
-    return cost;
-  },
-};
-const lusolvet = {
-  params: FACTORS, does: 'Solves Aᵀ·y = c with the factors of A in F and p.',
-  native({ arrays: { F: { d: F }, p, c, y } }, { P }) {
-    const n = p.r, w = [];
-    let cost = 0;
-    const less = (v, f, x) => { cost += 2; return fp.sub(v, fp.mul(f, x, P), P); };
-    for (let i = 0; i < n; i++) {
-      w[i] = c.d[i][0];
-      for (let j = 0; j < i; j++) w[i] = less(w[i], F[j][i], w[j]);
-      w[i] = fp.div(w[i], F[i][i], P); cost += 4;
-    }
-    for (let i = n - 1; i >= 0; i--) for (let j = i + 1; j < n; j++) w[i] = less(w[i], F[j][i], w[j]);
-    w.forEach((v, i) => { y.d[at(p, i)][0] = v; });
-    return cost;
-  },
-};
+// SUSPECT: the game hands over A's LU factors with p, a list of row numbers (row i of L·U is row p[i] of
+// A). Here p is in the form lufactor leaves it, a column of row markers: at step k, row k was exchanged
+// with row p.here. swapsOf turns the game's list into that form (the same factors, the same order).
+function swapsOf(perm) {
+  const rows = perm.map((_, i) => i), s = [];
+  for (let k = 0; k < perm.length; k++) {
+    const j = rows.indexOf(perm[k], k);
+    [rows[k], rows[j]] = [rows[j], rows[k]];
+    s.push(j);
+  }
+  return s;
+}
+const suspectTests = () => fromGame(suspect, Math.log10(3)).tests().map((t) => ({ ...t, inputs: { ...t.inputs, p: swapsOf(t.inputs.p) } }));
 
 // ---------- SUSPECT's programs ----------
 const START = once("o = 1", "n = o' * o", "anorm = max(abs(A)' * o)");
@@ -45,7 +22,10 @@ const SEARCH = [
   once('x = 1 / n', 'est = 0'),
   repeat(5,
     'lusolve(F, p, x, y)', 'w = sign(y)', "t = w' * y", 'stop if t <= est', 'est = t',
-    'lusolvet(F, p, w, z)', "stop if max(abs(z)) <= z' * x",
+    // Aᵀ·z = w with the factors: Uᵀ from the top down, Lᵀ from the bottom up, then p's exchanges undone
+    'z = w', loop('F', 'diag', ["z.here = (z.here - F.above' * z.above) / F.here"]),
+    loop('F', 'diag', ["z.here -= F.below' * z.below"], 'back'), loop('p', 'entries', ['swaprows(z, here, p.here)'], 'back'),
+    "stop if max(abs(z)) <= z' * x",
     // x becomes 1 at the largest entry of z and 0 elsewhere. One step with "at" (R3 in the report).
     'j = argmax(abs(z))', 'x = 0', 'first(x) = 1', 'i = argmax(x)', 'swaprows(x, i, j)'),
 ];
@@ -74,38 +54,44 @@ export const jobs = [
     },
   },
   {
-    ...fromGame(refine, 0.001), routine: 'refine', tiles: ['solve', 'residual'],
-    params: [M('A'), V('b'), V('x', 'out'), M('F', 'scratch'), V('r', 'scratch'), V('d', 'scratch')],
+    // As the game's intended program: factor once (lufactor), then every solve and correction from the
+    // factors (lusolve). Solving afresh each time (solve) still passes, at about 18% over the game's par.
+    ...fromGame(refine, 0.001, { full: true }), routine: 'refine', tiles: ['solve', 'lufactor', 'lusolve', 'residual'],
+    params: [M('A'), V('b'), V('x', 'out'), M('F', 'scratch'), V('p', 'scratch', ['n'], { marks: true }), V('r', 'scratch'), V('d', 'scratch')],
     task: 'Solve A·x = b. Even a small error in A·x can hide a large error in x. Keep A and b intact so you can check your answer.',
     does: 'Solves A·x = b and corrects x using the residual b − A·x.',
-    fresh: 'Repeat runs the same steps several times. residual(A, x, b, r) puts b − A·x in r, worked out with twice as many digits. Each correction d solves A·d = r.',
+    fresh: 'Repeat runs the same steps several times. residual(A, x, b, r) puts b − A·x in r, worked out with twice as many digits. Each correction d solves A·d = r, and the factors of A serve for every solve.',
     accept: 'Each entry of x is within 0.1% of the largest absolute entry of the exact solution. If b is zero, x must be zero.',
     words: { off: 'the worst entry of x is off by', of: 'of the largest absolute entry of the exact solution' },
     loops: ['once', 'repeat'], signs: ['+='], funcs: [], parts: [],
     reference: [
-      once('F = A', 'r = b', 'solve(F, r, x)'),
-      repeat(2, 'residual(A, x, b, r)', 'F = A', 'solve(F, r, d)', 'x += d'),
+      once('F = A', 'lufactor(F, p)', 'lusolve(F, p, b, x)'),
+      repeat(2, 'residual(A, x, b, r)', 'lusolve(F, p, r, d)', 'x += d'),
     ],
     solutions: {
       naive: { sheet: [once('F = A', 'r = b', 'solve(F, r, x)')], expect: 'fail', failsOn: 'sensitive, 2 by 2' },
       'four-figure residual': {
-        sheet: [once('F = A', 'r = b', 'solve(F, r, x)'), repeat(2, 'r = b - A * x', 'F = A', 'solve(F, r, d)', 'x += d')],
+        sheet: [once('F = A', 'lufactor(F, p)', 'lusolve(F, p, b, x)'), repeat(2, 'r = b - A * x', 'lusolve(F, p, r, d)', 'x += d')],
         expect: 'fail', failsOn: 'sensitive, 2 by 2',
       },
-      'one correction': { sheet: [once('F = A', 'r = b', 'solve(F, r, x)', 'residual(A, x, b, r)', 'F = A', 'solve(F, r, d)', 'x += d')], expect: 'pass' },
-      'started from zero': { sheet: [once('x = 0'), repeat(3, 'residual(A, x, b, r)', 'F = A', 'solve(F, r, d)', 'x += d')], expect: 'pass' },
+      'one correction': { sheet: [once('F = A', 'lufactor(F, p)', 'lusolve(F, p, b, x)', 'residual(A, x, b, r)', 'lusolve(F, p, r, d)', 'x += d')], expect: 'pass' },
+      'started from zero': { sheet: [once('x = 0', 'F = A', 'lufactor(F, p)'), repeat(3, 'residual(A, x, b, r)', 'lusolve(F, p, r, d)', 'x += d')], expect: 'pass' },
+      // the old way: a fresh elimination for every solve
+      'factoring afresh each time': {
+        sheet: [once('F = A', 'r = b', 'solve(F, r, x)'), repeat(2, 'residual(A, x, b, r)', 'F = A', 'solve(F, r, d)', 'x += d')],
+        expect: 'pass',
+      },
     },
   },
   {
-    // The game caps each test at 30n² + 100 cycles; maxCost is that cap at n = 40, the one test it is for.
-    ...fromGame(suspect, Math.log10(3)), routine: 'cond', tiles: [], maxCost: 48100,
-    params: [M('A'), M('F'), V('p'), N('kappa', 'out'), V('x', 'scratch'), V('y', 'scratch'), V('z', 'scratch'), V('w', 'scratch'), V('o', 'scratch')],
-    task: 'Estimate the condition number of A in the 1-norm. F and p hold the LU factors of A.',
+    // Judged as the game judges it: each test capped at 30n² + 100 cycles (its own cycleCap).
+    ...fromGame(suspect, Math.log10(3), { full: true }), routine: 'cond', tiles: ['lusolve'], tests: suspectTests,
+    params: [M('A'), M('F'), V('p', 'in', ['n'], { marks: true }), N('kappa', 'out'), V('x', 'scratch'), V('y', 'scratch'), V('z', 'scratch'), V('w', 'scratch'), V('o', 'scratch')],
+    task: 'Estimate the condition number of A in the 1-norm. F and p hold the LU factors of A, as lufactor leaves them.',
     does: 'Estimates the condition number of A from its LU factors.',
-    fresh: 'lusolve solves A·y = c and lusolvet Aᵀ·y = c from the factors.',
+    fresh: 'lusolve(F, p, c, y) solves A·y = c from the factors. For Aᵀ·z = c, run the same steps backwards on the transposed factors.',
     accept: 'kappa is between a third of the condition number and three times it.', words: { off: 'log₁₀(kappa / κ) is', of: '' },
-    loops: ['once', 'repeat', 'entries', 'cols'], signs: ['stop if'], funcs: ['abs', 'sign', 'max', 'argmax', 'first', 'swaprows'], parts: [],
-    natives: { lusolve, lusolvet },
+    loops: ['once', 'repeat', 'entries', 'cols', 'diag'], nesting: true, signs: ['stop if', '-='], funcs: ['abs', 'sign', 'max', 'argmax', 'first', 'swaprows'], parts: [],
     reference: [START, ...SEARCH, ...LAST_CHECK],
     solutions: {
       naive: { // the definition: every column of the inverse

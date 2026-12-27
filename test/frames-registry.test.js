@@ -98,7 +98,7 @@ test('versionOf, tileOf, earnerOf', () => {
 });
 
 test('dependsOn: the jobs whose tiles a job can call, transitively, dependencies first', () => {
-  assert.deepEqual(dependsOn('refine'), ['triangle', 'lower', 'eliminate', 'small-pivot', 'residue']);
+  assert.deepEqual(dependsOn('refine'), ['triangle', 'lower', 'eliminate', 'small-pivot', 'standing-order', 'residue']);
   assert.deepEqual(dependsOn('dot'), []);
   assert.deepEqual(dependsOn('no such job'), []);
   const a = dependsOn('refine');
