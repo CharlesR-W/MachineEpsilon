@@ -30,18 +30,22 @@ export class TestsBar {
   /** The program changed: every test is unknown again. */
   programChanged() {
     this.states = this.tests.map(() => ({ state: 'not-run', message: '' }));
+    this.live = null;
     this.after = null;
     if (this.run) { this.stop(); this.run = null; }   // a run of the old program records nothing
     this.render();
   }
-  /** The shown test's own run (the TestView) is over: its outcome is that test's. */
+  /**
+   * The shown test's own run (the TestView) is over. While the player is still building this is only
+   * "so far", drawn in muted ink: red is kept for the results of Run all tests.
+   */
   setLive(view) {
-    if (this.run || view.cancelled || isEmpty(view.program)) return;   // an empty program has nothing to say yet
-    const st = this.states[view.index];
-    if (view.fault) Object.assign(st, { state: 'failed', message: view.fault.message });
-    else if (view.verdict) Object.assign(st, { state: view.verdict.ok ? 'passed' : 'failed', message: view.verdict.message });
-    else if (view.error) Object.assign(st, { state: 'failed', message: 'This test could not be run.' });
-    this.render();
+    if (view.cancelled) return;
+    this.live = isEmpty(view.program) ? null   // an empty program has nothing to say yet
+      : view.fault ? { index: view.index, ok: false, message: view.fault.message }
+      : view.verdict ? { index: view.index, ok: view.verdict.ok, message: view.verdict.message }
+      : view.error ? { index: view.index, ok: false, message: 'This test could not be run.' } : null;
+    if (!this.run) this.render();
   }
 
   onClick(e) {
@@ -117,14 +121,18 @@ export class TestsBar {
   render() {
     const id = this.job.id, rec = store.framesJob(id), slotRec = rec.slots[this.s.slot];
     const shown = this.s.testIndex, st = this.states[shown], running = !!this.run;
+    const live = st.state === 'not-run' && this.live?.index === shown ? this.live : null;
+    const liveOf = (i) => (i === shown && live ? (live.ok ? 'pass' : 'off') : null);
     const dots = h('div', { class: 'fr-dots', role: 'group', 'aria-label': 'Tests' }, this.tests.map((t, i) => h('button', {
-      class: `fr-dot${i === shown ? ' shown' : ''}`, 'data-test': i, 'data-state': this.states[i].state,
+      class: `fr-dot${i === shown ? ' shown' : ''}`, 'data-test': i, 'data-state': this.states[i].state, 'data-live': liveOf(i),
       title: `${t.name}: ${STATE_WORD[this.states[i].state]}`, 'aria-label': `Test ${i + 1}, ${t.name}: ${STATE_WORD[this.states[i].state]}`, 'aria-pressed': i === shown ? 'true' : 'false',
     })));
     const runBtn = h('button', { class: `btn ${running ? '' : 'primary'}`, 'data-run': 'all', title: running ? 'Stop the run' : 'Run the program on every test (Ctrl+Enter)', disabled: !running && isEmpty(this.s.program) },
       running ? `Stop · ${this.run.done} of ${this.tests.length}` : 'Run all tests');
-    const outcome = st.state === 'passed' ? (st.message || 'passed') : st.state === 'failed' ? st.message : st.state === 'running' ? 'running…' : '';
-    const line = h('div', { class: 'fr-shownline', 'data-state': st.state },
+    const lc = (m) => (m ? m[0].toLowerCase() + m.slice(1) : m);
+    const outcome = st.state === 'passed' ? (st.message || 'passed') : st.state === 'failed' ? st.message : st.state === 'running' ? 'running…'
+      : live ? `so far: ${live.ok ? 'passes' : lc(live.message || 'not yet')}` : '';
+    const line = h('div', { class: 'fr-shownline', 'data-state': st.state, 'data-live': liveOf(shown) },
       h('b', {}, this.tests[shown]?.name || `Test ${shown + 1}`), h('span', {}, outcome),
       h('button', { class: 'btn sm quiet', 'data-test-list': '', 'aria-expanded': String(this.listOpen) }, this.listOpen ? 'Hide the list' : 'All tests'));
     const kids = [h('div', { class: 'fr-trow' }, h('span', { class: 'fr-lab' }, 'Tests'), dots, h('span', { class: 'sp' }), runBtn), line];

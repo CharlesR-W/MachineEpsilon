@@ -6,7 +6,7 @@
 // part is a target: a click picks it, a drag across two neighbouring parts picks their join.
 import { h, fmtNum, fmtInt, esc } from '../format.js';
 import { cutOf, partRect, partAt, partShape, partWords, JOINS, numText, numValue, initialState, pathOf, loopWords } from '../frames-adapter.js';
-import { ArrayMap, readTheme, valueColour, driftColour, css, lum } from './arrays-map.js';
+import { ArrayMap, readTheme, valueColour, driftColour, hatchColour, scaleSwatches, css, lum } from './arrays-map.js';
 
 const SMALL_R = 14, SMALL_C = 10;   // up to this size an array is DOM cells with digits
 const MAP_H = 300;                  // the tallest map, in px (one row height for all maps, so columns line up)
@@ -14,12 +14,15 @@ const MAP_W = 620;                  // the widest map before its cells shrink
 const VEC_W = 14;                   // width of a long column drawn as a map
 const DIM_AFTER = 120;              // ms a far stop may take before the old picture dims
 const TAPE_MAX = 60;                // machine operations listed per step
+const BIG_C = 6, BIG_R = 6;         // tests this small (columns in all, rows) get larger cells
 
 const ICON = {
   first: 'M3 3h2v10H3zM13 3v10L6 8z', back: 'M11.5 3v10L4.5 8z', fwd: 'M4.5 3v10l7-5z', last: 'M11 3h2v10h-2zM3 3v10l7-5z',
   play: 'M4.5 2.5v11l9-5.5z', pause: 'M4 3h3v10H4zM9 3h3v10H9z',
 };
 const icon = (d) => `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${d}"/></svg>`;
+// the brass pointer the program view puts beside the step being shown
+const POINTER = '<svg class="fa-ptr" viewBox="0 0 10 12" aria-hidden="true"><path d="M1 1v10l8-5z"/></svg>';
 
 // ------------------------------------------------------------------ small helpers
 const inRect = (r, i, j) => !!r && i >= r.r0 && i < r.r1 && j >= r.c0 && j < r.c1;
@@ -55,17 +58,30 @@ function shapeWords(arr, mode, part, r) {
 const chip = (kind, mode, name, part, extra = '') => `<span class="fa-chip">${pic(kind, mode, part)}${esc(name)}${part ? '.' + esc(part) : ''}${extra ? `<em>${esc(extra)}</em>` : ''}</span>`;
 const TAPE_SIGN = { '*': '×', '+': '+', '-': '−', '/': '÷' };
 
-/** Per-array figures for colouring: the largest |entry| and the worst drift. */
-function statsOf(arr) {
+/**
+ * Working-space entries that still hold what the test put there (one-way-flow fills its working space with
+ * 9s): drawn as hatch on maps and kept out of the colour scale. Zeros never count, so nothing real is hidden.
+ */
+function fillerOf(arr, start, role) {
+  if (role !== 'scratch' || !start || start.r !== arr.r || start.c !== arr.c) return null;
+  let out = null;
+  for (let i = 0; i < arr.r; i++) for (let j = 0; j < arr.c; j++) {
+    const a = arr.d[i][j], b = start.d[i][j];
+    if (a && b && b.m && a.m === b.m && a.e === b.e) (out ||= new Uint8Array(arr.r * arr.c))[i * arr.c + j] = 1;
+  }
+  return out;
+}
+/** Per-array figures for colouring: the largest finite |entry| that is not filler, and the worst drift. */
+function statsOf(arr, filler) {
   let vmax = 0, worst = 0, wi = 0, wj = 0;
   for (let i = 0; i < arr.r; i++) for (let j = 0; j < arr.c; j++) {
-    const v = arr.d[i][j]; if (!v) continue;
+    const v = arr.d[i][j]; if (!v || (filler && filler[i * arr.c + j])) continue;
     const x = numValue(v), a = Math.abs(x);
-    if (a > vmax) vmax = a;
+    if (a > vmax && Number.isFinite(a)) vmax = a;
     const off = Number.isFinite(v.s) ? Math.abs(x - v.s) : Infinity;
     if (off > worst) { worst = off; wi = i; wj = j; }
   }
-  return { vmax, worst, wi, wj };
+  return { vmax, worst, wi, wj, filler };
 }
 
 export class ArraysView {
@@ -96,6 +112,9 @@ export class ArraysView {
     this.#pause();
     if (!keep) this.widths.clear();
     try { this.start = view?.test ? initialState(this.job, view.test) : null; } catch { this.start = null; }
+    // Decided from the test's own arrays, not temporaries, so the size never changes while stepping.
+    const given = Object.values(this.start?.arrays || {}).filter((a) => !a.temp);
+    this.el.classList.toggle('fa-big', !!given.length && given.reduce((n, a) => n + a.c, 0) <= BIG_C && Math.max(...given.map((a) => a.r)) <= BIG_R);
     // With keep the old picture stays (dimmed) until the new run is ready, so an edit does not flash.
     if (!keep || !had || !this.frame) { this.frame = null; this.target = -1; this.onStop(null); }
     this.#stale(!!this.frame);
@@ -132,7 +151,7 @@ export class ArraysView {
   }
   /** While a step is composed in a block: draw the arrays cut as that block cuts them, parts clickable. null ends it. */
   setCompose(compose) {
-    this.compose = compose && compose.block ? { block: compose.block, pos: compose.pos ?? null } : null;
+    this.compose = compose && compose.block ? { block: compose.block, pos: compose.pos ?? null, routine: compose.routine ?? null, path: compose.path ?? null } : null;
     this.drag = null; this.#pause(); this.#render();
   }
   /** What a step would do (the adapter's previewAt result), drawn over the arrays; null clears. */
@@ -141,6 +160,8 @@ export class ArraysView {
     if (p === this.preview) return;
     this.preview = p; this.#pause(); this.#render();
   }
+  /** Redraw with the theme's colours (the canvases read them once). */
+  retheme() { this.T = null; this.#render(); }
   /** Light parts on the arrays (a palette tile is under the pointer): [{ name, part }] or null. */
   highlight(refs) { this.lit = refs && refs.length ? refs : null; this.#decorate(); }
   destroy() {
@@ -181,13 +202,14 @@ export class ArraysView {
     this.$arrs = h('div', { class: 'fa-arrs' });
     this.$stage = h('div', { class: 'fa-stage', 'data-fa': 'stage' }, this.$tag, this.$arrs);
     this.$legend = h('div', { class: 'fa-legend', 'data-fa': 'legend', hidden: true });
+    this.$mapKey = h('div', { class: 'fa-legend fa-mapkey', 'data-fa': 'mapkey', hidden: true });
     this.$nums = h('div', { class: 'fa-nums', 'data-fa': 'numbers' });
     this.$gloss = h('div', { class: 'fa-gloss', 'data-fa': 'gloss' });
     this.$hover = h('div', { class: 'fa-hover', 'data-fa': 'readout' });
     this.$tape = h('div', { class: 'fa-tape', 'data-fa': 'tape', hidden: true });
     this.el = h('section', { class: 'card fr-arrays', tabindex: '0', 'aria-label': 'The arrays, step by step' },
       h('div', { class: 'fa-head' }, transport, this.$where),
-      this.$stage, this.$nums, this.$legend, h('div', { class: 'fa-say' }, this.$gloss, this.$hover), this.$tape);
+      this.$stage, this.$mapKey, this.$nums, this.$legend, h('div', { class: 'fa-say' }, this.$gloss, this.$hover), this.$tape);
 
     this.el.addEventListener('click', (e) => this.#onClick(e));
     this.el.addEventListener('keydown', (e) => this.#onKey(e));
@@ -198,7 +220,7 @@ export class ArraysView {
     this.$stage.addEventListener('pointerdown', (e) => this.#onDown(e));
     this.onUp = (e) => this.#onUp(e);
     addEventListener('pointerup', this.onUp); addEventListener('pointercancel', this.onUp);
-    this.themeObs = new MutationObserver(() => { this.T = null; this.#render(); });
+    this.themeObs = new MutationObserver(() => this.retheme());
     this.themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   }
 
@@ -292,7 +314,7 @@ export class ArraysView {
       if (!info || !info.ks.length) return { whole: true, blk };
       let pos = this.compose.pos;
       if (scene.preview && rec && rec.k !== null && rec.k !== undefined) pos = info.ks.indexOf(rec.k);
-      else if (pos === null && rec && sameCut(this.#blockOfRec(rec), blk)) pos = rec.pos;
+      else if (pos === null && rec && (!this.compose.routine || rec.routine === this.compose.routine) && sameCut(this.#blockOfRec(rec), blk)) pos = rec.pos;
       pos = clamp(pos ?? 0, 0, info.ks.length - 1);
       return { modes: info.modes, k: info.ks[pos], blk, info, pos };
     }
@@ -313,7 +335,8 @@ export class ArraysView {
       else if (ch.kind === 'array') wholes.add(ch.name);
       else nums.add(ch.name);
     }
-    this.sc = { scene, cut, changes, wholes, nums, marks: rec, stats: new Map() };
+    const flags = { here: false, cross: false, line: false, wr: nums.size > 0, rd: false, cells: false, maps: false, filler: false };
+    this.sc = { scene, cut, changes, wholes, nums, marks: rec, flags, stats: new Map() };
     this.el.classList.toggle('fa-composing', !!this.compose);
     this.$stage.classList.toggle('fa-previewing', !!scene.preview);
     this.$stage.classList.toggle('fa-drift', this.mode === 'drift');
@@ -338,7 +361,8 @@ export class ArraysView {
     this.$play.innerHTML = icon(this.playing ? ICON.pause : ICON.play);
     this.$play.title = this.playing ? 'Pause (Space)' : 'Play (Space)';
     this.$play.classList.toggle('on', this.playing);
-    this.$count.textContent = !v ? '' : !ready ? 'running the test…' : !n ? 'no steps yet' : t < 0 ? `start · ${fmtInt(n)} step${n === 1 ? '' : 's'}` : `step ${fmtInt(t + 1)} of ${fmtInt(n)}`;
+    const words = !v ? '' : !ready ? 'running the test…' : !n ? 'no steps yet' : t < 0 ? `start · ${fmtInt(n)} step${n === 1 ? '' : 's'}` : `step ${fmtInt(t + 1)} of ${fmtInt(n)}`;
+    this.$count.innerHTML = (ready && n && t >= 0 && !this.preview ? POINTER : '') + esc(words);
   }
 
   /** The block of the shown stop (or the one being composed) and its positions, as dots or a bar. */
@@ -388,7 +412,10 @@ export class ArraysView {
   }
   #stats(name, arr) {
     let s = this.sc.stats.get(name);
-    if (!s) { s = statsOf(arr); this.sc.stats.set(name, s); }
+    if (!s) {
+      s = statsOf(arr, isSmall(arr) ? null : fillerOf(arr, this.start?.arrays[name], this.params.get(name)?.role));
+      this.sc.stats.set(name, s);
+    }
     return s;
   }
   /** Fill colour of an entry in the present colouring, or null for plain paper. */
@@ -419,9 +446,37 @@ export class ArraysView {
       b.arr = arr; prev = b; seen.add(name);
       this.#fillHead(b, arr);
       if (kind === 'dom') this.#fillGrid(b, arr);
-      else b.map.layout(arr, arr.kind === 'vec' ? VEC_W : clamp(Math.min(ch, Math.floor(MAP_W / Math.max(1, arr.c))), 2, 12), ch);
+      else {
+        b.map.layout(arr, arr.kind === 'vec' ? VEC_W : clamp(Math.min(ch, Math.floor(MAP_W / Math.max(1, arr.c))), 2, 12), ch);
+        this.#mapFlags(b, arr);
+      }
     }
+    this.#renderMapKey();
     for (const [n, b] of this.blocks) if (!seen.has(n)) { b.el.remove(); this.blocks.delete(n); }
+  }
+  /** What a map shows at this step, so the keys name only what is there. */
+  #mapFlags(b, arr) {
+    const { cut, changes, wholes, marks: rec, flags: f } = this.sc, name = b.name;
+    f.maps = true;
+    if (cut?.modes?.[name]) f.line = true;
+    if (rec?.reads?.some((r) => r.arr === name)) f.rd = true;
+    if (wholes.has(name) || rec?.writes?.some((r) => r.arr === name)) f.wr = true;
+    for (const ch of changes.values()) if (ch.name === name) { f.wr = f.cells = true; break; }
+    if (this.mode !== 'drift' && this.#stats(name, arr).filler) f.filler = true;
+  }
+  /** Key for the map colouring: sign by hue, size by depth, on a log scale. */
+  #renderMapKey() {
+    const f = this.sc.flags, on = f.maps && this.mode !== 'drift';
+    this.$mapKey.hidden = !on;
+    if (!on) return;
+    const k = `${this.T.key}:${f.filler}`;
+    if (this.mapKeyOf === k) return;
+    this.mapKeyOf = k;
+    const sw = scaleSwatches(this.T), sq = (c) => `<i style="background:${css(c)}"></i>`;
+    this.$mapKey.innerHTML = '<span class="fa-sign">−</span>'
+      + `<span class="fa-ramp" title="negative, large to small · zero · positive, small to large">${sw.neg.map((c) => sq(c)).join('')}<i class="zero"></i>${sw.pos.map((c) => sq(c)).join('')}</span>`
+      + '<span class="fa-sign">+</span><span>darker = larger, over six powers of ten</span>'
+      + (f.filler ? '<span class="fa-ramp"><i class="hatch"></i></span><span>working space not written yet</span>' : '');
   }
   #makeBlock(name, kind) {
     const b = { name, kind };
@@ -443,7 +498,7 @@ export class ArraysView {
     b.el.classList.toggle('cut', !!mode);
   }
   #fillGrid(b, arr) {
-    const { cut, changes, wholes, marks: rec } = this.sc, name = b.name;
+    const { cut, changes, wholes, marks: rec, flags: f } = this.sc, name = b.name;
     const mode = cut?.modes?.[name] || null, k = mode ? cut.k : null;
     const splitR = !!mode && mode !== 'cols' && k !== null && k < arr.r;
     const splitC = (mode === 'both' || mode === 'cols') && k !== null && k < arr.c;
@@ -459,10 +514,10 @@ export class ArraysView {
       const v = arr.d[i][j], un = unstored(arr, i, j), part = partAt(arr, mode, i, j, k);
       let cls = 'fa-c';
       if (un) cls += ' unst';
-      if (part === 'here' && (mode === 'both' || mode === 'vec')) cls += ' here';
-      else if ((part === 'here' && (mode === 'rows' || mode === 'cols')) || (mode === 'both' && (part === 'left' || part === 'right' || part === 'above' || part === 'below'))) cls += ' cross';
+      if (part === 'here' && (mode === 'both' || mode === 'vec')) { cls += ' here'; f.here = true; }
+      else if ((part === 'here' && (mode === 'rows' || mode === 'cols')) || (mode === 'both' && (part === 'left' || part === 'right' || part === 'above' || part === 'below'))) { cls += ' cross'; f.cross = true; }
       const wr = whole || changes.has(`${name}:${i}:${j}`) || writes.some((r) => inRect(r, i, j));
-      if (wr) cls += ' wr'; else if (reads.some((r) => inRect(r, i, j))) cls += ' rd';
+      if (wr) { cls += ' wr'; f.wr = f.cells = true; } else if (reads.some((r) => inRect(r, i, j))) { cls += ' rd'; f.rd = true; }
       let style = `grid-row:${at(i, splitR)};grid-column:${at(j, splitC)}`;
       if (s && !un) {
         const c = this.#colour(arr, s, v);
@@ -522,16 +577,16 @@ export class ArraysView {
     const v = this.view, { scene } = this.sc, rec = scene.rec;
     let html = '', cls = '';
     const fault = v && v.status === 'fault' && v.fault ? v.fault : null;
-    const faultLine = fault ? `<span class="fa-fault"><b>Stopped:</b> ${esc(fault.message || String(fault))}</span>` : '';
+    const why = fault ? esc(fault.message || String(fault)) : '';
     if (!v) html = '';
     else if (v.error) { cls = 'fault'; html = `This test could not be run: ${esc(v.error.message || String(v.error))}`; }
     else if (scene.preview) html = rec?.note ? esc(rec.note) : 'What this step would do here.';
     else if (!this.ready && !this.frame) html = '<span class="dim">Running the test…</span>';
-    else if (this.ready && v.count === 0) html = fault ? faultLine : '<span class="dim">Add a step to see it run.</span>';
+    else if (this.ready && v.count === 0) html = fault ? `<span class="fa-fault">The program stopped before its first step was done. ${why}</span>` : '<span class="dim">Add a step to see it run.</span>';
     else if (!rec) html = 'The memory as the test gives it, before the first step.';
     else {
       html = rec.note ? esc(rec.note) : this.#autoWords(rec);
-      if (this.ready && this.drawnI === v.count - 1 && fault) html += ` ${faultLine}`;
+      if (this.ready && this.drawnI === v.count - 1 && fault) html += ` <span class="fa-fault">The program stopped after this step. ${why}</span>`;
     }
     this.$gloss.className = `fa-gloss${cls ? ' ' + cls : ''}`;
     this.$gloss.innerHTML = html;
@@ -647,18 +702,26 @@ export class ArraysView {
       html = `<b>${esc(where)}</b> = <span class="fa-calc">${esc(txt)}</span>`;
       if (part) html += ` <span class="dim">·</span> ${chip(arr.kind, mode, name, part)} <span class="dim">${esc(partWords(mode, part))}</span>`;
     }
+    if (this.mode !== 'drift' && sc.stats.get(name)?.filler?.[i * arr.c + j]) html += ' <span class="dim">· working space not written yet</span>';
     if (this.mode === 'drift' && v && Number.isFinite(v.s)) {
       const off = Math.abs(numValue(v) - v.s);
       html += off ? ` <span class="dim">· without rounding ${esc(String(Number(v.s.toPrecision(7))))}, off by ${esc(fmtNum(off, 2))}</span>` : ' <span class="dim">· exact</span>';
     }
     return html;
   }
-  /** The colour keys, when the shown step read or wrote something. */
+  /** Keys for the marks on the arrays: only those that appear at the shown step. */
   #keys() {
-    const rec = this.sc?.scene.rec;
-    if (!rec || (!rec.reads?.length && !rec.writes?.length && !rec.changes?.length)) return '';
-    const pv = this.sc.scene.preview;
-    return `<span class="fa-key wr"></span>${pv ? 'would be written' : 'written'} <span class="fa-key rd"></span>read <span class="dim">· point at a${pv ? ' marked' : ' written'} entry for its arithmetic</span>`;
+    const sc = this.sc;
+    if (!sc || this.compose || !sc.scene.state) return '';
+    const f = sc.flags, pv = sc.scene.preview, out = [];
+    if (f.here || f.cross || f.line) {
+      const sw = f.here ? 'here' : f.cross ? 'cross' : 'line';
+      out.push(`<span class="fa-key ${sw}"></span>where the loop is`);
+    }
+    if (f.wr) out.push(`<span class="fa-key wr"></span>${pv ? 'would be written' : 'written'}`);
+    if (f.rd) out.push('<span class="fa-key rd"></span>read');
+    if (f.cells) out.push(`<span class="dim">· point at a${pv ? ' marked' : ' written'} entry for its arithmetic</span>`);
+    return out.join(' ');
   }
   /** Lit regions: the part under the pointer and the parts a palette tile names. Cheap: no re-render. */
   #decorate() {
@@ -686,9 +749,9 @@ export class ArraysView {
   #paintMap(b, lit, hover, cell) {
     const { cut, changes, wholes, marks: rec } = this.sc, arr = b.arr, T = this.T, name = b.name;
     const s = this.#stats(name, arr), drift = this.mode === 'drift';
-    const plain = T['paper-2'], hatch = T['paper-3'];
+    const plain = T['paper-2'], fill = drift ? null : s.filler;
     const colour = (i, j) => {
-      if (unstored(arr, i, j)) return hatch;
+      if (unstored(arr, i, j) || (fill && fill[i * arr.c + j])) return hatchColour(T, i, j);
       const v = arr.d[i][j];
       return (drift ? this.#colour(arr, s, v) : valueColour(T, v ? numValue(v) : 0, s.vmax)) || plain;
     };

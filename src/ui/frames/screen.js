@@ -3,7 +3,7 @@
 // outcomes, and (a moment later, so typing stays quick) the shown test is run again for the arrays.
 import { h, fmtInt, fmtErr, toast } from '../format.js';
 import * as store from '../store.js';
-import { programOf, viewsOf, textOf, savedFrom, tilesOf, TestView, testsFor } from '../frames-adapter.js';
+import { programOf, viewsOf, textOf, savedFrom, tilesOf, TestView, testsFor, defaultTest } from '../frames-adapter.js';
 import { ArraysView } from './arrays.js';
 import { ProgramView } from './program.js';
 import { Palette } from './palette.js';
@@ -12,6 +12,11 @@ import { TestsBar } from './tests.js';
 const VIEW_DELAY = 120;
 const N = store.SLOT_NAMES;
 const taskKey = (id) => `fr-task-open:${id}`;
+const testKey = (id) => `fr-test:${id}`;
+/** Any step in the program (blocks without steps do not count). */
+const hasSteps = (orders) => orders.some((t) => (typeof t === 'string' ? true : hasSteps(t.orders || [])));
+/** The task's first sentence, for the folded strip. */
+const firstSentence = (t) => (/^.*?[.!?](?=\s|$)/.exec(t || '') || [t || ''])[0];
 
 export class FramesScreen {
   /** app: the App of main.js; job: the Frames job (adapter frameJob(id)). Mounts itself with app.mount(). */
@@ -19,18 +24,31 @@ export class FramesScreen {
     Object.assign(this, { app, job });
     this.text = textOf(job);
     this.views = viewsOf(job);
-    this.testIndex = 0;
+    // the test shown first: the one the player picked this session, else one big enough to see the loop move
+    const picked = Number(sessionStorage.getItem(testKey(job.id)));
+    this.testIndex = sessionStorage.getItem(testKey(job.id)) !== null && picked >= 0 && picked < testsFor(job).length ? picked : defaultTest(job);
     this.gen = store.saveGeneration();
     this.readSlot();
+    this.taskOpen = !Object.values(this.program).some((sheet) => hasSteps(sheet));   // a job already begun opens folded
     this.arrays = new ArraysView({ job, views: this.views, onStop: (f) => this.prog.setStop(f), onPick: (t) => this.insert(t) });
     this.prog = new ProgramView(this);
     this.palette = new Palette(this);
     this.tests = new TestsBar(this);
     this.task = h('section', { class: 'card fr-task' });
-    this.left = h('div', { class: 'fr-col fr-left' }, this.task, this.prog.el, this.palette.el);
+    // desktop: the task and program scroll; the tiles stay in a tray at the foot of the column, always in reach
+    this.leftScroll = h('div', { class: 'fr-lscroll' }, this.task, this.prog.el);
+    this.left = h('div', { class: 'fr-col fr-left' }, this.leftScroll, this.palette.el);
     this.right = h('div', { class: 'fr-col fr-right' }, this.tests.el, this.arrays.el);
     this.root = h('div', { class: 'fr-screen' }, this.left, this.right);
     this.root.addEventListener('click', (e) => this.onNotice(e));
+    // Esc closes the step bar from anywhere on the screen. main.js handles Esc before its shortcut table
+    // (overlays, menus) and never passes it on, so the screen listens itself, after main.js.
+    this.onEsc = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || !this.prog.comp || this.app.ov || document.querySelector('.menu-pop')) return;
+      e.preventDefault();
+      this.prog.close();
+    };
+    document.addEventListener('keydown', this.onEsc, true);
     this.renderTask();
     this.renderCopies();
     this.prog.render();
@@ -92,6 +110,7 @@ export class FramesScreen {
     const n = testsFor(this.job).length;
     if (i < 0 || i >= n || i === this.testIndex) return;
     this.testIndex = i;
+    sessionStorage.setItem(testKey(this.job.id), String(i));
     this.prog.abortPreview();
     this.prog.onText();     // the step bar's preview is of the shown test
     this.tests.render();
@@ -114,10 +133,11 @@ export class FramesScreen {
 
   // ---------------------------------------------------------------- the task strip
   renderTask() {
-    const t = this.text, open = sessionStorage.getItem(taskKey(this.job.id)) !== 'closed';
+    const t = this.text, said = sessionStorage.getItem(taskKey(this.job.id));
+    const open = said ? said === 'open' : this.taskOpen;
     const rec = store.framesJob(this.job.id);
     const head = h('button', { class: 'fr-taskhead', 'data-task-toggle': '', 'aria-expanded': String(open), title: open ? 'Fold the task away' : 'Show the whole task' },
-      h('span', { class: 'fr-chev', 'aria-hidden': 'true' }, open ? '▾' : '▸'), h('span', { class: 'fr-tasktext' }, t.task || this.job.title));
+      h('span', { class: 'fr-chev', 'aria-hidden': 'true' }, open ? '▾' : '▸'), h('span', { class: 'fr-tasktext' }, open ? t.task || this.job.title : firstSentence(t.task) || this.job.title));
     head.addEventListener('click', () => { sessionStorage.setItem(taskKey(this.job.id), open ? 'closed' : 'open'); this.renderTask(); });
     const kids = [head];
     if (open) {
@@ -164,7 +184,7 @@ export class FramesScreen {
       label, h('b', {}, value === null || value === undefined ? '–' : key === 'error' ? fmtErr(value) : fmtInt(value)), h('small'));
     const figs = h('div', { class: 'tfigs fr-topfigs', title: cur.current ? 'The last run of this slot' : 'From an earlier version of this program' },
       fig('time', 'TIME', res?.time, 'Cycles over every test'), fig('size', 'SIZE', res?.size, 'Steps in the program'), fig('error', 'ERROR', res?.error, 'The largest error on any test'));
-    const seg = h('div', { class: 'seg slots', title: 'Three slots, each with its own version of the program' },
+    const seg = h('div', { class: 'seg slots fr-slots', title: 'Three slots, each with its own version of the program' },
       rec.slots.map((s, k) => h('button', {
         class: k === this.slot ? 'on' : '', 'data-slot': N[k], title: `Slot ${N[k]}${s.current && s.result?.passed ? ': passes every test' : ''}`, 'aria-pressed': k === this.slot ? 'true' : 'false',
         onclick: () => this.setSlot(k),
@@ -193,14 +213,20 @@ export class FramesScreen {
     this.prog.render();
     this.tests.render();
   }
-  /** Shortcuts from main.js's key table. Every one is taken here, so none reaches the typed screen's handler. */
+  /** Shortcuts from main.js's key table (Ctrl+Enter / F5 run). True: taken here; false: the browser's. */
   keyAction(id) {
-    const onStep = document.activeElement?.closest?.('.fr-step');
-    if (id === 'run') this.tests.run ? this.tests.stop() : this.tests.runAll();
-    else if ((id === 'test-prev' || id === 'test-next') && !onStep) this.setTest(this.testIndex + (id === 'test-prev' ? -1 : 1));
-    return true;
+    if (id === 'run') { if (this.tests.run) this.tests.stop(); else this.tests.runAll(); return true; }
+    if (id === 'test-prev' || id === 'test-next') {
+      if (document.activeElement?.closest?.('.fr-step')) return false;   // the step's own Alt+↑/↓ moves it
+      this.setTest(this.testIndex + (id === 'test-prev' ? -1 : 1));
+      return true;
+    }
+    return false;
   }
+  /** The theme changed: canvases that read the colours redraw. */
+  retheme() { this.arrays.retheme?.(); }
   destroy() {
+    document.removeEventListener('keydown', this.onEsc, true);
     clearTimeout(this.viewTimer);
     if (this.view) this.view.cancel();
     this.view = null;

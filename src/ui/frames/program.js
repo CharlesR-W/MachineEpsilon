@@ -47,7 +47,7 @@ function shapeText(arr, mode, part, k) {
 export function stepChips(text, ctx, stop = null) {
   let toks;
   try { toks = tokenize(text); } catch { return [h('span', { class: 'fr-plain' }, text)]; }
-  return toks.map((t, i) => {
+  const nodes = toks.map((t, i) => {
     if (t.t === 'ref') {
       const [name, partRaw] = t.v.split('.');
       const part = partRaw ? PARTS.find((p) => p.toLowerCase() === partRaw.toLowerCase()) : null;
@@ -68,6 +68,16 @@ export function stepChips(text, ctx, stop = null) {
     if (t.t === 'num') return h('span', { class: 'fr-num' }, t.v);
     return h('span', { class: `fr-sg${TIGHT.has(t.v) ? ' tight' : ''}` }, SIGN[t.v] || t.v);
   });
+  // Signs carry their own margins; two words in a row ("stop if norm") need a gap, or they run together
+  // (the chips sit in a flex row, where a plain space would vanish).
+  for (let i = 1; i < toks.length; i++) {
+    if (toks[i].t !== 'op' && (toks[i - 1].t !== 'op' || toks[i - 1].v === ',')) nodes[i].classList.add('fr-g');
+  }
+  return nodes;
+}
+/** The token before which `caret` (a text offset) sits: its index in the chips, for the step bar's caret slot. */
+function tokenIndexAt(text, caret) {
+  try { return tokenize(text).filter((t) => t.s < caret).length; } catch { return Infinity; }
 }
 
 // ------------------------------------------------------------------ program helpers
@@ -213,11 +223,13 @@ export class ProgramView {
       tabindex: 0, role: 'button', 'aria-pressed': sel ? 'true' : 'false', title: sel ? '' : 'Select this step',
     }, h('span', { class: 'fr-no' }, path[path.length - 1] + 1), h('span', { class: 'fr-tx' }, stepChips(text, ctx)));
     if (sel) {
+      // small icon buttons, so the selected step's chips keep the width they had
+      const tool = (hook, glyph, label, key) => h('button', { class: 'fr-ic', [hook[0]]: hook[1], title: `${label}${key ? ` (${key})` : ''}`, 'aria-label': label }, glyph);
       row.append(h('span', { class: 'fr-tools' },
-        h('button', { class: 'btn sm quiet', 'data-edit': '', title: 'Change this step in the step bar' }, 'Edit'),
-        h('button', { class: 'btn sm quiet', 'data-move': 'up', title: 'Move up (Alt+↑)', 'aria-label': 'Move up' }, '↑'),
-        h('button', { class: 'btn sm quiet', 'data-move': 'down', title: 'Move down (Alt+↓)', 'aria-label': 'Move down' }, '↓'),
-        h('button', { class: 'btn sm quiet', 'data-delete': '', title: 'Delete this step (Delete)' }, 'Delete')));
+        tool(['data-edit', ''], '✎', 'Change this step', 'Enter'),
+        tool(['data-move', 'up'], '↑', 'Move up', 'Alt+↑'),
+        tool(['data-move', 'down'], '↓', 'Move down', 'Alt+↓'),
+        tool(['data-delete', ''], '✕', 'Delete this step', 'Delete')));
     }
     const out = [row];
     for (const m of [prob, fault]) if (m) out.push(h('div', { class: 'fr-stepmsg', 'data-fault': m === fault ? '' : null }, m));
@@ -286,7 +298,7 @@ export class ProgramView {
     if (!step || e.target !== step) return;
     const routine = step.dataset.routine, path = this.pathFrom(step);
     if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); this.select(routine, path, false); this.move(routine, path, e.key === 'ArrowUp' ? -1 : 1); }
-    else if (e.key === 'Enter' || e.key === ' ') {
+    else if ((e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.shiftKey) || e.key === ' ') {
       e.preventDefault();
       if (this.sel && this.sel.routine === routine && same(this.sel.path, path) && e.key === 'Enter') this.openEdit(routine, path);
       else this.select(routine, path);
@@ -359,22 +371,52 @@ export class ProgramView {
   }
 
   // ---------------------------------------------------------------- the step bar
+  /**
+   * The step bar. Its hero is the build area: the step as chips, ending in a caret slot where the next tile
+   * lands, and ⌫ to take the last piece off. The text input under it is the second way in (typing); it
+   * holds the step's text and keeps keyboard focus, so the chips are always drawn from it.
+   */
   buildComposer() {
-    this.input = h('input', { class: 'fr-bar', type: 'text', spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off', 'data-step-input': '', 'aria-label': 'Step', placeholder: 'Type a step, or pick tiles and parts' });
+    this.input = h('input', { class: 'fr-bar', type: 'text', spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off', 'data-step-input': '', 'aria-label': 'Step, as text', placeholder: 'or type the step' });
     this.barLab = h('span', { class: 'fr-lab' });
     this.addBtn = h('button', { class: 'btn sm primary', 'data-commit': '', title: 'Add the step (Enter)' }, 'Add');
     this.chipLine = h('div', { class: 'fr-chipline', 'aria-hidden': 'true' });
+    this.back = h('button', { class: 'fr-ic fr-back', 'data-backspace': '', title: 'Take off the last piece', 'aria-label': 'Take off the last piece' }, '⌫');
+    this.build = h('div', { class: 'fr-build', 'data-build': '' }, this.chipLine, this.back);
     this.msg = h('div', { class: 'fr-barmsg', 'aria-live': 'polite' });
     this.compEl = h('div', { class: 'fr-composer' },
       h('div', { class: 'fr-barhead' }, this.barLab, h('span', { class: 'sp' }), h('button', { class: 'fr-x', 'data-cancel': '', title: 'Close the step bar (Esc)', 'aria-label': 'Close the step bar' }, '×')),
-      h('div', { class: 'fr-barrow' }, this.input, this.addBtn), this.chipLine, this.msg);
+      h('div', { class: 'fr-barrow' }, this.build, this.addBtn), this.input, this.msg);
     this.input.addEventListener('input', () => this.onText());
+    // the caret slot follows the input's caret
+    for (const ev of ['keyup', 'click', 'select']) this.input.addEventListener(ev, () => this.drawChips());
+    this.input.addEventListener('focus', () => this.build.classList.add('focus'));
+    this.input.addEventListener('blur', () => this.build.classList.remove('focus'));
     this.input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); this.commit(); }
+      if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); this.commit(); }   // Ctrl+Enter runs the tests
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.close(); }
+    });
+    // pressing in the build area must not take focus from the input
+    this.build.addEventListener('mousedown', (e) => { e.preventDefault(); });
+    this.build.addEventListener('click', (e) => {
+      if (e.target.closest('[data-backspace]')) { this.backspace(); return; }
+      this.input.focus();
+      this.input.setSelectionRange(this.input.value.length, this.input.value.length);
+      this.drawChips();
     });
     this.addBtn.addEventListener('click', () => this.commit());
     this.compEl.querySelector('[data-cancel]').addEventListener('click', () => this.close());
+  }
+  /** ⌫: take the last piece (token) off the step. */
+  backspace() {
+    const text = this.input.value;
+    let toks;
+    try { toks = tokenize(text); } catch { toks = null; }
+    const last = toks?.at(-1);
+    this.input.value = last ? text.slice(0, last.s).trimEnd() : text.slice(0, -1);
+    this.input.focus({ preventScroll: true });
+    this.input.setSelectionRange(this.input.value.length, this.input.value.length);
+    this.onText();
   }
   /** The block the palette offers parts for: the step bar's, else the selected step's, else the last one. */
   contextBlock() {
@@ -450,14 +492,27 @@ export class ProgramView {
     if (c.edit) blk.orders[c.at] = text; else blk.orders.splice(c.at, 0, text);
     return p;
   }
-  /** The chips under the typed text: only worth showing when they draw a part. */
-  setChips(nodes) { this.chipLine.replaceChildren(...(nodes.some((n) => n.classList?.contains('fr-chip')) ? nodes : [])); }
-  say(kind, text) { this.msg.dataset.state = kind; this.msg.textContent = text; }
+  /** Draw the step in the build area (stop: the memory the step meets, for the parts' present shapes). */
+  drawChips(stop = this.chipStop) {
+    if (!this.comp) return;
+    const text = this.input.value, c = this.comp;
+    this.chipStop = stop;
+    const caret = h('i', { class: 'fr-caret' });
+    if (!text.trim()) { this.chipLine.replaceChildren(h('span', { class: 'fr-buildhint' }, 'Pick tiles, or parts on the arrays'), caret); this.back.hidden = true; return; }
+    const nodes = stepChips(text, this.ctx(blockAt(this.program, c.routine, c.block)), stop);
+    const at = document.activeElement === this.input ? this.input.selectionEnd ?? text.length : text.length;
+    nodes.splice(Math.min(nodes.length, tokenIndexAt(text, at)), 0, caret);
+    this.chipLine.replaceChildren(...nodes);
+    this.back.hidden = false;
+  }
+  say(kind, text) {
+    this.msg.dataset.state = kind; this.msg.textContent = text;
+    if (text && this.comp) this.compEl.scrollIntoView({ block: 'nearest' });   // the message may push the bar under the tiles' tray
+  }
   onText() {
     if (!this.comp) return;
     const text = this.input.value, c = this.comp;
-    const blk = blockAt(this.program, c.routine, c.block);
-    this.setChips(text.trim() ? stepChips(text, this.ctx(blk)) : []);
+    this.drawChips(null);
     this.abortPreview();
     this.s.arrays.setPreview(null);
     if (!text.trim()) { this.say('idle', ''); return; }
@@ -474,17 +529,19 @@ export class ProgramView {
     if (!c || flag.aborted) return;
     const place = { routine: c.routine, path: [...c.block, c.at], pos: this.posIn(c.routine, c.block) };
     let p;
-    try { p = await previewAt(this.job, this.candidate(text), this.s.testIndex, place, { saved: this.s.saved(), signal: flag }); }
-    catch (e) { console.warn('Frames: preview failed', e); return; }
+    try {
+      const prog = this.candidate(text), opts = { saved: this.s.saved(), signal: flag };
+      p = await previewAt(this.job, prog, this.s.testIndex, place, opts);
+      // the run never reaches the step at the shown position (a stop ended the loop first): show its first visit
+      if (p && p.missing && place.pos !== null && !flag.aborted) p = await previewAt(this.job, prog, this.s.testIndex, { ...place, pos: null }, opts);
+    } catch (e) { console.warn('Frames: preview failed', e); return; }
     if (!p || flag.aborted || this.comp !== c) return;
     if (p.frame) {
       this.s.arrays.setPreview(p);
       // with the memory the step meets, each part on the chips shows its present shape
-      const stop = { arrays: p.before?.arrays, k: p.frame.rec?.k ?? null };
-      const blk = blockAt(this.program, c.routine, c.block);
-      this.setChips(stepChips(text, this.ctx(blk), stop));
+      this.drawChips({ arrays: p.before?.arrays, k: p.frame.rec?.k ?? null });
       const rec = p.frame.rec;
-      this.say('ok', `✓${rec?.cost ? ` · ${rec.cost} cycle${rec.cost === 1 ? '' : 's'}` : ''}`);
+      this.say('ok', `✓${rec?.cost ? ` · time ${rec.cost}` : ''}`);   // TIME, as the top bar calls cycles
     } else if (p.fault) {
       this.s.arrays.setPreview(null);
       const w = p.fault.where;
@@ -515,6 +572,7 @@ export class ProgramView {
     this.s.arrays.setPreview(null);
     this.edit((p) => { blockAt(p, c.routine, c.block).orders.splice(c.at, 0, text); });
     this.input.focus({ preventScroll: true });
+    this.compEl.scrollIntoView({ block: 'nearest' });
     this.onText();
   }
   /** The program was replaced from outside (slot, other tab): forget what pointed into the old one. */

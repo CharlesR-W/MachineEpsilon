@@ -13,6 +13,8 @@
 .fa-t[disabled] { color: var(--rule-strong); opacity: .55; cursor: default; }
 .fa-t[data-fa="play"] { border-color: var(--rule-strong); margin: 0 2px; }
 .fa-t[data-fa="play"].on { background: var(--teal); border-color: var(--teal-deep); color: var(--on-teal); }
+/* the brass pointer is the program view's mark for the step being shown */
+.fa-ptr { width: 9px; height: 11px; margin-right: 6px; vertical-align: -1px; fill: var(--brass); }
 .fa-count { flex: none; min-width: 9.5em; text-align: right; font: 500 13px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--ink-2); white-space: nowrap; }
 
 .fa-scrub { flex: 1 1 auto; min-width: 60px; margin: 0 10px; height: 22px; background: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; }
@@ -43,11 +45,12 @@
 .fa-toggle.on { background: var(--teal-tint); border-color: var(--teal-line); color: var(--ink); }
 
 /* ---------------------------------------------------------------- the arrays */
-.fa-stage { position: relative; overflow-x: auto; overflow-y: hidden; padding: 6px 2px 4px; transition: opacity .15s; overscroll-behavior-x: contain; }
+/* the arrays sit centred on the stage with air above and below; when wider than the card, auto margins collapse and they scroll from the left */
+.fa-stage { position: relative; display: flex; overflow-x: auto; overflow-y: hidden; padding: 28px 2px 26px; transition: opacity .15s; overscroll-behavior-x: contain; }
 .fa-stage.fa-stale { opacity: .5; }
 .fa-tag { position: absolute; top: 0; right: 2px; padding: 1px 8px; border-radius: 3px; background: var(--brass); color: var(--paper-2);
   font: 600 11px/18px var(--ui); letter-spacing: .06em; text-transform: uppercase; }
-.fa-arrs { display: flex; flex-wrap: wrap; gap: 14px 16px; align-items: flex-start; width: max-content; max-width: 100%; }
+.fa-arrs { flex: none; margin: 0 auto; display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 16px; align-items: flex-start; width: max-content; max-width: 100%; }
 @container (max-width: 520px) { .fa-arrs { flex-wrap: nowrap; max-width: none; } }
 .fa-arr { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .fa-aname { display: flex; gap: 6px; align-items: baseline; font: 600 14px/18px var(--mono); color: var(--ink); }
@@ -60,6 +63,11 @@
 .fa-grid { --fa-chars: 7; --fa-cw: calc(var(--fa-chars) * 1ch + 10px); --fa-rh: 24px; --fa-gap: 6px;
   display: grid; gap: 2px; font: 500 13px/1 var(--mono); font-variant-numeric: tabular-nums; }
 @container (max-width: 560px) { .fa-grid { font-size: 11.5px; --fa-rh: 21px; --fa-gap: 4px; } }
+/* small tests (every array within 6 × 6): bigger cells and numbers, still a fixed width per array */
+.fa-big .fa-grid { font-size: 17px; --fa-cw: calc(var(--fa-chars) * 1ch + 18px); --fa-rh: 34px; --fa-gap: 10px; gap: 3px; }
+.fa-big .fa-c { padding: 0 8px; }
+.fa-big .fa-aname { font-size: 16px; line-height: 22px; }
+@container (max-width: 560px) { .fa-big .fa-grid { font-size: 14px; --fa-cw: calc(var(--fa-chars) * 1ch + 12px); --fa-rh: 27px; --fa-gap: 6px; } }
 .fa-c { position: relative; display: flex; align-items: center; justify-content: flex-end; padding: 0 5px; min-width: 0; overflow: hidden;
   border: 1px solid var(--rule); border-radius: var(--r-cell); background: var(--paper-1); color: var(--ink); white-space: nowrap; }
 .fa-c.cross { background: var(--teal-tint); }
@@ -97,6 +105,7 @@
 .fa-say { display: flex; flex-direction: column; gap: 3px; font-size: 14px; line-height: 20px; border-top: 1px solid var(--rule); padding-top: 8px; }
 .fa-gloss { color: var(--ink); min-height: 20px; }
 .fa-gloss.fault, .fa-fault { color: var(--fail); }
+.fa-fault { display: block; }
 .fa-pv { display: inline-block; padding: 0 6px; border-radius: 3px; background: var(--brass); color: var(--paper-2); font: 600 11px/17px var(--ui); letter-spacing: .05em; text-transform: uppercase; }
 .fa-hover { min-height: 22px; color: var(--ink-2); font-size: 13.5px; overflow-wrap: anywhere; }
 .fa-hover b { color: var(--ink); font-family: var(--mono); font-weight: 600; }
@@ -104,6 +113,9 @@
 .fa-key { display: inline-block; width: 10px; height: 10px; margin: 0 4px 0 2px; border-radius: 2px; vertical-align: -1px; }
 .fa-key.wr { background: color-mix(in srgb, var(--wr) 30%, var(--paper-2)); border: 1.5px solid var(--wr); }
 .fa-key.rd { border: 2px solid var(--rd); }
+.fa-key.here { background: var(--plate); }
+.fa-key.cross { background: var(--teal-tint); border: 1px solid var(--rule-strong); }
+.fa-key.line { width: 12px; border: solid var(--ink); border-width: 0 1.5px; border-radius: 0; }
 .fa-chip { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px; border: 1px solid var(--teal-line); border-radius: 3px; background: var(--teal-tint);
   color: var(--ink); font: 600 12.5px/20px var(--mono); vertical-align: 1px; }
 .fa-chip em { font: 400 11.5px/1 var(--ui); font-style: normal; color: var(--ink-2); }
@@ -118,6 +130,11 @@
 .fa-ramp { display: inline-flex; border: 1px solid var(--rule); border-radius: 2px; overflow: hidden; }
 .fa-ramp i { width: 18px; height: 10px; }
 .fa-ramp i.exact { background: var(--paper-1); }
+.fa-ramp i.zero { background: var(--paper-2); border: solid var(--rule); border-width: 0 1px; }
+.fa-ramp i.hatch { background: repeating-linear-gradient(135deg, var(--paper-3) 0 3px, color-mix(in srgb, var(--rule-strong) 45%, var(--paper-3)) 3px 4px); }
+.fa-mapkey .fa-ramp i { width: 14px; }
+.fa-sign { font: 600 13px/1 var(--mono); color: var(--ink-2); }
+.fa-mapkey .fa-sign + span:not(.fa-ramp) { margin-left: 4px; }
 
 .fa-tape { border-top: 1px solid var(--rule); padding-top: 8px; transition: opacity .15s; }
 .fa-tape.fa-stale { opacity: .5; }
@@ -133,6 +150,8 @@
 
 @container (max-width: 480px) {
   .fa-count { min-width: 0; font-size: 12px; }
-  .fa-scrub { margin: 0 6px; }
+  .fa-scrub { margin: 0 6px; min-width: 36px; }
+  .fa-t { width: 27px; }
+  .fa-ptr { margin-right: 4px; }
   .fa-tools { margin-left: 0; }
 }

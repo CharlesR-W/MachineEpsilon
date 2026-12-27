@@ -84,6 +84,16 @@ export function viewsOf(job) {
   return { tape: v.includes('tape'), drift: v.includes('drift') };
 }
 export const testsFor = (job) => testsOf(job);
+/**
+ * The test the screen shows first: the first one whose arrays are big enough to see a loop move
+ * (3 to 7 along their longest side), else the first. Tests of one or two entries make a poor picture.
+ */
+export function defaultTest(job) {
+  const tests = testsOf(job);
+  const side = (t) => { try { return Math.max(0, ...Object.values(makeState(job.params, t, job.P, job.dims).arrays).map((x) => Math.max(x.r, x.c))); } catch { return 0; } };
+  const i = tests.findIndex((t) => { const n = side(t); return n >= 3 && n <= 7; });
+  return i < 0 ? 0 : i;
+}
 /** Memory as a test gives it, before any step: { arrays, scal, marks }. */
 export const initialState = (job, test) => makeState(job.params, test, job.P, job.dims);
 /** A machine number as the machine shows it; its float64 shadow is v.s. */

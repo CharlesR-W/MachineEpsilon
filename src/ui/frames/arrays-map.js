@@ -19,16 +19,28 @@ export function readTheme() {
 export const css = rgba;
 export const lum = (c) => (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255;
 
+export const DECADES = 6;
 /**
- * Value colour: positive entries towards green, negative towards umber, by the square root of their size
- * against the array's largest entry (the same language as the old memory panel). null: plain paper.
+ * Value colour: positive entries towards green, negative towards umber, darker for larger magnitude on a log
+ * scale from DECADES powers of ten below `vmax` (the array's largest real entry) up to vmax. Exact zero: null
+ * (plain paper). Entries too small for the scale keep a faint tint, so they never read as zero.
  */
 export function valueColour(T, v, vmax) {
   if (!v || !vmax || !Number.isFinite(v)) return null;
-  const t = Math.sqrt(Math.min(1, Math.abs(v) / vmax));
+  const t = Math.max(0, Math.min(1, 1 + Math.log10(Math.abs(v) / vmax) / DECADES));
   // dark paper makes the same mix far louder, so the dark theme stops sooner
-  return mix(T['paper-2'], v > 0 ? T.teal : T['ink-2'], T.key === 'dark' ? 0.06 + 0.4 * t : 0.08 + 0.6 * t);
+  const [a, b] = T.key === 'dark' ? [0.1, 0.5] : [0.12, 0.68];
+  return mix(T['paper-2'], v > 0 ? T.teal : T['ink-2'], a + b * t);
 }
+/** The quiet tone for entries outside the picture (not stored; working space not written yet): a fine hatch. */
+export const hatchColour = (T, i, j) => ((i + j) % 4 === 0 ? mix(T['paper-3'], T['rule-strong'], 0.35) : T['paper-3']);
+/** Swatches for the map key: negative large → small, then positive small → large. */
+export function scaleSwatches(T, n = 4) {
+  const ts = Array.from({ length: n }, (_, k) => k / (n - 1));
+  const at = (t, sgn) => valueColour(T, sgn * 10 ** ((t - 1) * DECADES), 1);
+  return { neg: ts.map((t) => at(1 - t, -1)), pos: ts.map((t) => at(t, 1)) };
+}
+
 /**
  * Drift colour from rel = |machine − unrounded| / the array's largest |entry|: nothing when exact, then the
  * warm ramp on a log scale from one rounding (10^-P) up to "no digit right" (rel ≥ 1).

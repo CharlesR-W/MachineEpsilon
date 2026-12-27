@@ -100,7 +100,8 @@ export class FramesBoard {
       h('header', { class: 'fb-head' }, h('h1', {}, 'Main line')),
       next
         ? h('button', { class: 'btn primary fb-continue', 'data-board': 'continue', onclick: () => this.app.openJob(next.id) }, `Continue: ${game.label(next.id)}`)
-        : h('p', { class: 'fb-all', 'data-board': 'all-accepted' }, 'Every job is accepted.'));
+        : h('p', { class: 'fb-all', 'data-board': 'all-accepted' }, 'Every job is accepted.'),
+      h('p', { class: 'fb-rule', 'data-board': 'tile-rule' }, "A finished job's program becomes a tile. Until yours is accepted, the tile uses the Bureau's stand-in."));
     const ol = h('ol', { class: 'fb-jobs fb-spine' });
     for (const job of mainLine()) ol.append(this.row(game.entry(job.id), next?.id === job.id));
     pane.append(ol);
@@ -126,24 +127,30 @@ export class FramesBoard {
       const run = entry.frames ? store.framesJob(id).accepted : store.hasRec(id) ? store.jobRec(id).accepted : null;
       state.append(h('i', { class: 'fb-tick', 'aria-label': 'accepted' }, '✓'));
       if (run) {
+        // always labelled, at every width: "TIME 36 · SIZE 3 · ERROR 0.17"
+        const fig = (label, value) => h('span', { class: 'fb-fig' }, h('small', {}, label), ' ', value);
         state.append(h('span', { class: 'fb-figs' },
-          h('span', {}, h('small', {}, 'TIME'), fmtInt(run.time)), h('span', {}, h('small', {}, 'SIZE'), fmtInt(run.size)),
-          h('span', {}, h('small', {}, 'ERROR'), fmtErr(run.error))));
+          fig('TIME', fmtInt(run.time)), h('span', { class: 'fb-sep', 'aria-hidden': 'true' }, ' · '),
+          fig('SIZE', fmtInt(run.size)), h('span', { class: 'fb-sep', 'aria-hidden': 'true' }, ' · '),
+          fig('ERROR', fmtErr(run.error))));
       }
       if (acc.recheck) state.append(h('span', { class: 'fb-tag fb-again', 'data-recheck': '', title: recheckWhy(acc.recheck) }, 'run again'));
     } else if (isNext) state.append(h('span', { class: 'fb-tag fb-next-tag' }, 'next'));
 
     let tile = null;
     if (t?.tile) {
-      const from = store.tileState(id).from;
-      tile = h('span', { class: 'fb-tile', 'data-tile-from': from, title: from === 'player' ? 'Later jobs use your program for this tile.' : "Later jobs use the Bureau's stand-in for this tile until you have a program for it." },
-        h('code', { class: 'fb-chip' }, t.tile), h('small', {}, from === 'player' ? 'your program' : "the Bureau's stand-in"));
+      // Only the player's own program is tagged; the Main line pane says the rule once.
+      const mine = store.tileState(id).from === 'player';
+      tile = h('span', { class: 'fb-tile', 'data-tile-from': mine ? 'player' : 'bureau' },
+        h('code', { class: 'fb-chip', 'data-tile-from': mine ? 'player' : 'bureau',
+          title: mine ? `The ${t.tile} tile uses your program.` : `The ${t.tile} tile uses the Bureau's stand-in until your program for this job is accepted.` }, t.tile),
+        mine ? h('small', {}, 'your program') : null);
     }
     const no = game.no(id);
     const cls = ['fb-row', acc.accepted && 'is-done', acc.recheck && 'is-again', isNext && 'is-next'].filter(Boolean).join(' ');
     const a = h('a', { class: cls, href: `#job/${encodeURIComponent(id)}`, 'data-job': id,
       onclick: (e) => { if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); this.app.openJob(id); } },
-      h('span', { class: 'fb-no' }, no),
+      h('span', { class: 'fb-no' }, no || h('span', { class: 'fb-dot', 'aria-hidden': 'true' }, '·')),
       h('span', { class: 'fb-main' }, h('span', { class: 'fb-title' }, entry.title || job?.title || id), t?.does ? h('span', { class: 'fb-does' }, t.does) : null),
       tile, state);
     return h('li', { class: cls.replace('fb-row', 'fb-li') }, a);
