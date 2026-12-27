@@ -261,7 +261,12 @@ function screenTools(job) {
 function screenLoops(job) {
   const out = [], seen = new Set();
   for (const p of job.params.filter((q) => q.kind !== 'num')) {
-    if (p.kind === 'mat') { for (const how of ['diag', 'rows', 'cols']) if (job.loops.includes(how)) out.push({ of: p.name, how }); }
+    if (p.kind === 'mat') {
+      for (const how of ['diag', 'rows', 'cols']) if (job.loops.includes(how)) out.push({ of: p.name, how });
+      // not in play.js yet (engine/blocks): a loop over pairs, for a matrix square by its dimension names
+      const d = (p.dims || ['n', 'n']).map((x) => String(x).replace(/[+-]\d+$/, ''));
+      if (job.loops.includes('pairs') && d[0] === d[1]) out.push({ of: p.name, how: 'pairs' });
+    }
     else if (job.loops.includes('entries')) { const d = String((p.dims || ['n'])[0]); if (!seen.has(d)) { seen.add(d); out.push({ of: p.name, how: 'rows' }); } }
   }
   return out;

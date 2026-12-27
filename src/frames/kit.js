@@ -7,7 +7,8 @@
 //   routine (name of the tile it earns; null if it earns a sign), earns (sentence shown on passing),
 //   params: [{ name, kind: 'mat' | 'vec' | 'num', role: 'in' | 'out' | 'inout' | 'scratch', dims, mask }],
 //   task, does (one line for its tile), fresh (what is new), accept (the passing rule, one sentence),
-//   loops: kinds of block the job offers, from 'diag', 'rows', 'cols', 'entries', 'repeat', 'once',
+//   loops: kinds of block the job offers, from 'diag', 'rows', 'cols', 'entries', 'pairs', 'repeat', 'once',
+//   nesting: true if a loop or repeat may hold one loop or repeat (one level deep),
 //   ranges: true if loops may skip their first or last position,
 //   signs, funcs, parts: extra tiles; products: the matrix products allowed (omit: all),
 //   tiles: ['backsolve', …] the earned programs offered (omit: those of every job before it in JOBS),
@@ -38,6 +39,13 @@ export const N = (name, role = 'in') => ({ name, kind: 'num', role });
 export const loop = (of, how, orders, dir = 'fwd', range = 'all') => ({ kind: 'loop', of, how, dir, range, orders });
 export const once = (...orders) => ({ kind: 'once', orders });
 export const repeat = (times, ...orders) => ({ kind: 'repeat', times, orders });
+/** A repeat without a count: it ends when one of its own "stop if" steps holds (it must have one). */
+export const until = (...orders) => ({ kind: 'repeat', times: null, orders });
+/** A loop over the pairs (i, j), i < j, of the square matrix `of`: here is i, there is j (A.cross is A[i, j]). */
+export const pairs = (of, orders, dir = 'fwd') => ({ kind: 'loop', of, how: 'pairs', dir, range: 'all', orders });
+// A block inside a block: put a loop(…) or repeat(…) / until(…) among the orders of a loop or a repeat,
+// as in loop('v', 'rows', ['t = v.here', loop('w', 'rows', ['w.here = w.here + t'])]). One level deep only;
+// the job offers it with nesting: true.
 
 // ---------- tests and measures ----------
 /** The tests of a game job, for a Frames job's tests. */

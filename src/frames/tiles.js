@@ -15,11 +15,11 @@
 //
 // Authoring errors (a tiles list naming a tile no job earns, tiles that call each other in a circle, …)
 // are recorded in registry(jobs).problems; using that job throws an Error whose message starts with its id.
-import { parseOrder, partShape, signatureOf, FUNCS, JOINS, SHAPE_WORD, OP_WORD } from './lang.js';
+import { parseOrder, partShape, signatureOf, cutBy, FUNCS, JOINS, SHAPE_WORD, OP_WORD } from './lang.js';
 
 const DEFAULT_LOOPS = ['diag', 'rows', 'cols', 'entries', 'repeat', 'once'];
 /** Words of the language a tile or a supplied program may not be called. */
-const WORDS = new Set([...FUNCS, 'first', 'here', 'next', 'identity', 'stop', 'if']);
+const WORDS = new Set([...FUNCS, 'first', 'here', 'next', 'there', 'identity', 'stop', 'if']);
 const JOINED = new Set(Object.values(JOINS).flatMap((m) => Object.keys(m)));
 
 const isFunc = (fn) => FUNCS.includes(String(fn).toLowerCase());
@@ -55,12 +55,18 @@ function parse(text) {
   return parsed.get(text);
 }
 const textOf = (order) => (typeof order === 'string' ? order : order?.text ?? '');
+/** An entry of a block's orders that is itself a block (one level of nesting, lang.js runBlocks). */
+const isBlock = (x) => x !== null && typeof x === 'object' && Array.isArray(x.orders);
 /** Every step of a program: { routine, b, o, blk, text }. */
 function* stepsOf(routines) {
   for (const [routine, sheet] of Object.entries(routines)) {
     for (let b = 0; b < (sheet || []).length; b++) {
       const blk = sheet[b];
-      for (let o = 0; o < (blk.orders || []).length; o++) yield { routine, b, o, blk, text: textOf(blk.orders[o]) };
+      for (let o = 0; o < (blk.orders || []).length; o++) {
+        const x = blk.orders[o];
+        if (isBlock(x)) { for (let p = 0; p < x.orders.length; p++) if (!isBlock(x.orders[p])) yield { routine, b, o, blk: x, text: textOf(x.orders[p]) }; }
+        else yield { routine, b, o, blk, text: textOf(x) };
+      }
     }
   }
 }
@@ -366,7 +372,11 @@ export function order(job, jobs, saved = {}, program = null) {
 function loopOptions(job, loops) {
   const out = [], seen = new Set();
   for (const p of (job.params || []).filter((q) => q.kind !== 'num')) {
-    if (p.kind === 'mat') { for (const how of ['diag', 'rows', 'cols']) if (loops.includes(how)) out.push({ of: p.name, how }); }
+    if (p.kind === 'mat') {
+      for (const how of ['diag', 'rows', 'cols']) if (loops.includes(how)) out.push({ of: p.name, how });
+      const d = dimsOf(p);
+      if (loops.includes('pairs') && d[0] === d[1]) out.push({ of: p.name, how: 'pairs' });
+    }
     else if (loops.includes('entries')) { const d = String((p.dims || ['n'])[0]); if (!seen.has(d)) { seen.add(d); out.push({ of: p.name, how: 'rows' }); } }
   }
   return out;
@@ -376,7 +386,9 @@ function loopOptions(job, loops) {
  * The job's palette, one definition for the screen and the executor:
  *   signs: the extra signs met so far (this job's and every earlier job's), without 'stop if';
  *   funcs: the functions met so far, plus 'stop if' when the job offers repeat or the sign stop if;
- *   parts: the joined parts on the palette; loops: { over: [{ of, how }], kinds, ranges };
+ *   parts: the joined parts on the palette; loops: { over: [{ of, how }], kinds, ranges, nesting };
+ *     kinds may hold 'pairs' (a loop over pairs of rows) and 'until' (a repeat without a count); nesting:
+ *     a loop or repeat may hold one loop or repeat (job.nesting; job.disabled may hold 'nesting', 'pairs', 'until');
  *   products: the matrix products allowed (null: all); tiles: the names it may call; disabled.
  * The signs every job has (=, +, −, ×, /, brackets, ', and the comparisons with stop if) are not listed.
  * Anything in job.disabled is left out of signs, funcs and tiles.
@@ -386,14 +398,14 @@ export function offeredOf(job, jobs) {
   const upto = at < 0 ? [...jobs, job] : jobs.slice(0, at + 1);
   const signs = new Set(), funcs = new Set();
   for (const j of upto) { (j.signs || []).forEach((s) => signs.add(s)); (j.funcs || []).forEach((f) => funcs.add(f)); }
-  const loops = job.loops ?? DEFAULT_LOOPS;
-  if (loops.includes('repeat') || signs.has('stop if')) funcs.add('stop if');
-  signs.delete('stop if');
   const disabled = [...(job.disabled || [])];
   const off = (x) => !disabled.includes(x);
+  const loops = (job.loops ?? DEFAULT_LOOPS).filter((x) => !['pairs', 'until'].includes(x) || off(x));
+  if (loops.includes('repeat') || loops.includes('until') || signs.has('stop if')) funcs.add('stop if');
+  signs.delete('stop if');
   return {
     signs: [...signs].filter(off), funcs: [...funcs].filter(off), parts: [...(job.parts || [])],
-    loops: { over: loopOptions(job, loops), kinds: [...loops], ranges: !!job.ranges },
+    loops: { over: loopOptions(job, loops), kinds: [...loops], ranges: !!job.ranges, ...(job.nesting && off('nesting') ? { nesting: true } : {}) }, // nesting only when offered
     products: job.products ? [...job.products] : null,
     tiles: Object.keys(tilesFor(job, {}, jobs).routines).filter(off),
     disabled,
@@ -406,23 +418,28 @@ const PRODUCT = { 'row col': 'num', 'col row': 'blk', 'blk col': 'col', 'row blk
 const SHAPE_PART = (arr, mode, part) => { try { return mode ? partShape(arr, mode, part) ?? null : null; } catch { return null; } };
 const baseDim = (d) => String(d).replace(/[+-]\d+$/, '');
 const dimsOf = (p) => (p.dims || (p.kind === 'vec' ? ['n'] : ['n', 'n'])).map(baseDim);
-/** How a loop cuts each array: { name: 'both' | 'rows' | 'cols' | 'vec' | null } (as lang.js loopInfo). */
+/** How a loop cuts each array: { name: mode | null } (lang.js cutBy, the one copy of the rule, as in loopInfo). */
 function modesOf(blk, arrays) {
   const A = arrays[blk.of];
   if (!A) return {};
   const how = A.kind === 'vec' ? 'rows' : blk.how;
   const dA = dimsOf(A);
-  const set = new Set(how === 'diag' ? dA : how === 'rows' ? [dA[0]] : [dA[1]]);
+  const set = new Set(how === 'diag' || how === 'pairs' ? dA : how === 'rows' ? [dA[0]] : [dA[1]]);
   const modes = {};
-  for (const a of Object.values(arrays)) {
-    const d = dimsOf(a);
-    let rows = set.has(d[0]), cols = a.kind === 'mat' && set.has(d[1]);
-    if (a === A && a.kind === 'mat') { rows = how !== 'cols'; cols = how !== 'rows'; }
-    modes[a.name] = a.kind === 'vec' ? (rows ? 'vec' : null) : rows && cols ? 'both' : rows ? 'rows' : cols ? 'cols' : null;
-  }
+  for (const a of Object.values(arrays)) { const d = dimsOf(a); modes[a.name] = cutBy(how, set, a.kind, d[0], a.kind === 'mat' ? d[1] : null, a === A, A.kind === 'mat' && dA[0] === dA[1]); }
   return modes;
 }
-const LOOP_WORDS = { diag: 'along the diagonal of', rows: 'over the rows of', cols: 'over the columns of', entries: 'over the entries of' };
+/** The modes inside a block inside a loop: each array as the inner loop cuts it, else as the outer one does;
+ * cut by both (rows by one, columns by the other) it is cut both ways (lang.js cutOf). */
+function nestedModes(outer, inner) {
+  const out = { ...outer };
+  for (const [name, m] of Object.entries(inner)) {
+    const u = outer[name] ?? null;
+    out[name] = !m ? u : !u ? m : (m === 'rows' && u === 'cols') || (m === 'cols' && u === 'rows') ? 'both' : null;
+  }
+  return out;
+}
+const LOOP_WORDS = { diag: 'along the diagonal of', rows: 'over the rows of', cols: 'over the columns of', entries: 'over the entries of', pairs: 'over the pairs of rows of' };
 function blockWords(blk, arrays) {
   if (blk.kind === 'loop') {
     const how = arrays[blk.of]?.kind === 'vec' ? 'entries' : blk.how;
@@ -462,40 +479,60 @@ export function checkOffered(job, program, jobs) {
     const sheet = (sheet0 || []).map((blk) => present(blk, params));
     const words = sheet.map((blk) => blockWords(blk, arrays));
     const shapes = new Map(params.filter((p) => p.kind === 'num').map((p) => [p.name, 'num']));
-    const placeOf = (b, o) => {
+    // i is the step of a block inside a block (null at the top): its steps read "Step p of <inner>, inside <outer>"
+    const placeOf = (b, o, i = null) => {
       const blk = words.filter((w) => w === words[b]).length > 1 ? `block ${b + 1} (${words[b]})` : words[b];
-      const where = o === null ? `Block ${b + 1}` : `Step ${o + 1} of ${blk}`;
+      const where = o === null ? `Block ${b + 1}` : i === null ? `Step ${o + 1} of ${blk}`
+        : `Step ${i + 1} of ${blockWords(sheet[b].orders[o], arrays)}, inside ${blk}`;
       return many ? `In ${routine}, ${where[0].toLowerCase()}${where.slice(1)}` : where;
     };
-    const add = (b, o, what, kind, tail) => {
-      if (out.some((p) => p.routine === routine && p.block === b && p.step === o && p.what === what && p.kind === kind)) return;
-      out.push({ routine, block: b, step: o, what, kind, message: `${placeOf(b, o)} ${tail}` });
+    const add = (b, o, what, kind, tail, i = null) => {
+      if (out.some((p) => p.routine === routine && p.block === b && p.step === o && (p.inner ?? null) === i && p.what === what && p.kind === kind)) return;
+      out.push({ routine, block: b, step: o, ...(i === null ? {} : { inner: i }), what, kind, message: `${placeOf(b, o, i)} ${tail}` });
     };
-    sheet.forEach((blk, b) => {
-      // the block itself
+    // a loop feature the job may switch off (nesting, pairs, until) is named so when it does
+    const refuse = (b, o, what, key, thing) => add(b, o, what, disabled.has(key) ? 'disabled' : 'loop',
+      `is ${thing}, which ${disabled.has(key) ? 'is switched off in this job' : 'this job does not offer'}.`);
+    // a block's own kind (top level: at = (b, null); inside a block: at = (b, o), the step it stands in)
+    const blockOffered = (blk, b, o) => {
       if (blk.kind === 'loop') {
         const arr = arrays[blk.of];
-        const how = arr?.kind === 'vec' ? 'entries' : blk.how;
+        const how = arr?.kind === 'vec' && blk.how !== 'pairs' ? 'entries' : blk.how;
         const ok = arr ? off.loops.kinds.includes(how) : off.loops.kinds.includes(how) || (how === 'rows' && off.loops.kinds.includes('entries'));
-        if (!ok) add(b, null, `${how} ${blk.of}`, 'loop', `is a loop ${LOOP_WORDS[how] || 'over'} ${blk.of}, which this job does not offer.`);
-        if (blk.range && blk.range !== 'all' && !off.loops.ranges) add(b, null, blk.range, 'loop', `skips its ${blk.range === 'butFirst' ? 'first' : 'last'} position, which this job does not offer.`);
+        if (!ok) refuse(b, o, `${how} ${blk.of}`, how, `a loop ${LOOP_WORDS[how] || 'over'} ${blk.of}`);
+        if (blk.range && blk.range !== 'all' && !off.loops.ranges) add(b, o, blk.range, 'loop', `skips its ${blk.range === 'butFirst' ? 'first' : 'last'} position, which this job does not offer.`);
+      } else if (blk.kind === 'repeat' && (blk.times === null || blk.times === undefined)) {
+        if (!off.loops.kinds.includes('until')) refuse(b, o, 'until', 'until', 'a repeat until');
       } else if (!off.loops.kinds.includes(blk.kind)) {
-        add(b, null, blk.kind, 'loop', `is ${blk.kind === 'once' ? 'steps outside a loop' : `a ${blk.kind} block`}, which this job does not offer.`);
+        add(b, o, blk.kind, 'loop', `is ${blk.kind === 'once' ? 'steps outside a loop' : `a ${blk.kind} block`}, which this job does not offer.`);
       }
+    };
+    sheet.forEach((blk, b) => {
+      blockOffered(blk, b, null);
       const modes = blk.kind === 'loop' ? modesOf(blk, arrays) : {};
       (blk.orders || []).forEach((order, o) => {
+        if (!isBlock(order)) { stepOffered(order, b, o, null, modes); return; }
+        // a block inside a block: offered only with nesting; its steps see both loops' cuts
+        if (!off.loops.nesting) refuse(b, o, 'nesting', 'nesting', 'a block inside a block');
+        blockOffered(order, b, o);
+        const inner = order.kind === 'loop' ? nestedModes(modes, modesOf(order, arrays)) : modes;
+        (order.orders || []).forEach((step, i) => { if (!isBlock(step)) stepOffered(step, b, o, i, inner); });
+      });
+    });
+    function stepOffered(order, b, o, i, modes) {
+      {
         const p = parse(textOf(order));
-        if (p.error) { add(b, o, textOf(order), 'notation', `cannot be read: ${p.error.message}.`); return; }
+        if (p.error) { add(b, o, textOf(order), 'notation', `cannot be read: ${p.error.message}.`, i); return; }
         const use = (what, kind, thing = what) => {
-          if (disabled.has(what)) add(b, o, what, 'disabled', `uses ${thing}, which is switched off in this job.`);
-          else add(b, o, what, kind, `uses ${thing}, which this job does not offer.`);
+          if (disabled.has(what)) add(b, o, what, 'disabled', `uses ${thing}, which is switched off in this job.`, i);
+          else add(b, o, what, kind, `uses ${thing}, which this job does not offer.`, i);
         };
         // a switched-off sign is named in words, as the fault does ("uses division")
         const sign = (op) => { if (disabled.has(op)) use(op, 'disabled', OP_WORD[op] || op); };
         const ref = (n) => {
           if (n.first) { if (!funcs.has('first')) use('first', 'function'); }
           if (n.name === 'identity') { if (!funcs.has('identity')) use('identity', 'function'); return 'ident'; }
-          if (n.name === 'here' || n.name === 'next') return 'mark';
+          if (n.name === 'here' || n.name === 'there' || n.name === 'next') return 'mark';
           if (n.part && JOINED.has(n.part) && !joinedOffered.has(n.part)) use(`${n.name}.${n.part}`, 'part', `the joined part ${n.name}.${n.part}`);
           if (n.first) return 'num';
           const arr = arrays[n.name];
@@ -520,7 +557,7 @@ export function checkOffered(job, program, jobs) {
               if (!a || !b2) return null;
               const pair = `${a} ${b2}`;
               if (PRODUCT[pair] && off.products && !off.products.includes(pair)) {
-                add(b, o, pair, 'product', `uses a ${SHAPE_WORD[a]} × a ${SHAPE_WORD[b2]}, which this job does not offer.`);
+                add(b, o, pair, 'product', `uses a ${SHAPE_WORD[a]} × a ${SHAPE_WORD[b2]}, which this job does not offer.`, i);
               }
               return PRODUCT[pair] ?? null;
             }
@@ -557,8 +594,8 @@ export function checkOffered(job, program, jobs) {
           }
         };
         ev(p.node);
-      });
-    });
+      }
+    }
   }
   return out;
 }
