@@ -3,9 +3,10 @@
 // cut there), a repeat (its steps run a number of times on whole arrays), or plain (run once).
 // Arithmetic is the game's decimal machine (src/engine/fp.js), so rounding and costs are real.
 //
-// Arrays: { name, kind: 'mat' | 'vec', r, c, dims: [rowDim, colDim], mask, d: Real[r][c] }; a vector
-// is r × 1. Dimensions have names ('m', 'n'): a loop cuts every array that has the dimension it runs
-// over, at the same place.
+// Arrays: { name, kind: 'mat' | 'vec', r, c, dims: [rowDim, colDim], mask, d: Real[r][c], temp? }; a
+// vector is r × 1. Dimensions have names ('m', 'n', 'k+1'): a loop cuts every array that has a dimension
+// of the same base name as the one it runs over, at the same place. A temporary (temp: true) is an array
+// a routine run made with "t = <column or matrix>"; it is not memory, and goes when the run ends.
 //
 // Execution (DESIGN §3, §8): execSheet and callRoutine are generators that yield once after every
 // executed step, at any depth. A step that calls programs runs in two phases: the calls in a step run
@@ -29,7 +30,8 @@ export class FrameError extends Error {
   }
   compose() { this.message = faultMessage(this); return this; }
 }
-const lowerFirst = (s) => (/^(?:A|[A-Z][a-z]+)(?=[\s:,.]|$)/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
+// "A" is the article unless a verb follows: then it is an array called A ("A is a 2 × 2 block").
+const lowerFirst = (s) => (/^(?:A(?! (?:is|has|was|holds|keeps|cannot|does|wants|must)\b)|[A-Z][a-z]+)(?=[\s:,.]|$)/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 function placeText(w) {
   let s = w.step === null || w.step === undefined
@@ -131,8 +133,38 @@ export function partAt(arr, mode, i, j, k) {
   return h === 'here' ? v : v + h[0].toUpperCase() + h.slice(1);
 }
 
+// ---------- dimensions (DESIGN §4) ----------
+// A dimension is a name ('n'), a number (3) or a name plus or minus a whole number ('k+1', 'k-1'); a
+// temporary made from a part has an anonymous dimension, null. Arrays are linked by base name: a loop
+// that runs over k cuts every array with a dimension k, k+1 or k-1 (tiles.js has the same rule).
+const DIM_RE = /^([A-Za-z_]\w*)(?:([+-])(\d+))?$/;
+/** The base name of a dimension ('k+1' → 'k'; a number is its own base, as in tiles.js); null when anonymous. */
+export const baseDim = (d) => (d === null || d === undefined ? null : String(d).replace(/\s+/g, '').replace(/[+-]\d+$/, ''));
+/** { base, off } for a named dimension ('k-1' → { base: 'k', off: -1 }), { base: null, off: n } for a number. */
+export function parseDim(d) {
+  if (typeof d === 'number' && Number.isInteger(d) && d >= 0) return { base: null, off: d };
+  const s = String(d).replace(/\s+/g, '');
+  if (/^\d+$/.test(s)) return { base: null, off: Number(s) };
+  const m = DIM_RE.exec(s);
+  if (!m) throw new Error(`Frames: "${d}" is not a dimension (a name, a number, or a name plus or minus a number, as in k+1)`);
+  return { base: m[1], off: m[2] ? (m[2] === '-' ? -1 : 1) * Number(m[3]) : 0 };
+}
+/** The written form of a dimension: 'k + 1' → 'k+1', 3 → '3'. */
+export const normDim = (d) => { const { base, off } = parseDim(d); return base === null ? String(off) : off ? `${base}${off > 0 ? '+' : '-'}${Math.abs(off)}` : base; };
+/** The size of a dimension given the sizes of the names, or undefined when its name has none. */
+function dimSize(d, D) {
+  const { base, off } = parseDim(d);
+  if (base === null) return off;
+  return Object.hasOwn(D, base) ? D[base] + off : undefined;
+}
+
 // ---------- blocks ----------
 /** A block in the present form: { kind: 'loop' | 'once' | 'repeat', of, how, dir, range, times, orders }. */
+// LATER (DESIGN §4, room for later notation): "repeat until" is a repeat block with `until: '<comparison>'`
+// (parsed like "stop if", checked after each pass in runBlocks); a loop inside a loop is a block whose
+// `orders` may hold blocks (runBlocks then recurses per pass, the inner loop's position kept beside the
+// outer one in cx); a loop over pairs is `{ kind: 'loop', how: 'pairs', of }` whose positions loopInfo
+// lists as [i, j]. Each is a new `kind` or field here, so existing sheets keep their meaning.
 export function normBlock(blk, arrays) {
   if (blk.kind) return blk;
   if (blk.sweep) { // the v0.2 form
@@ -142,24 +174,35 @@ export function normBlock(blk, arrays) {
   }
   return { kind: 'once', orders: blk.orders };
 }
-/** Positions of a loop and how it cuts each array: { N, ks, modes: { name: mode | null }, how }. */
+/** How a loop (from loopInfo) cuts array `a`: 'both' | 'rows' | 'cols' | 'vec' | null. By base name. */
+function cutMode(info, a) {
+  const set = info.bases, d0 = baseDim(a.dims[0]), d1 = a.kind === 'mat' ? baseDim(a.dims[1]) : null;
+  let rows = d0 !== null && set.has(d0), cols = d1 !== null && set.has(d1);
+  if (a === info.A && a.kind === 'mat') { rows = info.how !== 'cols'; cols = info.how !== 'rows'; }
+  return a.kind === 'vec' ? (rows ? 'vec' : null) : rows && cols ? 'both' : rows ? 'rows' : cols ? 'cols' : null;
+}
+/**
+ * Positions of a loop and how it cuts each array: { N, ks, modes: { name: mode | null }, how, A, bases }.
+ * Every array with a dimension of the same base name as the looped one is cut (k+1 along with k);
+ * a temporary made later in the loop is cut by the same rule (cutMode).
+ */
 export function loopInfo(blk, arrays) {
   const A = Object.hasOwn(arrays, blk.of) ? arrays[blk.of] : null;
   if (!A) throw new FrameError(`This loop runs over ${blk.of}, and no array has that name`);
   const how = A.kind === 'vec' ? 'rows' : blk.how;
-  const set = new Set(how === 'diag' ? A.dims : how === 'rows' ? [A.dims[0]] : [A.dims[1]]);
+  const ds = how === 'diag' ? [A.dims[0], A.dims[1]] : how === 'rows' ? [A.dims[0]] : [A.dims[1]];
+  if (ds.some((d) => d === null)) throw new FrameError(`${blk.of} was made from a part of an array, so its size has no name and no loop can run over it`);
+  const bases = new Set(ds.map(baseDim));
+  // LATER: a loop over pairs lists its positions as [i, j] here (ks), and cuts by both bases.
   const N = how === 'diag' ? Math.min(A.r, A.c) : how === 'rows' ? A.r : A.c;
-  const modes = {};
-  for (const a of Object.values(arrays)) {
-    let rows = set.has(a.dims[0]), cols = a.kind === 'mat' && set.has(a.dims[1]);
-    if (a === A && a.kind === 'mat') { rows = how !== 'cols'; cols = how !== 'rows'; }
-    modes[a.name] = a.kind === 'vec' ? (rows ? 'vec' : null) : rows && cols ? 'both' : rows ? 'rows' : cols ? 'cols' : null;
-  }
+  const info = { N, ks: null, modes: {}, how, A, bases };
+  for (const a of Object.values(arrays)) info.modes[a.name] = cutMode(info, a);
   let ks = Array.from({ length: N }, (_, i) => i);
   if (blk.range === 'butFirst') ks = ks.slice(1);
   if (blk.range === 'butLast') ks = ks.slice(0, -1);
   if (blk.dir === 'back') ks.reverse();
-  return { N, ks, modes, how };
+  info.ks = ks;
+  return info;
 }
 /** "the loop over the columns of Q" (for messages); null for a plain block. */
 function aboutBlock(blk, info, st) {
@@ -261,6 +304,8 @@ export function parseOrder(text) {
     return e;
   }
   let node;
+  // LATER: a conditional step ("if a < b: <step>") is parsed here, beside "stop if": read the comparison
+  // as below, then the rest of the step as a node of its own → { k: 'when', a, op, b, then }.
   if (toks[0].t === 'ref' && toks[0].v === 'stop') {
     p = 1;
     if (!peek() || peek().t !== 'ref' || peek().v !== 'if') throw new FrameError('Write "stop if", then a comparison, as in stop if s <= 0.001', [end(), end() + 1]);
@@ -312,6 +357,8 @@ export function prep(node) {
         return;
       }
       case 'do': walk(n.call, 0); return;
+      // LATER: a conditional step walks its comparison (a, b) here, then its `then` step; its calls
+      // run only when the comparison holds, so they would go in a list of their own on the node.
       default: walk(n.a, 1); walk(n.b, 1);
     }
   };
@@ -360,16 +407,18 @@ export function cloneState(st) {
 
 /**
  * Memory for one test (was jobs.js loadDeck): params as in kit.js (M, V, N), test = { inputs, dims },
- * dims = the job's default dimension sizes (test.dims wins). Unloaded arrays are zero; `out` numbers
- * are not made. Dimension expressions ('k+1') are the notation round's.
+ * dims = the job's default dimension sizes (job.dims; test.dims wins). A dimension may be a name, a number
+ * or 'k+1' / 'k-1' (the size of k plus or minus one). Unloaded arrays are zero; `out` numbers are not
+ * made. Dimension names are stored in their written form ('k+1').
  */
 export function makeState(params, test, P, dims = null) {
   const st = { arrays: {}, scal: {}, marks: {} };
   const inputs = (test && test.inputs) || {}, D = { ...(dims || {}), ...((test && test.dims) || {}) };
   const size = (d) => {
-    if (typeof d === 'number') return d;
-    if (!Object.hasOwn(D, d)) throw new Error(`No size is given for the dimension ${d}`);
-    return D[d];
+    const n = dimSize(d, D);
+    if (n === undefined) throw new Error(`No size is given for the dimension ${baseDim(d)}${baseDim(d) === String(d) ? '' : ` (in ${d})`}`);
+    if (!(Number.isInteger(n) && n >= 0)) throw new Error(`The dimension ${d} comes to ${n}, which is not a size`);
+    return n;
   };
   for (const q of params) {
     const given = Object.hasOwn(inputs, q.name) ? inputs[q.name] : undefined;
@@ -377,7 +426,7 @@ export function makeState(params, test, P, dims = null) {
     const qd = q.dims || (q.kind === 'vec' ? ['n'] : ['n', 'n']);
     const r = size(qd[0]), c = q.kind === 'vec' ? 1 : size(qd[1]);
     const d = Array.from({ length: r }, (_, i) => Array.from({ length: c }, (_, j) => fp.fromValue(given ? (q.kind === 'vec' ? given[i] : given[i][j]) : 0, P)));
-    st.arrays[q.name] = { name: q.name, kind: q.kind, r, c, dims: qd.map(String), mask: q.mask || null, d };
+    st.arrays[q.name] = { name: q.name, kind: q.kind, r, c, dims: qd.map(normDim), mask: q.mask || null, d };
   }
   return st;
 }
@@ -423,6 +472,9 @@ export const MAX_DEPTH = 8;
  * of the player's routines in `program`), `returns` (names execSheet hands back), hooks.tracing(i) (does
  * the stop about to be made get explanation strings) and hooks.enter({ b, k, pass, routine, depth })
  * (arriving at a pass of a block; used by runSheet). `maxCost` becomes the meter's ceiling.
+ * `registers` (null or a number): how many names one run of a routine of the player's program may make
+ * (named numbers, row markers and temporaries not there when it starts; its results and `returns` are
+ * free); one more is the fault kind 'registers'. Tiles and supplied programs are not limited.
  */
 export function makeEnv(f = {}) {
   const d = f.disabled;
@@ -442,6 +494,7 @@ export function makeEnv(f = {}) {
     routine: f.routine || 'main',
     own: f.own ?? !(f.depth > 0),
     returns: f.returns || null,
+    registers: f.registers ?? null, // job.limits.registers: names one run of a routine of the player's may make
     maxCost: f.maxCost,
     [READY]: true,
   };
@@ -452,9 +505,11 @@ const ready = (env) => (env && env[READY] ? env : makeEnv(env || {}));
 // A value: t: 'num'|'col'|'row'|'blk'|'mark'|'ident', r × c, e: Real[] row-major, and when the step is
 // traced x: text[] (how each number came about) and p: precedence[] of that text. The shape word stays
 // fixed while a part shrinks: a column of one entry is still a column. origin: first row of the array
-// part it was read from (argmax), -1 if it is not a part.
+// part it was read from (argmax), -1 if it is not a part. dr, dc: the names of the dimensions the
+// value spans whole (DESIGN §4: kept by elementwise operations, rows from the left and columns from the
+// right of a product, swapped by '), null when anonymous; a temporary made from the value takes them.
 class Val {
-  constructor(t, r, c, e, x, p) { this.t = t; this.r = r; this.c = c; this.e = e; this.x = x; this.p = p; this.origin = -1; this.row = -1; this.why = ''; }
+  constructor(t, r, c, e, x, p) { this.t = t; this.r = r; this.c = c; this.e = e; this.x = x; this.p = p; this.origin = -1; this.row = -1; this.why = ''; this.dr = null; this.dc = null; }
 }
 const NO_E = Object.freeze([]);
 export const describe = (v) => (v.t === 'num' ? 'a number' : v.t === 'mark' ? 'a row marker' : v.t === 'ident' ? 'the identity matrix' : v.t === 'blk' ? `a ${v.r} × ${v.c} block` : `a ${SHAPE_WORD[v.t]} of ${v.t === 'col' ? v.r : v.c}`);
@@ -490,19 +545,45 @@ function makeCx(st, env) {
     st, env, P, F: P <= fp.MAX_FAST_P ? fp.fast : fp.big, meter: env.meter, costs: costsOf(env),
     dis: env.disabled && env.disabled.size ? env.disabled : null, op: (env.hooks && env.hooks.op) || null,
     products: env.own ? env.products || null : null, c: constOf(P),
-    k: null, modes: null, res: null, tr: false, text: '', results: null, stop: false,
+    k: null, modes: null, info: null, res: null, tr: false, text: '', results: null, stop: false,
+    // registers (DESIGN §6.2): the names this run of the routine has made, when the job limits them
+    reg: env.own && env.registers !== null && env.registers !== undefined ? { max: env.registers, names: [], free: env.returns || [] } : null,
   };
 }
 const newRes = () => ({ reads: [], writes: [], explain: {}, note: '', shape: null });
+
+/** A routine run makes a new name (a number, a row marker or a temporary): count it against env.registers. */
+function newName(cx, name, pos) {
+  const g = cx.reg;
+  if (g === null || g.free.includes(name) || g.names.includes(name)) return;
+  if (g.names.length >= g.max) throw fault(`Too many names: the machine has ${g.max} register${g.max === 1 ? '' : 's'} for this program's own numbers and temporaries, and ${name} would be one more (${g.names.join(', ')}). Reuse a name, or keep numbers in an array`, 'registers', pos);
+  g.names.push(name);
+}
+/** How the loop running now cuts arr (a temporary may be newer than the loop, or have changed size). */
+function modeOf(cx, arr) {
+  if (cx.modes === null) return null;
+  if (arr.temp && cx.info !== null) return cutMode(cx.info, arr);
+  return Object.hasOwn(cx.modes, arr.name) ? cx.modes[arr.name] : null;
+}
 
 function rectOf(cx, arr, nd) {
   let rect;
   if (nd.part === null || nd.part === undefined) rect = { r0: 0, r1: arr.r, c0: 0, c1: arr.c };
   else {
     if (cx.k === null) throw new FrameError(`${nd.name}.${nd.part} exists only inside a loop, where the arrays are cut at the current position`, nd.pos);
-    const mode = cx.modes && cx.modes[nd.name];
-    if (!mode) throw new FrameError(`This loop does not cut ${nd.name}, so ${nd.name} has no parts here. Use ${nd.name} whole`, nd.pos);
-    rect = partRect(arr, mode, nd.part, cx.k);
+    const mode = modeOf(cx, arr);
+    if (!mode) {
+      if (arr.temp && (arr.dims[0] === null || (arr.kind === 'mat' && arr.dims[1] === null))) throw new FrameError(`${nd.name} was made from a part of an array, so its size has no name and it can be used only whole`, nd.pos);
+      throw new FrameError(`This loop does not cut ${nd.name}, so ${nd.name} has no parts here. Use ${nd.name} whole`, nd.pos);
+    }
+    // An array shorter than the loop (Q [n, k] in a loop over the diagonal of H [k+1, k+1]) has no parts
+    // at the positions past its end; that is a fault only when a step uses one.
+    const k = cx.k, shortRows = mode !== 'cols' && k >= arr.r, shortCols = (mode === 'cols' || mode === 'both') && k >= arr.c;
+    if (shortRows || shortCols) {
+      const [n, w] = shortRows ? [arr.r, arr.kind === 'vec' ? 'entr' : 'row'] : [arr.c, 'column'];
+      throw new FrameError(`${nd.name} has only ${n} ${w === 'entr' ? (n === 1 ? 'entry' : 'entries') : n === 1 ? w : w + 's'}, so ${nd.name}.${nd.part} does not exist at this position`, nd.pos);
+    }
+    rect = partRect(arr, mode, nd.part, k);
     if (!rect) throw new FrameError(`${nd.name} is cut ${MODE_WORDS[mode]} in this loop: its parts are ${partsOf(mode).join(', ')}`, nd.pos);
   }
   if (nd.first) {
@@ -511,7 +592,16 @@ function rectOf(cx, arr, nd) {
   }
   return rect;
 }
-const shapeOf = (cx, arr, nd) => (nd.first ? 'num' : partShape(arr, cx.modes && cx.modes[nd.name], nd.part));
+const shapeOf = (cx, arr, nd) => (nd.first ? 'num' : partShape(arr, nd.part ? modeOf(cx, arr) : null, nd.part));
+/** The dimension names a read of arr (whole, or a part) spans whole; a cut side is anonymous. */
+function nameDims(cx, v, arr, nd) {
+  if (v.t === 'num') return v;
+  let rAll = true, cAll = true;
+  if (nd.part) { const row = TABLE[modeOf(cx, arr)][nd.part]; rAll = row[0] === 'all'; cAll = row[1] === 'all'; }
+  if (v.t !== 'row' && rAll) v.dr = arr.dims[0] ?? null;
+  if (v.t !== 'col' && cAll && arr.kind === 'mat') v.dc = arr.dims[1] ?? null;
+  return v;
+}
 /** Does the rectangle take in entries a triangle does not store? (upper stores j ≥ i, lower j ≤ i) */
 function maskBad(mask, r) {
   if (!mask || r.r1 <= r.r0 || r.c1 <= r.c0) return false;
@@ -535,7 +625,7 @@ function readRef(cx, nd) {
   if (cx.res) cx.res.reads.push({ arr: nd.name, part: nd.part, rect });
   const { r0, r1, c0, c1 } = rect, R = r1 - r0, C = c1 - c0, e = new Array(R * C), d = arr.d;
   for (let i = r0, q = 0; i < r1; i++) { const row = d[i]; for (let j = c0; j < c1; j++) e[q++] = row[j]; }
-  const v = new Val(shapeOf(cx, arr, nd), R, C, e, null, null);
+  const v = nameDims(cx, new Val(shapeOf(cx, arr, nd), R, C, e, null, null), arr, nd);
   v.origin = r0;
   return cx.tr ? atoms(v) : v;
 }
@@ -556,7 +646,7 @@ function ev(cx, nd) {
       const v = ev(cx, nd.a);
       if (!cx.tr || !v.x) return v;
       const o = new Val(v.t, v.r, v.c, v.e, v.x.map((s, i) => wrap(s, v.p[i], 3)), fill(v.e.length, 3));
-      o.origin = v.origin;
+      o.origin = v.origin; o.dr = v.dr; o.dc = v.dc;
       return o;
     }
     case 'neg': {
@@ -564,16 +654,18 @@ function ev(cx, nd) {
       const n = v.e.length, e = new Array(n);
       for (let i = 0; i < n; i++) e[i] = fp.neg(v.e[i]);
       const o = new Val(v.t, v.r, v.c, e, null, null);
+      o.dr = v.dr; o.dc = v.dc;
       if (cx.tr) { o.x = v.x.map((s, i) => `−${wrap(s, v.p[i], 3)}`); o.p = fill(n, 0); }
       return o;
     }
     case 'tr': {
       const v = ev(cx, nd.a); needArith(v, nd);
       const t = TURN[v.t];
-      if (v.r === 1 || v.c === 1) return new Val(t, v.c, v.r, v.e, v.x, v.p); // same order row-major
+      if (v.r === 1 || v.c === 1) { const o = new Val(t, v.c, v.r, v.e, v.x, v.p); o.dr = v.dc; o.dc = v.dr; return o; } // same order row-major
       const R = v.c, C = v.r, n = R * C, e = new Array(n);
       for (let i = 0; i < R; i++) for (let j = 0; j < C; j++) e[i * C + j] = v.e[j * R + i];
       const o = new Val(t, R, C, e, null, null);
+      o.dr = v.dc; o.dc = v.dr;
       if (cx.tr) {
         o.x = new Array(n); o.p = new Array(n);
         for (let i = 0; i < R; i++) for (let j = 0; j < C; j++) { o.x[i * C + j] = v.x[j * R + i]; o.p[i * C + j] = v.p[j * R + i]; }
@@ -596,6 +688,10 @@ function arith(cx, op, a, b, t, r, c) {
   if (hook === null) for (let i = 0, ia = 0, ib = 0; i < n; i++, ia += da, ib += db) e[i] = f(ae[ia], be[ib], P);
   else for (let i = 0, ia = 0, ib = 0; i < n; i++, ia += da, ib += db) { const v = f(ae[ia], be[ib], P); e[i] = v; hook(op, ae[ia], be[ib], v); }
   const o = new Val(t, r, c, e, null, null);
+  if (t !== 'num') { // elementwise: the left side's dimension names, else the right side's
+    o.dr = a.t !== 'num' && a.dr !== null ? a.dr : b.t !== 'num' ? b.dr : null;
+    o.dc = a.t !== 'num' && a.dc !== null ? a.dc : b.t !== 'num' ? b.dc : null;
+  }
   if (cx.tr) {
     const [sep, ma, mb, p] = OP_TEXT[op], x = new Array(n);
     for (let i = 0, ia = 0, ib = 0; i < n; i++, ia += da, ib += db) x[i] = `${wrap(a.x[ia], a.p[ia], ma)}${sep}${wrap(b.x[ib], b.p[ib], mb)}`;
@@ -632,6 +728,7 @@ function product(cx, a, b, t) {
     }
   }
   const v = new Val(t, R, C, e, null, null);
+  if (t !== 'num') { v.dr = a.dr; v.dc = b.dc; } // rows from the left, columns from the right
   if (cx.tr) {
     const x = new Array(R * C), p = new Array(R * C);
     for (let i = 0, o = 0; i < R; i++) for (let j = 0; j < C; j++, o++) {
@@ -692,7 +789,7 @@ function callFn(cx, nd) {
       const v = one(), n = v.e.length, e = new Array(n);
       for (let i = 0; i < n; i++) e[i] = fp.abs(v.e[i]);
       const o = new Val(v.t, v.r, v.c, e, null, null);
-      o.origin = v.origin;
+      o.origin = v.origin; o.dr = v.dr; o.dc = v.dc;
       if (cx.tr) { o.x = v.x.map((s) => `|${s}|`); o.p = fill(n, 3); }
       return o;
     }
@@ -700,6 +797,7 @@ function callFn(cx, nd) {
       const v = one(), n = v.e.length, e = new Array(n);
       for (let i = 0; i < n; i++) e[i] = v.e[i].m < 0 ? cx.c.minus : cx.c.one;
       const o = new Val(v.t, v.r, v.c, e, null, null);
+      o.dr = v.dr; o.dc = v.dc;
       if (cx.tr) { o.x = v.x.map((s) => `sign(${s})`); o.p = fill(n, 3); }
       return o;
     }
@@ -710,6 +808,7 @@ function callFn(cx, nd) {
       const e = new Array(n), sq = cx.F.sqrt, hook = cx.op;
       for (let i = 0; i < n; i++) { e[i] = sq(v.e[i], P); if (hook !== null) hook('sqrt', v.e[i], null, e[i]); }
       const o = new Val(v.t, v.r, v.c, e, null, null);
+      o.dr = v.dr; o.dc = v.dc;
       if (cx.tr) { o.x = v.x.map((s, i) => `√${wrap(s, v.p[i], 3)}`); o.p = fill(n, 3); }
       return o;
     }
@@ -746,19 +845,46 @@ function identity(cx, R, C) {
   return cx.tr ? atoms(v) : v;
 }
 
+/**
+ * A temporary (DESIGN §4): a column or matrix value stored with "=" into a name not yet used, or whole
+ * into a temporary (which then takes the value's size). It is an array of the routine run that made it,
+ * marked temp: true, with the dimension names of the value (null where the value is cut from a part).
+ */
+function makeTemp(cx, tgt, v, nd, old) {
+  const st = cx.st, name = tgt.name;
+  if (v.t === 'row') throw new FrameError(`A temporary is a column or a matrix, and this is ${describe(v)}: turn it with ' first, as in ${name} = (…)'`, nd.pos);
+  if (v.t === 'ident') throw new FrameError(`identity has no size of its own: store it into a square matrix, as in Q = identity`, nd.pos);
+  if (!old) {
+    if (Object.hasOwn(st.scal, name) || Object.hasOwn(st.marks, name)) throw new FrameError(`${name} already holds ${Object.hasOwn(st.scal, name) ? 'a number' : 'a row marker'}, so it cannot become ${describe(v)}. A temporary needs a name not yet used`, nd.pos);
+    newName(cx, name, tgt.pos);
+  }
+  const vec = v.t === 'col', R = v.r, C = v.c, e = v.e, d = new Array(R);
+  for (let i = 0, q = 0; i < R; i++) { const row = new Array(C); for (let j = 0; j < C; j++) row[j] = e[q++]; d[i] = row; }
+  st.arrays[name] = { name, kind: vec ? 'vec' : 'mat', r: R, c: C, dims: vec ? [v.dr] : [v.dr, v.dc], mask: null, d, temp: true };
+  const res = cx.res;
+  if (res) {
+    for (let i = 0, q = 0; i < R; i++) for (let j = 0; j < C; j++, q++) res.explain[`${name}:${i}:${j}`] = v.x[q];
+    res.writes.push({ arr: name, part: null, rect: { r0: 0, r1: R, c0: 0, c1: C } });
+    res.shape = { t: v.t, r: R, c: C };
+    const size = old && (old.r !== R || old.c !== C) ? `${name} now holds ${describe(v)}` : old ? '' : `${name} is a temporary: ${describe(v)}`;
+    if (size) res.note = res.note ? `${res.note} · ${size}` : size;
+  }
+}
+
 function assign(cx, tgt, v, nd, op) {
   const st = cx.st, res = cx.res, arr = getArr(st, tgt.name);
   if (!arr) {
     if (tgt.part || tgt.first) throw new FrameError(`No array is called ${tgt.name}`, tgt.pos);
     if (RESERVED.includes(tgt.name.toLowerCase())) throw new FrameError(`${tgt.name} is a word of the language and cannot be a variable`, tgt.pos);
     if (v.t === 'mark') {
+      if (!Object.hasOwn(st.marks, tgt.name) && !Object.hasOwn(st.scal, tgt.name)) newName(cx, tgt.name, tgt.pos);
       st.marks[tgt.name] = v.row;
       if (Object.hasOwn(st.scal, tgt.name)) delete st.scal[tgt.name];
       if (res) { res.shape = { t: 'mark', r: 1, c: 1 }; res.note = `${tgt.name} marks row ${v.row + 1} (${v.why})`; }
       return;
     }
-    // Room for the notation round: a column or matrix value into an unused name makes a temporary.
-    if (v.t !== 'num') throw new FrameError(`A variable holds one number, and this is ${describe(v)}`, nd.pos);
+    if (v.t !== 'num') { makeTemp(cx, tgt, v, nd, null); return; }
+    if (!Object.hasOwn(st.scal, tgt.name) && !Object.hasOwn(st.marks, tgt.name)) newName(cx, tgt.name, tgt.pos);
     st.scal[tgt.name] = v.e[0];
     if (Object.hasOwn(st.marks, tgt.name)) delete st.marks[tgt.name];
     if (res) {
@@ -768,6 +894,8 @@ function assign(cx, tgt, v, nd, op) {
     }
     return;
   }
+  // "=" of a column or matrix into a whole temporary makes it anew (it may change size and names).
+  if (arr.temp && op === '=' && !tgt.part && !tgt.first && v.t !== 'num' && v.t !== 'ident' && v.t !== 'mark') { makeTemp(cx, tgt, v, nd, arr); return; }
   const rect = rectOf(cx, arr, tgt);
   if (maskBad(arr.mask, rect)) throw storedFault(arr, refText(tgt), 'written', tgt.pos);
   const tshape = shapeOf(cx, arr, tgt);
@@ -906,7 +1034,7 @@ function runStep(cx, node) {
 const SIGS = new WeakMap();
 function normParam(q) {
   const kind = q.kind === 'vector' ? 'vec' : q.kind === 'matrix' ? 'mat' : q.kind;
-  return { name: q.name, kind, role: q.role || q.mode || (q.out ? 'out' : 'in'), dims: q.dims || q.shape || (kind === 'vec' ? ['n'] : ['n', 'n']), mask: q.mask || null };
+  return { name: q.name, kind, role: q.role || q.mode || (q.out ? 'out' : 'in'), dims: (q.dims || q.shape || (kind === 'vec' ? ['n'] : ['n', 'n'])).map(normDim), mask: q.mask || null };
 }
 /**
  * What a record takes and gives. With `returns` (DESIGN §2): every param is passed and the returns are
@@ -918,9 +1046,10 @@ function sigOf(rec, name) {
   if (s) return s;
   const params = (rec.params || []).map(normParam);
   const isOut = (q) => q.kind === 'num' && q.role === 'out';
-  const legacy = !Array.isArray(rec.returns);
+  // returns naming `out` numbers among the params (tiles.js records of prototype jobs) is the prototype form
+  const legacy = !Array.isArray(rec.returns) || rec.returns.some((r) => params.some((q) => q.name === String(r) && isOut(q)));
   const ins = legacy ? params.filter((q) => !isOut(q)) : params;
-  const rets = legacy ? params.filter(isOut).map((q) => q.name) : rec.returns.map(String);
+  const rets = !Array.isArray(rec.returns) ? params.filter(isOut).map((q) => q.name) : rec.returns.map(String);
   s = { ins, rets, legacy, text: `${rets.length ? rets.join(', ') + ' = ' : ''}${name}(${ins.map((q) => q.name).join(', ')})` };
   SIGS.set(rec, s);
   return s;
@@ -976,13 +1105,23 @@ function bindArray(name, q, arr, rect, shape, whole, label, part, pos, sub, bind
   const R = flip ? rect.c1 - rect.c0 : rect.r1 - rect.r0, C = flip ? 1 : rect.c1 - rect.c0;
   const dims = q.dims;
   const sizes = q.kind === 'vec' ? [R] : [R, C];
+  // Solve the dimension names from the sizes handed over (k from Q [n, k], then H [k+1, k+1] must agree).
   for (let x = 0; x < sizes.length && x < dims.length; x++) {
-    const dn = dims[x], len = sizes[x];
-    if (typeof dn === 'number') {
-      if (dn !== len) throw new FrameError(`${name} wants ${q.name} to have ${dn} ${x ? 'columns' : q.kind === 'vec' ? 'entries' : 'rows'}, and ${label} has ${len}`, pos);
-    } else if (Object.hasOwn(lens, dn)) {
-      if (lens[dn].len !== len) throw new FrameError(`${name} wants ${lens[dn].name} and ${q.name} to agree in size: ${lens[dn].len} against ${len}`, pos);
-    } else lens[dn] = { len, name: q.name };
+    const dn = dims[x], len = sizes[x], { base, off } = parseDim(dn);
+    const axis = x ? 'columns' : q.kind === 'vec' ? 'entries' : 'rows';
+    if (base === null) {
+      if (off !== len) throw new FrameError(`${name} wants ${q.name} to have ${off} ${axis}, and ${label} has ${len}`, pos);
+      continue;
+    }
+    const val = len - off;
+    if (Object.hasOwn(lens, base)) {
+      const was = lens[base];
+      if (was.val === val) continue;
+      if (!off && !was.off) throw new FrameError(`${name} wants ${was.name} and ${q.name} to agree in size: ${was.len} against ${len}`, pos);
+      throw new FrameError(`${name} wants ${q.name} to have ${normDim(dn)} ${axis}; ${was.name} makes ${base} ${was.val}, so that is ${was.val + off}, and ${label} has ${len}`, pos);
+    }
+    if (val < 0) throw new FrameError(`${name} wants ${q.name} to have ${normDim(dn)} ${axis}, and ${label} has only ${len}`, pos);
+    lens[base] = { val, len, off, name: q.name };
   }
   const written = q.role !== 'in', byRef = whole && written && !flip;
   let d;
@@ -996,7 +1135,7 @@ function bindArray(name, q, arr, rect, shape, whole, label, part, pos, sub, bind
       d[x] = row;
     }
   }
-  sub.arrays[q.name] = { name: q.name, kind: q.kind, r: R, c: C, dims: dims.map(String), mask: q.mask || null, d };
+  sub.arrays[q.name] = { name: q.name, kind: q.kind, r: R, c: C, dims: dims.slice(), mask: q.mask || null, d };
   binds.push({ param: q.name, array: arr.name, part, arr, rect, flip, R, C, written, byRef });
 }
 /** Write back what a program wrote into copied parts; note reads and writes for a traced step. */
@@ -1102,6 +1241,20 @@ function placeError(e, env, st, b, o, k, pass, blk, info) {
   return f;
 }
 
+/** Copies of the temporaries of a scope, for a traced stop (null when there are none). */
+function tempsOf(st) {
+  let out = null;
+  for (const name in st.arrays) {
+    const a = st.arrays[name];
+    if (a.temp) (out || (out = {}))[name] = { ...a, d: a.d.map((row) => row.slice()) };
+  }
+  return out;
+}
+/** Drop the temporaries a routine run made on memory (they belong to that run). */
+export function dropTemps(st) {
+  for (const name of Object.keys(st.arrays)) if (st.arrays[name].temp) delete st.arrays[name];
+}
+
 /**
  * The blocks of one sheet on scope `st`. Yields after every step: the stop's number for a step of the
  * player's program, -1 for a step of a tile or supplied sheet.
@@ -1117,17 +1270,22 @@ function* runBlocks(sheet, st, env) {
     const orders = blk.orders || [];
     const n = info ? info.ks.length : blk.kind === 'repeat' ? Math.max(0, Math.min(blk.times | 0, 1000)) : 1;
     let stopped = false; // a "stop if" that holds ends this block (a plain block: the whole sheet)
+    // LATER: "repeat until" checks its comparison after each pass here (like a "stop if" at the end);
+    // a loop over pairs takes k = [i, j] from info.ks.
     for (let pass = 0; pass < n && !stopped; pass++) {
       const k = info ? info.ks[pass] : null;
       if (own && hooks.enter) hooks.enter({ b, k, pass, routine: env.routine, depth: env.depth });
+      // LATER: a loop inside a loop: an entry of `orders` that is a block runs here as yield* of a
+      // runBlocks-like generator over that one block, with this pass's k and modes kept for its parts.
       for (let o = 0; o < orders.length; o++) {
         const traced = own && !!hooks.stop && (!hooks.tracing || hooks.tracing(meter.stops));
         const c0 = meter.cycles;
-        cx.k = k; cx.modes = info ? info.modes : null;
+        cx.k = k; cx.modes = info ? info.modes : null; cx.info = info;
         cx.res = traced ? newRes() : null; cx.tr = traced; cx.stop = false; cx.results = null;
         try {
           const node = parseStep(orders[o]);
           cx.text = node.text;
+          // LATER: a conditional step works out its comparison first and skips both phases when it fails.
           if (node.calls.length) { cx.results = new Map(); yield* callPhase(cx, node); }
           runStep(cx, node);
         } catch (e) { throw placeError(e, env, st, b, o, k, pass, blk, info); }
@@ -1139,7 +1297,8 @@ function* runBlocks(sheet, st, env) {
             hooks.stop({
               i, routine: env.routine, depth: env.depth, call: meter.runs - 1, b, o, k, pos: pass, pass,
               cycles: meter.cycles, cost: meter.cycles - c0, note: r.note, explain: r.explain, reads: r.reads,
-              writes: r.writes, shape: r.shape, stop: cx.stop, numbers: traced ? { ...st.scal } : null, changes: null,
+              writes: r.writes, shape: r.shape, stop: cx.stop, numbers: traced ? { ...st.scal } : null,
+              temps: traced ? tempsOf(st) : null, changes: null,
             });
           }
           yield i;
@@ -1155,7 +1314,8 @@ function* runBlocks(sheet, st, env) {
 /**
  * Run a sheet (or a program { name: sheet }: the routine env.routine, else 'main', else the first) on
  * `state`. Yields once after every step at any depth (≥ 0: a stop of the player's program; -1: a step
- * inside a tile). Returns { returns: the numbers named by env.returns }.
+ * inside a tile). Returns { returns: the numbers named by env.returns }. The temporaries the run made
+ * on `state` are dropped when it ends (after a fault they stay, marked temp: true).
  */
 export function* execSheet(sheet, state, env) {
   env = ready(env);
@@ -1167,6 +1327,7 @@ export function* execSheet(sheet, state, env) {
   }
   if (!env.depth) env.meter.runs++;
   yield* runBlocks(sheet, state, env);
+  dropTemps(state); // a fault leaves them in place, marked temp: true, for the screen to show
   return { returns: env.returns ? env.returns.map((n) => state.scal[n]) : [] };
 }
 

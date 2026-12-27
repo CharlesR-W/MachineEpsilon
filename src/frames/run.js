@@ -11,10 +11,14 @@
 // a step inside one of the player's routines shows there once it reaches caller memory (whole arrays at
 // once, parts when the routine returns). The record's `numbers` holds that routine's own numbers.
 //
+// Two instruments, both off by default and free when off (DESIGN §3.4): the tape (one entry per
+// arithmetic operation, through env.hooks.op) and drift (how far each machine number is from its float64
+// shadow Real.s, which follows the same operations without the machine's rounding).
+//
 // No DOM and no Node-only API here.
 
 import { FrameError } from './lang.js';
-import { MachineFault } from '../engine/fp.js';
+import { MachineFault, toNumber, toText, exactText } from '../engine/fp.js';
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 const isFault = (e) => e instanceof FrameError || e instanceof MachineFault;
@@ -46,7 +50,7 @@ function diff(cur, st) {
     if (!c || c.r !== a.r || c.c !== a.c || c.kind !== a.kind || c.mask !== a.mask || c.temp !== a.temp || String(c.dims) !== String(a.dims) || c.d.length !== a.d.length) {
       const copy = { ...a, d: a.d.map((row) => row.slice()) };
       out.push({ kind: 'array', name, old: c, new: copy });
-      C[name] = copy;
+      C[name] = { ...copy, d: copy.d.map((row) => row.slice()) }; // its own rows: later cell changes must not reach `copy`
       continue;
     }
     const ad = a.d, cd = c.d;
@@ -83,8 +87,8 @@ function apply(m, changes) {
  * trace.to = one past the last stop kept; trace.count = stops made in the test so far.
  */
 export class Trace {
-  constructor(state, meter, { from = 0, max = 4000, maxCells = 200000 } = {}) {
-    this.from = from; this.max = max; this.maxCells = maxCells;
+  constructor(state, meter, { from = 0, max = 4000, maxCells = 200000 } = {}, drift = false) {
+    this.from = from; this.max = max; this.maxCells = maxCells; this.drift = !!drift;
     this.records = []; this.cells = 0; this.closed = false;
     this.meter = meter; this.state = state;
     this.base = null; this.cur = null;
@@ -104,6 +108,7 @@ export class Trace {
     }
     if (!this.cur) { this.closed = true; return; } // a window that starts past the stops this run made
     rec.changes = diff(this.cur, this.state);
+    if (this.drift) rec.drift = worstOf(this.state);
     this.records.push(rec);
     for (const ch of rec.changes) this.cells += ch.kind === 'array' ? (ch.new ? ch.new.r * ch.new.c : 1) : 1;
     if (this.records.length >= this.max || this.cells >= this.maxCells) this.closed = true;
@@ -117,6 +122,75 @@ export class Trace {
     for (let n = 0; n <= i - this.from; n++) apply(m, this.records[n].changes);
     return m;
   }
+}
+
+// ---------- tape ----------
+/**
+ * tape: { from = 0, max = 2000 }. One entry per arithmetic operation of the machine (+ − × / sqrt, at any
+ * depth: steps, tiles written in Frames, the built-in rotaterows / rotatecols), numbered from 0 for the
+ * whole run; entries[n] is operation from + n: { i, stop, op, a, b, result } with machine numbers (b null
+ * for sqrt). `stop` is the stop of the player's program the operation belongs to (a tile's operations
+ * belong to the step that called it). count = operations so far. Supplied programs (natives) are not
+ * seen unless they call env.hooks.op themselves; their cycles are still charged.
+ */
+export class Tape {
+  constructor(meter, { from = 0, max = 2000 } = {}) {
+    this.from = from; this.max = max; this.entries = []; this.count = 0; this.meter = meter;
+  }
+  get to() { return this.from + this.entries.length; }
+  /** The entry of operation i, or null outside the window. */
+  at(i) { return i >= this.from && i < this.to ? this.entries[i - this.from] : null; }
+  /** The function for env.hooks.op. */
+  hook() {
+    const lo = this.from, hi = this.from + this.max, meter = this.meter, entries = this.entries;
+    return (op, a, b, result) => {
+      const i = this.count++;
+      if (i >= lo && i < hi) entries.push({ i, stop: meter ? meter.stops : -1, op, a, b, result });
+    };
+  }
+}
+/** A tape entry as text: { a, b, exact, result }; exact is the unrounded result (fp.exactText). */
+export function tapeText(entry, P) {
+  const { op, a, b, result } = entry;
+  return { a: toText(a), b: b ? toText(b) : null, exact: exactText(op, a, b, P), result: toText(result) };
+}
+
+// ---------- drift ----------
+const gap = (x) => { const g = Math.abs(toNumber(x) - x.s); return Number.isNaN(g) ? Infinity : g; };
+/**
+ * How far memory has drifted from the same computation without the machine's rounding:
+ * { [array]: { worst, at: [i, j], rel } } with worst = max |machine − shadow| over the array, at its
+ * first place, and rel = worst / the largest |machine| entry of the array (0 for an array of zeros).
+ * Temporaries are included (they carry temp: true in the state). The shadow of a number read in
+ * (memory loaded from a test, a number written in a step, a driver's load) is its machine value: drift
+ * counts the rounding of operations, not of reading numbers in.
+ */
+export function driftOf(state) {
+  const out = {};
+  for (const name of Object.keys(state.arrays)) {
+    const d = state.arrays[name].d;
+    let worst = 0, at = [0, 0], big = 0;
+    for (let i = 0; i < d.length; i++) {
+      const row = d[i];
+      for (let j = 0; j < row.length; j++) {
+        const x = row[j], g = gap(x), m = Math.abs(toNumber(x));
+        if (g > worst) { worst = g; at = [i, j]; }
+        if (m > big) big = m;
+      }
+    }
+    out[name] = { worst, at, rel: worst === 0 ? 0 : big > 0 ? worst / big : Infinity };
+  }
+  return out;
+}
+/** { [array]: worst } for a trace record. */
+function worstOf(state) {
+  const out = {};
+  for (const name of Object.keys(state.arrays)) {
+    let worst = 0;
+    for (const row of state.arrays[name].d) for (let j = 0; j < row.length; j++) { const g = gap(row[j]); if (g > worst) worst = g; }
+    out[name] = worst;
+  }
+  return out;
 }
 
 /**
@@ -138,7 +212,9 @@ export function replayTo(makeRun, i, { from = i, max = 4000, maxCells = 200000 }
  *       env.hooks.stop and env.hooks.tracing) and supplies the meter. Build the generator and the Run
  *       before the first advance: the generator reads env when it starts.
  *  meter: the test's meter if no env is given. ceiling: sets meter.ceiling.
- *  trace: true or { from, max, maxCells }. tape, drift: not yet (the instruments round).
+ *  trace: true or { from, max, maxCells }; drift: true also puts { [array]: worst } (driftOf) in every
+ *       trace record as `drift`. tape: true or { from, max } → run.tape (a Tape). Both need `env`
+ *       (tape installs env.hooks.op); off, they cost nothing.
  */
 export class Run {
   constructor(gen, { state = null, env = null, meter = null, ceiling, trace = null, tape = null, drift = null } = {}) {
@@ -146,12 +222,17 @@ export class Run {
     this.meter = meter || (env && env.meter) || null;
     if (ceiling !== undefined && ceiling !== null && this.meter) this.meter.ceiling = ceiling;
     this.status = 'ready'; this.fault = null; this.error = null; this.result = undefined;
-    this.trace = null; this.tape = null; this.drift = drift || null;
-    if (tape) this.tapeOptions = tape; // seam for the instruments round (hooks.op)
+    this.trace = null; this.tape = null; this.drift = !!drift;
+    if (tape) {
+      if (!env || !env.hooks) throw new Error('Frames: a Run with a tape needs the env its generator was made with');
+      const tp = new Tape(this.meter, tape === true ? {} : tape), h = tp.hook(), prev = env.hooks.op;
+      env.hooks.op = prev ? (op, a, b, r) => { prev(op, a, b, r); h(op, a, b, r); } : h;
+      this.tape = tp;
+    }
     if (trace) {
       if (!env || !env.hooks) throw new Error('Frames: a traced Run needs the env its generator was made with');
       if (!state) throw new Error('Frames: a traced Run needs the state its generator runs on');
-      const t = new Trace(state, this.meter, trace === true ? {} : trace);
+      const t = new Trace(state, this.meter, trace === true ? {} : trace, this.drift);
       const prev = env.hooks.stop;
       env.hooks.stop = prev ? (r) => { prev(r); t.add(r); } : (r) => t.add(r);
       env.hooks.tracing = (i) => t.wants(i);

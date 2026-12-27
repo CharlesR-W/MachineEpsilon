@@ -23,6 +23,7 @@
 import * as fp from '../engine/fp.js';
 import { makeRng } from '../engine/ref.js';
 import { rowError } from '../jobs/util.js';
+import { adaptNative } from './native.js';
 
 // ---------- parameters and blocks ----------
 export const M = (name, role = 'in', dims = ['n', 'n'], mask = null) => ({ name, kind: 'mat', role, dims, mask });
@@ -57,8 +58,13 @@ export const matOf = (m, n, num) => Array.from({ length: m }, () => vecOf(n, num
  */
 // These decks already contain machine numbers. Give the game's checker the original
 // inputs and a numeric copy of the final state, including any overwritten arguments.
-export function fromGame(src, tol) {
-  return {
+//
+// With { full: true } (DESIGN §6.2) the job also carries the game's limits, allowance, disabled, driver,
+// check and table, and its supplied programs adapted to Frames records (native.js; operators unless
+// operator: false). The judge then applies the game's caps, quotas and allowances and runs its driver
+// and checker unchanged. The author still writes params (memory), routines and the reference.
+export function fromGame(src, tol, { full = false } = {}) {
+  const job = {
     id: src.id, chapter: src.chapter, title: src.title, P: src.precision,
     tests: gameTests(src),
     maxCost: src.limits.cyclesPerTest, tol,
@@ -74,4 +80,10 @@ export function fromGame(src, tol) {
       return verdict.error === undefined ? Infinity : verdict.error * tol;
     },
   };
+  if (!full) return job;
+  job.limits = { ...src.limits };
+  for (const k of ['allowance', 'driver', 'check', 'table']) if (src[k] !== undefined) job[k] = src[k];
+  if (src.disabled) job.disabled = [...src.disabled];
+  if (src.natives) job.natives = Object.fromEntries(Object.entries(src.natives).map(([name, r]) => [name, adaptNative(name, r)]));
+  return job;
 }
