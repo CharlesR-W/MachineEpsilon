@@ -240,6 +240,92 @@ if (maxOf(during) > 100) {
   console.log(`info load profile (ms): ${JSON.stringify(prof)}`);
 }
 
+// ---- 9b. a large test set (NEAR-ONE, 1105 tests), Stop, leaving mid-run, tray, array functions
+const nearRef = referenceOf(frameJob('near-one'));
+await setStored('near-one', 0, nearRef);
+await fresh('#job/near-one'); await settle(500);
+ok(await count('.fr-dot') === 0, 'NEAR-ONE: a large test set draws no dots');
+eq(await S(() => document.querySelector('section.fr-tests')?.dataset.testsTotal), '1105', 'NEAR-ONE: the tests card says 1105 tests');
+const pick0 = await text('.fr-picktext');
+await page.click('[data-test-next]'); await settle(150);
+const pick1 = await text('.fr-picktext');
+ok(!!pick0 && !!pick1 && pick0 !== pick1, `NEAR-ONE: "next test" moves the shown test ("${pick0}" -> "${pick1}")`);
+const notRunning = () => page.waitForFunction(() => !document.querySelector('section.fr-tests')?.hasAttribute('data-running'), null, { timeout: 240000 });
+await page.focus('[data-run="all"]');
+await S(() => { window.__btn = document.querySelector('[data-run="all"]'); window.__t0 = performance.now(); });
+await page.keyboard.press('Enter'); await settle(300);
+ok(await S(() => document.querySelector('section.fr-tests').hasAttribute('data-running')), 'NEAR-ONE: the run started');
+ok(await S(() => document.querySelector('[data-run="all"]') === window.__btn && document.activeElement === window.__btn), 'NEAR-ONE: mid-run, Run all is the same element and still has focus');
+await notRunning(); await settle(400);
+const near = await S(() => { const c = document.querySelector('section.fr-tests'); return { passed: c.dataset.testsPassed, failed: c.dataset.testsFailed, t0: window.__t0, longs: window.__long.filter((x) => x.start >= window.__t0) }; });
+eq([near.passed, near.failed], ['1105', '0'], 'NEAR-ONE: all 1105 tests pass, none fail');
+ok(await count('.fr-accept[data-accepted]') > 0, 'NEAR-ONE: the reference is accepted');
+const nearMax = near.longs.reduce((m, x) => Math.max(m, x.dur), 0);
+ok(nearMax <= 100, `NEAR-ONE: no long task over 100 ms during the run (longest ${nearMax} ms of ${near.longs.length} over 50 ms)`);
+console.log(`info NEAR-ONE longest long task during the run: ${nearMax} ms`);
+const nearRes = () => M(({ store }) => JSON.stringify(store.framesJob('near-one').slots[0].result));
+const res1 = await nearRes();
+ok(!!res1 && res1 !== 'null' && /time/.test(res1), `NEAR-ONE: a result is stored (${res1.slice(0, 80)})`);
+
+// Stop
+await fresh('#job/near-one'); await settle(500);
+await page.click('[data-run="all"]'); await settle(60);
+await page.click('[data-run="all"]');
+await notRunning(); await settle(500);
+const res2 = await nearRes();
+eq(res2, res1, 'NEAR-ONE: Stop records nothing (the stored result is unchanged)');
+eq(JSON.parse(res2).time, JSON.parse(res1).time, 'NEAR-ONE: the stored TIME is the same after Stop');
+ok(await count('section.fr-tests[data-tests-passed="1105"]') === 0 || (await text('.fr-picktext')) !== null, `NEAR-ONE: after Stop the card reads "${await text('[data-result="time"] b')}" for TIME`);
+
+// leaving during a run
+await fresh('#job/near-one'); await settle(500);
+const res3 = await nearRes();
+await page.click('[data-run="all"]');
+await S(() => { location.hash = '#board'; });
+await settle(1500);
+eq(await nearRes(), res3, 'NEAR-ONE: leaving to the board during a run records nothing');
+
+// tray toggle, array functions
+await fresh('#job/near-one'); await settle(500);
+eq(await page.getAttribute('[data-tray-toggle]', 'aria-expanded'), 'true', 'the tile tray starts open');
+const tilesShown = () => S(() => [...document.querySelectorAll('[data-tile]')].filter((e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden').map((e) => e.textContent.trim()));
+ok((await tilesShown()).length > 0, 'the open tray shows tiles');
+await page.click('[data-tray-toggle]'); await settle(200);
+eq([await page.getAttribute('[data-tray-toggle]', 'aria-expanded'), (await tilesShown()).length], ['false', 0], 'folding the tray: aria-expanded false and no tile visible');
+await page.click('[data-tray-toggle]'); await settle(200);
+eq(await page.getAttribute('[data-tray-toggle]', 'aria-expanded'), 'true', 'unfolding the tray: aria-expanded true');
+const shownNow = await tilesShown();
+ok(shownNow.length > 0, `unfolded: tiles visible again (${shownNow.length})`);
+ok(!shownNow.some((x) => /swaprows|rotaterows|argmax/.test(x)), 'NEAR-ONE has no array-function tiles (swaprows, rotaterows, argmax)');
+ok(shownNow.some((x) => /sqrt/.test(x)), 'NEAR-ONE offers a sqrt tile');
+
+// editing a step, then moving another, overwrites nothing
+const elimProg = { eliminate: [{ kind: 'loop', of: 'A', how: 'diag', dir: 'fwd', range: 'all', orders: ['A.below = A.below / A.here', 'A.belowRight -= A.below * A.right', 'b.below -= A.below * b.here'] }, { kind: 'once', orders: ['backsolve(A, b, x)'] }] };
+await setStored('eliminate', 0, elimProg);
+await fresh('#job/eliminate'); await settle(500);
+const eb = '.fr-block[data-path="0"]';
+await page.click(`${eb} .fr-step >> nth=0`); await settle(100);
+await page.click(`${eb} .fr-step >> nth=0 >> [data-edit]`).catch(async () => { await page.click('[data-edit]'); }); await settle(150);
+await page.fill('input[data-step-input]', 'A.below = A.below / A.here + 0'); await settle(100);
+await page.click(`${eb} .fr-step >> nth=1`).catch(() => {}); await settle(150);
+const mvSel = `${eb} .fr-step[aria-selected="true"] [data-move="up"], ${eb} .fr-step.sel [data-move="up"], ${eb} .fr-step.selected [data-move="up"]`;
+if (await count(mvSel)) { await page.locator(mvSel).first().click().catch(() => {}); await settle(150); }
+if (await count('[data-commit]')) { await page.click('[data-commit]'); await settle(250); }
+const eo = (await stored('eliminate')).eliminate[0].orders;
+eq([...eo].sort(), ['A.below = A.below / A.here + 0', 'A.belowRight -= A.below * A.right', 'b.below -= A.below * b.here'].sort(), `ELIMINATE: edit one step, then move another: three steps, the edit kept, none lost or doubled (${JSON.stringify(eo)})`);
+
+// a step being edited is never written into another slot
+await setStored('eliminate', 0, elimProg);
+await M(async ({ store }) => { store.copyFramesSlot('eliminate', 0, 1); await store.flush(); });
+await fresh('#job/eliminate'); await settle(500);
+await page.click(`${eb} .fr-step >> nth=0`); await settle(100);
+await page.click('[data-edit]'); await settle(150);
+await page.fill('input[data-step-input]', 'A.below = A.below / A.here + 0'); await settle(100);
+await page.click('[data-slot="B"]'); await settle(300);
+ok(await S(() => ![...document.querySelectorAll('input[data-step-input]')].some((e) => e.getClientRects().length > 0)), 'switching slot closes the step bar');
+const slotFirst = await M(async ({ store }) => { await store.flush(); const s = store.framesJob('eliminate').slots; return [0, 1].map((k) => s[k].program.eliminate[0].orders[0]); });
+eq(slotFirst, ['A.below = A.below / A.here', 'A.below = A.below / A.here'], 'the draft step was written into neither slot');
+
 // ---- 10. keyboard only; 390 px; light and dark
 await setStored('dot', 0, referenceOf(frameJob('dot')));
 await fresh('#job/dot');

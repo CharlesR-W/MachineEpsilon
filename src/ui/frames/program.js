@@ -624,16 +624,12 @@ export class ProgramView {
     this.onText();
   }
   /**
-   * The program was replaced from outside (slot, other tab, cleared): forget what pointed into the old one.
-   * The step bar stays only if its target is still there, unchanged.
+   * The program was replaced from outside (another slot, another tab, a loaded save, cleared): forget what
+   * pointed into the old one. An open step bar always closes: the same text at the same place in another
+   * slot is not the step it was opened on, and its draft must never be written there.
    */
   reset() {
-    const c = this.comp;
-    if (c && this.targetHolds(c)) {
-      const blk = blockAt(this.program, c.routine, c.block);
-      this.s.arrays.setCompose({ block: blk, pos: null, routine: c.routine, path: c.block });
-      this.onText();
-    } else if (c) this.lost(c.edit ? 'That step was removed.' : 'That block was removed.');
+    if (this.comp) { this.close(false); this.input.value = ''; }
     this.sel = null; this.fault = null;
   }
   destroy() { this.abortPreview(); }
