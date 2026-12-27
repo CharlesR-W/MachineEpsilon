@@ -1,23 +1,174 @@
 // Chapter 4: right angles. The job format is described in ../kit.js.
-import { squareUp, mirror, mirrors } from '../../jobs/ch04-right-angles.js';
-import { M, V, N, loop, once, fromGame } from '../kit.js';
+import { ref } from '../../engine/index.js';
+import { survey, squareUp, nearlyParallel, curve, mirror, mirrors, turn, staircase } from '../../jobs/ch04-right-angles.js';
+import { colOf, M, V, N, loop, once, fromGame, gameTests } from '../kit.js';
+import * as fp from '../../engine/fp.js';
+
+// ---------- what the player could already have at each point (jobs of chapters 1, 3 and 12) ----------
+const EARLIER = ['backsolve', 'lowersolve', 'eliminate', 'solve', 'refine', 'norm'];
+
+// ---------- SURVEY and CURVE ----------
+const NORMAL_EQUATIONS = [once("G = A' * A", "z = A' * b", 'solve(G, z, x)')];
+/** The first n rows of a tall A, copied into G, and the first n entries of b, into z. */
+const FIRST_ROWS = [loop('A', 'diag', ['G.left = A.left', 'G.here = A.here', 'G.right = A.right', 'z.here = b.here']), once('solve(G, z, x)')];
+
+/** Fills column j of A with the powers t^j, each from the column before it. */
+const powers = {
+  params: [V('t', 'in', ['m']), M('A', 'out', ['m', 'n'])],
+  does: 'Fills A with powers of t: its columns are 1, t, t², …',
+  native({ arrays: { t, A } }, { P }) {
+    for (let i = 0; i < A.r; i++) {
+      A.d[i][0] = fp.fromInt(1, P);
+      for (let j = 1; j < A.c; j++) A.d[i][j] = fp.mul(A.d[i][j - 1], t.d[i][0], P);
+    }
+    return A.r * (A.c - 1);
+  },
+};
+
+// ---------- SQUARE UP and NEARLY PARALLEL ----------
+const GRAM_SCHMIDT = [loop('A', 'cols', [
+  "R.above = Q.left' * A.here",
+  'Q.here = A.here - Q.left * R.above',
+  'R.here = norm(Q.here)',
+  'Q.here /= R.here',
+])];
+/** Modified Gram–Schmidt: each new column of Q is taken out of all the columns still to come at once. */
+const MODIFIED_GRAM_SCHMIDT = [once('Q = A'), loop('Q', 'cols', [
+  'R.here = norm(Q.here)',
+  'Q.here /= R.here',
+  "R.right = Q.here' * Q.right",
+  'Q.right -= Q.here * R.right',
+])];
+
+// ---------- TURN ----------
+/** The entries x[k], y[k] that TURN rotates. */
+const turnTests = () => gameTests(turn)().map((t) => ({ ...t, inputs: { ...t.inputs, a: t.inputs.x[t.inputs.k], b: t.inputs.y[t.inputs.k] } }));
+const rotated = (x, y, c, s) => [x.map((v, j) => c * v + s * y[j]), x.map((v, j) => c * y[j] - s * v)];
+/** The game's check of c and s; the rotations of x, y and of u, w that its driver runs are done exactly here. */
+function turnMeasure(test, st) {
+  const c = fp.toNumber(st.scal.c), s = fp.toNumber(st.scal.s), { x, y, u, w } = test.inputs;
+  const [x1, y1] = rotated(x, y, c, s), [u1, w1] = rotated(u, w, c, s);
+  return turn.check(test, { c, s, x: x1, y: y1, u: u1, w: w1 }, { loaded: test.inputs }).error * 1e-4;
+}
+/** The other half of TURN: u and w of its tests, with the right c and s to six digits. */
+const rotateTests = () => gameTests(turn)().map(({ name, dims, inputs: { x, y, k, u, w } }) => {
+  const r = Math.hypot(x[k], y[k]), six = (v) => Number(v.toPrecision(6));
+  return { name, dims, inputs: { x: u, y: w, c: r ? six(x[k] / r) : 1, s: r ? six(y[k] / r) : 0 } };
+});
+function rotateMeasure(test, st) {
+  const { x, y, c, s } = test.inputs, want = rotated(x, y, c, s), got = [colOf(st, 'x'), colOf(st, 'y')];
+  return Math.max(...want.flatMap((col, i) => col.map((v, j) => {
+    const scale = Math.abs(x[j]) + Math.abs(y[j]), d = Math.abs(got[i][j] - v);
+    return scale === 0 ? (d === 0 ? 0 : Infinity) : d / scale;
+  })));
+}
+
+// ---------- STAIRCASE ----------
+/**
+ * The game's n × n Hessenberg matrices, with the last column split off as g: H is then (k + 1) × k, as
+ * Arnoldi leaves it, and g goes through the same rotations. The extra test is the g that GMRES has.
+ */
+function stairTests() {
+  const split = (t) => ({
+    name: t.name.replace(/n = (\d+)/, (_, n) => `${n} by ${n - 1}`).replace('in Q', 'in H'),
+    dims: { m: t.dims.n, n: t.dims.n - 1 },
+    inputs: { H: t.inputs.H.map((row) => row.slice(0, -1)), g: t.inputs.H.map((row) => row.at(-1)) },
+  });
+  const decks = gameTests(staircase)().filter((t) => t.name !== 'old numbers in Q').map(split);
+  const last = decks.at(-1);
+  return [...decks, { ...last, name: 'g = (5, 0, …, 0)', inputs: { H: last.inputs.H, g: last.inputs.g.map((_, i) => (i ? 0 : 5)) } }];
+}
+/**
+ * How far [H g] is from Q·[R g'] for the best orthogonal Q (the polar factor of [H g]·[R g']ᵀ), as a
+ * fraction of [H g]. The player never forms Q, so the check finds it.
+ */
+function stairMeasure(test, st) {
+  const { H, g } = test.inputs, m = g.length;
+  const W = H.map((row, i) => [...row, g[i]]);
+  const T = st.arrays.H.d.map((row, i) => [...row.map((v, j) => (j >= i ? fp.toNumber(v) : 0)), fp.toNumber(st.arrays.g.d[i][0])]);
+  const size = ref.normFro(W);
+  if (size === 0) return ref.normFro(T) === 0 ? 0 : Infinity;
+  const { U, V: right } = ref.svd(ref.matmul(W, ref.transpose(T)));
+  const Q = ref.matmul(U, ref.transpose(right));
+  if (Q.length !== m || ref.orthogonalityError(Q) > 1e-9) return Infinity;
+  return ref.normFro(ref.matsub(W, ref.matmul(Q, T))) / size;
+}
+
+const REFLECT = [
+  'alpha, t = mirror(A.hereDown, v.hereDown)',
+  "A.rightDown -= t * v.hereDown * (v.hereDown' * A.rightDown)",
+  "b.hereDown -= t * v.hereDown * (v.hereDown' * b.hereDown)",
+  'A.here = alpha',
+];
+
+const QR_ACCEPT = 'QᵀQ differs from the identity by at most 0.01, and Q·R from A by at most 0.01% of the size of A. Size here is the square root of the sum of the squared entries.';
+const qrParams = () => [M('A', 'in', ['m', 'n']), M('Q', 'out', ['m', 'n']), M('R', 'out', ['n', 'n'], 'upper')];
 
 export const jobs = [
   {
-    ...fromGame(squareUp, 1), routine: 'orthonormal',
-    params: [M('A', 'in', ['m', 'n']), M('Q', 'out', ['m', 'n']), M('R', 'out', ['n', 'n'], 'upper')],
+    ...fromGame(survey, 0.001), routine: 'leastSquares', tiles: EARLIER,
+    params: [M('A', 'in', ['m', 'n']), V('b', 'in', ['m']), V('x', 'out'), M('G', 'scratch'), V('z', 'scratch')],
+    task: 'A has more rows than columns. Find the x that makes the length of b − A·x as small as possible.',
+    does: 'Finds the x that makes b − A·x shortest.',
+    fresh: "A' is A with rows and columns exchanged.",
+    accept: 'b − A·x is perpendicular to every column of A, to within 0.1% of the size of A times the length of b.',
+    words: { off: 'the worst column misses by', of: 'of the size of A times the length of b' },
+    loops: ['once', 'diag', 'rows', 'cols'], signs: ['-='], funcs: [], parts: [],
+    reference: NORMAL_EQUATIONS,
+    solutions: {
+      intended: { sheet: NORMAL_EQUATIONS, expect: 'pass' },
+      naive: { sheet: FIRST_ROWS, expect: 'fail', failsOn: 'one length, 4 readings' },
+      // stops on the sizes of A and b: the first thing to try, and its message is the job's question
+      'solve on A itself': { sheet: [once('G = A', 'z = b', 'solve(G, z, x)')], expect: 'fail', failsOn: 'one length, 4 readings' },
+      'G a column at a time': { sheet: [loop('G', 'cols', ["G.here = A' * A.here", "z.here = A.here' * b"]), once('solve(G, z, x)')], expect: 'pass' },
+      'without exchanging rows': { sheet: [once("G = A' * A", "z = A' * b", 'eliminate(G, z, x)')], expect: 'pass' },
+    },
+  },
+  {
+    ...fromGame(squareUp, 1), routine: 'gramSchmidt',
+    params: qrParams(),
     task: 'Factor A as Q·R. Give Q mutually perpendicular columns of length one. Store R on and above its diagonal.',
     does: 'Factors A into Q, whose columns are perpendicular and of length one, and an upper triangular R.',
     fresh: 'As you visit the columns of A, Q.here is a whole column and R.here is a diagonal entry. The earlier columns of Q form Q.left.',
-    accept: 'QᵀQ differs from the identity by at most 0.01, and Q·R from A by at most 0.01% of the size of A. Size here is the square root of the sum of the squared entries.',
+    accept: QR_ACCEPT,
     words: { off: 'the larger error uses', of: 'of its allowance' },
-    loops: ['cols'], signs: ['-=', '/='], funcs: ['sqrt'], parts: [],
-    reference: [loop('A', 'cols', [
-      "R.above = Q.left' * A.here",
-      'Q.here = A.here - Q.left * R.above',
-      'R.here = norm(Q.here)',
-      'Q.here /= R.here',
-    ])],
+    loops: ['once', 'cols'], signs: ['-=', '/='], funcs: ['sqrt'], parts: [],
+    reference: GRAM_SCHMIDT,
+    solutions: {
+      intended: { sheet: GRAM_SCHMIDT, expect: 'pass' },
+      naive: { sheet: [loop('A', 'cols', ['R.above = 0', 'R.here = norm(A.here)', 'Q.here = A.here / R.here'])], expect: 'fail', failsOn: 'two columns' },
+      'measures against the old columns': {
+        sheet: [loop('A', 'cols', ["R.above = A.left' * A.here", 'Q.here = A.here - A.left * R.above', 'R.here = norm(Q.here)', 'Q.here /= R.here'])],
+        expect: 'fail', failsOn: 'two columns',
+      },
+      'R left uncleared': {
+        sheet: [loop('A', 'cols', ["R.above += Q.left' * A.here", ...GRAM_SCHMIDT[0].orders.slice(1)])],
+        expect: 'fail', failsOn: 'old numbers in Q and R',
+      },
+      'clears the columns to come': { sheet: MODIFIED_GRAM_SCHMIDT, expect: 'pass' },
+    },
+  },
+  {
+    // earns the same tile as SQUARE UP: from here on gramSchmidt is this better program
+    ...fromGame(nearlyParallel, 1), routine: 'gramSchmidt', tiles: ['norm', 'gramSchmidt'],
+    params: qrParams(),
+    task: 'As SQUARE UP, but the columns of A are nearly parallel.',
+    does: 'Factors A into Q, whose columns are perpendicular and of length one, and an upper triangular R, also when the columns of A are nearly parallel.',
+    fresh: 'Nothing new.',
+    accept: QR_ACCEPT,
+    words: { off: 'the larger error uses', of: 'of its allowance' },
+    loops: ['once', 'cols'], signs: ['+=', '-=', '/='], funcs: ['sqrt'], parts: [],
+    reference: MODIFIED_GRAM_SCHMIDT,
+    solutions: {
+      intended: { sheet: MODIFIED_GRAM_SCHMIDT, expect: 'pass' },
+      naive: { sheet: GRAM_SCHMIDT, expect: 'fail', failsOn: 'three nearly parallel' },
+      'the old tile': { sheet: [once('gramSchmidt(A, Q, R)')], expect: 'fail', failsOn: 'three nearly parallel' },
+      // Also sound: all of it twice. It needs a column to work in (s, as long as R.above), so it waits for
+      // temporary columns. With s added as a scratch parameter it passed: time 13199, size 8, error 0.028.
+      //   R.above = Q.left' * A.here          Q.here -= Q.left * s
+      //   Q.here = A.here - Q.left * R.above  R.above += s
+      //   s = Q.left' * Q.here                R.here = norm(Q.here), Q.here /= R.here
+    },
   },
   {
     ...fromGame(mirror, 0.00005), routine: 'mirror',
@@ -29,9 +180,15 @@ export const jobs = [
     words: { off: 'the larger relative error is', of: '' },
     loops: ['once'], signs: ['-='], funcs: ['first', 'sign', 'sqrt'], parts: [],
     reference: [once('alpha = -sign(first(x)) * norm(x)', 'v = x', 'first(v) -= alpha', "beta = 2 / (v' * v)")],
+    solutions: {
+      naive: { sheet: [once('alpha = norm(x)', 'v = x', 'first(v) -= alpha', "beta = 2 / (v' * v)")], expect: 'fail', failsOn: 'near the axis, x[0] > 0' },
+      'always the far end the other way': { sheet: [once('alpha = -norm(x)', 'v = x', 'first(v) -= alpha', "beta = 2 / (v' * v)")], expect: 'fail', failsOn: 'near the axis, x[0] < 0' },
+      'sign by division': { sheet: [once('alpha = -first(x) / abs(first(x)) * norm(x)', 'v = x', 'first(v) -= alpha', "beta = 2 / (v' * v)")], expect: 'fail', failsOn: 'x[0] = 0' },
+      'length by hand': { sheet: [once("alpha = -sign(first(x)) * sqrt(x' * x)", 'v = x', 'first(v) -= alpha', "beta = 2 / (v' * v)")], expect: 'pass' },
+    },
   },
   {
-    ...fromGame(mirrors, 0.0004), routine: 'qr',
+    ...fromGame(mirrors, 0.0004), routine: 'householderQR',
     params: [M('A', 'inout', ['m', 'n']), V('beta', 'out'), V('b', 'inout', ['m']), V('v', 'scratch', ['m'])],
     task: 'Use reflections to make A upper triangular and apply the same reflections to b. Store R on and above the diagonal of A. Scale each reflection vector to start with 1, store the rest below the diagonal and put the adjusted coefficient in beta.',
     does: 'Stores the QR factors in A and beta and replaces b with Qᵀb.',
@@ -39,13 +196,107 @@ export const jobs = [
     accept: 'With Q built from the stored reflections, QᵀQ differs from the identity by at most 0.0004 (square root of the sum of the squared entries of the difference). Q·R must match the original A, and the new b must match Qᵀb, to within 0.04%. A zero b must stay zero.',
     words: { off: 'the largest of the three errors is', of: '' },
     loops: ['diag'], signs: ['-='], funcs: [], parts: ['A.hereDown', 'A.rightDown', 'v.hereDown', 'b.hereDown'],
-    reference: [loop('A', 'diag', [
-      'alpha, t = mirror(A.hereDown, v.hereDown)',
-      "A.rightDown -= t * v.hereDown * (v.hereDown' * A.rightDown)",
-      "b.hereDown -= t * v.hereDown * (v.hereDown' * b.hereDown)",
-      'A.here = alpha',
-      'A.below = v.below / v.here',
-      'beta.here = t * v.here * v.here',
-    ])],
+    reference: [loop('A', 'diag', [...REFLECT, 'A.below = v.below / v.here', 'beta.here = t * v.here * v.here'])],
+    solutions: {
+      naive: { sheet: [loop('A', 'diag', [...REFLECT, 'A.below = v.below', 'beta.here = t'])], expect: 'fail', failsOn: 'by hand, two columns' },
+      'first column only': {
+        sheet: [loop('A', 'diag', [REFLECT[0], ...REFLECT.slice(2), 'A.below = v.below / v.here', 'beta.here = t * v.here * v.here'])],
+        expect: 'fail', failsOn: 'by hand, two columns',
+      },
+      'b left alone': {
+        sheet: [loop('A', 'diag', [...REFLECT.slice(0, 2), REFLECT[3], 'A.below = v.below / v.here', 'beta.here = t * v.here * v.here'])],
+        expect: 'fail', failsOn: 'by hand, two columns',
+      },
+      'rescaled first': {
+        sheet: [loop('A', 'diag', [
+          'alpha, t = mirror(A.hereDown, v.hereDown)', 't = t * v.here * v.here', 'v.hereDown = v.hereDown / v.here',
+          ...REFLECT.slice(1), 'A.below = v.below', 'beta.here = t',
+        ])], expect: 'pass',
+      },
+    },
+  },
+  {
+    // The old order has CURVE fourth. Here it follows TRIANGLE BY MIRRORS, whose tile it can use.
+    ...fromGame(curve, 0.001), routine: 'polyfit', tiles: [...EARLIER, 'leastSquares', 'gramSchmidt', 'mirror', 'householderQR'],
+    params: [V('t', 'in', ['m']), V('y', 'in', ['m']), V('c', 'out'), M('A', 'scratch', ['m', 'n']), M('Q', 'scratch', ['m', 'n']),
+      M('R', 'scratch', ['n', 'n'], 'upper'), M('G', 'scratch'), V('w', 'scratch', ['m']), V('v', 'scratch', ['m']), V('z', 'scratch')],
+    natives: { powers },
+    task: 'Find the coefficients c of the polynomial c₁ + c₂·t + c₃·t² + … that passes closest to the readings y at the times t.',
+    does: 'Fits a polynomial to readings by least squares.',
+    fresh: 'powers(t, A) fills A with the columns 1, t, t², …',
+    accept: 'c is within 0.1% of the best coefficients.',
+    words: { off: 'c is off by', of: 'of the length of the best c' },
+    loops: ['once', 'diag', 'rows', 'cols'], signs: ['-='], funcs: [], parts: [],
+    reference: [
+      once('powers(t, A)', 'w = y', 'householderQR(A, z, w, v)'),
+      loop('A', 'diag', ['c.here = (w.here - A.right * c.below) / A.here'], 'back'),
+    ],
+    solutions: {
+      naive: { sheet: [once('powers(t, A)', 'leastSquares(A, y, c, G, z)')], expect: 'fail', failsOn: 'degree 7, 12 readings' },
+      'R copied out, then backsolve': {
+        sheet: [once('powers(t, A)', 'w = y', 'householderQR(A, z, w, v)'), loop('A', 'diag', ['R.here = A.here', 'R.right = A.right', 'z.here = w.here']), once('backsolve(R, z, c)')],
+        expect: 'pass',
+      },
+      'Gram–Schmidt, y cleared as it goes': {
+        sheet: [once('powers(t, A)', 'gramSchmidt(A, Q, R)', 'w = y'), loop('Q', 'cols', ["z.here = Q.here' * w", 'w -= z.here * Q.here']), once('backsolve(R, z, c)')],
+        expect: 'pass',
+      },
+      'Gram–Schmidt, all parts at once': {
+        sheet: [once('powers(t, A)', 'gramSchmidt(A, Q, R)', "z = Q' * y", 'backsolve(R, z, c)')],
+        expect: 'fail', failsOn: 'degree 7, 12 readings',
+      },
+    },
+  },
+  {
+    // Half of the old job: the driver's turn(x, y, k). Its rotate(x, y, c, s) is the next entry.
+    ...fromGame(turn, 0.0001), routine: 'givens', tiles: EARLIER, tests: turnTests, measure: turnMeasure,
+    params: [N('a'), N('b'), N('c', 'out'), N('s', 'out')],
+    task: 'Find c and s with c² + s² = 1 and c·b − s·a = 0.',
+    does: 'Returns the c and s of the rotation that turns (a, b) into (r, 0).',
+    fresh: 'Numbers beyond 10³⁰⁰ stop the machine, and numbers below 10⁻³⁰⁰ become zero.',
+    accept: 'c² + s² is within 0.01% of 1, and c·b − s·a within 0.01% of the length of (a, b).',
+    words: { off: 'the larger relative error is', of: '' },
+    loops: ['once'], signs: ['/=', 'stop if'], funcs: ['abs', 'sqrt'], parts: [],
+    reference: [once('c = 1', 's = 0', 'h = abs(a) + abs(b)', 'stop if h = 0', 'c = a / h', 's = b / h', 'r = sqrt(c * c + s * s)', 'c /= r', 's /= r')],
+    solutions: {
+      naive: { sheet: [once('r = sqrt(a * a + b * b)', 'c = a / r', 's = b / r')], expect: 'fail', failsOn: 'entries near 10¹⁹⁹' },
+      'guarded for nothing to turn': { sheet: [once('c = 1', 's = 0', 'r = sqrt(a * a + b * b)', 'stop if r = 0', 'c = a / r', 's = b / r')], expect: 'fail', failsOn: 'entries near 10⁻¹⁹⁹' },
+      'scaled, unguarded': { sheet: [once('h = abs(a) + abs(b)', 'c = a / h', 's = b / h', 'r = sqrt(c * c + s * s)', 'c /= r', 's /= r')], expect: 'fail', failsOn: 'x[k] = y[k] = 0' },
+    },
+  },
+  {
+    // The other half of TURN. No game job has this id. It earns the signs rotaterows and rotatecols.
+    id: 'rotate', chapter: 4, title: 'ROTATE', P: turn.precision, routine: null, tiles: [], tests: rotateTests, measure: rotateMeasure, tol: 0.0001,
+    earns: 'The signs rotaterows and rotatecols are now yours: they do this to two rows or two columns of a matrix.',
+    params: [V('x', 'inout'), V('y', 'inout'), N('c'), N('s'), V('w', 'scratch')],
+    task: 'Replace x by c·x + s·y and y by c·y − s·x, both worked out from the old x and y.',
+    does: 'Rotates two columns.',
+    fresh: 'Nothing new.',
+    accept: 'each entry is within 0.01% of the sizes of the two entries it is made from.',
+    words: { off: 'the worst entry is off by', of: 'of the sizes of the two entries it is made from' },
+    loops: ['once', 'entries'], signs: [], funcs: [], parts: [],
+    reference: [once('w = x', 'x = c * x + s * y', 'y = c * y - s * w')],
+    solutions: {
+      naive: { sheet: [once('x = c * x + s * y', 'y = c * y - s * x')], expect: 'fail', failsOn: 'x[0] = 3, y[0] = 4' },
+      'one pair at a time': { sheet: [loop('x', 'rows', ['p = x.here', 'x.here = c * p + s * y.here', 'y.here = c * y.here - s * p'])], expect: 'pass' },
+    },
+  },
+  {
+    ...fromGame(staircase, 0.0001), routine: 'hessenbergQR', tiles: [...EARLIER, 'gramSchmidt', 'mirror', 'householderQR', 'givens'],
+    tests: stairTests, measure: stairMeasure,
+    maxCost: 2940, // the game's limit for its largest test, 20·12² + 60; the game gives each test its own
+    // beta and v are there only for a player who calls householderQR
+    params: [M('H', 'inout', ['m', 'n']), V('g', 'inout', ['m']), V('beta', 'scratch'), V('v', 'scratch', ['m'])],
+    task: 'H has one row more than columns, and nothing below the entry under its diagonal. Make it upper triangular by rotations and apply the same rotations to g.',
+    does: 'Makes H upper triangular by rotations and applies them to g. H has one row more than columns and zeros below the entry under its diagonal.',
+    fresh: 'next is the row after the current one. first(H.below) is the entry just under the diagonal.',
+    accept: 'some orthogonal Q takes the new H and g back to the old ones, to within 0.01% of their size.',
+    words: { off: 'the new H and g are off by', of: 'of the size of the old ones' },
+    loops: ['once', 'diag', 'rows', 'cols'], ranges: true, signs: [], funcs: ['first', 'rotaterows'], parts: ['H.hereDown'],
+    reference: [loop('H', 'diag', ['c, s = givens(H.here, first(H.below))', 'rotaterows(H, g, here, next, c, s)'])],
+    solutions: {
+      naive: { sheet: [once('householderQR(H, beta, g, v)')], expect: 'fail', failsOn: 'random 1, 12 by 11' },
+      'g left alone': { sheet: [loop('H', 'diag', ['c, s = givens(H.here, first(H.below))', 'rotaterows(H, here, next, c, s)'])], expect: 'fail', failsOn: 'three by three' },
+    },
   },
 ];
