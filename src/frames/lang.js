@@ -560,18 +560,25 @@ export function makeState(params, test, P, dims = null) {
       st.arrays[q.name] = { name: q.name, kind: 'mat', r, c, dims: qd.map(normDim), mask: null, hidden: true, d: [] };
       continue;
     }
-    if (q.marks) { // a column of row markers: each entry a row counted from 0, or null (no marker yet; −1 when given)
-      const d = Array.from({ length: r }, (_, i) => [markIn(given ? given[i] : -1, q.name)]);
-      st.arrays[q.name] = { name: q.name, kind: 'vec', r, c: 1, dims: qd.map(normDim), mask: null, marks: true, d };
-      continue;
-    }
-    const d = Array.from({ length: r }, (_, i) => Array.from({ length: c }, (_, j) => fp.fromValue(given ? (q.kind === 'vec' ? given[i] : given[i][j]) : 0, P)));
-    st.arrays[q.name] = { name: q.name, kind: q.kind, r, c, dims: qd.map(normDim), mask: q.mask || null, d };
-    if (q.symmetric && q.mask) st.arrays[q.name].symmetric = true;
-    if (q.role === 'scratch' && !given && r * c) st.arrays[q.name].unset = allUnset(r, c);
-    if (q.sparse) st.arrays[q.name].sparse = patternOf(d, r, c);
+    const a = st.arrays[q.name] = newArray(q, r, c, qd.map(normDim), given, P, q.role === 'scratch' && !given);
+    if (q.sparse) a.sparse = patternOf(a.d, r, c);
   }
   return st;
+}
+/**
+ * The array for parameter q, r × c, as memory (makeState) and a routine's working arrays (freshScratch)
+ * both make it: a column of row markers holds a row counted from 0 in each entry, or null (no marker yet;
+ * −1 when given); numbers come from `given`, else 0, and are unset when `unset` (a marker column never is:
+ * null already says "no marker yet"). A half-stored symmetric q keeps its flag.
+ */
+function newArray(q, r, c, dims, given, P, unset) {
+  if (q.marks) return { name: q.name, kind: 'vec', r, c: 1, dims, mask: null, marks: true, d: Array.from({ length: r }, (_, i) => [markIn(given ? given[i] : -1, q.name)]) };
+  const zero = constOf(P).zero;
+  const d = Array.from({ length: r }, (_, i) => Array.from({ length: c }, (_, j) => (given ? fp.fromValue(q.kind === 'vec' ? given[i] : given[i][j], P) : zero)));
+  const a = { name: q.name, kind: q.kind, r, c, dims, mask: q.mask || null, d };
+  if (q.symmetric && q.mask) a.symmetric = true;
+  if (unset && r * c) a.unset = allUnset(r, c);
+  return a;
 }
 /** A marker as a driver or a test gives it (a row from 0; −1, null or undefined for none) → the entry stored. */
 export function markIn(x, name) {
@@ -933,6 +940,7 @@ function putMark(cx, arr, tgt, v, nd) {
   const rect = rectOf(cx, arr, tgt), label = refText(tgt), shape = shapeOf(cx, arr, tgt);
   if (shape !== 'num') throw new FrameError(`${arr.name} holds row markers, one in each entry, and ${label} is ${describe({ t: shape, r: rect.r1 - rect.r0, c: 1 })}. Store into one entry at a time, as in ${arr.name}.here`, tgt.pos);
   if (v.t !== 'mark') throw new FrameError(`${arr.name} holds row markers, and the right side is ${describe(v)}. A row marker comes from argmax, from here or next, or from another marker`, nd.pos);
+  if (arr.cow) ownArray(arr); // an `in` column: the routine's own copy from its first write, as for numbers
   arr.d[rect.r0][0] = v.row;
   const res = cx.res;
   if (res) {
@@ -1045,6 +1053,7 @@ function hiddenProduct(cx, nd, s, b) {
   if (s.t) throw hiddenFault(name, 'it cannot be turned', nd.a.pos);
   if (b.t === 'ident') throw new FrameError(IDENT_USE, nd.b.pos);
   needArith(b, nd.b);
+  if (b.holes) throw holeFault(cx, b.holes, cx.half ? cx.half.pos : null); // apply would be handed entries that are not stored
   if (b.t !== 'col' || b.r !== arr.c) throw hiddenFault(name, `it can only multiply a column of ${arr.c} entries, and this is ${describe(b)}`, nd.pos);
   if (cx.P !== env.P) throw hiddenFault(name, 'a product with it runs the job\'s own program apply, which wide cannot hold', nd.pos); // inside wide
   if (cx.dis !== null && cx.dis.has('*')) throw disabledFault('*', nd.pos);
@@ -1135,21 +1144,33 @@ function identArith(cx, nd, a, b) {
   if ((op !== '+' && op !== '-') || other.t === 'ident') throw new FrameError(IDENT_USE, (other.t === 'ident' ? nd : I === a ? nd.a : nd.b).pos);
   if (other.t !== 'blk' || other.r !== other.c) throw new FrameError(`identity is added to or taken from a square block, and this is ${describe(other)}`, (other === a ? nd.a : nd.b).pos);
   const n = other.r, s = I.e[0], left = I === a, flip = left && op === '-'; // s·I − M: the other entries change sign
-  cx.meter.charge(n * cx.costs[op]);
+  // a half-stored target (as in arith): only its kept entries are worked out; the half not stored stays null
+  const keep = halfShaped(cx, 'blk', n, n) ? cx.half.keep : null;
+  if (keep === null && other.holes) throw holeFault(cx, other.holes, cx.half ? cx.half.pos : null);
+  let m = 0; // diagonal entries worked out
+  for (let i = 0; i < n; i++) if (keep === null || keep[i * n + i]) m++;
+  cx.meter.charge(m * cx.costs[op]);
   const F = cx.F, P = cx.P, f = op === '+' ? F.add : F.sub, hook = cx.op, me = other.e, e = new Array(n * n);
-  for (let q = 0; q < n * n; q++) e[q] = flip ? fp.neg(me[q]) : me[q];
+  for (let q = 0; q < n * n; q++) {
+    if (keep !== null && !keep[q]) { e[q] = null; continue; }
+    if (me[q] === null) throw holeFault(cx, other.holes, cx.half ? cx.half.pos : null);
+    e[q] = flip ? fp.neg(me[q]) : me[q];
+  }
   for (let i = 0; i < n; i++) {
-    const q = i * n + i, x = left ? s : me[q], y = left ? me[q] : s;
+    const q = i * n + i;
+    if (e[q] === null) continue;
+    const x = left ? s : me[q], y = left ? me[q] : s;
     e[q] = f(x, y, P);
     if (hook !== null) hook(op, x, y, e[q]);
   }
   const o = new Val('blk', n, n, e, null, null);
   o.dr = other.dr; o.dc = other.dc;
+  if (keep !== null) o.holes = cx.half.arr.name;
   if (cx.tr) {
     const [sep, ma, mb, pr] = OP_TEXT[op], x = new Array(n * n), xp = new Array(n * n);
     const build = (t, w) => `${wrap(t[0], w[0], ma)}${sep}${wrap(t[1], w[1], mb)}`;
     for (let q = 0; q < n * n; q++) {
-      if (q % (n + 1) === 0) {
+      if (e[q] === null) { x[q] = ''; xp[q] = 3; } else if (q % (n + 1) === 0) {
         const [ta, pa, ra] = left ? [I.x[0], I.p[0], s] : [other.x[q], other.p[q], me[q]], [tb, pb, rb] = left ? [other.x[q], other.p[q], me[q]] : [I.x[0], I.p[0], s];
         x[q] = say(cx, [ta, tb], [pa, pb], [ra, rb], sep.length + 4, build, e[q], pr); xp[q] = cx.sp;
       } else if (flip) { x[q] = say1(cx, other, q, 3, (t, w) => `−${wrap(t, w, 3)}`, e[q], 0); xp[q] = cx.sp; } else { x[q] = other.x[q]; xp[q] = other.p[q]; }
@@ -1331,8 +1352,9 @@ function product(cx, a, b, t) {
 }
 
 function binary(cx, nd, a, b) {
+  if (a.t !== 'ident') needArith(a, nd.a); // the other side first: a hidden, sparse or marker beside identity faults as itself
+  if (b.t !== 'ident') needArith(b, nd.b);
   if (a.t === 'ident' || b.t === 'ident') return identArith(cx, nd, a, b);
-  needArith(a, nd.a); needArith(b, nd.b);
   const op = nd.op;
   if (cx.dis !== null && cx.dis.has(op)) throw disabledFault(op, nd.pos);
   if (op === '+' || op === '-') {
@@ -1451,12 +1473,14 @@ function wideOf(cx, nd) {
   try { v = ev(cx, nd.args[0]); } finally { cx.P = P; cx.F = F; cx.op = hook; }
   needArith(v, nd.args[0]);
   const n = v.e.length, e = new Array(n);
-  for (let i = 0; i < n; i++) e[i] = fp.round(v.e[i], P);
+  for (let i = 0; i < n; i++) e[i] = v.e[i] === null ? null : fp.round(v.e[i], P); // null: the half of a half-stored target not worked out
   const o = new Val(v.t, v.r, v.c, e, null, null);
   o.origin = v.origin; o.dr = v.dr; o.dc = v.dc;
+  if (v.holes) o.holes = v.holes;
   if (cx.tr) { // the rounding shows: wide(1.234 − 0.6170 × 2.000 = -0.00600000 → -0.006000)
     o.x = new Array(n); o.p = new Array(n);
     for (let i = 0; i < n; i++) {
+      if (e[i] === null) { o.x[i] = ''; o.p[i] = 3; continue; }
       const wt = fp.toText(v.e[i]), rt = fp.toText(e[i]);
       o.x[i] = say1(cx, v, i, 12 + wt.length + rt.length, (s) => `wide(${s === wt ? '' : `${s} = `}${wt} → ${rt})`, e[i], 3); o.p[i] = cx.sp;
     }
@@ -1654,6 +1678,7 @@ function act(cx, nd) {
     for (const a of arrs) {
       const arr = st.arrays[a.name];
       if (arr.hidden) throw hiddenFault(a.name, `its ${what}s cannot be rotated`, a.pos);
+      if (arr.marks) throw new FrameError(`${a.name} holds row markers, so its ${what}s cannot be rotated${byRow ? '. Exchange them with swaprows' : ''}`, a.pos);
       if (arr.sparse) throw new FrameError(`${a.name} is kept sparse, so its ${what}s cannot be rotated. Rotate the ${what}s of a copy`, a.pos);
       if (arr.mask) throw new FrameError(`${a.name} stores only a triangle, so its ${what}s cannot be rotated`, a.pos);
       if (!byRow && arr.kind === 'vec') throw new FrameError(`${a.name} is a single column: rotatecols needs a matrix`, a.pos);
@@ -1990,7 +2015,7 @@ function innerEnv(env, name, rec, depth) {
  * { total: entries made, names }.
  */
 function freshScratch(env, name, rec, sub, lens) {
-  const qs = sigOf(rec, name).scratch, D = rec.own ? env.dims : rec.job && rec.job.dims, zero = constOf(env.P).zero;
+  const qs = sigOf(rec, name).scratch, D = rec.own ? env.dims : rec.job && rec.job.dims;
   let total = 0;
   const names = [];
   for (const q of qs) {
@@ -2005,9 +2030,7 @@ function freshScratch(env, name, rec, sub, lens) {
       return v + off;
     };
     const r = size(q.dims[0]), c = q.kind === 'vec' ? 1 : size(q.dims[1]);
-    const d = new Array(r);
-    for (let i = 0; i < r; i++) d[i] = new Array(c).fill(zero);
-    sub.arrays[q.name] = { name: q.name, kind: q.kind, r, c, dims: q.dims.slice(), mask: q.mask || null, d, unset: allUnset(r, c) };
+    sub.arrays[q.name] = newArray(q, r, c, q.dims.slice(), null, env.P, true); // markers, symmetric: as in memory
     total += r * c;
     names.push(q.name);
   }
@@ -2231,6 +2254,8 @@ const isBlock = (x) => x !== null && typeof x === 'object' && Array.isArray(x.or
 const ownStop = (orders) => orders.some((x) => { if (typeof x !== 'string') return false; try { return parseStep(x).k === 'stop'; } catch { return false; } });
 /** What is wrong with one block on its own (its count, its range), or null. */
 function blockFault(blk) {
+  // an empty block does no work and counts no steps: a repeat of them inside a repeat would run on unseen
+  if (!(blk.orders || []).length) return `This ${blk.kind === 'repeat' ? 'repeat' : blk.kind === 'loop' || blk.sweep ? 'loop' : 'block'} has no steps. Give it a step, or take it out`;
   if (blk.kind === 'repeat') {
     const t = blk.times;
     if (t === null || t === undefined) { if (!ownStop(blk.orders || [])) return 'This repeat has no count and no stop if, so it would never end'; }
@@ -2275,6 +2300,14 @@ function nestFault(outer, info, st) {
   const over = aboutBlock(outer.blk, outer.info, st).replace(/^the loop /, '');
   throw new FrameError(`The outer loop already runs ${over} (${shared.join(', ')}), so a loop inside it cannot run over ${shared.join(' and ')} again: loop over an array with a different dimension${outer.info.how === 'pairs' ? '' : ', or use a loop over pairs'}`);
 }
+/**
+ * A kind of block the job switches off (job.disabled: 'nesting', 'pairs', 'until'), faulting where it is
+ * reached, as a switched-off sign does: in the player's program and inside the tiles it calls.
+ */
+const BLOCK_OFF = { nesting: 'A block inside a block', pairs: 'A loop over pairs', until: 'A repeat until' };
+function blockOff(dis, key) {
+  if (key !== null && dis.has(key)) throw fault(`${BLOCK_OFF[key]} is switched off in this job`, 'disabled');
+}
 /** Point cx at a loop frame L = { blk, info, modes, k, k2, up } (null: no loop runs). */
 function setCut(cx, L) {
   if (L === null) { cx.k = null; cx.k2 = null; cx.modes = null; cx.info = null; cx.up = null; cx.blk = null; return; }
@@ -2303,6 +2336,7 @@ function* runBlocks(sheet, st, env, up = null) {
       blk = normBlock(sheet[b], st.arrays);
       if (blk.kind === 'loop') info = loopInfo(blk, st.arrays);
       if (info && outer) nestFault(outer, info, st);
+      if (cx.dis !== null) blockOff(cx.dis, blk.kind === 'loop' && blk.how === 'pairs' ? 'pairs' : blk.kind === 'repeat' && (blk.times === null || blk.times === undefined) ? 'until' : null);
     } catch (e) { throw placeError(e, env, st, b, null, null, 0, sheet[b], null, up); }
     const orders = blk.orders || [];
     const until = blk.kind === 'repeat' && (blk.times === null || blk.times === undefined); // ends by its own stop if
@@ -2313,7 +2347,11 @@ function* runBlocks(sheet, st, env, up = null) {
       const L = info ? { blk, info, modes: info.modes, k, k2, up: outer } : outer;
       if (own && hooks.enter) hooks.enter({ ...coords(up, b, -1, k, k2, pass), routine: env.routine, depth: env.depth });
       for (let o = 0; o < orders.length; o++) {
-        if (isBlock(orders[o])) { yield* runBlocks([orders[o]], st, env, { cx, b, o, k, k2, pass, blk, info, L }); continue; }
+        if (isBlock(orders[o])) {
+          if (cx.dis !== null) try { blockOff(cx.dis, 'nesting'); } catch (e) { throw placeError(e, env, st, b, o, k, pass, blk, info, up, k2); }
+          yield* runBlocks([orders[o]], st, env, { cx, b, o, k, k2, pass, blk, info, L });
+          continue;
+        }
         const traced = own && !!hooks.stop && (!hooks.tracing || hooks.tracing(meter.stops));
         const c0 = meter.cycles;
         setCut(cx, L);

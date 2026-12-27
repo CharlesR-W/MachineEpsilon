@@ -50,6 +50,8 @@ A chapter file writes blocks with the helpers of `kit.js`. A step is a string; a
   `nesting: true`.
 - Block headers cost nothing; a pass costs its steps. A repeat until that has not stopped after
   1,000,000 passes faults (kind `runaway`).
+- Every block has at least one step. A block with none, inner blocks included, faults when the sheet is
+  read, before anything runs.
 
 ```js example
 memory: { x: [1, 2, 3, 4], s: 0 },
@@ -326,6 +328,8 @@ gives:  { Q: [[1, 0], [0, 1]] }, cycles: 0,
 
 - The rows of `swaprows` and the rotations are row markers: `here`, `next`, `there`, a name or an entry
   holding a marker (§6). They are steps of their own and give no value.
+- A column of row markers may be among the arrays of `swaprows` (its markers move with the rows), not
+  among those of the rotations.
 - `wide` holds one formula with no program call and no other `wide` inside. It works on machines of at
   most 7 digits.
 - `identity` (§4) is a word, not a function.
@@ -689,6 +693,7 @@ The language leaves these out on purpose; each faults (kind `notation`).
 | `z = x / y` | division is by a number only | `division is by a number only, and this divides by a column of 2` |
 | `r = x' * A` | a row cannot be a temporary | `a temporary is a column or a matrix, and this is a row of 2: ...` |
 | three blocks deep | blocks nest one level | `blocks go one inside another, not three deep` |
+| `repeat(10)`, or an inner `repeat(10)` | a block needs a step | `this repeat has no steps. Give it a step, or take it out` |
 | `loop('x', ...)` inside `loop('y', ...)`, both n | an inner loop needs a different dimension | `the outer loop already runs over ... n again: ...` |
 | `once(...)` inside a loop | only a loop or a repeat goes inside a block | `only a loop or a repeat can go inside a block` |
 | `stop if x > 1` with a column x | comparisons are between numbers | `a comparison is between two numbers, and this is a column of 2` |
@@ -740,6 +745,12 @@ fault:  "Step 1 of block 1: a temporary is a column or a matrix, and this is a r
 memory: { s: 0 },
 sheet:  [repeat(2, repeat(2, repeat(2, 's = 1')))],
 fault:  'Step 1 of the repeat block: blocks go one inside another, not three deep',
+```
+
+```js example
+memory: { s: 0 },
+sheet:  [repeat(10, repeat(10))],
+fault:  'Step 1 of the repeat block: this repeat has no steps. Give it a step, or take it out',
 ```
 
 ```js example
