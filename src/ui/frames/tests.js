@@ -1,12 +1,12 @@
 // tests.js — the tests bar: the tests (a dot each for a few, a meter and a picker for many), the shown test's
-// outcome, "Run all tests" (a run that never holds the page: judgeAll works in slices and can be stopped), the
-// slot's figures and, once accepted, what is next.
+// outcome, its limits and (a table job) its values, "Run all tests" (a run that never holds the page: judgeAll
+// works in slices and can be stopped), the slot's figures beside the job's par and, once accepted, what is next.
 // The controls are built once per screen; a run repaints them at most every PAINT_MS, in place, so the Run/Stop
 // button keeps its focus and stays under the pointer.
-import { h, fmtInt, fmtErr } from '../format.js';
+import { h, fmtInt, fmtErr, fmtNum } from '../format.js';
 import * as store from '../store.js';
 import * as game from '../frames-game.js';
-import { judgeAll, testsFor, targetsOf, sizeOf, savedFrom, textOf, programOf } from '../frames-adapter.js';
+import { judgeAll, testsFor, targetsOf, sizeOf, savedFrom, textOf, programOf, limitsOf, brokenText, tableOf, routinesOf, sentence, faultOf, draftNeed } from '../frames-adapter.js';
 
 import { sound } from '../audio.js';
 
@@ -18,12 +18,52 @@ const STATE_WORD = { 'not-run': 'not run yet', passed: 'passed', failed: 'failed
 const DOTS_MAX = 24;     // more tests than this: a meter and a picker instead of a dot each
 const LIST_MAX = 40;     // rows in the list of a large set
 const PAINT_MS = 50;     // a run repaints at most this often
+const TABLE_ROWS = 8;    // rows of a table job's values, worst first
 
 const setAttr = (el, k, v) => {
   if (v === null || v === undefined || v === false) { if (el.hasAttribute(k)) el.removeAttribute(k); }
   else if (el.getAttribute(k) !== String(v)) el.setAttribute(k, v);
 };
 const setText = (el, s) => { if (el.textContent !== s) el.textContent = s; };
+const blank = () => ({ state: 'not-run', message: '', verdict: null });
+const has = (x) => x !== null && x !== undefined;
+/** A failed test in a plain sentence: the limit it broke, else the engine's message. Never empty or "undefined". */
+export const failText = (v) => {
+  const t = String(brokenText(v).text || v?.message || '').trim();
+  if (!t || /undefined|\[object /.test(t)) return 'This test failed.';
+  return sentence(t);   // the same wording as the program and the arrays (adapter sentence)
+};
+/** A percentage for the player: "0.47 %". */
+const pct = (x) => `${fmtNum(100 * x, 2)} %`;
+
+/**
+ * The job's words for its error (job.words { off, of }) made into a sentence for one verdict:
+ * "s is off by 0.47 % of the sizes of the products; at most 3 % passes." null when the verdict has no value.
+ * Words "of its allowance" / "of what is allowed" take the error as a share of the tolerance; "units of …"
+ * and an empty `of` take the value as a plain number; any other `of` is a percentage.
+ */
+export function wordsSentence(words, tol, v) {
+  if (!words?.off || !v || v.fault || !Number.isFinite(v.value) || !Number.isFinite(tol) || !Number.isFinite(v.error)) return null;
+  const of = words.of || '';
+  if (/allowance|what is allowed/.test(of)) return `${words.off} ${pct(v.error)} ${of}.`;
+  if (!of) return `${words.off} ${fmtNum(v.value, 2)}; at most ${fmtNum(tol, 2)} passes.`;
+  if (/^units\b/.test(of)) return `${words.off} ${fmtNum(v.value, 2)} ${of}; at most ${fmtNum(tol, 2)} passes.`;
+  return `${words.off} ${pct(v.value)} ${of}; at most ${pct(tol)} passes.`;
+}
+/** The key of each line limitsOf() gives, in its order (lines and keys go together). */
+function limitKeys(l) {
+  const keys = [];
+  if (l.perValue) keys.push('per-value');
+  else { if (has(l.cycles)) keys.push('cycles'); if (has(l.steps)) keys.push('steps'); }
+  if (has(l.allowance)) keys.push('allowance');
+  for (const name of Object.keys(l.calls || {})) keys.push(`calls:${name}`);
+  if (has(l.registers)) keys.push('registers');
+  if (has(l.size)) keys.push('size');
+  if (has(l.time)) keys.push('time');
+  return keys.length === l.lines.length ? keys : l.lines.map(() => '');
+}
+/** Does a line (by its key) say the limit brokenText() named? */
+const isBroken = (key, limit) => !!limit && (key === limit || (key === 'per-value' && ['cycles', 'steps', 'value'].includes(limit)) || (limit === 'calls' && key.startsWith('calls:')));
 
 export class TestsBar {
   constructor(screen) {
@@ -34,12 +74,16 @@ export class TestsBar {
     this.big = this.n > DOTS_MAX;
     this.targets = targetsOf(this.job);
     this.text = textOf(this.job);
+    const io = routinesOf(this.job)[0]?.params || [];
+    this.io = { at: io.find((p) => p.kind === 'num' && p.role === 'in')?.name || 'at', out: io.find((p) => p.kind === 'num' && p.role === 'out')?.name || 'answer' };
     this.listOpen = false;
     this.run = null;         // { signal, done } while every test runs; null again invalidates it
+    this.quiet = null;       // { signal } while a stored failed result is run again to draw its dots
     this.after = null;       // what the last run of this visit returned (pins, rechecks)
     this.dead = false;       // the screen is gone: nothing more is drawn or recorded
     this.rove = null;        // the dot that holds the one tab stop while the focus is among the dots
     this.listKey = null;
+    this.detailKey = null;
     this.build();
     this.programChanged();
   }
@@ -65,7 +109,7 @@ export class TestsBar {
       row.append(this.dotsEl, h('span', { class: 'sp' }), this.runBtn);
     }
     this.name = h('b');
-    this.outcome = h('span');
+    this.outcome = h('span', { class: 'fr-outcome' });
     this.listBtn = h('button', { class: 'btn sm quiet', 'data-test-list': '' });
     this.line = h('div', { class: 'fr-shownline' });
     if (this.big) {
@@ -76,29 +120,58 @@ export class TestsBar {
       this.line.append(h('div', { class: 'fr-pick' }, this.prevBtn, this.pickText, this.nextBtn, this.failBtn));
     }
     this.line.append(this.name, this.outcome, this.listBtn);
+    this.detail = h('div', { class: 'fr-tdetail' });   // the shown test's words, values and limits
     this.list = h('ol', { class: 'fr-tlist', hidden: true });
     this.tail = h('div', { class: 'fr-tail' });
-    this.el.append(row, this.line, this.list, this.tail);
+    this.el.append(row, this.line, this.detail, this.list, this.tail);
   }
 
   /** The program changed (an edit, another slot, another tab): every test is unknown again. */
   programChanged() {
     this.cancelRun();   // a run of the old program records nothing
-    this.states = this.tests.map(() => ({ state: 'not-run', message: '' }));
+    this.states = this.tests.map(blank);
     this.live = null;
     this.after = null;
+    this.restore();
     this.render();
   }
   /**
+   * The slot's stored result is of this program: draw it. The save keeps no outcome per test, so a passing
+   * result fills every dot, and a failing one has its tests run again quietly (nothing is recorded) to show
+   * which failed.
+   */
+  restore() {
+    const rec = store.framesJob(this.job.id).slots[this.s.slot];
+    if (!rec?.current || !rec.result || rec.result.complete === false || isEmpty(this.s.program)) return;
+    if (rec.result.passed) { this.states = this.tests.map(() => ({ ...blank(), state: 'passed' })); return; }
+    const signal = { aborted: false }, quiet = { signal }, program = JSON.parse(JSON.stringify(this.s.program));
+    this.quiet = quiet;
+    Promise.resolve().then(() => (quiet.signal.aborted ? null : judgeAll(this.job, program, {
+      saved: savedFrom(store.tilesFor(this.job.id).programs), signal,
+      onTest: (tv, i) => {
+        if (this.quiet !== quiet || this.dead) return;
+        this.states[i] = { state: tv.ok ? 'passed' : 'failed', message: tv.ok ? tv.message || '' : failText(tv), verdict: tv };
+        this.schedulePaint();
+      },
+    }))).catch((e) => console.warn('Frames: the quiet run failed', e)).finally(() => {
+      if (this.quiet !== quiet) return;
+      this.quiet = null;
+      if (!this.dead) this.render();
+    });
+  }
+  /**
    * The shown test's own run (the TestView) is over. While the player is still building this is only
-   * "so far", drawn in muted ink: red is kept for the results of Run all tests.
+   * "so far", drawn in muted ink: red is kept for the results of Run all tests. While a block still needs
+   * something (the run is of the draft, draftOf), the card says what, as the block's own note does.
    */
   setLive(view) {
     if (view.cancelled || this.dead) return;
+    const need = isEmpty(view.program) ? null : draftNeed(this.s.program);
     this.live = isEmpty(view.program) ? null   // an empty program has nothing to say yet
-      : view.fault ? { index: view.index, ok: false, message: view.fault.message }
-      : view.verdict ? { index: view.index, ok: view.verdict.ok, message: view.verdict.message }
-      : view.error ? { index: view.index, ok: false, message: 'This test could not be run.' } : null;
+      : need ? { index: view.index, ok: false, need: true, message: need.note, verdict: null }
+      : view.fault ? { index: view.index, ok: false, message: view.verdict && !view.verdict.ok ? failText(view.verdict) : sentence(faultOf(view.fault)?.message || view.fault.message), verdict: view.verdict }
+      : view.verdict ? { index: view.index, ok: view.verdict.ok, message: view.verdict.ok ? view.verdict.message : failText(view.verdict), verdict: view.verdict }
+      : view.error ? { index: view.index, ok: false, message: 'This test could not be run.', verdict: null } : null;
     this.paint();
   }
 
@@ -135,8 +208,9 @@ export class TestsBar {
   }
 
   // ---------------------------------------------------------------- the run
-  /** Forget the run: it is aborted, and nothing it returns is recorded or drawn. */
+  /** Forget the run (and a quiet one): it is aborted, and nothing it returns is recorded or drawn. */
   cancelRun() {
+    if (this.quiet) { this.quiet.signal.aborted = true; this.quiet = null; }
     if (!this.run) return;
     this.run.signal.aborted = true;
     this.run = null;
@@ -172,11 +246,12 @@ export class TestsBar {
     const id = this.job.id, slot = this.s.slot, key = JSON.stringify(this.s.program);
     const program = JSON.parse(key);   // judged and recorded as it is now, whatever happens to the screen's copy
     if (isEmpty(program)) return;
+    this.cancelRun();                  // a quiet run of the stored result gives way
     const signal = { aborted: false }, run = { signal, done: 0 };
     this.run = run;                    // from here on a reload or a destroy invalidates this run
     const t = store.tilesFor(id);
     this.after = null;
-    this.states = this.tests.map(() => ({ state: 'running', message: '' }));
+    this.states = this.tests.map(() => ({ ...blank(), state: 'running' }));
     this.render();
     let v;
     try {
@@ -185,7 +260,7 @@ export class TestsBar {
         onTest: (tv, i) => {
           if (this.run !== run) return;
           run.done++;
-          this.states[i] = { state: tv.ok ? 'passed' : 'failed', message: tv.message || '' };
+          this.states[i] = { state: tv.ok ? 'passed' : 'failed', message: tv.ok ? tv.message || '' : failText(tv), verdict: tv };
           this.schedulePaint();
         },
       });
@@ -207,14 +282,14 @@ export class TestsBar {
     if (this.run !== run) return;   // the sync reloaded the screen
     if (!synced || !this.stillCurrent(slot, key)) {
       this.cancelRun();
-      this.states = this.tests.map(() => ({ state: 'not-run', message: '' }));   // show nothing stale
+      this.states = this.tests.map(blank);   // show nothing stale
       if (!this.dead) this.render();
       return;
     }
     this.run = null;
     clearTimeout(this.paintTimer); this.paintTimer = null;
     const result = { passed: !!v.ok, complete: true, time: v.time, size: sizeOf(program), error: v.error };
-    this.after = store.recordFramesCheck(id, { slot, program, tiles: t.stamp, result, earnsTile: !!this.text.tile });
+    this.after = store.recordFramesCheck(id, { slot, program, tiles: t.stamp, result, earnsTile: this.text.tiles.length > 0 });
     if (this.dead) return;
     if (v.ok) sound('accept');
     else {
@@ -248,9 +323,16 @@ export class TestsBar {
     const live = this.states[i]?.state === 'not-run' && this.live?.index === i ? this.live : null;
     return live ? (live.ok ? 'pass' : 'off') : null;
   }
+  /** The verdict to describe test i with: its run in Run all tests, else the shown test's own run. */
+  verdictAt(i) {
+    const st = this.states[i];
+    if (st?.verdict) return { v: st.verdict, live: false };
+    if (this.live?.index === i && this.live.verdict && (st?.state === 'not-run' || st?.state === 'passed')) return { v: this.live.verdict, live: st?.state !== 'passed' };
+    return null;
+  }
   /** The controls, updated in place (cheap: a run calls this every PAINT_MS). */
   paint() {
-    const shown = this.s.testIndex, st = this.states[shown] || { state: 'not-run', message: '' }, running = !!this.run;
+    const shown = this.s.testIndex, st = this.states[shown] || blank(), running = !!this.run;
     const { passed, failed } = this.tally(), N = fmtInt(this.n);
     setAttr(this.el, 'data-tests-passed', passed);
     setAttr(this.el, 'data-tests-failed', failed);
@@ -276,14 +358,15 @@ export class TestsBar {
     } else this.paintDots();
 
     const live = this.liveAt(shown) ? this.live : null;
-    const lc = (m) => (m ? m[0].toLowerCase() + m.slice(1) : m);
+    const lc = (m) => (m ? m.replace(/^[A-Z](?=[a-z])/, (x) => x.toLowerCase()) : m);   // "A is…" keeps its name
     setAttr(this.line, 'data-state', st.state);
     setAttr(this.line, 'data-live', this.liveAt(shown));
     setText(this.name, this.tests[shown]?.name || `Test ${shown + 1}`);
-    setText(this.outcome, st.state === 'passed' ? (st.message || 'passed') : st.state === 'failed' ? st.message : st.state === 'running' ? 'running…'
-      : live ? `so far: ${live.ok ? 'passes' : lc(live.message || 'not yet')}` : '');
+    setText(this.outcome, st.state === 'passed' ? (st.message || 'passed') : st.state === 'failed' ? (st.message || 'failed') : st.state === 'running' ? 'running…'
+      : live ? (live.need ? live.message : `so far: ${live.ok ? 'passes' : lc(live.message || 'not yet')}`) : '');
     setText(this.listBtn, this.listOpen ? 'Hide the list' : 'All tests');
     setAttr(this.listBtn, 'aria-expanded', String(this.listOpen));
+    this.paintDetail(shown);
     this.paintList(shown);
   }
   paintDots() {
@@ -298,6 +381,55 @@ export class TestsBar {
       setAttr(d, 'title', `${t.name}: ${word}`);
       setAttr(d, 'aria-label', `Test ${i + 1}, ${t.name}: ${word}`);
     });
+  }
+
+  /**
+   * Under the shown test's line: its error in the job's own words, a table job's values (worst first) and
+   * the limits of this test, the broken one marked. Rebuilt only when what it shows changes.
+   */
+  paintDetail(shown) {
+    const at = this.verdictAt(shown), v = at?.v || null, running = this.states[shown]?.state === 'running';
+    const key = JSON.stringify([shown, running, at ? [at.live, v.ok, v.error, v.value, v.time, v.message, v.table?.total] : null]);
+    if (key === this.detailKey) return;
+    this.detailKey = key;
+    const kids = [];
+    const said = !running && v ? wordsSentence(this.text.words, this.text.tol, v) : null;
+    if (said) kids.push(h('p', { class: `fr-words${at.live ? ' live' : ''}`, 'data-words': '' }, said[0].toUpperCase() + said.slice(1)));
+    const table = !running && v ? tableOf(v) : null;
+    if (table && table.total > 1 && table.rows.length) kids.push(this.tableEl(table, at.live));
+    const lim = limitsOf(this.job, this.tests[shown]), keys = limitKeys(lim);
+    const broke = !running && v && !v.ok ? brokenText(v).limit : null;
+    if (lim.lines.length) {
+      kids.push(h('p', { class: 'fr-limits', 'data-limits': '' }, h('span', { class: 'fr-lab' }, 'Limits'), ' ',
+        lim.lines.flatMap((s, i) => [i ? ' ' : '', h('span', { class: isBroken(keys[i], broke) ? 'broken' : '', 'data-limit': keys[i] || null }, s)])));
+    }
+    this.detail.replaceChildren(...kids);
+    this.detail.hidden = !kids.length;
+  }
+  /**
+   * A table job's values: how many, then the worst few, each against the tolerance. The count over the
+   * tolerance is the engine's, of every value (tableOf over); without it only the kept rows can be counted,
+   * and the sentence says so rather than pass a count of a sample off as the count of all.
+   */
+  tableEl(t, live) {
+    const tol = this.text.tol, isOver = (r) => !(Math.abs(r.error) <= tol);
+    const rows = t.worstRows.slice(0, TABLE_ROWS);
+    const of = this.text.words?.of ? ` ${this.text.words.of}` : '';
+    const all = t.over !== null || t.shown >= t.total, over = t.over ?? t.rows.filter(isOver).length;
+    const n = (x) => x.toLocaleString('en-GB');   // as the total beside it (and every sentence: adapter sentence)
+    const overText = all ? (!over ? 'every one within the tolerance' : `${n(over)} over the tolerance`)
+      : `${n(over)} of the ${n(t.shown)} values kept over the tolerance`;
+    const head = h('p', { class: 'fr-tabhead' }, h('b', {}, `${t.total.toLocaleString('en-GB')} values`), `: ${overText}. The worst ${rows.length}:`);
+    const tr = (cells, tag = 'td') => h('tr', {}, cells.map((c) => h(tag, {}, c)));
+    const body = rows.map((r) => {
+      const m = Math.abs(r.error) / tol;
+      return h('tr', { class: m > 1 ? 'over' : '' },
+        h('td', {}, fmtNum(r.at, 4)), h('td', {}, fmtNum(r.value, 4)), h('td', {}, pct(r.error)),
+        h('td', { class: 'fr-tolcell' }, h('span', { class: 'fr-tolbar', 'aria-hidden': 'true' }, h('i', { style: `width:${Math.min(100, 100 * m).toFixed(1)}%` })), `${fmtNum(m, 2)}×`));
+    });
+    return h('div', { class: `fr-table${live ? ' live' : ''}`, 'data-table': t.total },
+      head,
+      h('table', {}, h('thead', {}, tr([this.io.at, this.io.out, `error, %${of}`, 'of the tolerance'], 'th')), h('tbody', {}, body)));
   }
   /** The list: every test for a few; for many, the failed ones first, then the rest, LIST_MAX rows in all. */
   paintList(shown) {
@@ -322,19 +454,26 @@ export class TestsBar {
     if (had !== null && had !== undefined) this.list.querySelector(`[data-test="${had}"]`)?.focus();
   }
 
+  /**
+   * TIME, SIZE and ERROR of a run, each with the job's par beneath (the Bureau's own figure, marked ✓ when
+   * met) and, only when a figure went over it, the job's hard limit.
+   */
   figures(res) {
-    const tg = this.targets;
-    const fig = (key, label, value, target, title) => {
-      const over = target !== null && target !== undefined && value !== null && value > target;
-      const ok = target !== null && target !== undefined && value !== null && value <= target;
+    const tg = this.targets, par = this.text.par || {};
+    const fig = (key, label, value, parV, limit, title) => {
+      const fmt = (x) => (key === 'error' ? fmtErr(x) : fmtInt(x));
+      const over = has(limit) && has(value) && value > limit;
+      const met = has(parV) && has(value) && value <= parV;
       return h('span', { class: 'fr-fig', 'data-result': key, title },
-        h('small', {}, label), h('b', { class: over ? 'over' : ok ? 'ok' : '' }, value === null || value === undefined ? '–' : key === 'error' ? fmtErr(value) : fmtInt(value)),
-        target !== null && target !== undefined ? h('small', { class: 'tgt' }, `target ${key === 'error' ? fmtErr(target) : fmtInt(target)}`) : null);
+        h('small', {}, label), h('b', { class: over ? 'over' : '' }, has(value) ? fmt(value) : '–'),
+        has(parV) ? h('small', { class: `par${met ? ' met' : ''}`, 'data-par': key, 'data-met': met ? '' : null,
+          title: `The Bureau’s own program: ${fmt(parV)}. A figure over par still passes.` }, `${met ? '✓ ' : ''}par ${fmt(parV)}`) : null,
+        over ? h('small', { class: 'lim', 'data-over-limit': key }, `over the limit of ${fmt(limit)}`) : null);
     };
     return h('div', { class: 'fr-figs' },
-      fig('time', 'TIME', res.time, tg.time, 'Cycles over every test'),
-      fig('size', 'SIZE', res.size, tg.size, 'Steps in the program'),
-      fig('error', 'ERROR', res.error, null, 'The largest error on any test'));
+      fig('time', 'TIME', res.time, par.cycles, tg.time, 'Cycles over every test'),
+      fig('size', 'SIZE', res.size, par.size, tg.size, 'Steps in the program'),
+      fig('error', 'ERROR', res.error, par.error, null, 'The largest error on any test, as a multiple of what is allowed'));
   }
   /** Below the controls: the slot's figures, then the banner or the re-check line. Not while a run goes on. */
   renderTail() {
@@ -356,21 +495,26 @@ export class TestsBar {
     this.tail.replaceChildren(...kids);
     if (hook) this.tail.querySelector(`[${hook}]`)?.focus();
   }
+  /** "Accepted.", what the job earns (always its sentence; every tile it earns by name), the pin, what is next. */
   banner() {
-    const id = this.job.id, next = game.next(id), tile = this.text.tile;
-    const box = h('div', { class: 'fr-accept', 'data-accepted': '' }, h('p', { class: 'fr-acc-head' }, h('b', {}, 'Accepted.'), this.text.earns && !tile ? h('span', {}, ' ' + this.text.earns) : null));
-    if (tile) {
-      const ts = store.tileState(id);
-      const who = ts.from === 'player' ? (ts.pin && ts.pin.slot === this.s.slot ? 'The tile uses this program.' : `The tile uses your program from slot ${store.SLOT_NAMES[ts.pin?.slot ?? 0]}.`) : 'The tile uses the Bureau’s stand-in.';
-      box.append(h('p', {}, `You earned the tile ${tile}. ${who}`));
+    const id = this.job.id, next = game.next(id), { tiles } = this.text, earned = this.text.earned || { sentence: this.text.earns };
+    const box = h('div', { class: 'fr-accept', 'data-accepted': '' }, h('p', { class: 'fr-acc-head' }, h('b', {}, 'Accepted.')));
+    if (earned.sentence) box.append(h('p', { class: 'fr-earns', 'data-earns': '' }, earned.sentence));
+    if (tiles.length) {
+      const ts = store.tileState(id), names = tiles.map((t) => h('code', { 'data-earned-tile': t }, t));
+      const list = names.length === 1 ? names : [...names.slice(0, -1).flatMap((n, i) => (i ? [', ', n] : [n])), ' and ', names[names.length - 1]];
+      const use = tiles.length > 1 ? 'use' : 'uses';
+      const who = ts.from === 'player' ? (ts.pin && ts.pin.slot === this.s.slot ? 'this program' : `your program from slot ${store.SLOT_NAMES[ts.pin?.slot ?? 0]}`) : 'the Bureau’s stand-in';
+      box.append(h('p', { 'data-tiles': tiles.join(' ') }, `The tile${tiles.length > 1 ? 's' : ''} `, ...list, ` ${use} ${who}.`));
       const acts = h('div', { class: 'fr-acts' });
-      if (!(ts.from === 'player' && ts.pin?.slot === this.s.slot && !ts.edited)) acts.append(h('button', { class: 'btn sm', 'data-pin': '' }, 'Use this program for the tile'));
-      if (ts.from === 'player') acts.append(h('button', { class: 'btn sm quiet', 'data-unpin': '' }, 'Use the Bureau’s stand-in'));
+      const it = tiles.length > 1 ? 'the tiles' : 'the tile';
+      if (!(ts.from === 'player' && ts.pin?.slot === this.s.slot && !ts.edited)) acts.append(h('button', { class: 'btn sm', 'data-pin': '' }, `Use this program for ${it}`));
+      if (ts.from === 'player') acts.append(h('button', { class: 'btn sm quiet line', 'data-unpin': '' }, 'Use the Bureau’s stand-in'));
       if (acts.childNodes.length) box.append(acts);
     }
     const re = this.after?.recheck || [];
     if (re.length) {
-      box.append(h('p', { class: 'fr-recheck' }, 'Run again: ', re.map((r, i) => [i ? ', ' : '', h('a', { href: `#job/${encodeURIComponent(r)}` }, game.label(r))])));
+      box.append(h('p', { class: 'fr-recheck' }, 'Run again: ', re.flatMap((r, i) => [i ? ', ' : '', h('a', { href: `#job/${encodeURIComponent(r)}` }, game.label(r))])));
     }
     box.append(next
       ? h('button', { class: 'btn primary', 'data-next': '' }, `Next: ${game.label(next.id)} →`)

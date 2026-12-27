@@ -1,5 +1,5 @@
 // frames-board.js — the job board of the Frames game. Left: "Main line" and the chapters that have
-// jobs in the game. Right: the main line as a spine of eleven jobs with Continue on top, or one
+// jobs in the game. Right: the main line as a numbered spine of its jobs with Continue on top, or one
 // chapter's jobs as rows. No job is locked; nothing compares the player with anyone else.
 // The typed game keeps its own board (board.js).
 import * as store from './store.js';
@@ -127,24 +127,35 @@ export class FramesBoard {
       const run = entry.frames ? store.framesJob(id).accepted : store.hasRec(id) ? store.jobRec(id).accepted : null;
       state.append(h('i', { class: 'fb-tick', 'aria-label': 'accepted' }, '✓'));
       if (run) {
-        // always labelled, at every width: "TIME 36 · SIZE 3 · ERROR 0.17"
-        const fig = (label, value) => h('span', { class: 'fb-fig' }, h('small', {}, label), ' ', value);
+        // always labelled, at every width: "TIME 36 ✓ par 44 · SIZE 3 par 2 · ERROR 0.17 ✓ par 0.2"
+        const par = t?.par || {}, has = (x) => x !== null && x !== undefined;
+        const fig = (key, label, value, parV, fmt) => {
+          const met = has(value) && has(parV) && value <= parV;
+          return h('span', { class: 'fb-fig', 'data-fig': key }, h('small', {}, label), ' ', fmt(value),
+            has(parV) ? h('small', { class: `fb-par${met ? ' met' : ''}`, 'data-met': met ? '' : null, title: `Par, the Bureau’s own program: ${fmt(parV)}` }, ` ${met ? '✓ ' : ''}par ${fmt(parV)}`) : null);
+        };
         state.append(h('span', { class: 'fb-figs' },
-          fig('TIME', fmtInt(run.time)), h('span', { class: 'fb-sep', 'aria-hidden': 'true' }, ' · '),
-          fig('SIZE', fmtInt(run.size)), h('span', { class: 'fb-sep', 'aria-hidden': 'true' }, ' · '),
-          fig('ERROR', fmtErr(run.error))));
+          fig('time', 'TIME', run.time, par.cycles, fmtInt), h('span', { class: 'fb-sep', 'aria-hidden': 'true' }, ' · '),
+          fig('size', 'SIZE', run.size, par.size, fmtInt), h('span', { class: 'fb-sep', 'aria-hidden': 'true' }, ' · '),
+          fig('error', 'ERROR', run.error, par.error, fmtErr)));
       }
       if (acc.recheck) state.append(h('span', { class: 'fb-tag fb-again', 'data-recheck': '', title: recheckWhy(acc.recheck) }, 'run again'));
     } else if (isNext) state.append(h('span', { class: 'fb-tag fb-next-tag' }, 'next'));
 
     let tile = null;
-    if (t?.tile) {
-      // Only the player's own program is tagged; the Main line pane says the rule once.
-      const mine = store.tileState(id).from === 'player';
-      tile = h('span', { class: 'fb-tile', 'data-tile-from': mine ? 'player' : 'bureau' },
-        h('code', { class: 'fb-chip', 'data-tile-from': mine ? 'player' : 'bureau',
-          title: mine ? `The ${t.tile} tile uses your program.` : `The ${t.tile} tile uses the Bureau's stand-in until your program for this job is accepted.` }, t.tile),
+    if (t?.tiles?.length) {
+      // Every tile the job earns (one program stands behind them all). Only the player's own program is
+      // tagged; the Main line pane says the rule once.
+      const mine = store.tileState(id).from === 'player', from = mine ? 'player' : 'bureau';
+      tile = h('span', { class: 'fb-tile', 'data-tile-from': from },
+        h('span', { class: 'fb-chips' }, t.tiles.map((name) => h('code', { class: 'fb-chip', 'data-tile': name, 'data-tile-from': from,
+          title: mine ? `The ${name} tile uses your program.` : `The ${name} tile uses the Bureau's stand-in until your program for this job is accepted.` }, name))),
         mine ? h('small', {}, 'your program') : null);
+    } else if (t?.earned?.signs?.length) {
+      // DOT and TIMES earn a sign for the step bar, not a tile
+      tile = h('span', { class: 'fb-tile', 'data-sign': '' },
+        h('span', { class: 'fb-chips' }, t.earned.signs.map((s) => h('code', { class: 'fb-chip fb-sign', title: `Passing this job gives the sign ${s} in steps.` }, s))),
+        h('small', {}, 'sign'));
     }
     const no = game.no(id);
     const cls = ['fb-row', acc.accepted && 'is-done', acc.recheck && 'is-again', isNext && 'is-next'].filter(Boolean).join(' ');

@@ -4,13 +4,13 @@
 import { h, toast } from '../format.js';
 import {
   tokenize, PARTS, partRect, partShape, partsOf, loopWords, paletteOf, isBlock, checkStep, cutOf, previewAt,
-  faultMessage, routinesOf, problemsOf, initialState, testsFor, pathOf,
+  faultOf, routinesOf, problemsOf, initialState, testsFor, pathOf, cutsAt, isUntil, nestProblem, draftOf, needOf, sentence, MAX_PASSES,
 } from '../frames-adapter.js';
 
 // ------------------------------------------------------------------ chips (ported from docs/frames/play.js)
 const SIGN = { '-': '−', '*': '×', '-=': '−=', '*=': '×=', '<=': '≤', '>=': '≥', "'": 'ᵀ' };
 const TIGHT = new Set(["'", '(', ')', ',']);
-const KEYWORDS = ['stop', 'if', 'here', 'next', 'identity'];
+const KEYWORDS = ['stop', 'if', 'here', 'next', 'there', 'identity'];
 const SIL = { num: '•', col: '▮', row: '▬', blk: '■' };
 
 /** A 3 × 3 (or 3 × 1) picture of a part, its label on chips and tiles. The current position is dark. */
@@ -32,17 +32,18 @@ export function modeFor(kind, modes, name, part) {
   if (!part) return null;
   return kind === 'vec' ? 'vec' : ['both', 'rows', 'cols'].find((x) => partsOf(x).includes(part)) || null;
 }
-function shapeText(arr, mode, part, k) {
+function shapeText(arr, mode, part, k, k2) {
   let t;
   try { t = partShape(arr, mode, part); } catch { return ''; }
-  const r = partRect(arr, mode, part, k);
+  const r = partRect(arr, mode, part, k, k2);
   if (!r) return '';
   const R = r.r1 - r.r0, C = r.c1 - r.c0;
   return t === 'num' ? SIL.num : t === 'col' ? `${SIL.col}${R}` : t === 'row' ? `${SIL.row}${C}` : `${SIL.blk}${R}×${C}`;
 }
 /**
  * A step as chips and signs: [nodes]. ctx = { kinds: { name: 'mat' | 'vec' }, modes, calls: Set of program names }.
- * With a stop ({ arrays, k }) each part also shows its present shape.
+ * With a stop ({ arrays, cuts }: memory and how the running loops cut each array there, cutsAt(rec)) each part
+ * also shows its present shape.
  */
 export function stepChips(text, ctx, stop = null) {
   let toks;
@@ -56,9 +57,10 @@ export function stepChips(text, ctx, stop = null) {
       if (kind && (part || !partRaw)) {
         const mode = part ? modeFor(kind, ctx.modes, name, part) : null;
         let shape = null;
-        const arr = stop?.arrays?.[name];
-        if (arr && (!part || (stop.k !== null && stop.k !== undefined && ctx.modes?.[name] && partsOf(ctx.modes[name]).includes(part)))) {
-          const s = shapeText(arr, part ? ctx.modes[name] : null, part, stop.k ?? 0);
+        const arr = stop?.arrays?.[name], cut = stop?.cuts?.[name];
+        // every array has its own cut at a stop (a loop over pairs, a block inside a block): its mode, k and k2
+        if (arr && (!part || (cut?.mode && partsOf(cut.mode).includes(part)))) {
+          const s = shapeText(arr, part ? cut.mode : null, part, cut?.k ?? 0, cut?.k2 ?? cut?.k ?? null);
           if (s) shape = h('em', {}, s);
         }
         return h('span', { class: 'fr-chip', 'data-ref': name, 'data-part': part || '' }, pic(kind, mode, part), `${name}${part ? '.' + part : ''}`, shape);
@@ -101,9 +103,20 @@ function shift(path, parent, i, j) {
   else if (k === j) out[parent.length] = i;
   return out;
 }
-const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
-/** A fault's reason without its place (the screen shows the place). */
-export const reasonOf = (f) => (f.detail === undefined ? f.message : faultMessage({ detail: f.detail, trail: f.trail, where: null }));
+// What a block still needs (adapter needOf) is said quietly on the block itself. While a block is being
+// filled in the live view runs a draft (draftOf), so nothing else on the screen faults; Run all still
+// judges the program as it is.
+/** How two loops, one inside the other, cut each array between them (lang.js cutOf): null where they clash. */
+function mergeModes(outer, inner) {
+  if (!outer || !inner) return outer || inner || null;
+  const out = {};
+  for (const n of new Set([...Object.keys(outer), ...Object.keys(inner)])) {
+    const o = outer[n], m = inner[n];
+    const k = !o || !m ? o || m : (o === 'rows' && m === 'cols') || (o === 'cols' && m === 'rows') ? 'both' : null;
+    if (k) out[n] = k;
+  }
+  return out;
+}
 const unfinishedWords = (m) => `Unfinished: ${m.replace(/^The step stops where (.*)$/, '$1 next').replace(/ is expected next$/, ' comes next')}.`;
 
 /** Spacing for a tile's text put into typed text at the caret: [new text, caret]. */
@@ -145,8 +158,16 @@ export class ProgramView {
   }
 
   get program() { return this.s.program; }
-  modesOf(blk) { return cutOf(blk, this.state0)?.modes || null; }
-  ctx(blk) { return { kinds: this.kinds, modes: blk ? this.modesOf(blk) : null, calls: this.calls }; }
+  modesOf(blk) { try { return cutOf(blk, this.state0)?.modes || null; } catch { return null; } }
+  /** How the loops at `bpath` cut the arrays: a block inside a loop also has the outer loop's cut. */
+  modesAt(routine, bpath) {
+    if (!bpath || !bpath.length) return null;
+    const outer = this.modesOf(blockAt(this.program, routine, bpath.slice(0, 1)));
+    return bpath.length === 1 ? outer : mergeModes(outer, this.modesOf(blockAt(this.program, routine, bpath)));
+  }
+  ctx(routine, bpath) { return { kinds: this.kinds, modes: bpath ? this.modesAt(routine, bpath) : null, calls: this.calls }; }
+  /** The block tiles of one routine (each sees its own arrays). */
+  tilesOf(routine) { return this.pal.routines?.[routine] || this.pal.blocks; }
 
   // ---------------------------------------------------------------- drawing
   render() {
@@ -161,15 +182,29 @@ export class ProgramView {
     const card = h('section', { class: 'card fr-routine', 'data-routine': r.name, 'aria-label': `Program ${r.signature}` },
       h('header', { class: 'fr-rhead' }, h('span', { class: 'fr-lab' }, 'Program'), h('code', { class: 'fr-sig' }, r.signature)));
     if (index === 0 && this.notice) card.append(this.notice);
+    // a fault with no place in the program (a step limit met between steps) is the sheet's as a whole
+    if (this.fault && !this.fault.path.length && (this.fault.routine ?? this.routines[0].name) === r.name) card.append(h('div', { class: 'fr-stepmsg fr-sheetmsg', 'data-fault': '' }, this.fault.text));
     sheet.forEach((blk, b) => card.append(this.blockEl(r.name, blk, [b])));
     const tiles = this.blockTiles(r.name, null);
     if (!sheet.length) card.append(h('div', { class: 'fr-empty' }, h('p', {}, 'Start with a block.'), tiles));
     else card.append(h('div', { class: 'fr-addblock' }, h('span', { class: 'fr-lab' }, 'Add a block'), tiles));
     return card;
   }
-  /** The tiles that add a block: to the routine (parent null) or inside the block at `parent`. */
+  /**
+   * The tiles that add a block: to the routine (parent null) or inside the block at `parent`. Inside, only
+   * what the engine takes there: one level deep, in a loop or a repeat, and no loop over a dimension the
+   * outer loop already runs over (nestProblem). null when nothing fits.
+   */
   blockTiles(routine, parent) {
-    return h('div', { class: 'fr-btiles' }, this.pal.blocks.map((b, i) => h('button', {
+    const list = this.tilesOf(routine);
+    let fits = list.map((b, i) => [b, i]);
+    if (parent) {
+      const holder = blockAt(this.program, routine, parent), nest = this.pal.nest;
+      if (!nest || parent.length >= 1 + nest.depth || !holder || !nest.holders.includes(holder.kind)) return null;
+      fits = fits.filter(([b]) => b.inner && !nestProblem(this.job, holder, b.block, routine));
+    }
+    if (!fits.length) return null;
+    return h('div', { class: `fr-btiles${parent ? ' inner' : ''}` }, parent ? h('span', { class: 'fr-lab' }, 'or a block inside') : null, fits.map(([b, i]) => h('button', {
       class: `fr-btile k-${b.block.kind}`, 'data-add-block': i, 'data-routine': routine, 'data-parent': parent ? parent.join(',') : '', title: b.tip,
     }, h('b', { 'aria-hidden': 'true' }, b.glyph), b.label)));
   }
@@ -177,12 +212,16 @@ export class ProgramView {
     const kind = blk.kind || 'once';
     const box = h('div', { class: `fr-block k-${kind}`, 'data-routine': routine, 'data-path': bpath.join(',') });
     box.append(this.blockHead(routine, blk, bpath));
-    const prob = this.problemAt(routine, bpath, null);
-    if (prob) box.append(h('div', { class: 'fr-stepmsg' }, prob));
-    if (this.fault && this.fault.routine === routine && same(this.fault.path, bpath)) box.append(h('div', { class: 'fr-stepmsg', 'data-fault': '' }, this.fault.text));
-    const body = h('div', { class: 'fr-bbody' });
-    const ctx = this.ctx(blk), orders = blk.orders || [];
     const c = this.comp && this.comp.routine === routine && same(this.comp.block, bpath) ? this.comp : null;
+    const need = needOf(blk);
+    // what the block still needs, quietly (not while the step bar is open in it: that is the answer)
+    if (need && !c) box.append(h('div', { class: 'fr-need', 'data-need': '' }, need[0]));
+    const prob = this.problemAt(routine, bpath);
+    if (prob) box.append(h('div', { class: 'fr-stepmsg' }, prob));
+    const flt = this.fault && this.fault.routine === routine && same(this.fault.path, bpath) ? this.fault : null;
+    if (flt && !(need && flt.reason.startsWith(need[1]))) box.append(h('div', { class: 'fr-stepmsg', 'data-fault': '' }, flt.text));
+    const body = h('div', { class: 'fr-bbody' });
+    const ctx = this.ctx(routine, bpath), orders = blk.orders || [];
     orders.forEach((t, i) => {
       if (c && c.at === i && !c.edit) body.append(this.compEl);
       if (c && c.edit && c.at === i) { body.append(this.compEl); return; }
@@ -190,10 +229,10 @@ export class ProgramView {
       else body.append(...this.stepEl(routine, t, [...bpath, i], ctx));
     });
     if (c && c.at >= orders.length) body.append(this.compEl);
-    if (!orders.length && !c) body.append(h('div', { class: 'fr-hint' }, kind === 'loop' ? 'Say what one part becomes. The step then runs at every position.' : 'No steps yet.'));
+    if (!orders.length && !c && kind === 'loop') body.append(h('div', { class: 'fr-hint' }, 'Say what one part becomes. The step then runs at every position.'));
     const add = h('div', { class: 'fr-addrow' });
     if (!c || c.edit) add.append(h('button', { class: 'fr-addstep', 'data-add-step': '', title: 'Add a step at the end of this block' }, '+ step'));
-    if (this.pal.nesting) add.append(this.blockTiles(routine, bpath));
+    if (this.pal.nesting) add.append(this.blockTiles(routine, bpath) || '');
     body.append(add);
     box.append(body);
     return box;
@@ -205,31 +244,39 @@ export class ProgramView {
       const w = loopWords(this.job, blk);
       head.append(h('b', { class: 'fr-glyph', 'aria-hidden': 'true' }, w.glyph), h('span', { class: 'fr-bwords' }, `loop over ${w.over}`),
         h('button', { class: 'fr-dir', 'data-dir': '', title: 'Run this loop the other way' }, w.dir, h('span', { 'aria-hidden': 'true' }, ' ⇄')));
-      if (this.pal.ranges || (blk.range && blk.range !== 'all')) {
+      // a loop over pairs visits every pair: it has no range to pick
+      if (blk.how !== 'pairs' && (this.pal.ranges || (blk.range && blk.range !== 'all'))) {
         const sel = h('select', { class: 'fr-range', 'data-range': '', title: 'Which positions the loop visits', 'aria-label': 'Which positions' },
           [['all', `every ${w.noun}`], ['butFirst', 'all but the first'], ['butLast', 'all but the last']].map(([v, t]) => h('option', { value: v, selected: (blk.range || 'all') === v }, t)));
         head.append(sel);
       }
     } else if (blk.kind === 'repeat') {
-      head.append(h('b', { class: 'fr-glyph', 'aria-hidden': 'true' }, '↻'), h('span', { class: 'fr-bwords' }, 'repeat'),
-        h('input', { class: 'fr-times', type: 'number', min: 1, max: 1000, value: blk.times ?? 2, 'data-times': '', 'aria-label': 'How many times', title: 'How many times these steps run' }),
-        h('span', { class: 'fr-bwords dim' }, 'times'));
+      const until = isUntil(blk);
+      // "times" or "until" where the routine offers a repeat until (or this block already is one)
+      const both = until || this.tilesOf(routine).some((b) => isUntil(b.block));
+      head.append(h('b', { class: 'fr-glyph', 'aria-hidden': 'true' }, until ? '⟳' : '↻'), h('span', { class: 'fr-bwords' }, 'repeat'));
+      if (!until) head.append(h('input', { class: 'fr-times', type: 'number', min: 0, max: MAX_PASSES, step: 1, value: blk.times, 'data-times': '', 'aria-label': 'How many times', title: `How many times these steps run: a whole number from 0 to ${MAX_PASSES}` }));
+      if (both) {
+        head.append(h('select', { class: 'fr-rmode', 'data-until': '', 'aria-label': 'Repeat a number of times, or until a stop if holds', title: 'A number of times, or until one of its stop if steps holds' },
+          h('option', { value: 'times', selected: !until }, 'times'), h('option', { value: 'until', selected: until }, 'until stop if')));
+      } else head.append(h('span', { class: 'fr-bwords dim' }, 'times'));
     } else {
       head.append(h('b', { class: 'fr-glyph', 'aria-hidden': 'true' }, '·'), h('span', { class: 'fr-bwords' }, 'steps outside a loop'), h('span', { class: 'fr-bwords dim' }, 'whole arrays'));
     }
     head.append(h('span', { class: 'sp' }), rm);
     return head;
   }
-  problemAt(routine, bpath, step) {
-    if (bpath.length !== 1) return null;   // the strict check names top-level blocks only
-    const p = this.problems.find((x) => x.routine === routine && x.block === bpath[0] && (x.step ?? null) === step);
+  /** The strict check's word on the block or step at `path` ([b], [b, o] or [b, o, inner step]). */
+  problemAt(routine, path) {
+    const [b, o = null, i = null] = path;
+    const p = this.problems.find((x) => x.routine === routine && x.block === b && (x.step ?? null) === o && (x.inner ?? null) === i);
     return p ? p.message : null;
   }
   stepEl(routine, text, path, ctx) {
     const sel = this.sel && this.sel.routine === routine && same(this.sel.path, path);
     const on = this.stop && this.stop.routine === routine && same(this.stop.path, path);
     const fault = this.fault && this.fault.routine === routine && same(this.fault.path, path) ? this.fault.text : null;
-    const prob = this.problemAt(routine, path.slice(0, -1), path[path.length - 1]);
+    const prob = this.problemAt(routine, path);
     const row = h('div', {
       class: `fr-step${sel ? ' sel' : ''}${on ? ' on' : ''}${fault || prob ? ' bad' : ''}`, 'data-routine': routine, 'data-path': path.join(','),
       tabindex: 0, role: 'button', 'aria-pressed': sel ? 'true' : 'false', title: sel ? '' : 'Select this step',
@@ -255,16 +302,26 @@ export class ProgramView {
   /** The arrays view moved to another stop. Marks the step being run there without redrawing. */
   setStop(frame) {
     const rec = frame?.rec;
-    this.stop = rec ? { routine: rec.routine, path: pathOf(rec), pos: rec.pos ?? null } : null;
-    for (const el of this.el.querySelectorAll('.fr-step.on')) el.classList.remove('on');
-    if (this.stop) this.el.querySelector(`.fr-step[data-routine="${CSS.escape(this.stop.routine)}"][data-path="${this.stop.path.join(',')}"]`)?.classList.add('on');
+    // a step that faults before it runs has no place on its record (path [null]): its fault has it
+    const pl = rec && (rec.b === null || rec.b === undefined) ? frame.fault?.place : null;
+    this.stop = !rec ? null : pl ? { routine: pl.routine ?? rec.routine, path: pl.path, pos: pl.pass, inner: pl.inner?.pass ?? null }
+      : rec.b === null || rec.b === undefined ? null
+        : { routine: rec.routine, path: pathOf(rec), pos: rec.pos ?? null, inner: rec.inner?.pass ?? null };
+    for (const el of this.el.querySelectorAll('.fr-step.on, .fr-block.on')) el.classList.remove('on');
+    if (!this.stop || !this.stop.routine) return;
+    // a step, or a block inside a block whose arrival is the stop (it ran no step of its own yet)
+    const at = `[data-routine="${CSS.escape(this.stop.routine)}"][data-path="${this.stop.path.join(',')}"]`;
+    (this.el.querySelector(`.fr-step${at}`) || this.el.querySelector(`.fr-block${at}`))?.classList.add('on');
   }
-  /** The shown test's run stopped with a fault (a FrameError from the TestView) or ran through (null). */
+  /**
+   * The shown test's run stopped with a fault (a FrameError from the TestView) or ran through (null). The
+   * fault is shown at its step, or on its block, or (no place in the program) on the routine's card.
+   */
   setFault(f) {
-    const w = f?.where;
-    const next = w && w.block !== undefined && w.block !== null
-      ? { routine: w.routine, path: w.step === null || w.step === undefined ? [w.block] : [w.block, w.step], text: `${w.at ? cap(w.at) + ': ' : ''}${reasonOf(f)}` }
-      : null;
+    const F = f ? faultOf(f) : null, pl = F?.place;   // its path reaches a step inside a block inside a block
+    // no place (a step limit met between steps): the sheet as a whole says it, with the routine if it has one
+    const next = !F ? null : pl ? { routine: pl.routine, path: pl.path, reason: F.reason, text: sentence(F.short) }
+      : { routine: f.where?.routine ?? null, path: [], reason: F.reason, text: sentence(F.message) };
     if (JSON.stringify(next) === JSON.stringify(this.fault)) return;
     this.fault = next;
     this.render();
@@ -303,7 +360,13 @@ export class ProgramView {
     if (!block) return;
     const routine = block.dataset.routine, bpath = this.pathFrom(block);
     if (t.dataset.range !== undefined) this.edit((p) => { blockAt(p, routine, bpath).range = t.value; });
-    else if (t.dataset.times !== undefined) this.edit((p) => { blockAt(p, routine, bpath).times = Math.max(1, Math.min(1000, Math.round(+t.value) || 1)); });
+    else if (t.dataset.times !== undefined) {
+      // a whole number from 0 to MAX_PASSES (the engine's rule); a cleared box keeps the count it had
+      const v = Math.round(+t.value), b0 = blockAt(this.program, routine, bpath);
+      const n = t.value === '' || !Number.isFinite(v) ? b0.times : Math.max(0, Math.min(MAX_PASSES, v));
+      if (String(n) !== t.value) t.value = n;
+      if (n !== b0.times) this.edit((p) => { blockAt(p, routine, bpath).times = n; });
+    } else if (t.dataset.until !== undefined) this.edit((p) => { blockAt(p, routine, bpath).times = t.value === 'until' ? null : 2; });
   }
   onKey(e) {
     const step = e.target.closest?.('.fr-step');
@@ -370,7 +433,7 @@ export class ProgramView {
     else go();
   }
   addBlock(routine, parent, index) {
-    const tpl = this.pal.blocks[index];
+    const tpl = this.tilesOf(routine)[index];
     if (!tpl) return;
     let bpath;
     this.edit((p) => {
@@ -465,10 +528,10 @@ export class ProgramView {
   }
   /** The block the palette offers parts for: the step bar's, else the selected step's, else the last one. */
   contextBlock() {
-    if (this.comp) return { routine: this.comp.routine, blk: blockAt(this.program, this.comp.routine, this.comp.block) };
-    if (this.sel) { const b = blockAt(this.program, this.sel.routine, this.sel.path.slice(0, -1)); if (b) return { routine: this.sel.routine, blk: b }; }
+    if (this.comp) return { routine: this.comp.routine, bpath: this.comp.block, blk: blockAt(this.program, this.comp.routine, this.comp.block) };
+    if (this.sel) { const bp = this.sel.path.slice(0, -1), b = blockAt(this.program, this.sel.routine, bp); if (b) return { routine: this.sel.routine, bpath: bp, blk: b }; }
     const last = this.lastBlock();
-    return last ? { routine: last.routine, blk: blockAt(this.program, last.routine, last.bpath) } : { routine: this.routines[0].name, blk: null };
+    return last ? { routine: last.routine, bpath: last.bpath, blk: blockAt(this.program, last.routine, last.bpath) } : { routine: this.routines[0].name, bpath: null, blk: null };
   }
   lastBlock() {
     const order = this.sel ? [this.sel.routine, ...this.routines.map((r) => r.name)] : this.routines.map((r) => r.name);
@@ -515,6 +578,18 @@ export class ProgramView {
     const st = this.stop;
     return st && st.routine === routine && startsWith(st.path, bpath) ? st.pos : null;
   }
+  /**
+   * Where the step bar previews: { pos, innerPos }, the positions the arrays view shows the block at (the
+   * shown stop's, or one the player picked there), else the shown stop's when it is in that block.
+   */
+  placeIn(routine, bpath) {
+    const at = this.s.arrays.composeAt?.() || null, st = this.stop;
+    const inStop = st && st.routine === routine && startsWith(st.path, bpath);
+    return {
+      pos: at?.pos ?? (inStop ? st.pos : null),
+      innerPos: bpath.length > 1 ? at?.innerPos ?? (inStop ? st.inner ?? null : null) : null,
+    };
+  }
   /** Put a tile's text (or a part picked on the arrays) at the caret. False when there is no block for it. */
   insert(text) {
     if (!this.comp) {
@@ -544,7 +619,7 @@ export class ProgramView {
     this.chipStop = stop;
     const caret = h('i', { class: 'fr-caret' });
     if (!text.trim()) { this.chipLine.replaceChildren(h('span', { class: 'fr-buildhint' }, 'Pick tiles, or parts on the arrays'), caret); this.back.hidden = true; return; }
-    const nodes = stepChips(text, this.ctx(blockAt(this.program, c.routine, c.block)), stop);
+    const nodes = stepChips(text, this.ctx(c.routine, c.block), stop);
     const at = document.activeElement === this.input ? this.input.selectionEnd ?? text.length : text.length;
     nodes.splice(Math.min(nodes.length, tokenIndexAt(text, at)), 0, caret);
     this.chipLine.replaceChildren(...nodes);
@@ -573,26 +648,27 @@ export class ProgramView {
     const c = this.comp;
     if (!c || flag.aborted) return;
     if (!this.targetHolds(c)) return;
-    const place = { routine: c.routine, path: [...c.block, c.at], pos: this.posIn(c.routine, c.block) };
+    const place = { routine: c.routine, path: [...c.block, c.at], ...this.placeIn(c.routine, c.block) };
     let p;
     try {
-      const prog = this.candidate(text), opts = { saved: this.s.saved(), signal: flag };
+      // the draft: an empty block elsewhere (or this one's until, still without its stop) must not stop the preview
+      const prog = draftOf(this.candidate(text)), opts = { saved: this.s.saved(), signal: flag };
       p = await previewAt(this.job, prog, this.s.testIndex, place, opts);
       // the run never reaches the step at the shown position (a stop ended the loop first): show its first visit
-      if (p && p.missing && place.pos !== null && !flag.aborted) p = await previewAt(this.job, prog, this.s.testIndex, { ...place, pos: null }, opts);
+      if (p && p.missing && (place.pos !== null || place.innerPos !== null) && !flag.aborted) p = await previewAt(this.job, prog, this.s.testIndex, { ...place, pos: null, innerPos: null }, opts);
     } catch (e) { console.warn('Frames: preview failed', e); return; }
     if (!p || flag.aborted || this.comp !== c) return;
     if (p.frame) {
       this.s.arrays.setPreview(p);
       // with the memory the step meets, each part on the chips shows its present shape
-      this.drawChips({ arrays: p.before?.arrays, k: p.frame.rec?.k ?? null });
+      this.drawChips({ arrays: p.before?.arrays, cuts: cutsAt(p.frame.rec) });
       const rec = p.frame.rec;
       this.say('ok', `✓${rec?.cost ? ` · time ${rec.cost}` : ''}`);   // TIME, as the top bar calls cycles
     } else if (p.fault) {
       this.s.arrays.setPreview(null);
-      const w = p.fault.where;
-      const here = w && w.routine === c.routine && c.block.length === 1 && w.block === c.block[0] && w.step === c.at;
-      this.say('bad', here ? `${w.at ? cap(w.at) + ': ' : ''}${reasonOf(p.fault)}` : `An earlier step stops: ${p.fault.message}`);
+      const pl = p.info?.place;   // the step being typed faults (also inside an inner block), or an earlier one stops the run
+      const here = !!pl && pl.routine === c.routine && same(pl.path, place.path);
+      this.say('bad', here ? sentence(p.info.short) : `An earlier step stops: ${sentence(p.info?.message ?? p.fault.message).replace(/^[A-Z](?=[a-z])/, (x) => x.toLowerCase())}`);
     }
   }
   commit() {

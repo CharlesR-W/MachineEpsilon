@@ -2187,7 +2187,7 @@ function* callPhase(cx, node) {
 function placeError(e, env, st, b, o, k, pass, blk, info, up = null, k2 = null) {
   const f = asFault(e);
   if (!f) return e;
-  if (!env.depth && !f.top) f.top = up ? coords(up, b, o === null ? -1 : o, k, k2, pass) : { b, k, pos: pass, o: o === null ? -1 : o, ...(k2 === null ? {} : { k2 }) };
+  if (!env.depth && !f.top) f.top = { routine: env.routine, ...(up ? coords(up, b, o === null ? -1 : o, k, k2, pass) : { b, k, pos: pass, o: o === null ? -1 : o, ...(k2 === null ? {} : { k2 }) }) };
   if (!f.where) {
     const here = { step: o, position: k, pass, about: aboutBlock(blk, info, st), at: atText(blk, info, st, k, pass, k2) };
     f.where = up
@@ -2299,7 +2299,7 @@ function refuse([detail, b, o], env, st, sheet) {
   let blk = sheet[b];
   try { blk = normBlock(blk, st.arrays); } catch { /* the place then names the block by its number */ }
   const f = new FrameError(detail);
-  if (!env.depth) f.top = { b, k: null, pos: 0, o: o === null ? -1 : o };
+  if (!env.depth) f.top = { routine: env.routine, b, k: null, pos: 0, o: o === null ? -1 : o };
   f.where = { routine: env.routine, depth: env.depth || 0, own: !!env.own, block: b, step: o, position: null, pass: 0, about: aboutBlock(blk, null, st), at: null };
   return f.compose();
 }

@@ -17,7 +17,7 @@
 //
 // No DOM and no Node-only API here.
 
-import { FrameError, openedCall, IDLE } from './lang.js';
+import { FrameError, openedCall, IDLE, signatureOf } from './lang.js';
 import { MachineFault, toNumber, toText, exactText } from '../engine/fp.js';
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -29,19 +29,30 @@ const isFault = (e) => e instanceof FrameError || e instanceof MachineFault;
 /** A copy of memory that shares the (immutable) numbers: rows are new arrays, cells are the same Reals. */
 function snap(st) {
   const arrays = {};
-  for (const name of Object.keys(st.arrays)) {
-    const a = st.arrays[name];
-    arrays[name] = { ...a, d: a.d.map((row) => row.slice()) };
-  }
+  for (const name of Object.keys(st.arrays)) arrays[name] = copyArr(st.arrays[name]);
   return { arrays, scal: { ...st.scal }, marks: { ...(st.marks || {}) } };
+}
+/**
+ * An array's unset entries (lang.js: { n, m }) as a copy of its own: the run clears them in place as steps
+ * store into them, so a snapshot that shared them would show later stops' writes. Copies are never changed.
+ */
+const unsetCopy = (u) => (u ? { n: u.n, m: u.m.slice() } : undefined);
+function copyArr(a) {
+  const c = { ...a, d: a.d.map((row) => row.slice()) };
+  if (a.unset) c.unset = unsetCopy(a.unset);
+  return c;
 }
 const meta = (a) => ({ ...a, d: undefined });
 
 /**
  * Bring `cur` up to `st` and return the changes:
  *  { kind: 'cell', name, i, j, old, new } | { kind: 'number' | 'mark', name, old, new } |
- *  { kind: 'array', name, old, new }  (old/new: a whole array copy, or undefined when absent).
+ *  { kind: 'array', name, old, new }  (old/new: a whole array copy, or undefined when absent) |
+ *  { kind: 'unset', name, old, new }  (old/new: the array's unset { n, m } copies, or undefined for none).
  * An array that appears, disappears, changes size or has its description changed is one 'array' change.
+ * Unset entries only ever get stored into (n falls) or the array is made again, so comparing n finds
+ * every change of them; a step that stores the very number an entry already held (cells are compared
+ * by reference) still shows as an 'unset' change.
  */
 function diff(cur, st) {
   const out = [];
@@ -50,11 +61,12 @@ function diff(cur, st) {
   for (const name of Object.keys(A)) {
     const a = A[name], c = Object.hasOwn(C, name) ? C[name] : undefined;
     if (!c || c.r !== a.r || c.c !== a.c || c.kind !== a.kind || c.mask !== a.mask || c.temp !== a.temp || String(c.dims) !== String(a.dims) || c.d.length !== a.d.length) {
-      const copy = { ...a, d: a.d.map((row) => row.slice()) };
+      const copy = copyArr(a);
       out.push({ kind: 'array', name, old: c, new: copy });
       C[name] = { ...copy, d: copy.d.map((row) => row.slice()) }; // its own rows: later cell changes must not reach `copy`
       continue;
     }
+    if ((a.unset ? a.unset.n : -1) !== (c.unset ? c.unset.n : -1)) { const u = unsetCopy(a.unset); out.push({ kind: 'unset', name, old: c.unset, new: u }); c.unset = u; }
     const ad = a.d, cd = c.d;
     for (let i = 0; i < ad.length; i++) {
       const ar = ad[i], cr = cd[i];
@@ -73,6 +85,7 @@ function diff(cur, st) {
 function apply(m, changes) {
   for (const ch of changes) {
     if (ch.kind === 'cell') m.arrays[ch.name].d[ch.i][ch.j] = ch.new;
+    else if (ch.kind === 'unset') { if (ch.new === undefined) delete m.arrays[ch.name].unset; else m.arrays[ch.name].unset = ch.new; }
     else if (ch.kind === 'array') {
       if (ch.new === undefined) delete m.arrays[ch.name];
       else m.arrays[ch.name] = { ...ch.new, d: ch.new.d.map((row) => row.slice()) };
@@ -114,6 +127,25 @@ export class Trace {
     this.records.push(rec);
     for (const ch of rec.changes) this.cells += ch.kind === 'array' ? (ch.new ? ch.new.r * ch.new.c : 1) : 1;
     if (this.records.length >= this.max || this.cells >= this.maxCells) this.closed = true;
+  }
+  /**
+   * The step that faulted, as one more stop (Run calls it with i = the stops made before it): its record
+   * has the place of the step at fault in the player's program (lang.js sets e.top; a strict refusal or
+   * an empty block, found before any step, has only e.where), what the step had changed before it
+   * faulted, and fault: the error itself (kind, message, detail, where, trail). No explanation strings.
+   */
+  fault(e, i) {
+    if (this.closed || i < this.from || !this.cur) return;
+    const t = e.top || null, w = e.where || null;
+    const place = t ? { b: t.b, o: t.o ?? -1, k: t.k ?? null, pos: t.pos ?? 0, pass: t.pos ?? 0, ...(t.k2 != null ? { k2: t.k2 } : {}), ...(t.inner ? { inner: t.inner } : {}) }
+      : w && w.depth !== undefined && w.depth > 0 ? { b: null, o: -1, k: null, pos: 0, pass: 0 } // placed in a routine it called, with no top: only the routine is known
+      : { b: w && w.block != null ? w.block : null, o: w && w.step != null ? w.step : -1, k: null, pos: 0, pass: 0 };
+    const routine = (t && t.routine) || (w && !w.depth ? w.routine : null) || null;
+    this.add({
+      i, routine, depth: 0, call: this.meter ? this.meter.runs - 1 : 0, ...place, cycles: this.meter ? this.meter.cycles : 0, cost: 0,
+      note: '', explain: {}, reads: [], writes: [], shape: null, stop: false, numbers: null, temps: null, changes: null, cuts: null, fault: e,
+    });
+    this.closed = true;
   }
   /** The record of stop i, or null outside the window. */
   at(i) { return i >= this.from && i < this.to ? this.records[i - this.from] : null; }
@@ -221,7 +253,9 @@ export function replayTo(makeRun, i, { from = i, max = 4000, maxCells = 200000 }
  * to run. which: the call's place among the calls of that step, from 0 (`c, s = givens(a, b)` has one;
  * `x = f(u) + g(v)` two). → a new Run, not started, of the called program on exactly what it was handed
  * (same machine digits, costs and switched-off operations; cycles from 0; no cycle ceiling, call quotas or
- * register limit), traced as asked, with run.call = { name, stop: i, which }; its result is
+ * register limit), traced as asked, with run.call = { name, stop: i, which, sheet, params, returns, own } (sheet: the
+ * called program's blocks, as its trace records count them; params: its parameters; returns: the names of
+ * its results, in order; own: one of the player's own routines); its result is
  * { returns } in the order of the program's results. null when stop i makes no such call (or the run
  * ended before it) or the program called is a supplied one (it has no steps). Opening a call inside the
  * opened run works the same way: openCall((t) => openCall(makeRun, i, { trace: t }), j).
@@ -235,7 +269,8 @@ export function openCall(makeRun, i, { which = 0, trace = true, tape = null, dri
   const o = held && openedCall(held);
   if (!o) return null;
   const run = new Run(o.gen, { state: o.state, env: o.env, trace, tape, drift });
-  run.call = { name: held.name, stop: i, which };
+  // sheet and params: what the screen draws the opened program with (its steps, the arrays it was handed)
+  run.call = { name: held.name, stop: i, which, sheet: held.rec.sheet, params: held.rec.params || [], returns: signatureOf(held.rec, held.name).rets, own: !!held.rec.own };
   return run;
 }
 
@@ -279,6 +314,11 @@ export class Run {
   get stops() { return this.meter ? this.meter.stops : 0; }
   get calls() { return this.meter ? this.meter.calls : {}; }
   get running() { return this.status === 'ready' || this.status === 'paused'; }
+  /**
+   * The faulted step's number as a stop (the stops made before it), or -1 when the run has not faulted.
+   * A traced run keeps it as its last record (Trace.fault); `stops` does not count it.
+   */
+  get faultStop() { return this.status === 'fault' && this.fault ? this.stops : -1; }
 
   /**
    * Run until `steps` more steps (any depth), `stops` more stops of the player's program, or `ms`
@@ -309,7 +349,7 @@ export class Run {
       }
     } catch (e) {
       this.status = 'fault';
-      if (isFault(e)) { this.fault = e; return this.status; }
+      if (isFault(e)) { this.fault = e; if (this.trace) this.trace.fault(e, m ? m.stops : 0); return this.status; }
       this.error = e;
       throw e;
     }

@@ -92,3 +92,12 @@
   .fb-spine > li.is-next::before { left: 1px; }
   .fb-notice { padding: 8px 12px; }
 }
+
+/* ---- every tile a job earns (STANDING ORDER: two), or the sign DOT and TIMES earn; par under each figure */
+.fb-chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.fb-sign { border-style: dashed; }
+.fb-fig { display: inline-grid; grid-template-columns: auto auto; column-gap: 4px; align-items: baseline; }
+.fb-fig .fb-par { grid-column: 1 / -1; justify-self: end; font: 400 12px var(--mono); font-variant-caps: normal; letter-spacing: 0; color: var(--ink-3); }
+.fb-fig .fb-par.met { color: var(--teal); }
+@media (max-width: 1099px) { .fb-chips { justify-content: flex-start; } }
+@media (max-width: 799px) { .fb-fig .fb-par { justify-self: start; } }

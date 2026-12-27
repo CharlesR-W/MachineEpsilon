@@ -53,7 +53,7 @@ test('a fault inside the inner block names both places', () => {
   const r = run([loop('v', 'rows', ['t = v.here', loop('w', 'rows', ['s = 1', 'w.here = t / (w.here - 3)'])])], st, { trace: false });
   assert.equal(r.error.kind, 'arithmetic');
   assert.equal(r.error.message, 'Step 2 of the loop over the entries of w, at entry 3, inside the loop over the entries of v, at entry 1: division by zero: (w.here - 3) is 0');
-  assert.deepEqual(r.error.top, { b: 0, o: 1, k: 0, pos: 0, pass: 0, inner: { o: 1, k: 2, pass: 2 } });
+  assert.deepEqual(r.error.top, { routine: 'main', b: 0, o: 1, k: 0, pos: 0, pass: 0, inner: { o: 1, k: 2, pass: 2 } });
 });
 
 test('a repeat inside a loop, and a loop inside a repeat', () => {

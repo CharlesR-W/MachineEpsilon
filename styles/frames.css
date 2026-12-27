@@ -58,13 +58,17 @@
 .k-once > .fr-bhead .fr-glyph { color: var(--brass); }
 .fr-bwords { font-weight: 500; }
 .fr-bwords.dim { color: var(--ink-3); font-weight: 400; }
-.fr-dir, .fr-range { height: 26px; padding: 0 8px; border: 1px solid var(--rule-strong); border-radius: 4px; background: var(--paper-2); color: var(--ink-2); font: 500 13px var(--ui); cursor: pointer; }
-.fr-dir:hover, .fr-range:hover { background: var(--teal-tint); }
-.fr-times { width: 58px; height: 26px; padding: 0 6px; border: 1px solid var(--rule-strong); border-radius: 4px; background: var(--paper-2); color: var(--ink); font: 500 14px var(--mono); }
+.fr-dir, .fr-range, .fr-rmode { height: 26px; padding: 0 8px; border: 1px solid var(--rule-strong); border-radius: 4px; background: var(--paper-2); color: var(--ink-2); font: 500 13px var(--ui); cursor: pointer; }
+.fr-dir:hover, .fr-range:hover, .fr-rmode:hover { background: var(--teal-tint); }
+.fr-times { width: 84px; height: 26px; padding: 0 6px; border: 1px solid var(--rule-strong); border-radius: 4px; background: var(--paper-2); color: var(--ink); font: 500 14px var(--mono); }
 .fr-x { width: 26px; height: 26px; border: 1px solid transparent; border-radius: 4px; background: none; color: var(--ink-3); font-size: 18px; line-height: 1; cursor: pointer; }
 .fr-x:hover { border-color: var(--rule); background: var(--paper-3); color: var(--ink); }
 .fr-bbody { padding: 6px 8px 6px; display: flex; flex-direction: column; gap: 3px; }
 .fr-hint { color: var(--ink-3); font-size: 13.5px; padding: 2px 4px; }
+/* what a block still needs (no steps, an until without its stop): said quietly, on the block, not as a fault */
+.fr-need { margin: 6px 10px 0; padding: 3px 8px; border-left: 3px solid var(--rule-strong); color: var(--ink-2); font-size: 13.5px; line-height: 19px; }
+/* a block inside a block the run has just reached, before its first step */
+.fr-block.on > .fr-bhead { background: color-mix(in srgb, var(--brass) 16%, transparent); }
 
 .fr-step { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 4px 6px; min-height: 34px; padding: 4px 6px 4px 2px; border: 1px solid transparent; border-radius: 4px; cursor: pointer; }
 .fr-step:hover { background: var(--paper-2); }
@@ -83,6 +87,7 @@
 .fr-ic:hover { border-color: var(--rule-strong); background: var(--paper-1); color: var(--ink); }
 .fr-ic[data-delete]:hover { color: var(--fail); }
 .fr-stepmsg { margin: 0 0 4px 30px; padding: 4px 8px; border-left: 3px solid var(--fail); color: var(--fail); font-size: 13.5px; line-height: 19px; }
+.fr-sheetmsg { margin: 4px 0 0; }   /* a fault with no step of its own (a step limit): under the sheet */
 .fr-addrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 3px; }
 .fr-addstep { height: 28px; padding: 0 10px; border: 1px dashed var(--rule-strong); border-radius: 4px; background: none; color: var(--ink-2); font: 500 13.5px var(--ui); cursor: pointer; }
 .fr-addstep:hover { border-color: var(--teal-line); color: var(--teal-deep); background: var(--teal-tint); }
@@ -95,6 +100,10 @@
 .fr-btile b { font: 600 15px var(--mono); color: var(--teal-deep); }
 .fr-btile.k-once b { color: var(--brass); }
 .fr-btile:hover { background: var(--teal-tint); border-color: var(--teal-line); }
+.fr-btiles.inner { align-items: center; }
+.fr-btiles.inner .fr-btile { height: 26px; padding: 0 8px; font-size: 13px; border-bottom-width: 1px; }
+.fr-btiles.inner > .fr-lab { margin-right: 2px; }
+.fr-btile.k-repeat b { color: var(--rd); }
 .fr-btiles.pulse { animation: fr-pulse 1.2s ease-out 2; }
 @keyframes fr-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--teal-line) 70%, transparent); } 100% { box-shadow: 0 0 0 10px transparent; } }
 

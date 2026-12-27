@@ -275,3 +275,49 @@ test('makeState loads a test into memory', () => {
   assert.equal(N(st.scal.a), 5); assert.equal(st.scal.o, undefined);
   assert.deepEqual(picture(cloneState(st)), picture(st));
 });
+
+// ---------- a fault as the last stop; unset entries in the trace ----------
+test('trace: the faulted step is one more stop, with the place, its changes and the fault', () => {
+  const sheet = [O('x = x * 2', 'y = x / 0'), L('x', 'entries', ['x.here = 1'])];
+  const st = state(vec('x', [1, 2]), vec('y', [0, 0]));
+  const env = makeEnv({ P, routine: 'main' });
+  const run = new Run(execSheet(sheet, st, env), { state: st, env, trace: true });
+  assert.equal(run.finish(), 'fault');
+  assert.equal(run.stops, 1); // stops counts the steps that ended
+  assert.equal(run.faultStop, 1);
+  assert.equal(run.trace.to, 2);
+  const r = run.trace.at(1);
+  assert.equal(r.fault, run.fault);
+  assert.deepEqual([r.routine, r.depth, r.b, r.o, r.k], ['main', 0, 0, 1, null]);
+  assert.deepEqual(vals(run.trace.stateAt(1), 'x'), [[2], [4]]);
+  // a refusal before any step (an empty block) is stop 0, at the block
+  const st2 = state(vec('x', [1]));
+  const env2 = makeEnv({ P, routine: 'main' });
+  const bad = new Run(execSheet([O('x = 1'), L('x', 'entries', [])], st2, env2), { state: st2, env: env2, trace: true });
+  bad.finish();
+  assert.deepEqual([bad.faultStop, bad.trace.to, bad.trace.at(0).b, bad.trace.at(0).o], [0, 1, 1, -1]);
+  // untraced, and a cancelled run: no fault stop
+  const env4 = makeEnv({ P }), plain = new Run(execSheet(sheet, state(vec('x', [1, 2]), vec('y', [0, 0])), env4), { env: env4 });
+  plain.finish();
+  assert.equal(plain.faultStop, 1);
+  const st3 = state(vec('x', [1, 2]), vec('y', [0, 0])), env3 = makeEnv({ P });
+  const stopped = new Run(execSheet(sheet, st3, env3), { state: st3, env: env3, trace: true });
+  stopped.cancel();
+  assert.deepEqual([stopped.faultStop, stopped.trace.to], [-1, 0]);
+});
+
+test('trace: unset entries are copied per stop, and storing into one is an unset change', () => {
+  const params = [{ name: 'x', kind: 'vec', role: 'in', dims: ['n'] }, { name: 'w', kind: 'vec', role: 'scratch', dims: ['n'] }];
+  const st = makeState(params, { inputs: { x: [3, 4] }, dims: { n: 2 } }, P);
+  assert.equal(st.arrays.w.unset.n, 2);
+  const env = makeEnv({ P });
+  const run = new Run(execSheet([L('w', 'entries', ['w.here = 0']), O('w = x')], st, env), { state: st, env, trace: true });
+  assert.equal(run.finish(), 'done');
+  const [a, b, c2] = run.trace.records;
+  assert.ok(a.changes.some((c) => c.kind === 'unset' && c.name === 'w' && c.old.n === 2 && c.new.n === 1));
+  assert.ok(b.changes.some((c) => c.kind === 'unset' && c.new.n === 0));
+  assert.ok(!c2.changes.some((c) => c.kind === 'unset') && c2.changes.some((c) => c.kind === 'cell'));
+  assert.equal(run.trace.stateAt(-1).arrays.w.unset.n, 2); // the start keeps its own copy
+  assert.deepEqual([...run.trace.stateAt(0).arrays.w.unset.m], [0, 1]);
+  assert.equal(run.trace.stateAt(1).arrays.w.unset.n, 0);
+});

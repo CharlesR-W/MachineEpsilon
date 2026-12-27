@@ -162,7 +162,11 @@ test('openCall opens the norm call inside square-up and its run gives what the o
   outer.finish();
   const opened = openCall(makeSquare, 6);
   assert.ok(opened, 'nothing opened at stop 6');
-  assert.deepEqual(opened.call, { name: 'norm', stop: 6, which: 0 });
+  const { sheet, params, returns, ...call } = opened.call;
+  assert.deepEqual(call, { name: 'norm', stop: 6, which: 0, own: false });
+  assert.ok(Array.isArray(sheet) && sheet.length > 0, 'the opened call carries the blocks of norm');
+  assert.deepEqual(params.map((p) => p.name), ['v', 's'], 'the parameters of norm');
+  assert.deepEqual(returns, ['s'], 'the result of norm');
   opened.finish();
   assert.equal(opened.cycles, 41);
   assert.equal(opened.status, 'done');

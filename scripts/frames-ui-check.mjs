@@ -11,71 +11,12 @@
 //   CHROMIUM=/usr/bin/google-chrome node scripts/frames-ui-check.mjs
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { start, ROOT } from './ui-lib.mjs';
-import { frameJob, referenceOf, paletteOf, mainLine } from '../src/ui/frames-adapter.js';
+import { ROOT } from './ui-lib.mjs';
+import { open } from './frames-ui-lib.mjs';
+import { frameJob, referenceOf, mainLine, testsFor } from '../src/ui/frames-adapter.js';
 
-const t = await start();
-const { page, ok, eq, S, wait } = t;
-await page.route('**/favicon.ico', (r) => r.fulfill({ status: 204 }));   // asked for by the plain page leave() opens
-await t.ctx.addInitScript(() => {
-  window.__long = [];
-  new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__long.push({ start: Math.round(e.startTime), dur: Math.round(e.duration) }); })
-    .observe({ type: 'longtask', buffered: true });
-});
-
-// ---- helpers
-const count = (sel) => page.locator(sel).count();
-const text = async (sel) => ((await count(sel)) ? (await page.locator(sel).first().textContent()).trim() : null);
-const settle = (ms = 250) => wait(ms);
-/** Leave the game for a plain file of the same origin (nothing of the game runs, the storage is reachable). */
-const leave = () => page.goto(`${t.base}package.json`);
-/** A fresh load of the Frames game at a hash. */
-const fresh = async (hash = '') => { await leave(); await t.open(hash, { frames: true }); };
-/** Run fn({ store, A, game }, arg) in the page with the game's own modules. */
-const M = (fn, arg) => S(async ([src, a]) => {
-  const m = { store: await import('/src/ui/store.js'), A: await import('/src/ui/frames-adapter.js'), game: await import('/src/ui/frames-game.js') };
-  return (0, eval)(`(${src})`)(m, a);
-}, [fn.toString(), arg]);
-const stored = (id, slot = 0) => M(({ store }, [i, k]) => store.framesJob(i).slots[k].program, [id, slot]);
-const setStored = (id, slot, program) => M(async ({ store }, [i, k, p]) => { store.setProgram(i, k, p); await store.flush(); }, [id, slot, program]);
-const flat = (p) => JSON.stringify(p).replace(/\s+/g, '');
-const blockSel = (routine, b) => `.fr-routine[data-routine="${routine}"] > .fr-block[data-path="${b}"]`;
-
-/** Add a top-level block like `blk` from the block tiles, then set its direction and range as `blk` has them. */
-async function addBlock(jobId, routine, blk, b) {
-  const i = paletteOf(frameJob(jobId)).blocks.findIndex((x) => x.block.kind === blk.kind && (blk.kind !== 'loop' || (x.block.of === blk.of && x.block.how === blk.how)));
-  await page.click(`[data-add-block="${i}"][data-routine="${routine}"][data-parent=""]`);
-  await settle(100);
-  if (blk.kind === 'loop' && blk.dir === 'back') { await page.click(`${blockSel(routine, b)} > .fr-bhead [data-dir]`); await settle(100); }
-  if (blk.kind === 'loop' && (blk.range || 'all') !== 'all') { await page.selectOption(`${blockSel(routine, b)} > .fr-bhead select[data-range]`, blk.range); await settle(100); }
-}
-/** Type a step in the open step bar and press Enter. Returns the bar's state before Enter. */
-async function typeStep(step) {
-  await page.fill('input[data-step-input]', step);
-  await settle(80);
-  const state = await page.getAttribute('.fr-barmsg', 'data-state');
-  await page.press('input[data-step-input]', 'Enter');
-  await settle(150);
-  return state;
-}
-/** Build a step from tiles ('@x.here': the part picked on the arrays). Returns the bar's text before commit. */
-async function tilePieces(pieces) {
-  for (const p of pieces) {
-    if (p.startsWith('@')) { const [a, part] = p.slice(1).split('.'); await page.click(`.fa-c[data-a="${a}"][data-part="${part}"]`); }
-    else await page.click(`.fr-palette [data-tile="${p}"]`);
-    await settle(60);
-  }
-  return (await page.inputValue('input[data-step-input]')).trim();
-}
-async function tileStep(pieces) { const v = await tilePieces(pieces); await page.click('[data-commit]'); await settle(150); return v; }
-/** Press Run all tests and wait for the run to end: { accepted, time }. */
-async function runAll(timeout = 60000) {
-  await page.click('[data-run="all"]');
-  await page.waitForFunction(() => /^Run all/.test(document.querySelector('[data-run="all"]')?.textContent || ''), null, { timeout });
-  await settle();
-  return { accepted: (await count('[data-accepted]')) > 0, time: await text('[data-result="time"] b') };
-}
-const jobId = () => S(() => window.__app.screen?.job?.id ?? null);
+// the page and the helpers that drive it: scripts/frames-ui-lib.mjs
+const { t, page, ok, eq, S, count, text, settle, leave, fresh, M, stored, setStored, flat, blockSel, addBlock, typeStep, tilePieces, tileStep, runAll, jobId, sideways, bg } = await open();
 
 // ---- 1. the title
 await leave(); await S(() => { localStorage.clear(); sessionStorage.clear(); }); await t.open('', { frames: true });
@@ -187,8 +128,8 @@ ok(old.jobs.triangle.solved && await count('.fb a[data-job="triangle"].is-done')
 eq(await M(({ store }) => store.acceptance({ id: 'triangle', frames: true })), { accepted: false, old: true, recheck: null }, 'store.acceptance: not accepted, old solve noted');
 
 // ---- 8. links to a hidden or an unknown job
-await fresh('#job/lists');
-ok(await count('.fb') === 1 && await count('[data-notice]') === 1, `a link to a hidden job (lists) lands on the board with a notice: "${await text('[data-notice] span')}"`);
+await fresh('#job/inverse');
+ok(await count('.fb') === 1 && await count('[data-notice]') === 1, `a link to a hidden job (inverse) lands on the board with a notice: "${await text('[data-notice] span')}"`);
 await S(() => { location.hash = '#job/no-such-job'; }); await settle(400);
 ok(await count('.fb') === 1 && await count('[data-notice]') === 1, `a link to an unknown job too: "${await text('[data-notice] span')}"`);
 
@@ -240,25 +181,31 @@ if (maxOf(during) > 100) {
   console.log(`info load profile (ms): ${JSON.stringify(prof)}`);
 }
 
-// ---- 9b. a large test set (NEAR-ONE, 1105 tests), Stop, leaving mid-run, tray, array functions
+// ---- 9b. NEAR ONE, a table job (5 tests, the last over 1,101 values), Stop, leaving mid-run, tray, array functions
 const nearRef = referenceOf(frameJob('near-one'));
+const nearN = testsFor(frameJob('near-one')).length;
 await setStored('near-one', 0, nearRef);
 await fresh('#job/near-one'); await settle(500);
-ok(await count('.fr-dot') === 0, 'NEAR-ONE: a large test set draws no dots');
-eq(await S(() => document.querySelector('section.fr-tests')?.dataset.testsTotal), '1105', 'NEAR-ONE: the tests card says 1105 tests');
-const pick0 = await text('.fr-picktext');
-await page.click('[data-test-next]'); await settle(150);
-const pick1 = await text('.fr-picktext');
-ok(!!pick0 && !!pick1 && pick0 !== pick1, `NEAR-ONE: "next test" moves the shown test ("${pick0}" -> "${pick1}")`);
+eq([await count('.fr-dot'), await S(() => document.querySelector('section.fr-tests')?.dataset.testsTotal)], [nearN, String(nearN)], `NEAR ONE: ${nearN} tests, a dot for each`);
+const pick0 = await text('.fr-shownline .fr-shown, .fr-shownline b');
+await page.click('.fr-dot[data-test="1"]'); await settle(150);
+const pick1 = await text('.fr-shownline .fr-shown, .fr-shownline b');
+ok(!!pick0 && !!pick1 && pick0 !== pick1, `NEAR ONE: clicking the second dot shows another test ("${pick0}" -> "${pick1}")`);
 const notRunning = () => page.waitForFunction(() => !document.querySelector('section.fr-tests')?.hasAttribute('data-running'), null, { timeout: 240000 });
 await page.focus('[data-run="all"]');
-await S(() => { window.__btn = document.querySelector('[data-run="all"]'); window.__t0 = performance.now(); });
+await S(() => {
+  window.__btn = document.querySelector('[data-run="all"]'); window.__t0 = performance.now(); window.__ran = false; window.__same = true;
+  const c = document.querySelector('section.fr-tests');
+  window.__mo = new MutationObserver(() => { if (c.hasAttribute('data-running')) { window.__ran = true; window.__same &&= document.querySelector('[data-run="all"]') === window.__btn && document.activeElement === window.__btn; } });
+  window.__mo.observe(c, { attributes: true, subtree: true, childList: true });
+});
 await page.keyboard.press('Enter'); await settle(300);
-ok(await S(() => document.querySelector('section.fr-tests').hasAttribute('data-running')), 'NEAR-ONE: the run started');
-ok(await S(() => document.querySelector('[data-run="all"]') === window.__btn && document.activeElement === window.__btn), 'NEAR-ONE: mid-run, Run all is the same element and still has focus');
+ok(await S(() => window.__ran), 'NEAR-ONE: the run started');
+ok(await S(() => window.__same), 'NEAR-ONE: mid-run, Run all is the same element and still has focus');
+await S(() => window.__mo.disconnect());
 await notRunning(); await settle(400);
 const near = await S(() => { const c = document.querySelector('section.fr-tests'); return { passed: c.dataset.testsPassed, failed: c.dataset.testsFailed, t0: window.__t0, longs: window.__long.filter((x) => x.start >= window.__t0) }; });
-eq([near.passed, near.failed], ['1105', '0'], 'NEAR-ONE: all 1105 tests pass, none fail');
+eq([near.passed, near.failed], [String(nearN), '0'], `NEAR ONE: all ${nearN} tests pass, none fail`);
 ok(await count('.fr-accept[data-accepted]') > 0, 'NEAR-ONE: the reference is accepted');
 const nearMax = near.longs.reduce((m, x) => Math.max(m, x.dur), 0);
 ok(nearMax <= 100, `NEAR-ONE: no long task over 100 ms during the run (longest ${nearMax} ms of ${near.longs.length} over 50 ms)`);
@@ -266,16 +213,21 @@ console.log(`info NEAR-ONE longest long task during the run: ${nearMax} ms`);
 const nearRes = () => M(({ store }) => JSON.stringify(store.framesJob('near-one').slots[0].result));
 const res1 = await nearRes();
 ok(!!res1 && res1 !== 'null' && /time/.test(res1), `NEAR-ONE: a result is stored (${res1.slice(0, 80)})`);
+await page.click(`.fr-dot[data-test="${nearN - 1}"]`); await settle(250);
+const tab = await S(() => { const t = document.querySelector('[data-table]'); return t && { total: t.dataset.table, rows: t.querySelectorAll('tbody tr').length, first: t.querySelector('tbody td')?.textContent.trim(), over: t.querySelectorAll('tr.over').length }; });
+ok(!!tab && tab.total === '1101' && tab.rows === 8 && tab.over === 0, `NEAR ONE, last test: the table counts 1,101 values and shows the worst 8, none over the tolerance (${JSON.stringify(tab)})`);
+eq(tab?.first, '0.9053', 'NEAR ONE: the worst value comes first (a = 0.9053)');
+ok(/each with at most 20 cycles/.test(await text('[data-limit="per-value"]') || ''), `NEAR ONE: the limits give the allowance for each value ("${await text('[data-limit="per-value"]')}")`);
 
 // Stop
 await fresh('#job/near-one'); await settle(500);
-await page.click('[data-run="all"]'); await settle(60);
-await page.click('[data-run="all"]');
-await notRunning(); await settle(500);
+// the run takes about a second now, so Run and Stop are clicked in the same task
+ok(await S(() => { const b = document.querySelector('[data-run="all"]'); b.click(); const ran = document.querySelector('section.fr-tests').hasAttribute('data-running'); b.click(); return ran; }), 'NEAR-ONE: Run all, then Stop at once');
+await notRunning(); await settle(1500);
 const res2 = await nearRes();
 eq(res2, res1, 'NEAR-ONE: Stop records nothing (the stored result is unchanged)');
 eq(JSON.parse(res2).time, JSON.parse(res1).time, 'NEAR-ONE: the stored TIME is the same after Stop');
-ok(await count('section.fr-tests[data-tests-passed="1105"]') === 0 || (await text('.fr-picktext')) !== null, `NEAR-ONE: after Stop the card reads "${await text('[data-result="time"] b')}" for TIME`);
+ok(!(await S(() => document.body.innerText.includes('undefined'))), 'NEAR ONE: after Stop the screen never says "undefined"');
 
 // leaving during a run
 await fresh('#job/near-one'); await settle(500);
@@ -297,7 +249,7 @@ eq(await page.getAttribute('[data-tray-toggle]', 'aria-expanded'), 'true', 'unfo
 const shownNow = await tilesShown();
 ok(shownNow.length > 0, `unfolded: tiles visible again (${shownNow.length})`);
 ok(!shownNow.some((x) => /swaprows|rotaterows|argmax/.test(x)), 'NEAR-ONE has no array-function tiles (swaprows, rotaterows, argmax)');
-ok(shownNow.some((x) => /sqrt/.test(x)), 'NEAR-ONE offers a sqrt tile');
+ok(shownNow.some((x) => /abs/.test(x)) && !shownNow.some((x) => /sqrt/.test(x)), 'NEAR-ONE offers abs and no sqrt (no root, no division)');
 
 // editing a step, then moving another, overwrites nothing
 const elimProg = { eliminate: [{ kind: 'loop', of: 'A', how: 'diag', dir: 'fwd', range: 'all', orders: ['A.below = A.below / A.here', 'A.belowRight -= A.below * A.right', 'b.below -= A.below * b.here'] }, { kind: 'once', orders: ['backsolve(A, b, x)'] }] };
@@ -343,14 +295,12 @@ await page.keyboard.press('Enter'); await settle(150);
 await page.keyboard.press('Delete'); await settle(250);
 eq((await stored('dot')).main[1].orders, ['s += x.here * y.here'], 'Enter selects it and Delete removes it');
 
-const sideways = () => S(() => [document.documentElement.scrollWidth, innerWidth]);
 const reachable = (sel) => S((s) => {
   const el = document.querySelector(s); if (!el) return false;
   el.scrollIntoView({ block: 'center' });
   const r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
   return r.width > 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight && el.contains(hit);
 }, sel);
-const bg = () => S(() => getComputedStyle(document.body).backgroundColor);
 for (const [hash, name] of [['#job/dot', 'the job screen'], ['#board', 'the board']]) {
   await page.setViewportSize({ width: 390, height: 844 });
   await fresh(hash); await settle(300);

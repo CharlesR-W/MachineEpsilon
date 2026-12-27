@@ -3,7 +3,7 @@
 // outcomes, and (a moment later, so typing stays quick) the shown test is run again for the arrays.
 import { h, fmtInt, fmtErr, toast } from '../format.js';
 import * as store from '../store.js';
-import { programOf, viewsOf, textOf, savedFrom, tilesOf, TestView, testsFor, defaultTest } from '../frames-adapter.js';
+import { programOf, viewsOf, textOf, savedFrom, tilesOf, TestView, testsFor, defaultTest, draftOf } from '../frames-adapter.js';
 import { ArraysView } from './arrays.js';
 import { ProgramView } from './program.js';
 import { Palette } from './palette.js';
@@ -30,7 +30,7 @@ export class FramesScreen {
     this.gen = store.saveGeneration();
     this.readSlot();
     this.taskOpen = !Object.values(this.program).some((sheet) => hasSteps(sheet));   // a job already begun opens folded
-    this.arrays = new ArraysView({ job, views: this.views, onStop: (f) => this.prog.setStop(f), onPick: (t) => this.insert(t) });
+    this.arrays = new ArraysView({ job, views: this.views, onStop: (f) => this.prog.setStop(f), onPick: (t) => this.insert(t), onMove: () => this.prog.onText() });
     this.trayOpen = true;   // the tiles' tray: open unless the player folds it (this visit only)
     this.prog = new ProgramView(this);
     this.palette = new Palette(this);
@@ -100,7 +100,8 @@ export class FramesScreen {
   makeView(keep) {
     clearTimeout(this.viewTimer);
     if (this.view) this.view.cancel();
-    const view = new TestView(this.job, this.program, this.testIndex, { saved: this.saved(), drift: this.views.drift, tape: this.views.tape });
+    // draftOf: a block still being filled in (no steps, or an until without its stop) does not stop the run
+    const view = new TestView(this.job, draftOf(this.program), this.testIndex, { saved: this.saved(), drift: this.views.drift, tape: this.views.tape });
     this.view = view;
     this.arrays.setView(view, { keep });
     view.ready.then(() => {
@@ -183,10 +184,17 @@ export class FramesScreen {
   /** Elements for the right of the top bar: this slot's figures, the A B C slots. */
   topEls() {
     const rec = store.framesJob(this.job.id), cur = rec.slots[this.slot], res = cur.result;
-    const fig = (key, label, value, title) => h('span', { class: `tfig${cur.current ? '' : ' stale'}`, 'data-fig': key, title },
-      label, h('b', {}, value === null || value === undefined ? '–' : key === 'error' ? fmtErr(value) : fmtInt(value)), h('small'));
+    // each figure with the job's par beneath it (the Bureau's own figure; ✓ when this slot's run meets it)
+    const par = this.text.par || {}, has = (x) => x !== null && x !== undefined;
+    const fig = (key, label, value, parV, title) => {
+      const fmt = (x) => (key === 'error' ? fmtErr(x) : fmtInt(x)), met = cur.current && has(value) && has(parV) && value <= parV;
+      return h('span', { class: `tfig${cur.current ? '' : ' stale'}`, 'data-fig': key, title: has(parV) ? `${title}. Par, the Bureau’s own program: ${fmt(parV)}.` : title },
+        label, h('b', {}, has(value) ? fmt(value) : '–'),
+        h('small', { class: `fr-par${met ? ' met' : ''}`, 'data-par': has(parV) ? key : null, 'data-met': met ? '' : null }, has(parV) ? `${met ? '✓ ' : ''}par ${fmt(parV)}` : ''));
+    };
     const figs = h('div', { class: 'tfigs fr-topfigs', title: cur.current ? 'The last run of this slot' : 'From an earlier version of this program' },
-      fig('time', 'TIME', res?.time, 'Cycles over every test'), fig('size', 'SIZE', res?.size, 'Steps in the program'), fig('error', 'ERROR', res?.error, 'The largest error on any test'));
+      fig('time', 'TIME', res?.time, par.cycles, 'Cycles over every test'), fig('size', 'SIZE', res?.size, par.size, 'Steps in the program'),
+      fig('error', 'ERROR', res?.error, par.error, 'The largest error on any test'));
     const seg = h('div', { class: 'seg slots fr-slots', title: 'Three slots, each with its own version of the program' },
       rec.slots.map((s, k) => h('button', {
         class: k === this.slot ? 'on' : '', 'data-slot': N[k], title: `Slot ${N[k]}${s.current && s.result?.passed ? ': passes every test' : ''}`, 'aria-pressed': k === this.slot ? 'true' : 'false',
