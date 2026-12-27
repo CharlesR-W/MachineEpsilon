@@ -128,8 +128,10 @@ const lengthJob = {
 
 const HORNER = (x) => loop('c', 'rows', [`y = y * ${x} + c.here`], 'back');
 const growthJob = {
-  // 250 cycles and 500 steps for each x. The game switches off / and sqrt here too; Frames gives / back
-  // (docs/frames/reports/ch12.md: e^x = 1/e^-x is one step; without it, ROOT's scaling again: withRecip).
+  // 250 cycles and 500 steps for each x.
+  // changed from the game: / is offered (the game switched off / and sqrt here; sqrt stays off), accepted by the
+  // owner: e^x = 1/e^-x is one step (docs/frames/reports/ch12.md); without /, ROOT's scaling again: withRecip.
+  // wide stays on: c holds 1/k! to only 4 digits, so no wider sum saves x = -5 (powersWide fails, 51 times over).
   ...table(growth, 0.006, { ...COEFFS, calls: { grow: 'main' } }), disabled: ['sqrt'],
   routine: null, tiles: ['recip'],
   params: [N('x'), V('c', 'in', ['m']), N('y', 'out')],
@@ -161,7 +163,11 @@ const EXPO = (step, cut, fix) => [
   once('y = f * y', 'stop if x >= 0', 'y = 1 / y'),
 ];
 const expJob = {
-  ...table(tenToTheK, 0.003, { ...COEFFS, calls: { expo: 'exp' } }), disabled: ['sqrt'], // 300 cycles, 1,000 steps for each x; / as in GROWTH
+  // 300 cycles, 1,000 steps for each x.
+  // changed from the game: / is offered (the game switched off / and sqrt here; sqrt stays off), accepted by the
+  // owner, as in GROWTH. wide is switched off (the game had no acc here): it works k·2.303 out exactly, so any
+  // two 4-digit parts of ln 10 pass (twoPartsWide) and the lesson, a first part whose multiples are exact, is lost.
+  ...table(tenToTheK, 0.003, { ...COEFFS, calls: { expo: 'exp' } }), disabled: ['sqrt', 'wide'],
   routine: 'exp', tiles: ['recip'],
   params: [N('x'), V('c', 'in', ['m']), N('y', 'out')],
   task: 'Put eˣ in y, for x from −100 to 100. c holds 1/k! for k = 0 to 40.',
@@ -180,6 +186,8 @@ const expJob = {
       expect: 'pass',
     },
     squares: { sheet: [once('z = 0.0078125 * x', 'y = 0'), HORNER('z'), repeat(7, 'y = y * y')], expect: 'fail', failsOn: 'x = 100' },
+    // passes with wide on; switched off, it faults on the first test
+    twoPartsWide: { sheet: EXPO('2.303', '1.151', 'z = wide(abs(x) - k * 2.303 + k * 0.0004149)'), expect: 'fail', failsOn: 'x = 1' },
   },
 };
 
@@ -192,6 +200,9 @@ const REDUCE = (step, cut) => [
 ];
 const angleJob = {
   ...table(angle, 0.003, { more: { c: SINE }, dims: { m: SINE.length } }), // 200 cycles and 1,000 steps for each x
+  // wide is switched off as well as / and sqrt (the game had no acc here): it works k·3.142 out exactly, so two
+  // 4-digit parts of π pass (twoPartsWide) and the lesson, a first part whose multiples are exact, is lost.
+  disabled: ['/', 'sqrt', 'wide'],
   routine: 'sine', tiles: [],
   params: [N('x'), V('c', 'in', ['m']), N('s', 'out')],
   task: 'Put sin x in s, for x from −100 to 100. sin x = x·(c₁ + c₂·x² + c₃·x⁴ + …).',
@@ -204,6 +215,8 @@ const angleJob = {
     oneConstant: { sheet: [...REDUCE('3.142', '1.571'), ...SKER], expect: 'fail', failsOn: 'x = 81.68' },
     twoParts: { sheet: [...REDUCE('3.142', '1.571'), once('r = abs(x) - k * 3.1', 'r = r - k * 0.04159'), ...SKER], expect: 'fail', failsOn: 'x = 81.68' },
     threeParts: { sheet: [...REDUCE('3.142', '1.571'), once('r = abs(x) - k * 3.1', 'r = r - k * 0.04', 'r = r - k * 0.001593'), ...SKER], expect: 'pass' },
+    // passes with wide on; switched off, it faults on the first test
+    twoPartsWide: { sheet: [...REDUCE('3.142', '1.571'), once('r = wide(abs(x) - k * 3.142 + k * 0.0004073)'), ...SKER], expect: 'fail', failsOn: 'x = 0.5' },
   },
 };
 
@@ -248,6 +261,9 @@ const CARRY = loop('w', 'rows', ['old = w.here', 'w.here = t', 'stop if old = 0'
 const TAKE_RATE = 3.6;
 const takingsJob = {
   ...fromGame(takings, 0.008, { full: true }), routine: null, tiles: [],
+  // wide is switched off as well as / and sqrt (the game had no acc here): wide(o' * v) sums in twice the
+  // digits within the cap (wideSum), and the job is about keeping digits without it.
+  disabled: ['/', 'sqrt', 'wide'],
   // limit: was floor(1.6·n) + 4 for each test (game), now floor(TAKE_RATE·n) + 4: comparisons cost 1 cycle
   // in Frames, and each pass of the inner loop runs 'stop if'. See TAKE_RATE.
   tests: () => gameTests(takings)().map(({ name, dims: { n }, inputs: { v }, stepCap }) => (
@@ -260,6 +276,8 @@ const takingsJob = {
   solutions: {
     naive: { sheet: [once('s = 0'), loop('v', 'rows', ['s += v.here'])], expect: 'fail', failsOn: 'odd length' },
     compensated: { sheet: [once('s = 0', 'c = 0'), loop('v', 'rows', ['y = v.here - c', 't = s + y', 'c = (t - s) - y', 's = t'])], expect: 'fail', failsOn: 'steady takings' },
+    // passes with wide on (about 2,047 cycles at n = 1024); switched off, it faults on the first test
+    wideSum: { sheet: [once('o = v', 'o = 1', "s = wide(o' * v)")], expect: 'fail', failsOn: 'four numbers' },
   },
 };
 
