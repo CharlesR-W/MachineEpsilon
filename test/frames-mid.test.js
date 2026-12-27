@@ -120,9 +120,10 @@ test('NEAREST calls STANDING ORDER’s lufactor and lusolve, p a column of row m
   assert.equal(routines.lusolve.job, routines.lufactor.job);
 });
 
-test('SPECTRUM, LARGER: qrstep calls TURN’s givens, the tile, not a stand-in', () => {
-  const job = byId('spectrum-larger');
+test('LAST ROW: qrstep calls TURN’s givens, the tile, not a stand-in', () => {
+  const job = byId('last-row');
   assert.equal('givens' in job.natives, false);
   assert.equal(tilesFor(job, {}, JOBS).routines.givens.job, byId('turn'));
-  assert.deepEqual(job.params.map((q) => q.name), ['A', 'lam']);
+  assert.deepEqual(job.params.map((q) => q.name), ['T']);
+  assert.deepEqual(byId('spectrum-larger').params.map((q) => q.name), ['A', 'lam']);
 });
