@@ -93,7 +93,7 @@ const fixedRounds = (times) => [...RAMP, repeat(times, 'v = A * v', 'v = v / nor
 const QUOTIENT = [...START, once('old = 0'), repeat(400, 'w = A * v', "lam = v' * w", 'v = w / norm(w)', 'stop if abs(lam - old) <= 0.0000001 * abs(lam)', 'old = lam')];
 
 const NEAREST = [
-  once('F = A', 'z = 0'), loop('F', 'diag', ['F.here -= mu']), once('factor(F, p)'),
+  once('F = A - mu * identity', 'z = 0', 'factor(F, p)'),
   loop('A', 'rows', ["z += A.here * A.here'"]), ...START,
   repeat(100, 'resolve(F, p, v, w)', 'v = w / norm(w)', 'w = A * v', "lam = v' * w", 'r = w - lam * v', 'stop if norm(r) <= 0.000003 * sqrt(z)'),
 ];
@@ -235,16 +235,16 @@ export const jobs = [
     task: 'Find the eigenvalue of A nearest mu, and its eigenvector.',
     does: 'Puts the eigenvalue of a symmetric A nearest mu in lam and its eigenvector in v. F, G, p, w and r are working space.',
     fresh: 'factor keeps an elimination, and resolve solves with it again and again.',
-    loops: ['diag', 'rows', 'entries', 'repeat', 'once'], signs: ['+=', '-=', '/='], funcs: ['abs', 'sqrt'], parts: [],
-    // Wished for (request R3): 'factor(A - mu * identity, F, p)' in place of the copy and the loop.
+    loops: ['diag', 'rows', 'entries', 'repeat', 'once'], signs: ['+=', '-=', '/='], funcs: ['abs', 'sqrt', 'identity'], parts: [],
+    // Request R3: the shifted matrix is written F = A - mu * identity, in place of a copy and a loop down the diagonal.
     reference: NEAREST,
     solutions: {
       intended: { sheet: NEAREST, expect: 'pass' },
       naive: { sheet: [once('lam = dominant(A, v, w, r)')], expect: 'fail', failsOn: 'mu = 5.5, nearest is 6' },
-      'shifted, not inverted': { sheet: [once('F = A'), loop('F', 'diag', ['F.here -= mu']), once('lam = dominant(F, v, w, r)', 'lam += mu')], expect: 'fail', failsOn: 'mu = 5.5, nearest is 6' },
-      'eliminating every round': { sheet: [once('G = A'), loop('G', 'diag', ['G.here -= mu']), ...START, repeat(15, 'F = G', 'solve(F, v, w)', 'v = w / norm(w)'), once('w = A * v', "lam = v' * w")], expect: 'fail', failsOn: 'near the limits, n = 7' },
+      'shifted, not inverted': { sheet: [once('F = A - mu * identity', 'lam = dominant(F, v, w, r)', 'lam += mu')], expect: 'fail', failsOn: 'mu = 5.5, nearest is 6' },
+      'eliminating every round': { sheet: [once('G = A - mu * identity'), ...START, repeat(15, 'F = G', 'solve(F, v, w)', 'v = w / norm(w)'), once('w = A * v', "lam = v' * w")], expect: 'fail', failsOn: 'near the limits, n = 7' },
       'residual against lam': { sheet: swap(NEAREST, 'stop if norm(r) <= 0.000003 * sqrt(z)', ['stop if norm(r) <= 0.000003 * abs(lam)']), expect: 'fail', failsOn: 'eigenvalue 0.00005' },
-      '15 rounds, no stop': { sheet: [once('F = A'), loop('F', 'diag', ['F.here -= mu']), once('factor(F, p)'), ...START, repeat(15, 'resolve(F, p, v, w)', 'v = w / norm(w)'), once('w = A * v', "lam = v' * w")], expect: 'pass' },
+      '15 rounds, no stop': { sheet: [once('F = A - mu * identity', 'factor(F, p)'), ...START, repeat(15, 'resolve(F, p, v, w)', 'v = w / norm(w)'), once('w = A * v', "lam = v' * w")], expect: 'pass' },
     },
   },
   {

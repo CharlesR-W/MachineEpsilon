@@ -483,7 +483,7 @@ export function checkOffered(job, program, jobs) {
               const args = n.args.map(ev);
               if (FUNCS.includes(fl)) {
                 if (!funcs.has(fl)) use(fl, 'function');
-                return ['abs', 'sign', 'sqrt'].includes(fl) ? args[0] ?? null : fl === 'max' ? 'num' : fl === 'argmax' ? 'mark' : null;
+                return ['abs', 'sign', 'sqrt', 'wide'].includes(fl) ? args[0] ?? null : fl === 'max' ? 'num' : fl === 'argmax' ? 'mark' : null;
               }
               if (!(n.fn in routines)) {
                 if (disabled.has(n.fn)) use(n.fn, 'disabled', `the tile ${n.fn}`);

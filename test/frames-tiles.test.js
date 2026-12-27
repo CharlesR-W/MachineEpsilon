@@ -40,13 +40,13 @@ test('records have the shape the executor reads', () => {
   assert.deepEqual(solve.returns, []);
   assert.deepEqual(Object.keys(solve.program), ['solve']);
   assert.equal(solve.operator, false);
-  // residual is RESIDUE's tile; RESIDUE's own longdot is a supplied program
+  // residual is RESIDUE's tile; NEAREST's own factor is a supplied program
   assert.equal(routines.residual.job, byId('residue'));
   assert.equal(routines.residual.supplied, false);
-  const { longdot } = tilesFor(byId('residue'), {}, JOBS).routines;
-  assert.equal(longdot.supplied, true);
-  assert.equal(typeof longdot.native, 'function');
-  assert.equal(longdot.job, byId('residue'));
+  const { factor } = tilesFor(byId('nearest'), {}, JOBS).routines;
+  assert.equal(factor.supplied, true);
+  assert.equal(typeof factor.native, 'function');
+  assert.equal(factor.job, byId('nearest'));
   assert.deepEqual(operators, {}, 'nothing here is an operator');
   assert.deepEqual(tilesFor(byId('mirrors'), {}, JOBS).routines.mirror.returns, ['alpha', 'beta']);
 });
@@ -284,7 +284,7 @@ test('offeredOf is what the screen shows', () => {
   });
   const len = offeredOf(byId('length'), JOBS);
   assert.deepEqual(len.signs, ['+=', '-=']);
-  assert.deepEqual(len.funcs, ['abs', 'argmax', 'swaprows', 'max', 'sqrt', 'stop if']);
+  assert.deepEqual(len.funcs, ['abs', 'argmax', 'swaprows', 'wide', 'max', 'sqrt', 'stop if']);
   assert.deepEqual(offeredOf(byId('refine'), JOBS).tiles, ['solve', 'residual']);
 });
 

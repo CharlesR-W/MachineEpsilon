@@ -130,9 +130,11 @@ export class Trace {
 /**
  * tape: { from = 0, max = 2000 }. One entry per arithmetic operation of the machine (+ − × / sqrt, at any
  * depth: steps, tiles written in Frames, the built-in rotaterows / rotatecols), numbered from 0 for the
- * whole run; entries[n] is operation from + n: { i, stop, op, a, b, result } with machine numbers (b null
- * for sqrt). `stop` is the stop of the player's program the operation belongs to (a tile's operations
- * belong to the step that called it). count = operations so far. Supplied programs (natives) are not
+ * whole run; entries[n] is operation from + n: { i, stop, op, a, b, result, wide } with machine numbers
+ * (b null for sqrt). `stop` is the stop of the player's program the operation belongs to (a tile's
+ * operations belong to the step that called it). `wide` is true for an operation inside wide(…), whose
+ * result keeps twice the machine's digits (the rounding wide makes at its end is not an operation).
+ * count = operations so far. Supplied programs (natives) are not
  * seen unless they call env.hooks.op themselves; their cycles are still charged.
  */
 export class Tape {
@@ -145,16 +147,19 @@ export class Tape {
   /** The function for env.hooks.op. */
   hook() {
     const lo = this.from, hi = this.from + this.max, meter = this.meter, entries = this.entries;
-    return (op, a, b, result) => {
+    return (op, a, b, result, wide = false) => {
       const i = this.count++;
-      if (i >= lo && i < hi) entries.push({ i, stop: meter ? meter.stops : -1, op, a, b, result });
+      if (i >= lo && i < hi) entries.push({ i, stop: meter ? meter.stops : -1, op, a, b, result, wide });
     };
   }
 }
-/** A tape entry as text: { a, b, exact, result }; exact is the unrounded result (fp.exactText). */
+/**
+ * A tape entry as text: { a, b, exact, result }; exact is the unrounded result (fp.exactText), worked out
+ * for 2P digits when the entry is inside wide (its result shows all 2P digits).
+ */
 export function tapeText(entry, P) {
   const { op, a, b, result } = entry;
-  return { a: toText(a), b: b ? toText(b) : null, exact: exactText(op, a, b, P), result: toText(result) };
+  return { a: toText(a), b: b ? toText(b) : null, exact: exactText(op, a, b, entry.wide ? 2 * P : P), result: toText(result) };
 }
 
 // ---------- drift ----------
@@ -228,7 +233,7 @@ export class Run {
     if (tape) {
       if (!env || !env.hooks) throw new Error('Frames: a Run with a tape needs the env its generator was made with');
       const tp = new Tape(this.meter, tape === true ? {} : tape), h = tp.hook(), prev = env.hooks.op;
-      env.hooks.op = prev ? (op, a, b, r) => { prev(op, a, b, r); h(op, a, b, r); } : h;
+      env.hooks.op = prev ? (op, a, b, r, w) => { prev(op, a, b, r, w); h(op, a, b, r, w); } : h;
       this.tape = tp;
     }
     if (trace) {

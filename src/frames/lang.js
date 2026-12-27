@@ -110,7 +110,7 @@ export const JOINS = {
   vec: { hereDown: ['here', 'below'], hereUp: ['above', 'here'] },
 };
 export const SHAPE_WORD = { num: 'number', col: 'column', row: 'row', blk: 'block' };
-export const FUNCS = ['abs', 'sign', 'sqrt', 'max', 'argmax', 'first', 'swaprows', 'rotaterows', 'rotatecols'];
+export const FUNCS = ['abs', 'sign', 'sqrt', 'max', 'argmax', 'first', 'swaprows', 'rotaterows', 'rotatecols', 'wide'];
 const RESERVED = [...FUNCS, 'here', 'next', 'identity', 'stop', 'if'];
 
 /** Rectangle (half-open) of a part of `arr` cut in `mode` at position k; null if the mode has no such part. */
@@ -245,6 +245,25 @@ export function tokenize(text) {
   return out;
 }
 
+/**
+ * What may stand inside wide(…), checked as the step is read: one formula, with no call of a program (its
+ * steps would round to P digits, and phase 1 runs calls before the formula) and no second wide.
+ */
+function checkWide(args, pos) {
+  if (args.length !== 1) throw new FrameError('wide takes one formula, as in r = wide(b - A * x)', pos);
+  (function walk(n) {
+    if (!n || n.k === 'ref' || n.k === 'num') return;
+    if (n.k === 'call') {
+      const fl = n.fn.toLowerCase();
+      if (fl === 'wide') throw new FrameError('wide inside wide changes nothing, since the formula is already worked out with twice the digits. Write wide once, around the whole formula', n.pos);
+      if (!FUNCS.includes(fl)) throw new FrameError(`${n.fn} is a program, and no program can run inside wide: work it out in a step of its own first, as in t = ${n.fn}(…), then use t inside wide`, n.pos);
+      n.args.forEach(walk);
+      return;
+    }
+    walk(n.a); walk(n.b);
+  })(args[0]);
+}
+
 /** Parse one step (a fresh tree each time; the executor uses the cached parseStep). */
 export function parseOrder(text) {
   const toks = tokenize(text);
@@ -278,6 +297,7 @@ export function parseOrder(text) {
           if (args.length !== 1 || args[0].k !== 'ref' || args[0].first) throw new FrameError('first takes one part or array, as in first(A.below)', [t.s, end()]);
           return { ...args[0], first: true, pos: [t.s, end()] };
         }
+        if (t.v.toLowerCase() === 'wide') checkWide(args, [t.s, end()]);
         return { k: 'call', fn: t.v, args, pos: [t.s, end()] };
       }
       return ref(t);
@@ -651,7 +671,7 @@ function readRef(cx, nd) {
     if (nd.part || nd.first) throw new FrameError(`No array is called ${nd.name}`, nd.pos);
     if (Object.hasOwn(st.scal, nd.name)) return num1(cx, st.scal[nd.name]);
     if (Object.hasOwn(st.marks, nd.name)) throw new FrameError(`${nd.name} is a row marker. It names a row for swaprows, and cannot be used in arithmetic`, nd.pos);
-    if (nd.name === 'identity') return new Val('ident', 0, 0, NO_E, null, null);
+    if (nd.name === 'identity') return identVal(cx, cx.c.one, cx.tr ? '1' : null, 3);
     if (nd.name === 'here' || nd.name === 'next') throw new FrameError(`"${nd.name}" alone names a row or column for swaprows and rotaterows. A part is written with its array, as in A.here`, nd.pos);
     throw new FrameError(`Nothing is called ${nd.name} yet`, nd.pos);
   }
@@ -668,14 +688,59 @@ function readRef(cx, nd) {
 
 function needArith(v, nd) {
   if (v.t === 'mark') throw new FrameError('A row marker cannot be used in arithmetic', nd.pos);
-  if (v.t === 'ident') throw new FrameError('identity can only be stored whole into a square matrix, as in Q = identity', nd.pos);
+  if (v.t === 'ident') throw new FrameError(IDENT_USE, nd.pos);
+}
+// identity (REQUESTS N17): a value { t: 'ident', r: 0, c: 0, e: [s] } stands for s·I, sized by what it meets.
+// It may be scaled by a number (free: s is 1 or −1 times that number), stored whole, or added to or taken
+// from a square block, which touches only the diagonal. Anything else is the one fault IDENT_USE.
+const IDENT_USE = 'identity can be stored whole into a square matrix, as in Q = identity, or a multiple of it added to or taken from a square block, as in F = A - mu * identity';
+function identVal(cx, s, x, p) {
+  const v = new Val('ident', 0, 0, [s], null, null);
+  if (cx.tr) { v.x = [x]; v.p = [p]; }
+  return v;
+}
+/** s·identity with a block (+, −) or a number (×); every other use faults. */
+function identArith(cx, nd, a, b) {
+  const op = nd.op, I = a.t === 'ident' ? a : b, other = I === a ? b : a;
+  if (cx.dis !== null && cx.dis.has(op)) throw disabledFault(op, nd.pos);
+  if (op === '*' && other.t === 'num') { // the scale is ±1 here, or the product would need a rounding
+    const s = I.e[0], one = fp.cmp(fp.abs(s), cx.c.one) === 0;
+    if (!one) throw new FrameError(IDENT_USE, nd.pos);
+    const neg = s.m < 0, r = neg ? fp.neg(other.e[0]) : other.e[0];
+    return identVal(cx, r, cx.tr ? (neg ? `−${wrap(other.x[0], other.p[0], 3)}` : other.x[0]) : null, cx.tr ? (neg ? 0 : other.p[0]) : 3);
+  }
+  if ((op !== '+' && op !== '-') || other.t === 'ident') throw new FrameError(IDENT_USE, (other.t === 'ident' ? nd : I === a ? nd.a : nd.b).pos);
+  if (other.t !== 'blk' || other.r !== other.c) throw new FrameError(`identity is added to or taken from a square block, and this is ${describe(other)}`, (other === a ? nd.a : nd.b).pos);
+  const n = other.r, s = I.e[0], left = I === a, flip = left && op === '-'; // s·I − M: the other entries change sign
+  cx.meter.charge(n * cx.costs[op]);
+  const F = cx.F, P = cx.P, f = op === '+' ? F.add : F.sub, hook = cx.op, me = other.e, e = new Array(n * n);
+  for (let q = 0; q < n * n; q++) e[q] = flip ? fp.neg(me[q]) : me[q];
+  for (let i = 0; i < n; i++) {
+    const q = i * n + i, x = left ? s : me[q], y = left ? me[q] : s;
+    e[q] = f(x, y, P);
+    if (hook !== null) hook(op, x, y, e[q]);
+  }
+  const o = new Val('blk', n, n, e, null, null);
+  o.dr = other.dr; o.dc = other.dc;
+  if (cx.tr) {
+    const [sep, ma, mb, pr] = OP_TEXT[op], x = new Array(n * n), xp = new Array(n * n);
+    const build = (t, w) => `${wrap(t[0], w[0], ma)}${sep}${wrap(t[1], w[1], mb)}`;
+    for (let q = 0; q < n * n; q++) {
+      if (q % (n + 1) === 0) {
+        const [ta, pa, ra] = left ? [I.x[0], I.p[0], s] : [other.x[q], other.p[q], me[q]], [tb, pb, rb] = left ? [other.x[q], other.p[q], me[q]] : [I.x[0], I.p[0], s];
+        x[q] = say(cx, [ta, tb], [pa, pb], [ra, rb], sep.length + 4, build, e[q], pr); xp[q] = cx.sp;
+      } else if (flip) { x[q] = say1(cx, other, q, 3, (t, w) => `−${wrap(t, w, 3)}`, e[q], 0); xp[q] = cx.sp; } else { x[q] = other.x[q]; xp[q] = other.p[q]; }
+    }
+    o.x = x; o.p = xp;
+  }
+  return o;
 }
 const TURN = { num: 'num', col: 'row', row: 'col', blk: 'blk' };
 
 function ev(cx, nd) {
   switch (nd.k) {
     case 'num':
-      if (nd.rp !== cx.P) { nd.real = fp.fromString(nd.v, cx.P); nd.rp = cx.P; }
+      if (nd.rp !== cx.env.P) { nd.real = fp.fromString(nd.v, cx.env.P); nd.rp = cx.env.P; } // P digits, also inside wide
       return num1(cx, nd.real);
     case 'ref': return readRef(cx, nd);
     case 'paren': {
@@ -688,7 +753,9 @@ function ev(cx, nd) {
       return o;
     }
     case 'neg': {
-      const v = ev(cx, nd.a); needArith(v, nd);
+      const v = ev(cx, nd.a);
+      if (v.t === 'ident') return identVal(cx, fp.neg(v.e[0]), cx.tr ? `−${wrap(v.x[0], v.p[0], 3)}` : null, 0);
+      needArith(v, nd);
       const n = v.e.length, e = new Array(n);
       for (let i = 0; i < n; i++) e[i] = fp.neg(v.e[i]);
       const o = new Val(v.t, v.r, v.c, e, null, null);
@@ -798,6 +865,7 @@ function product(cx, a, b, t) {
 }
 
 function binary(cx, nd, a, b) {
+  if (a.t === 'ident' || b.t === 'ident') return identArith(cx, nd, a, b);
   needArith(a, nd.a); needArith(b, nd.b);
   const op = nd.op;
   if (cx.dis !== null && cx.dis.has(op)) throw disabledFault(op, nd.pos);
@@ -833,6 +901,7 @@ function callFn(cx, nd) {
     return num1(cx, outs[0]);
   }
   if (cx.dis !== null && cx.dis.has(fn)) throw disabledFault(fn, nd.pos);
+  if (fn === 'wide') return wideOf(cx, nd);
   const one = () => {
     if (nd.args.length !== 1) throw new FrameError(`${fn} takes one quantity`, nd.pos);
     const v = ev(cx, nd.args[0]); needArith(v, nd);
@@ -893,9 +962,39 @@ function callFn(cx, nd) {
   }
 }
 
-function identity(cx, R, C) {
+/**
+ * wide(f) (REQUESTS N11): the formula f worked out keeping twice the machine's digits (2P), each entry
+ * rounded once to P as wide hands it back. Numbers read in (memory, numbers written in the step) keep
+ * their P digits; each operation costs what it costs outside. The tape's hook gets a fifth argument,
+ * true, for the operations inside; the shadow follows them as everywhere (fp keeps it through round).
+ * checkWide (parsing) has made sure f calls no program and holds no other wide.
+ */
+function wideOf(cx, nd) {
+  const P = cx.P, W = 2 * P;
+  if (W > fp.MAX_P) throw new FrameError(`wide needs twice this machine's ${P} digits, and works only on machines of at most ${fp.MAX_P / 2} digits`, nd.pos);
+  const F = cx.F, hook = cx.op;
+  cx.P = W; cx.F = W <= fp.MAX_FAST_P ? fp.fast : fp.big;
+  if (hook !== null) cx.op = (op, a, b, r) => hook(op, a, b, r, true);
+  let v;
+  try { v = ev(cx, nd.args[0]); } finally { cx.P = P; cx.F = F; cx.op = hook; }
+  needArith(v, nd.args[0]);
+  const n = v.e.length, e = new Array(n);
+  for (let i = 0; i < n; i++) e[i] = fp.round(v.e[i], P);
+  const o = new Val(v.t, v.r, v.c, e, null, null);
+  o.origin = v.origin; o.dr = v.dr; o.dc = v.dc;
+  if (cx.tr) { // the rounding shows: wide(1.234 − 0.6170 × 2.000 = -0.00600000 → -0.006000)
+    o.x = new Array(n); o.p = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const wt = fp.toText(v.e[i]), rt = fp.toText(e[i]);
+      o.x[i] = say1(cx, v, i, 12 + wt.length + rt.length, (s) => `wide(${s === wt ? '' : `${s} = `}${wt} → ${rt})`, e[i], 3); o.p[i] = cx.sp;
+    }
+  }
+  return o;
+}
+
+function identity(cx, R, C, s = cx.c.one) {
   const e = new Array(R * C);
-  for (let i = 0, q = 0; i < R; i++) for (let j = 0; j < C; j++) e[q++] = i === j ? cx.c.one : cx.c.zero;
+  for (let i = 0, q = 0; i < R; i++) for (let j = 0; j < C; j++) e[q++] = i === j ? s : cx.c.zero;
   const v = new Val('blk', R, C, e, null, null);
   return cx.tr ? atoms(v) : v;
 }
@@ -956,8 +1055,8 @@ function assign(cx, tgt, v, nd, op) {
   const tshape = shapeOf(cx, arr, tgt);
   const { r0, c0 } = rect, R = rect.r1 - r0, C = rect.c1 - c0;
   if (v.t === 'ident') {
-    if (tgt.part || tgt.first || arr.kind !== 'mat' || arr.r !== arr.c) throw new FrameError('identity can only be stored whole into a square matrix, as in Q = identity', nd.pos);
-    v = identity(cx, R, C);
+    if (tgt.part || tgt.first || arr.kind !== 'mat' || arr.r !== arr.c) throw new FrameError(IDENT_USE, nd.pos);
+    v = identity(cx, R, C, v.e[0]);
   }
   needArith(v, nd.expr || nd);
   const spread = v.t === 'num' && tshape !== 'num' && op === '=';
@@ -1074,7 +1173,7 @@ function act(cx, nd) {
 
 function stopIf(cx, nd) {
   const a = ev(cx, nd.a), b = ev(cx, nd.b);
-  for (const [v, side] of [[a, nd.a], [b, nd.b]]) if (v.t !== 'num') throw new FrameError(`A comparison is between two numbers, and this is ${describe(v)}`, side.pos);
+  for (const [v, side] of [[a, nd.a], [b, nd.b]]) if (v.t !== 'num') throw v.t === 'ident' ? new FrameError(IDENT_USE, side.pos) : new FrameError(`A comparison is between two numbers, and this is ${describe(v)}`, side.pos);
   cx.meter.charge(cx.costs.compare);
   const s = fp.cmp(a.e[0], b.e[0]);
   cx.stop = nd.op === '<' ? s < 0 : nd.op === '<=' ? s <= 0 : nd.op === '>' ? s > 0 : nd.op === '>=' ? s >= 0 : s === 0;
