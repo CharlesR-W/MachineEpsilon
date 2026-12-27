@@ -318,7 +318,7 @@ export class TestsBar {
     this.list.replaceChildren(...rows.map((i) => h('li', { class: i === shown ? 'shown' : '' },
       h('button', { class: 'fr-titem', 'data-test': i, 'data-state': this.states[i].state },
         h('i', { class: 'fr-dot', 'data-state': this.states[i].state }), h('b', {}, this.tests[i].name), h('span', {}, this.states[i].message || STATE_WORD[this.states[i].state])))),
-      rest ? h('li', { class: 'fr-tmore' }, rest) : null);
+      ...(rest ? [h('li', { class: 'fr-tmore' }, rest)] : []));
     if (had !== null && had !== undefined) this.list.querySelector(`[data-test="${had}"]`)?.focus();
   }
 
