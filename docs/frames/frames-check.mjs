@@ -1,8 +1,8 @@
 // Checks the frames prototype without a browser: every job's reference program passes its tests,
 // and a set of small language cases behave as specified.   node docs/frames/frames-check.mjs
 import * as fp from '../../src/engine/fp.js';
-import { JOBS, judge, loadDeck, decksOf, envFor } from './frames-jobs.js';
-import { runSheet, parseOrder, loopInfo } from './frames-lang.js';
+import { JOBS, judge, loadDeck, decksOf, envFor } from '../../src/frames/jobs.js';
+import { runSheet, parseOrder, loopInfo } from '../../src/frames/lang.js';
 
 let bad = 0;
 const ok = (cond, label, extra = '') => { if (!cond) bad++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${label}${extra ? ' · ' + extra : ''}`); };

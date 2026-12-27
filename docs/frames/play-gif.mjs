@@ -9,7 +9,7 @@ import { serve } from '../../scripts/ui-lib.mjs';
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const tmp = mkdtempSync(path.join(tmpdir(), 'frames-gif-'));
 const { base, close } = await serve();
-const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', headless: true });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium', headless: true });
 const page = await browser.newPage({ viewport: { width: 1340, height: 800 }, deviceScaleFactor: 1 });
 await page.goto(base + 'docs/frames/play.html?job=triangle');
 await page.evaluate(() => localStorage.clear());

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { serve } from '../../scripts/ui-lib.mjs';
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const { base, close } = await serve();
-const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', headless: true });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium', headless: true });
 const page = await browser.newPage({ viewport: { width: 1340, height: 800 }, deviceScaleFactor: 1.5 });
 let bad = 0;
 page.on('pageerror', (e) => { bad++; console.log('[pageerror]', e.message); });
@@ -72,7 +72,7 @@ await shot('6-triangle-wrong-way');
 expect(/Failed/.test(await text('#verdict')), 'TRIANGLE the other way fails', (await text('#verdict')).slice(0, 90));
 
 // A joined part by dragging across two neighbours.
-await fresh('smallPivot');
+await fresh('small-pivot');
 await page.locator('#decks [data-deck="1"]').click();
 await add('loop');
 await page.locator('#pivot [data-pos="1"]').click();
@@ -83,8 +83,8 @@ await page.keyboard.type('p = argmax(abs(');
 expect(/A\.hereDown/.test(await bar()), 'dragging here → below gives A.hereDown', await bar());
 
 // Every job's worked program is accepted in the page.
-const ids = await page.evaluate(async () => (await import('./frames-jobs.js')).JOBS.map((j) => j.id));
-const shots = { eliminate: '8-eliminate', smallPivot: '9-pivoting', refine: '10-refine', 'square-up': '11-square-up', mirrors: '12-mirrors' };
+const ids = await page.evaluate(async () => (await import('/src/frames/jobs.js')).JOBS.map((j) => j.id));
+const shots = { eliminate: '8-eliminate', 'small-pivot': '9-pivoting', refine: '10-refine', 'square-up': '11-square-up', mirrors: '12-mirrors' };
 for (const id of ids) {
   await page.goto(base + `docs/frames/play.html?job=${id}&demo`);
   await page.waitForSelector('#table .cell');

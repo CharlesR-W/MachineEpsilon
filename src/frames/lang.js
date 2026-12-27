@@ -6,7 +6,7 @@
 // Arrays: { name, kind: 'mat' | 'vec', r, c, dims: [rowDim, colDim], mask, d: Real[r][c] }; a vector
 // is r × 1. Dimensions have names ('m', 'n'): a loop cuts every array that has the dimension it runs
 // over, at the same place.
-import * as fp from '../../src/engine/fp.js';
+import * as fp from '../engine/fp.js';
 
 export class FrameError extends Error {
   constructor(message, pos = null) { super(message); this.pos = pos; }

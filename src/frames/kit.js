@@ -1,0 +1,77 @@
+// What the chapter files (src/frames/chapters/) are written with: parameters, blocks, test makers and
+// fromGame. It must not import jobs.js, which imports the chapters.
+//
+// Each job earns a sign or a tile that later jobs use.
+// A job: {
+//   id (the game job's id in src/jobs/, where there is one), chapter, title, P (digits the machine keeps),
+//   routine (name of the tile it earns; null if it earns a sign), earns (sentence shown on passing),
+//   params: [{ name, kind: 'mat' | 'vec' | 'num', role: 'in' | 'out' | 'inout' | 'scratch', dims, mask }],
+//   task, does (one line for its tile), fresh (what is new), accept (the passing rule, one sentence),
+//   loops: kinds of block the job offers, from 'diag', 'rows', 'cols', 'entries', 'repeat', 'once',
+//   ranges: true if loops may skip their first or last position,
+//   signs, funcs, parts: extra tiles; products: the matrix products allowed (omit: all),
+//   tiles: ['backsolve', …] the earned programs offered (omit: those of every job before it in JOBS),
+//   natives: { name: { params, native(sub, env) → cycles, does } } supplied programs,
+//   tests(): [{ name, dims: { n, … }, inputs: { … } }],
+//   measure(test, state): the error as a number; passes when ≤ tol. words: how to say it.
+//   reference: a program that passes, maxCost: cycle limit for one test (optional),
+//   solutions: { name: { sheet, expect: 'pass' | 'fail', failsOn?: 'test name' } } other programs that
+//     scripts/frames-check.mjs judges (optional).
+// }
+// jobs.js adds no (the running number) and fills in what is left out: tol, words, accept, loops,
+// signs, funcs, parts, earns.
+import * as fp from '../engine/fp.js';
+import { makeRng } from '../engine/ref.js';
+import { rowError } from '../jobs/util.js';
+
+// ---------- parameters and blocks ----------
+export const M = (name, role = 'in', dims = ['n', 'n'], mask = null) => ({ name, kind: 'mat', role, dims, mask });
+export const V = (name, role = 'in', dims = ['n']) => ({ name, kind: 'vec', role, dims });
+export const N = (name, role = 'in') => ({ name, kind: 'num', role });
+export const loop = (of, how, orders, dir = 'fwd', range = 'all') => ({ kind: 'loop', of, how, dir, range, orders });
+export const once = (...orders) => ({ kind: 'once', orders });
+export const repeat = (times, ...orders) => ({ kind: 'repeat', times, orders });
+
+// ---------- tests and measures ----------
+/** The tests of a game job, for a Frames job's tests. */
+export const gameTests = (src) => () => src.tests(makeRng(src.seed ?? src.id));
+/** The numbers of a column in a final state. */
+export const colOf = (st, name) => st.arrays[name].d.map((row) => fp.toNumber(row[0]));
+/** Measure for solving a system: how far the worst equation is off. matrix(inputs) is the matrix meant. */
+export const solveMeasure = (matrix) => (test, st) => rowError(matrix(test.inputs), colOf(st, 'x'), test.inputs.b);
+
+/** Small test vectors and matrices with three-digit entries. */
+export function smallTests(names, make) {
+  const rng = makeRng('frames-small');
+  const num = () => Math.round(rng.uniform(-9.9, 9.9) * 10) / 10 || 1.5;
+  return names.map(([name, dims]) => ({ name, dims, inputs: make(dims, num) }));
+}
+export const vecOf = (n, num) => Array.from({ length: n }, num);
+export const matOf = (m, n, num) => Array.from({ length: m }, () => vecOf(n, num));
+
+// ---------- jobs taken from the game ----------
+/**
+ * The id, chapter, title, digits, tests, cycle limit and checker of a game job, to spread into a Frames
+ * job. A test passes when the error the game's checker reports is at most 1; tol only turns that error
+ * into the number shown to the player, so it is the job's main tolerance.
+ */
+// These decks already contain machine numbers. Give the game's checker the original
+// inputs and a numeric copy of the final state, including any overwritten arguments.
+export function fromGame(src, tol) {
+  return {
+    id: src.id, chapter: src.chapter, title: src.title, P: src.precision,
+    tests: gameTests(src),
+    maxCost: src.limits.cyclesPerTest, tol,
+    measure(test, st) {
+      const mem = {};
+      for (const [name, a] of Object.entries(st.arrays)) {
+        mem[name] = a.kind === 'vec' ? a.d.map(([v]) => fp.toNumber(v)) : a.d.map(row => row.map(fp.toNumber));
+      }
+      for (const [name, v] of Object.entries(st.scal)) mem[name] = fp.toNumber(v);
+      const verdict = src.check(test, mem, { loaded: test.inputs });
+      // The game reports error as a multiple of the permitted error, even when
+      // several quantities with different tolerances compete for the worst one.
+      return verdict.error === undefined ? Infinity : verdict.error * tol;
+    },
+  };
+}

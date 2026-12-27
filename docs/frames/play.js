@@ -1,8 +1,8 @@
 // Frames prototype v0.3: the job screen. The program (with its editing line and the tiles) is at
-// the left, the arrays at the right. A program is a list of blocks (see frames-lang.js).
+// the left, the arrays at the right. A program is a list of blocks (see src/frames/lang.js).
 import * as fp from '../../src/engine/fp.js';
-import { parseOrder, execOrder, runSheet, cloneState, tokenize, refsOf, partRect, partAt, partShape, partWords, partsOf, loopInfo, normBlock, FrameError, SHAPE_WORD, PARTS, JOINS } from './frames-lang.js';
-import { JOBS, jobById, decksOf, loadDeck, routinesFor, envFor, measure, judge, arraysOf } from './frames-jobs.js';
+import { parseOrder, execOrder, runSheet, cloneState, tokenize, refsOf, partRect, partAt, partShape, partWords, partsOf, loopInfo, normBlock, FrameError, SHAPE_WORD, PARTS, JOINS } from '../../src/frames/lang.js';
+import { JOBS, jobById, decksOf, loadDeck, routinesFor, envFor, measure, judge, arraysOf } from '../../src/frames/jobs.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
