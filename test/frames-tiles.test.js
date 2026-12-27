@@ -266,7 +266,7 @@ test('checkOffered: switched-off signs, blocks, joined parts, ranges, unreadable
   const msgs = found.map((p) => p.message);
   assert.deepEqual(msgs.slice(0, 4), [
     'Block 1 skips its last position, which this job does not offer.',
-    'Step 1 of the loop along the diagonal of A uses /, which is switched off in this job.',
+    'Step 1 of the loop along the diagonal of A uses division, which is switched off in this job.',
     'Step 2 of the loop along the diagonal of A uses the joined part b.hereDown, which this job does not offer.',
     'Step 2 of the loop along the diagonal of A uses the joined part A.hereDown, which this job does not offer.',
   ]);

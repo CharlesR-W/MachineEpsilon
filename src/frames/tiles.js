@@ -14,7 +14,7 @@
 //
 // Authoring errors (a tiles list naming a tile no job earns, tiles that call each other in a circle, …)
 // throw an Error whose message starts with the job's id.
-import { parseOrder, partShape, FUNCS, JOINS, SHAPE_WORD } from './lang.js';
+import { parseOrder, partShape, FUNCS, JOINS, SHAPE_WORD, OP_WORD } from './lang.js';
 
 const DEFAULT_LOOPS = ['diag', 'rows', 'cols', 'entries', 'repeat', 'once'];
 /** Words of the language a tile or a supplied program may not be called. */
@@ -393,7 +393,8 @@ export function checkOffered(job, program, jobs) {
           if (disabled.has(what)) add(b, o, what, 'disabled', `uses ${thing}, which is switched off in this job.`);
           else add(b, o, what, kind, `uses ${thing}, which this job does not offer.`);
         };
-        const sign = (op) => { if (disabled.has(op)) use(op, 'disabled'); };
+        // a switched-off sign is named in words, as the fault does ("uses division")
+        const sign = (op) => { if (disabled.has(op)) use(op, 'disabled', OP_WORD[op] || op); };
         const ref = (n) => {
           if (n.first) { if (!funcs.has('first')) use('first', 'function'); }
           if (n.name === 'identity') { if (!funcs.has('identity')) use('identity', 'function'); return 'ident'; }
@@ -443,7 +444,7 @@ export function checkOffered(job, program, jobs) {
             case 'stop': if (!funcs.has('stop if')) use('stop if', 'function'); ev(n.a); ev(n.b); return null;
             case 'set': {
               if (n.op !== '=') {
-                if (disabled.has(n.op[0])) use(n.op[0], 'disabled');
+                if (disabled.has(n.op[0])) sign(n.op[0]);
                 else if (!signs.has(n.op)) use(n.op, 'sign');
               }
               n.targets.forEach(ref);

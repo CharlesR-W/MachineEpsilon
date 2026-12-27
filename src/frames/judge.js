@@ -23,7 +23,6 @@ import { tilesFor, checkOffered, programRoutines } from './tiles.js';
 import { JOBS } from './jobs.js'; // read only inside functions (jobs.js imports this module)
 
 const ERROR_SLACK = 8 * Number.EPSILON; // as runner.js settleError
-const OP_WORD = { '/': 'division', '*': 'multiplication', '+': 'addition', '-': 'subtraction' };
 const settleError = (e) => (e > 1 && e <= 1 + ERROR_SLACK ? 1 : e);
 /** Fault kinds that are a broken limit rather than a fault of the program. */
 const LIMIT_KINDS = new Set(['cycle-cap', 'call-quota', 'disabled', 'registers', 'step-cap', 'not-offered', 'cancelled']);
@@ -59,9 +58,8 @@ function prepare(job, program, { saved = {}, jobs } = {}) {
     const uses = checkOffered(job, program, list);
     if (uses.length) {
       const u = uses[0], kind = u.kind === 'disabled' ? 'disabled' : 'not-offered';
-      // "Step 2 of the steps outside a loop uses sqrt, which this job does not offer." A sign is named
-      // in words, as lang.js does ("uses /" → "uses division").
-      const message = u.message.replace(/ uses ([/*+-]),/, (m, op) => ` uses ${OP_WORD[op]},`);
+      // "Step 2 of the steps outside a loop uses sqrt, which this job does not offer."
+      const message = u.message;
       refusal = { kind, message, detail: message.replace(/^.*? uses /, 'it uses '), where: { routine: u.routine, block: u.block, step: u.step, position: null }, uses };
     }
   }
@@ -175,8 +173,10 @@ function* testGen(T) {
     if (T.job.driver) T.result = yield* T.job.driver(T.ctx, T.test);
     else {
       const env = { ...T.env, routine: T.main };
+      // the results the main routine's signature declares start at 0, as in a call (lang.js callRoutine)
+      for (const name of T.seed) if (!Object.hasOwn(T.state.scal, name)) T.state.scal[name] = fp.fromInt(0, T.job.P);
       const r = yield* execSheet(T.programMap, T.state, env);
-      T.result = r.returns;
+      T.result = r.returns.map((v) => (v === undefined ? null : fp.toNumber(v))); // as ctx.call gives them
     }
   } catch (e) {
     if (e instanceof DriverFailure) { T.driverFailure = e.message; return; }
@@ -191,7 +191,8 @@ function* stepCapped(gen, meter, cap, stated) {
     const r = gen.next();
     if (r.done) return r.value;
     if (meter.steps > cap) {
-      throw new FrameError(stated ? `Over the step limit for this job: at most ${cap} steps on this test` : `Over the limit of ${cap} steps for one test`, null, 'step-cap');
+      const steps = `${cap} step${cap === 1 ? '' : 's'}`;
+      throw new FrameError(stated ? `Over the step limit for this job: at most ${steps} on this test` : `Over the limit of ${steps} for one test`, null, 'step-cap');
     }
     yield r.value;
   }
@@ -217,13 +218,19 @@ export function testRun(job, program, test, opts = {}) {
     driverFailure: null, finished: false, allowance, cap, capFromAllowance: !!limits && test.cycleCap == null && allowance != null,
     stepCap, quotas,
   };
+  // the main routine's results (its `out` numbers, or the names its signature returns): they are the
+  // run's result and do not count against limits.registers
+  const sig = P.signatures[P.main];
+  const returns = !sig ? [] : Array.isArray(sig.returns) ? sig.returns.map(String)
+    : (sig.params || []).filter((q) => q.kind === 'num' && q.role === 'out').map((q) => q.name);
   const env = makeEnv({
     P: job.P, routines: P.routines, operators: P.operators, program: P.programMap, signatures: P.signatures,
     products: job.products, costs: job.costs, disabled: job.disabled, ceiling: cap, quotas,
-    registers: limits ? limits.registers ?? null : null,
+    registers: limits ? limits.registers ?? null : null, returns,
   });
   env.judge = { test, job: job.id, state: T.runState }; // what an old supplied program's io sees (native.js)
   T.env = env; T.meter = env.meter;
+  T.seed = sig && Array.isArray(sig.returns) ? returns : []; // declared results (not old `out` numbers)
   T.ctx = makeCtx(T);
   let gen = testGen(T);
   if (stepCap != null) gen = stepCapped(gen, env.meter, stepCap, !!(limits && limits.stepsStated));
@@ -247,9 +254,12 @@ function normalizeCheck(c) {
   error = settleError(error);
   return { ok: c.ok !== false && error <= 1, error, quantity: c.quantity ?? null, tolerance: c.tolerance ?? null, label: c.label ?? null, message: c.message ?? '' };
 }
+// A check that throws or answers nonsense is the job's fault: checkError says what for the author, and
+// the player is told only that the test could not be judged.
+const UNJUDGED = "This test could not be judged: the job's check went wrong.";
 function invalid(why, c = {}) {
   const msg = `invalid check verdict: ${why}`;
-  return { ok: false, error: Infinity, quantity: null, tolerance: null, label: c.label ?? null, message: msg, checkError: msg };
+  return { ok: false, error: Infinity, quantity: null, tolerance: null, label: c.label ?? null, message: UNJUDGED, checkError: msg };
 }
 
 /** The check of a finished test: the old game's check, else the job's measure. */
@@ -264,7 +274,7 @@ function checkOf(T) {
     let c;
     try { c = normalizeCheck(job.check(test, memOf(T.state), info)); } catch (e) {
       const msg = `check failed: ${String((e && e.message) || e)}`;
-      return { ok: false, error: Infinity, quantity: null, tolerance: null, label: null, message: msg, checkError: msg };
+      return { ok: false, error: Infinity, quantity: null, tolerance: null, label: null, message: UNJUDGED, checkError: msg };
     }
     return { ...c, value: job.tol != null ? c.error * job.tol : c.error };
   }
@@ -316,7 +326,11 @@ function verdictOf(T, run) {
   if (c.checkError) v.checkError = c.checkError;
   if (!c.ok) {
     v.broken = 'error';
-    if (!v.message) v.message = `The answer is off by ${fmt(c.error)} times what is allowed.`;
+    if (!v.message) {
+      v.message = Number.isFinite(c.error) ? `The answer is off by ${fmt(c.error)} times what is allowed.`
+        : typeof T.job.check === 'function' ? 'The answer does not pass this test.'
+          : 'The answer could not be measured: a result is missing or is not a finite number.';
+    }
   }
   if (T.allowance != null && cycles > T.allowance) {
     v.ok = false; v.broken = 'allowance'; v.overAllowance = true;

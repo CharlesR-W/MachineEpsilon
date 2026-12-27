@@ -53,7 +53,8 @@ export function faultMessage(e) {
   return `${parts.join(': ')}: ${lowerFirst(e.detail)}`;
 }
 const fault = (detail, kind, pos = null) => new FrameError(detail, pos, kind);
-const OP_WORD = { '/': 'division', '*': 'multiplication', '+': 'addition', '-': 'subtraction' };
+/** The word for a sign in player messages ("division is switched off in this job"). */
+export const OP_WORD = { '/': 'division', '*': 'multiplication', '+': 'addition', '-': 'subtraction' };
 const disabledFault = (name, pos) => fault(`${OP_WORD[name] || name} is switched off in this job`, 'disabled', pos);
 /** A FrameError for anything the machine can fault with; null for an authoring bug (rethrown as is). */
 function asFault(e) {
@@ -556,7 +557,7 @@ const newRes = () => ({ reads: [], writes: [], explain: {}, note: '', shape: nul
 function newName(cx, name, pos) {
   const g = cx.reg;
   if (g === null || g.free.includes(name) || g.names.includes(name)) return;
-  if (g.names.length >= g.max) throw fault(`Too many names: the machine has ${g.max} register${g.max === 1 ? '' : 's'} for this program's own numbers and temporaries, and ${name} would be one more (${g.names.join(', ')}). Reuse a name, or keep numbers in an array`, 'registers', pos);
+  if (g.names.length >= g.max) throw fault(`Too many names: the machine has ${g.max} register${g.max === 1 ? '' : 's'} for this program's own numbers and temporaries, and ${name} would be one more${g.names.length ? ` (${g.names.join(', ')})` : ''}. Reuse a name, or keep numbers in an array`, 'registers', pos);
   g.names.push(name);
 }
 /** How the loop running now cuts arr (a temporary may be newer than the loop, or have changed size). */

@@ -69,12 +69,18 @@ function nativeFault(name, msg, kind) {
   return f;
 }
 
+// Player messages count positions from 1 and never show NaN or undefined.
+const valueText = (v) => (typeof v === 'number' && Number.isFinite(v) ? String(v) : 'a value that is not a number');
+const notHeld = (name, label, value) => nativeFault(name, `${label} was given ${valueText(value)}, which the machine cannot hold`, 'native');
+
 function arrayHandle(name, q, a, P) {
   const isMat = q.kind === 'mat', R = a.r, C = a.c, d = a.d;
   const at = (i, j) => {
     if (!isMat) j = 0;
     if (!(Number.isInteger(i) && i >= 0 && i < R && Number.isInteger(j) && j >= 0 && j < C)) {
-      throw nativeFault(name, `${name} reached outside ${q.name} (${isMat ? `row ${i}, column ${j}` : `entry ${i}`} of ${isMat ? `${R} × ${C}` : R})`, 'index');
+      const pos = !(Number.isInteger(i) && Number.isInteger(j)) ? 'A position that is not a whole number'
+        : isMat ? `Row ${i + 1}, column ${j + 1}` : `Entry ${i + 1}`;
+      throw nativeFault(name, `${pos} is outside ${q.name}, which has ${isMat ? `${R} × ${C} entries` : `${R} ${R === 1 ? 'entry' : 'entries'}`}`, 'index');
     }
     return d[i];
   };
@@ -88,10 +94,11 @@ function arrayHandle(name, q, a, P) {
       if (isMat) { j = b; value = c; shadow = e === undefined ? c : e; } else { value = b; shadow = c === undefined ? b : c; }
       const row = at(i, j);
       if (isInt) {
-        if (!Number.isInteger(value) || Math.abs(value) > INT_LIMIT) throw nativeFault(name, `${name} wrote ${value} into ${q.name}, which holds whole numbers`, 'type');
+        if (!Number.isInteger(value) || Math.abs(value) > INT_LIMIT) throw nativeFault(name, `${q.name} holds whole numbers, and was given ${valueText(value)}`, 'type');
         row[j] = fp.fromValue(value, P);
         return;
       }
+      if (typeof value !== 'number' || !Number.isFinite(value)) throw notHeld(name, q.name, value);
       const r = fp.fromValue(value, P);
       r.s = shadow;
       row[j] = r;
@@ -119,7 +126,8 @@ function runOld(name, r, params, sub, env, info) {
     const handle = {
       value: undefined, shadow: undefined,
       set(value, shadow = value) {
-        if (q.type === 'int' && (!Number.isInteger(value) || Math.abs(value) > INT_LIMIT)) throw nativeFault(name, `${name} gave ${q.name}, a whole number, the value ${value}`, 'type');
+        if (q.type === 'int' && (!Number.isInteger(value) || Math.abs(value) > INT_LIMIT)) throw nativeFault(name, `${q.name} is a whole number, and was given ${valueText(value)}`, 'type');
+        if (typeof value !== 'number' || !Number.isFinite(value)) throw notHeld(name, q.name, value);
         const x = fp.fromValue(value, P);
         x.s = shadow;
         staged.set(q.name, x);
@@ -147,7 +155,7 @@ function runOld(name, r, params, sub, env, info) {
   env.meter.charge(cost); // before run: over the cap, nothing is written
   r.run(io);
   for (const n of outs) {
-    if (!staged.has(n)) throw nativeFault(name, `${name} did not give a value for ${n}`, 'native');
+    if (!staged.has(n)) throw nativeFault(name, `${n} was not given a value`, 'native');
     sub.scal[n] = staged.get(n);
   }
   return 0; // charged above

@@ -20,6 +20,9 @@
 // }
 // jobs.js adds no (the running number) and fills in what is left out: tol, words, accept, loops,
 // signs, funcs, parts, earns.
+// Optional fields added for the platform (routines, driver, check, limits, allowance, disabled, strict,
+// dims, costs, table; per test cycleCap, stepCap, calls, allowance; natives with operator or in the
+// old game's form) and the rules for a job without limits: src/frames/API.md §2 and §5.
 import * as fp from '../engine/fp.js';
 import { makeRng } from '../engine/ref.js';
 import { rowError } from '../jobs/util.js';

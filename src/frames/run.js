@@ -21,6 +21,8 @@ import { FrameError } from './lang.js';
 import { MachineFault, toNumber, toText, exactText } from '../engine/fp.js';
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+/** advance({ ms }) reads the clock at least this often in cycles (about 0.5–1 ms untraced). */
+const CLOCK_CYCLES = 8192;
 const isFault = (e) => e instanceof FrameError || e instanceof MachineFault;
 
 // ---------- memory snapshots and changes ----------
@@ -252,8 +254,10 @@ export class Run {
   advance({ steps = Infinity, ms = Infinity, stops = Infinity } = {}) {
     if (!this.running) return this.status;
     if (steps === Infinity && ms === Infinity && stops === Infinity) steps = 1;
-    const t0 = ms === Infinity ? 0 : now();
-    let n = 0, s = 0;
+    const t0 = ms === Infinity ? 0 : now(), m = this.meter;
+    // the clock is read every 16 steps, or sooner once CLOCK_CYCLES have passed since the last reading:
+    // 16 long steps (GMRES at k = 64 has steps of 18,000 cycles) took 12–20 ms against a slice of 8
+    let n = 0, s = 0, c = m ? m.cycles : 0;
     try {
       for (;;) {
         const r = this.gen.next();
@@ -261,7 +265,10 @@ export class Run {
         n++;
         if (r.value >= 0) s++;
         if (n >= steps || s >= stops) break;
-        if (t0 && (n & 15) === 0 && now() - t0 >= ms) break;
+        if (t0 && ((n & 15) === 0 || (m && m.cycles - c >= CLOCK_CYCLES))) {
+          if (now() - t0 >= ms) break;
+          if (m) c = m.cycles;
+        }
       }
     } catch (e) {
       this.status = 'fault';

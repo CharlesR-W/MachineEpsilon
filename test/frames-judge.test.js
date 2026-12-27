@@ -140,6 +140,8 @@ test('steps: the game step cap, and the driver failing a value', () => {
   const t = judgeJob(capped, three, { jobs }).tests[0];
   assert.equal(t.broken, 'step-cap');
   assert.equal(t.message, 'Over the step limit for this job: at most 2 steps on this test');
+  const one = { ...nearOneJob, tests: () => [{ ...testsOf(nearOneJob)[0], stepCap: 1 }] };
+  assert.equal(judgeJob(one, three, { jobs }).tests[0].message, 'Over the step limit for this job: at most 1 step on this test');
   const slow = { near: [once('t = 1 - a'), repeat(30, 't = t * 1'), once('x = 1 + t')] };
   const v = judgeJob(nearOneJob, slow, { jobs });
   assert.equal(v.tests[0].broken, 'cycle-cap');
@@ -159,6 +161,17 @@ test('disabled / and sqrt (LENGTH): a fault naming the step; the Frames length j
   assert.equal(div.message, 'In near, step 1 of block 1: division is switched off in this job');
   const frames = judge(jobById('length'), lengthProgram);
   assert.equal(frames.ok, true, frames.message);
+});
+
+test("registers: the job's out numbers are the result and do not count", () => {
+  const job = { ...jobById('length'), limits: { registers: 0 } };
+  const v = judgeJob(job, job.reference, { jobs }); // it names only s
+  assert.equal(v.ok, true, v.message);
+  const t = v.tests[0];
+  assert.ok(Array.isArray(t.result) && t.result.length === 1 && typeof t.result[0] === 'number');
+  const r = judgeJob(job, [once("t = v' * v", 's = sqrt(t)')], { jobs }).tests[0];
+  assert.equal(r.broken, 'registers');
+  assert.match(r.message, /^Step 1 of block 1: too many names: the machine has 0 registers .* and t would be one more\. Reuse/);
 });
 
 test('strict: a loop the job does not offer is refused before the test runs', () => {
