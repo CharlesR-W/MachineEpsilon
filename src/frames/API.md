@@ -354,6 +354,12 @@ Changes of the engine rounds since (blocks, wide, marks, calls, ops, low, mid, t
   - A driver's positional `ctx.call` with the working arrays listed throws the same way ("…, and the call gives 3: its working arrays (w) are its own, not passed"). Named bindings still lend memory's working arrays (§4), unchanged.
   - The export `lentCalls` (tiles.js), which counted such calls, is removed, and `frames-check` no longer prints "N calls still pass working arrays".
   - The GMRES figures (§8, §15, §16) are measured again on ONE-WAY FLOW.
+- **fixeng** (faults found in review; no job or solution changes result):
+  - A block with no steps (`repeat(N)`, `once()`, an empty inner block) is a `notation` fault when the sheet is read: "this repeat has no steps. Give it a step, or take it out" (loop, block likewise). Two nested empty repeats used to hang the page.
+  - `disabled: ['nesting' | 'pairs' | 'until']` is enforced by the executor when the block is reached, also inside tiles (kind `disabled`, "a block inside a block is switched off in this job"; "a loop over pairs …", "a repeat until …"), not only by `checkOffered`.
+  - `rotaterows`/`rotatecols` refuse a column of row markers ("p holds row markers, so its rows cannot be rotated. Exchange them with swaprows"); it used to throw a TypeError.
+  - `identity` beside a hidden, sparse or marker value gives that value's own fault; `identity` and `wide` on a half-stored array work out the kept half and leave the rest as holes, so a product that needs the other half gives the half-stored fault ("this step needs entries of A across its diagonal, …"), as does a hidden product of such a column. These used to throw TypeErrors or read entries not stored.
+  - A tile's private working array keeps `marks` and `symmetric` in the short call form (it was made as a plain numeric array). Storing a marker into an `in` column of markers no longer writes the caller's.
 
 ## 14. Where later notation attaches
 
