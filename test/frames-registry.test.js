@@ -67,11 +67,13 @@ test('renamed tiles: each name has its one earner', () => {
   assert.ok(curve.includes('gramSchmidt') && curve.includes('orthonormalize'));
 });
 
-test('chapter 10 is hidden, and still in JOBS', () => {
+/** Jobs dropped from the list one by one: hidden, still in JOBS. */
+const DROPPED = ['angle'];
+test('chapter 10 and the dropped jobs are hidden, and still in JOBS', () => {
   const ch10 = JOBS.filter((j) => j.chapter === 10);
   assert.ok(ch10.length > 0);
   for (const j of ch10) assert.equal(j.hidden, true, j.id);
-  for (const j of JOBS.filter((k) => k.chapter !== 10)) assert.ok(!j.hidden, j.id);
+  for (const j of JOBS.filter((k) => k.chapter !== 10)) assert.equal(!!j.hidden, DROPPED.includes(j.id), j.id);
 });
 
 // ---------- what the screen and the saves read ----------
@@ -82,7 +84,7 @@ test('PUBLISHED: one frozen entry per job, in JOBS order', () => {
   for (const p of PUBLISHED) {
     assert.deepEqual(Object.keys(p), ['id', 'chapter', 'title', 'main', 'hidden', 'frames']);
     assert.equal(p.main, MAIN_LINE.includes(p.id));
-    assert.equal(p.hidden, byId(p.id).chapter === 10);
+    assert.equal(p.hidden, !!byId(p.id).hidden);
   }
 });
 
