@@ -153,10 +153,25 @@ function tileRecord(earner, saved, inner) {
   const params = decl?.params ?? earner.params;
   const { program, mine } = inForce(earner, saved);
   const routines = programRoutines(earner, program);
+  // The other routines of the tile's program are callable inside it (and only there), before the tiles
+  // its job offers, as they are when the program is judged in its own job.
+  const helpers = (earner.routines || []).filter((r) => r.name !== name && Array.isArray(routines[r.name]));
+  let world = null;
+  const within = !helpers.length ? inner : () => {
+    if (world) return world;
+    world = { ...inner() };
+    for (const h of helpers) {
+      world[h.name] = {
+        name: h.name, params: h.params, returns: h.returns ?? numOuts(h.params), sheet: routines[h.name], program: routines,
+        job: earner, mine, supplied: false, operator: false, does: null, inner: within,
+      };
+    }
+    return world;
+  };
   return {
     name, params, returns: decl?.returns ?? numOuts(params),
     sheet: routines[name], program: routines,
-    job: earner, mine, supplied: false, operator: false, does: earner.does, inner,
+    job: earner, mine, supplied: false, operator: false, does: earner.does, inner: within,
   };
 }
 

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { JOBS, routinesFor } from '../src/frames/jobs.js';
 import { registry, tilesFor, graph, order, offeredOf, checkOffered } from '../src/frames/tiles.js';
 import { M, V, N, loop, once, repeat } from '../src/frames/kit.js';
+import * as fp from '../src/engine/fp.js';
 
 const byId = (id) => JOBS.find((j) => j.id === id);
 
@@ -277,4 +278,34 @@ test('checkOffered: switched-off signs, blocks, joined parts, ranges, unreadable
   const sp = byId('small-pivot');
   const two = checkOffered(sp, { solve: [once('helper(A, b, x)')], helper: [once('x = sqrt(b)')] }, JOBS);
   assert.deepEqual(two.map((p) => p.message), ['In helper, step 1 of the steps outside a loop uses sqrt, which this job does not offer.']);
+});
+
+test('a tile whose program has several routines: its helpers are callable inside it, and only there', async () => {
+  const { judgeJob } = await import('../src/frames/judge.js');
+  const { V, once } = await import('../src/frames/kit.js');
+  const x = V('x', 'inout');
+  const worst = (want) => (t, st) => Math.max(...st.arrays[Object.keys(st.arrays)[0]].d.map(([v], i) => Math.abs(fp.toNumber(v) - want[i])));
+  const a = {
+    id: 'tile-a', chapter: 0, title: 'A', P: 7, routine: 'twice', tol: 1e-9, params: [x], tiles: [],
+    routines: [{ name: 'twice', params: [x] }, { name: 'help', params: [x] }],
+    reference: { twice: [once('help(x)')], help: [once('x = x + x')] },
+    tests: () => [{ name: 't', dims: { n: 2 }, inputs: { x: [1, 2] } }], measure: worst([2, 4]),
+  };
+  const b = {
+    id: 'tile-b', chapter: 0, title: 'B', P: 7, routine: null, tol: 1e-9, params: [V('y', 'inout')], tiles: ['twice'],
+    reference: [once('twice(y)')],
+    tests: () => [{ name: 't', dims: { n: 2 }, inputs: { y: [1, 2] } }], measure: worst([2, 4]),
+  };
+  const jobs = [a, b];
+  assert.equal(judgeJob(a, a.reference, { jobs }).ok, true);
+  assert.equal(judgeJob(b, b.reference, { jobs }).ok, true);
+  // the player's accepted two-routine program for A, written differently, is what B's tile runs
+  const mine = { twice: [once('help(x)', 'help(x)')], help: [once('x = x + x')] };
+  const v = judgeJob(b, b.reference, { jobs, saved: { 'tile-a': { accepted: mine } } });
+  assert.equal(v.ok, false); // 4 × y, not 2 × y: the accepted program ran, helpers and all
+  assert.equal(v.tests[0].fault, null);
+  // B itself cannot call A's helper
+  const bad = judgeJob(b, [once('help(y)')], { jobs });
+  assert.equal(bad.ok, false);
+  assert.match(bad.tests[0].message, /help/);
 });
