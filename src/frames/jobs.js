@@ -1,7 +1,6 @@
 // The Frames jobs, in the order they are played, and what runs and judges them. The jobs themselves are
 // in chapters/, one file per chapter; their format is described in kit.js.
-import * as fp from '../engine/fp.js';
-import { runSheet, sheetSize } from './lang.js';
+import { runSheet, sheetSize, makeState } from './lang.js';
 import { jobs as ch00 } from './chapters/ch00.js';
 import { jobs as ch01 } from './chapters/ch01.js';
 import { jobs as ch02 } from './chapters/ch02.js';
@@ -47,17 +46,7 @@ export function decksOf(job) {
 
 /** Fresh machine state for one test. Arrays without given numbers start at zero. */
 export function loadDeck(job, deck) {
-  const st = { arrays: {}, scal: {}, marks: {} };
-  for (const q of job.params) {
-    const given = deck.inputs[q.name];
-    if (q.kind === 'num') { if (q.role !== 'out' && given !== undefined) st.scal[q.name] = fp.fromValue(given, job.P); continue; }
-    const dims = q.dims || (q.kind === 'vec' ? ['n'] : ['n', 'n']);
-    const size = (d) => (typeof d === 'number' ? d : deck.dims[d]);
-    const r = size(dims[0]), c = q.kind === 'vec' ? 1 : size(dims[1]);
-    const d = Array.from({ length: r }, (_, i) => Array.from({ length: c }, (_, j) => fp.fromValue(given ? (q.kind === 'vec' ? given[i] : given[i][j]) : 0, job.P)));
-    st.arrays[q.name] = { name: q.name, kind: q.kind, r, c, dims: dims.map(String), mask: q.mask || null, d };
-  }
-  return st;
+  return makeState(job.params, deck, job.P, job.dims);
 }
 
 /**

@@ -1,0 +1,466 @@
+// What a job may call and what its palette offers: the registry of earned programs (tiles), the
+// dependency graph between them, and the one definition of a job's palette for the screen and the
+// executor. Design: DESIGN.md §5 and §8 of the Frames platform round.
+//
+// The list of jobs is always an argument (this module must not import jobs.js, which imports the
+// chapters). A job that is not in the list (the proof fixtures) comes after every job in it.
+//
+//   registry(jobs)                 → { jobs, earners, before(job), offers(job), earnerOf(name, job) }
+//   tilesFor(job, saved, jobs)     → { routines, operators }   records in the shape of §8
+//   graph(jobs, saved)             → { [jobId]: { tile, calls: [{ name, job }] } }
+//   order(job, jobs, saved, program) → [{ name, job }]          the tiles it depends on, dependencies first
+//   offeredOf(job, jobs)           → { signs, funcs, parts, loops, products, tiles, disabled }
+//   checkOffered(job, program, jobs) → [{ routine, block, step, what, kind, message }]
+//
+// Authoring errors (a tiles list naming a tile no job earns, tiles that call each other in a circle, …)
+// throw an Error whose message starts with the job's id.
+import { parseOrder, partShape, FUNCS, JOINS, SHAPE_WORD } from './lang.js';
+
+const DEFAULT_LOOPS = ['diag', 'rows', 'cols', 'entries', 'repeat', 'once'];
+/** Words of the language a tile or a supplied program may not be called. */
+const WORDS = new Set([...FUNCS, 'first', 'here', 'next', 'identity', 'stop', 'if']);
+const JOINED = new Set(Object.values(JOINS).flatMap((m) => Object.keys(m)));
+
+const isFunc = (fn) => FUNCS.includes(String(fn).toLowerCase());
+const numOuts = (params) => (params || []).filter((q) => q.kind === 'num' && q.role === 'out').map((q) => q.name);
+const fail = (job, message) => { throw new Error(`${job.id}: ${message}`); };
+
+// ---------- programs ----------
+/** The routine a bare sheet stands for (§2). */
+const mainName = (job) => job.routine ?? job.routines?.[0]?.name ?? 'main';
+/** A program as { routineName: sheet }; a bare sheet is the job's one routine. */
+export function programRoutines(job, program) {
+  if (!program) return {};
+  if (Array.isArray(program)) return { [mainName(job)]: program };
+  return program;
+}
+/** The parameters a routine of the job sees: its own declaration, else the job's memory. */
+const paramsOf = (job, name) => job.routines?.find((r) => r.name === name)?.params ?? job.params ?? [];
+/** The program in force for a job: the player's accepted one if it holds the job's tile, else the reference. */
+function inForce(job, saved) {
+  const acc = saved?.[job.id]?.accepted;
+  if (acc && (Array.isArray(acc) || (typeof acc === 'object' && Array.isArray(acc[mainName(job)])))) return { program: acc, mine: true };
+  return { program: job.reference, mine: false };
+}
+
+// Parsing: steps are parsed once per text. A step that cannot be read is skipped by the graph (the
+// executor reports it) and reported by checkOffered.
+const parsed = new Map();
+function parse(text) {
+  if (!parsed.has(text)) {
+    if (parsed.size > 20000) parsed.clear();
+    try { parsed.set(text, { node: parseOrder(text) }); } catch (error) { parsed.set(text, { error }); }
+  }
+  return parsed.get(text);
+}
+const textOf = (order) => (typeof order === 'string' ? order : order?.text ?? '');
+/** Every step of a program: { routine, b, o, blk, text }. */
+function* stepsOf(routines) {
+  for (const [routine, sheet] of Object.entries(routines)) {
+    for (let b = 0; b < (sheet || []).length; b++) {
+      const blk = sheet[b];
+      for (let o = 0; o < (blk.orders || []).length; o++) yield { routine, b, o, blk, text: textOf(blk.orders[o]) };
+    }
+  }
+}
+/** Visit every node of a parsed step (robust to node kinds added later). */
+function walk(node, visit, seen = new Set()) {
+  if (!node || typeof node !== 'object' || seen.has(node)) return;
+  seen.add(node);
+  if (node.k) visit(node);
+  for (const [key, v] of Object.entries(node)) {
+    if (key === 'pos' || (key === 'target' && node.targets)) continue;
+    if (Array.isArray(v)) v.forEach((x) => walk(x, visit, seen));
+    else if (v && typeof v === 'object') walk(v, visit, seen);
+  }
+}
+/** The names a program calls that are not functions of the language. */
+function callsIn(routines) {
+  const out = new Set();
+  for (const { text } of stepsOf(routines)) {
+    const p = parse(text);
+    if (p.node) walk(p.node, (n) => { if (n.k === 'call' && !isFunc(n.fn)) out.add(n.fn); });
+  }
+  return out;
+}
+
+// ---------- the registry ----------
+const registries = new WeakMap();
+/**
+ * Which job earns which tile, checked once per list of jobs. Throws authoring errors with the job id:
+ * duplicate ids, a tile or supplied program named like a word of the language, a tiles list naming a tile
+ * no job earns, a job whose routines lack its tile, references that call each other in a circle.
+ */
+export function registry(jobs) {
+  if (!Array.isArray(jobs)) throw new TypeError('The list of jobs must be given (an array)');
+  const hit = registries.get(jobs);
+  if (hit && hit.list.length === jobs.length && hit.list.every((j, i) => j === jobs[i])) return hit.reg;
+  const reg = build(jobs);
+  registries.set(jobs, { list: jobs.slice(), reg });
+  return reg;
+}
+
+function build(jobs) {
+  const ids = new Set();
+  for (const j of jobs) {
+    if (ids.has(j.id)) fail(j, 'two jobs have this id');
+    ids.add(j.id);
+  }
+  const earners = {};
+  for (const j of jobs) {
+    if (j.routine) {
+      if (typeof j.routine !== 'string') fail(j, 'routine must be the name of the tile it earns');
+      if (WORDS.has(j.routine.toLowerCase())) fail(j, `a tile cannot be called ${j.routine}: that word is already part of the language`);
+      if (j.routines && !j.routines.some((r) => r.name === j.routine)) fail(j, `it earns the tile ${j.routine}, and none of its routines has that name`);
+      if (!Array.isArray(programRoutines(j, j.reference)[j.routine])) fail(j, `its reference has no routine ${j.routine}`);
+      (earners[j.routine] ??= []).push(j);
+    }
+    for (const [name, r] of Object.entries(j.natives || {})) {
+      if (WORDS.has(name.toLowerCase())) fail(j, `a supplied program cannot be called ${name}: that word is already part of the language`);
+      if (typeof r.native !== 'function' && typeof r.run !== 'function') fail(j, `the supplied program ${name} has neither native nor run`);
+    }
+    if (j.tiles !== undefined && !Array.isArray(j.tiles)) fail(j, 'tiles must be a list of tile names');
+  }
+  const at = new Map(jobs.map((j, i) => [j.id, i]));
+  const before = (job) => { const i = at.get(job.id); return i === undefined ? jobs : jobs.slice(0, i); };
+  /** The job that earns a tile, for this job: the latest one before it, else the first one after it. */
+  const earnerOf = (name, job) => before(job).findLast((j) => j.routine === name)
+    || jobs.find((j) => j.routine === name && j.id !== job.id)
+    || fail(job, `no job earns the tile ${name}`);
+  /** The jobs whose tiles this job offers, in order (with repeated names, the later one wins). */
+  const offers = (job) => (job.tiles ? job.tiles.map((name) => earnerOf(name, job)) : before(job).filter((j) => j.routine));
+  const reg = { jobs, earners, before, offers, earnerOf };
+  for (const j of jobs) offers(j); // every tiles list resolves
+  const g = graphOf(reg, {});
+  const cycle = findCycle(g);
+  if (cycle) throw new Error(`${cycle[0]}: ${cycleWords(g, cycle)}`);
+  return reg;
+}
+
+// ---------- what may be called ----------
+/** Tile name → earner job, as offered to this job (later earners override earlier ones). */
+function offerMap(reg, job) {
+  const m = new Map();
+  for (const j of reg.offers(job)) m.set(j.routine, j);
+  return m;
+}
+function nativeRecord(name, r, owner) {
+  return { ...r, name, params: r.params, returns: r.returns ?? numOuts(r.params), job: owner, mine: false, supplied: true, operator: r.operator === true, does: r.does };
+}
+function tileRecord(earner, saved, inner) {
+  const name = earner.routine;
+  const decl = earner.routines?.find((r) => r.name === name);
+  const params = decl?.params ?? earner.params;
+  const { program, mine } = inForce(earner, saved);
+  const routines = programRoutines(earner, program);
+  return {
+    name, params, returns: decl?.returns ?? numOuts(params),
+    sheet: routines[name], program: routines,
+    job: earner, mine, supplied: false, operator: false, does: earner.does, inner,
+  };
+}
+
+/**
+ * The programs a job may call, in the record shape of §8: each offered tile as the player's accepted
+ * program (saved[jobId].accepted, a sheet or a map of routines) else the supplied reference, then the
+ * job's own supplied programs (natives). record.inner() gives, lazily and memoised, what is callable
+ * inside that tile: what the tile's own job offers, resolved the same way. operators: the job's supplied
+ * programs marked operator: true (the executor takes such a call from here, wherever it is made).
+ */
+export function tilesFor(job, saved = {}, jobs) {
+  const reg = registry(jobs);
+  const memo = new Map();
+  const resolve = (j) => {
+    if (memo.has(j)) return memo.get(j);
+    const out = {};
+    memo.set(j, out);
+    for (const [, earner] of offerMap(reg, j)) out[earner.routine] = tileRecord(earner, saved, () => resolve(earner));
+    for (const [name, r] of Object.entries(j.natives || {})) out[name] = nativeRecord(name, r, j);
+    return out;
+  };
+  // The order is today's: offered tiles in the order first met (a later earner replaces an earlier one
+  // in place), then supplied programs.
+  const routines = resolve(job);
+  const operators = {};
+  for (const [name, r] of Object.entries(routines)) if (r.supplied && r.operator) operators[name] = r;
+  return { routines, operators };
+}
+
+// ---------- the dependency graph ----------
+/** The tiles a job's program calls: [{ name, job: earner id }]. */
+function edgesOf(reg, job, saved, program) {
+  const routines = programRoutines(job, program ?? inForce(job, saved).program);
+  const offered = offerMap(reg, job);
+  const out = [];
+  for (const name of callsIn(routines)) {
+    if (name in routines || (job.natives && name in job.natives) || !offered.has(name)) continue;
+    out.push({ name, job: offered.get(name).id });
+  }
+  return out;
+}
+function graphOf(reg, saved) {
+  const g = {};
+  for (const j of reg.jobs) g[j.id] = { tile: j.routine ?? null, calls: edgesOf(reg, j, saved) };
+  return g;
+}
+/** A closed path of job ids [a, b, …, a], or null. */
+function findCycle(g, starts = Object.keys(g)) {
+  const state = new Map(), stack = [];
+  const dfs = (id) => {
+    state.set(id, 1); stack.push(id);
+    for (const c of g[id]?.calls || []) {
+      if (state.get(c.job) === 1) return [...stack.slice(stack.indexOf(c.job)), c.job];
+      if (!state.has(c.job)) { const found = dfs(c.job); if (found) return found; }
+    }
+    state.set(id, 2); stack.pop();
+    return null;
+  };
+  for (const id of starts) if (!state.has(id)) { const found = dfs(id); if (found) return found; }
+  return null;
+}
+function cycleWords(g, cycle) {
+  const names = cycle.map((id) => g[id]?.tile ?? id);
+  const jobsNote = names.slice(0, -1).some((n, i) => n !== cycle[i]) ? ` (jobs ${cycle.slice(0, -1).join(', ')})` : '';
+  return `tiles call each other in a circle: ${names.join(' → ')}${jobsNote}. A tile may not call itself, directly or through other tiles.`;
+}
+
+/**
+ * The dependency graph: for each job, the tile it earns and the tiles its program in force (the player's
+ * accepted program, else the reference) calls among those it is offered. Being offered a tile is not a
+ * dependency; only calls count.
+ */
+export function graph(jobs, saved = {}) {
+  return graphOf(registry(jobs), saved);
+}
+
+/**
+ * The tiles a job depends on, dependencies first: [{ name, job: earner id }]. program: the job's own
+ * program (default: its accepted program, else its reference). Throws when the programs in force call
+ * each other in a circle.
+ */
+export function order(job, jobs, saved = {}, program = null) {
+  const reg = registry(jobs);
+  const g = { [job.id]: { tile: job.routine ?? null, calls: edgesOf(reg, job, saved, program) } };
+  const byId = new Map(jobs.map((j) => [j.id, j]));
+  const pending = [...g[job.id].calls.map((c) => c.job)];
+  while (pending.length) {
+    const id = pending.pop();
+    if (g[id]) continue;
+    g[id] = { tile: byId.get(id).routine, calls: edgesOf(reg, byId.get(id), saved) };
+    pending.push(...g[id].calls.map((c) => c.job));
+  }
+  const cycle = findCycle(g, [job.id]);
+  if (cycle) throw new Error(`${job.id}: ${cycleWords(g, cycle)}`);
+  const out = [], done = new Set();
+  const visit = (id) => {
+    for (const c of g[id].calls) {
+      if (done.has(c.job)) continue;
+      done.add(c.job);
+      visit(c.job);
+      out.push({ name: c.name, job: c.job });
+    }
+  };
+  visit(job.id);
+  return out;
+}
+
+// ---------- the palette ----------
+/** The loops a job offers over its arrays: [{ of, how }]. Columns of the same length are cut together, so one stands for all. */
+function loopOptions(job, loops) {
+  const out = [], seen = new Set();
+  for (const p of (job.params || []).filter((q) => q.kind !== 'num')) {
+    if (p.kind === 'mat') { for (const how of ['diag', 'rows', 'cols']) if (loops.includes(how)) out.push({ of: p.name, how }); }
+    else if (loops.includes('entries')) { const d = String((p.dims || ['n'])[0]); if (!seen.has(d)) { seen.add(d); out.push({ of: p.name, how: 'rows' }); } }
+  }
+  return out;
+}
+
+/**
+ * The job's palette, one definition for the screen and the executor:
+ *   signs: the extra signs met so far (this job's and every earlier job's), without 'stop if';
+ *   funcs: the functions met so far, plus 'stop if' when the job offers repeat or the sign stop if;
+ *   parts: the joined parts on the palette; loops: { over: [{ of, how }], kinds, ranges };
+ *   products: the matrix products allowed (null: all); tiles: the names it may call; disabled.
+ * The signs every job has (=, +, −, ×, /, brackets, ', and the comparisons with stop if) are not listed.
+ * Anything in job.disabled is left out of signs, funcs and tiles.
+ */
+export function offeredOf(job, jobs) {
+  const at = jobs.findIndex((j) => j.id === job.id);
+  const upto = at < 0 ? [...jobs, job] : jobs.slice(0, at + 1);
+  const signs = new Set(), funcs = new Set();
+  for (const j of upto) { (j.signs || []).forEach((s) => signs.add(s)); (j.funcs || []).forEach((f) => funcs.add(f)); }
+  const loops = job.loops ?? DEFAULT_LOOPS;
+  if (loops.includes('repeat') || signs.has('stop if')) funcs.add('stop if');
+  signs.delete('stop if');
+  const disabled = [...(job.disabled || [])];
+  const off = (x) => !disabled.includes(x);
+  return {
+    signs: [...signs].filter(off), funcs: [...funcs].filter(off), parts: [...(job.parts || [])],
+    loops: { over: loopOptions(job, loops), kinds: [...loops], ranges: !!job.ranges },
+    products: job.products ? [...job.products] : null,
+    tiles: Object.keys(tilesFor(job, {}, jobs).routines).filter(off),
+    disabled,
+  };
+}
+
+// ---------- checking a program against the palette ----------
+const PRODUCT = { 'row col': 'num', 'col row': 'blk', 'blk col': 'col', 'row blk': 'row', 'blk blk': 'blk' };
+/** The shape of a part as a loop cuts it ('num' | 'row' | 'col' | 'blk'), or null when it is not a part there. */
+const SHAPE_PART = (arr, mode, part) => { try { return mode ? partShape(arr, mode, part) ?? null : null; } catch { return null; } };
+const baseDim = (d) => String(d).replace(/[+-]\d+$/, '');
+const dimsOf = (p) => (p.dims || (p.kind === 'vec' ? ['n'] : ['n', 'n'])).map(baseDim);
+/** How a loop cuts each array: { name: 'both' | 'rows' | 'cols' | 'vec' | null } (as lang.js loopInfo). */
+function modesOf(blk, arrays) {
+  const A = arrays[blk.of];
+  if (!A) return {};
+  const how = A.kind === 'vec' ? 'rows' : blk.how;
+  const dA = dimsOf(A);
+  const set = new Set(how === 'diag' ? dA : how === 'rows' ? [dA[0]] : [dA[1]]);
+  const modes = {};
+  for (const a of Object.values(arrays)) {
+    const d = dimsOf(a);
+    let rows = set.has(d[0]), cols = a.kind === 'mat' && set.has(d[1]);
+    if (a === A && a.kind === 'mat') { rows = how !== 'cols'; cols = how !== 'rows'; }
+    modes[a.name] = a.kind === 'vec' ? (rows ? 'vec' : null) : rows && cols ? 'both' : rows ? 'rows' : cols ? 'cols' : null;
+  }
+  return modes;
+}
+const LOOP_WORDS = { diag: 'along the diagonal of', rows: 'over the rows of', cols: 'over the columns of', entries: 'over the entries of' };
+function blockWords(blk, arrays) {
+  if (blk.kind === 'loop') {
+    const how = arrays[blk.of]?.kind === 'vec' ? 'entries' : blk.how;
+    return `the loop ${LOOP_WORDS[how] || 'over'} ${blk.of}`;
+  }
+  if (blk.kind === 'repeat') return 'the repeat';
+  if (blk.kind === 'once') return 'the steps outside a loop';
+  return `the ${blk.kind} block`;
+}
+/** A block in the present form (the v0.2 form with sweep is a loop along the diagonal of the first matrix). */
+function present(blk, params) {
+  if (blk.kind) return blk;
+  if (blk.sweep) {
+    const of = params.find((p) => p.kind === 'mat') || params[0];
+    return { kind: 'loop', of: of?.name, how: 'diag', dir: blk.sweep === 'up' ? 'back' : 'fwd', range: 'all', orders: blk.orders };
+  }
+  return { kind: 'once', orders: blk.orders };
+}
+
+/**
+ * The uses in a program that the job does not offer, without running anything:
+ * [{ routine, block, step, what, kind, message }]. block and step count from 0 (step is null for a block
+ * as a whole); kind is 'sign' | 'function' | 'part' | 'loop' | 'product' | 'tile' | 'disabled' | 'notation'.
+ * Products are checked where the shapes are known before running (parts of the job's arrays, numbers,
+ * names set earlier in the program).
+ */
+export function checkOffered(job, program, jobs) {
+  const off = offeredOf(job, jobs);
+  const routines = programRoutines(job, program);
+  const many = Object.keys(routines).length > 1;
+  const signs = new Set(off.signs), funcs = new Set(off.funcs), tiles = new Set(off.tiles), disabled = new Set(off.disabled);
+  const joinedOffered = new Set(off.parts.map((r) => r.split('.')[1]).filter(Boolean));
+  const out = [];
+  for (const [routine, sheet0] of Object.entries(routines)) {
+    const params = paramsOf(job, routine);
+    const arrays = Object.fromEntries(params.filter((p) => p.kind !== 'num').map((p) => [p.name, p]));
+    const sheet = (sheet0 || []).map((blk) => present(blk, params));
+    const words = sheet.map((blk) => blockWords(blk, arrays));
+    const shapes = new Map(params.filter((p) => p.kind === 'num').map((p) => [p.name, 'num']));
+    const placeOf = (b, o) => {
+      const blk = words.filter((w) => w === words[b]).length > 1 ? `block ${b + 1} (${words[b]})` : words[b];
+      const where = o === null ? `Block ${b + 1}` : `Step ${o + 1} of ${blk}`;
+      return many ? `In ${routine}, ${where[0].toLowerCase()}${where.slice(1)}` : where;
+    };
+    const add = (b, o, what, kind, tail) => {
+      if (out.some((p) => p.routine === routine && p.block === b && p.step === o && p.what === what && p.kind === kind)) return;
+      out.push({ routine, block: b, step: o, what, kind, message: `${placeOf(b, o)} ${tail}` });
+    };
+    sheet.forEach((blk, b) => {
+      // the block itself
+      if (blk.kind === 'loop') {
+        const arr = arrays[blk.of];
+        const how = arr?.kind === 'vec' ? 'entries' : blk.how;
+        const ok = arr ? off.loops.kinds.includes(how) : off.loops.kinds.includes(how) || (how === 'rows' && off.loops.kinds.includes('entries'));
+        if (!ok) add(b, null, `${how} ${blk.of}`, 'loop', `is a loop ${LOOP_WORDS[how] || 'over'} ${blk.of}, which this job does not offer.`);
+        if (blk.range && blk.range !== 'all' && !off.loops.ranges) add(b, null, blk.range, 'loop', `skips its ${blk.range === 'butFirst' ? 'first' : 'last'} position, which this job does not offer.`);
+      } else if (!off.loops.kinds.includes(blk.kind)) {
+        add(b, null, blk.kind, 'loop', `is ${blk.kind === 'once' ? 'steps outside a loop' : `a ${blk.kind} block`}, which this job does not offer.`);
+      }
+      const modes = blk.kind === 'loop' ? modesOf(blk, arrays) : {};
+      (blk.orders || []).forEach((order, o) => {
+        const p = parse(textOf(order));
+        if (p.error) { add(b, o, textOf(order), 'notation', `cannot be read: ${p.error.message}.`); return; }
+        const use = (what, kind, thing = what) => {
+          if (disabled.has(what)) add(b, o, what, 'disabled', `uses ${thing}, which is switched off in this job.`);
+          else add(b, o, what, kind, `uses ${thing}, which this job does not offer.`);
+        };
+        const sign = (op) => { if (disabled.has(op)) use(op, 'disabled'); };
+        const ref = (n) => {
+          if (n.first) { if (!funcs.has('first')) use('first', 'function'); }
+          if (n.name === 'identity') { if (!funcs.has('identity')) use('identity', 'function'); return 'ident'; }
+          if (n.name === 'here' || n.name === 'next') return 'mark';
+          if (n.part && JOINED.has(n.part) && !joinedOffered.has(n.part)) use(`${n.name}.${n.part}`, 'part', `the joined part ${n.name}.${n.part}`);
+          if (n.first) return 'num';
+          const arr = arrays[n.name];
+          if (arr) return n.part ? SHAPE_PART(arr, modes[n.name], n.part) : arr.kind === 'vec' ? 'col' : 'blk';
+          return n.part ? null : shapes.get(n.name) ?? null;
+        };
+        const ev = (n) => {
+          if (!n) return null;
+          switch (n.k) {
+            case 'num': return 'num';
+            case 'ref': return ref(n);
+            case 'paren': return ev(n.a);
+            case 'neg': sign('-'); return ev(n.a);
+            case 'tr': { sign("'"); const s = ev(n.a); return s === 'col' ? 'row' : s === 'row' ? 'col' : s; }
+            case 'bin': {
+              sign(n.op);
+              const a = ev(n.a), b2 = ev(n.b);
+              if (n.op === '/') return a;
+              if (n.op !== '*') return a ?? b2;
+              if (a === 'num') return b2;
+              if (b2 === 'num') return a;
+              if (!a || !b2) return null;
+              const pair = `${a} ${b2}`;
+              if (PRODUCT[pair] && off.products && !off.products.includes(pair)) {
+                add(b, o, pair, 'product', `uses a ${SHAPE_WORD[a]} × a ${SHAPE_WORD[b2]}, which this job does not offer.`);
+              }
+              return PRODUCT[pair] ?? null;
+            }
+            case 'call': {
+              const fl = String(n.fn).toLowerCase();
+              const args = n.args.map(ev);
+              if (FUNCS.includes(fl)) {
+                if (!funcs.has(fl)) use(fl, 'function');
+                return ['abs', 'sign', 'sqrt'].includes(fl) ? args[0] ?? null : fl === 'max' ? 'num' : fl === 'argmax' ? 'mark' : null;
+              }
+              if (!(n.fn in routines)) {
+                if (disabled.has(n.fn)) use(n.fn, 'disabled', `the tile ${n.fn}`);
+                else if (!tiles.has(n.fn)) use(n.fn, 'tile', `the tile ${n.fn}`);
+              }
+              return 'num';
+            }
+            case 'do': ev(n.call); return null;
+            case 'stop': if (!funcs.has('stop if')) use('stop if', 'function'); ev(n.a); ev(n.b); return null;
+            case 'set': {
+              if (n.op !== '=') {
+                if (disabled.has(n.op[0])) use(n.op[0], 'disabled');
+                else if (!signs.has(n.op)) use(n.op, 'sign');
+              }
+              n.targets.forEach(ref);
+              const s = ev(n.expr);
+              if (n.targets.length > 1) n.targets.forEach((t) => { if (!arrays[t.name]) shapes.set(t.name, 'num'); });
+              else if (n.op === '=' && !n.target.part && !n.target.first && !arrays[n.target.name]) shapes.set(n.target.name, s);
+              return null;
+            }
+            default: { // a kind of step added later: look only for calls and parts
+              walk(n, (x) => { if (x !== n && (x.k === 'call' || x.k === 'ref')) ev(x); });
+              return null;
+            }
+          }
+        };
+        ev(p.node);
+      });
+    });
+  }
+  return out;
+}
