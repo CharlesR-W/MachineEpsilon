@@ -1,5 +1,6 @@
-// The composition proof (DESIGN §9): GMRES as three tiles, on the game's own tests, checkers and
-// limits. SPAN earns arnoldi, STAIRCASE earns hessenbergQR, ONE-WAY FLOW calls both. Fixtures and programs:
+// The composition proof (DESIGN §9) on the chapter jobs: GMRES as three tiles, on the game's own tests,
+// checkers and limits. SPAN earns arnoldi, STAIRCASE earns hessenbergQR, TRIANGLE earns backsolve, and
+// ONE-WAY FLOW's reference calls all three. Counters, the k sweep and players' programs:
 // test/fixtures/frames-gmres.js. Timing figures (wall time, slices) are measured by
 // /data/tmp/machine-epsilon-platform/gmres/measure.mjs, not asserted here.
 import { test } from 'node:test';
@@ -15,7 +16,7 @@ import {
 } from './fixtures/frames-gmres.js';
 
 const jobs = gmresJobs();
-const stairCap = (n) => 20 * n * n + 60;
+const stairCap = (k) => 20 * (k + 1) * (k + 1) + 60; // the game's 20n² + 60 for its n × n H, n = k + 1
 const PLAYER = { span: { accepted: { arnoldi: PLAYER_ARNOLDI } }, staircase: { accepted: { hessenbergQR: PLAYER_HESSENBERGQR } } };
 const failed = (v) => v.tests.filter((t) => !t.ok).map((t) => `${t.name}: ${t.message}`);
 
@@ -58,23 +59,24 @@ test('STAIRCASE: hessenbergQR (reference and a player\'s) passes the game\'s tes
     const v = judgeJob(staircaseJob, program, { jobs });
     assert.ok(v.ok, `${who}: ${failed(v).join('; ')}`);
     for (const t of v.tests) {
-      const n = testsOf(staircaseJob).find((d) => d.name === t.name).dims.n;
-      assert.equal(t.cap, stairCap(n));
+      const k = testsOf(staircaseJob).find((d) => d.name === t.name).dims.k;
+      assert.equal(t.cap, stairCap(k));
       assert.ok(t.time <= t.cap);
     }
-    for (const name of ['H all zero', 'old numbers in Q', 'H[0, 0] = 0']) assert.ok(v.tests.find((t) => t.name === name).ok);
+    for (const name of ['H all zero', 'H[0, 0] = 0', 'g = (5, 0, …, 0)']) assert.ok(v.tests.find((t) => t.name === name).ok);
     assert.equal(v.tests[0].calls.givens ?? 0, who === 'reference' ? 2 : 0);
   }
 });
 
-test('ONE-WAY FLOW: arnoldi and hessenbergQR compose; arnoldi applies FLOW\'s plate, not SPAN\'s sealed operator', () => {
+test('ONE-WAY FLOW: arnoldi, hessenbergQR and backsolve compose; arnoldi applies FLOW\'s plate, not SPAN\'s sealed operator', () => {
   resetOpCalls();
   const v = judgeJob(flowJob, FLOW, { jobs });
   assert.ok(v.ok, failed(v).join('; '));
   for (const t of v.tests) {
     assert.equal(t.cap, 3000000);
     assert.ok(t.time <= 3000000);
-    assert.deepEqual(t.calls, { arnoldi: 1, apply: 64, hessenbergQR: 1, givens: 64 });
+    const { arnoldi, apply, hessenbergQR, givens, backsolve } = t.calls;
+    assert.deepEqual({ arnoldi, apply, hessenbergQR, givens, backsolve }, { arnoldi: 1, apply: 64, hessenbergQR: 1, givens: 64, backsolve: 1 });
     assert.ok(t.error <= 1);
   }
   assert.deepEqual({ ...opCalls }, { sealed: 0, plate: 192 });
@@ -104,15 +106,15 @@ test('ONE-WAY FLOW: a player\'s arnoldi and hessenbergQR compose in all four com
   assert.equal(new Set(Object.values(cycles)).size, 4, JSON.stringify(cycles)); // four different programs ran
 });
 
-test('ONE-WAY FLOW: k = 60 misses on eddy 6 by about 1.5×, 64 and 68 pass, 72 goes over 3,000,000 cycles', () => {
+test('ONE-WAY FLOW: k = 60 misses on eddy 6 by about 1.5×, 64 and 66 pass, 68 goes over 3,000,000 cycles', () => {
   const at = (k) => { const job = makeFlowJob(k); return judgeJob(job, FLOW, { jobs: gmresJobs(job) }); };
   const v60 = at(60);
   assert.deepEqual(v60.tests.filter((t) => !t.ok).map((t) => t.name), ['eddy 6, corners']);
   const e = v60.tests[2].error;
   assert.ok(e > 1.3 && e < 1.7, `k = 60: ${e}`);
-  assert.ok(at(68).ok);
-  const v72 = at(72);
-  for (const t of v72.tests) assert.equal(t.fault?.kind, 'cycle-cap');
+  assert.ok(at(66).ok);
+  const v68 = at(68);
+  for (const t of v68.tests) assert.equal(t.fault?.kind, 'cycle-cap');
 });
 
 test('ONE-WAY FLOW: the call quota faults with call-quota (63 calls at k = 64; 100 calls at k = 101)', () => {
@@ -136,7 +138,7 @@ test('ONE-WAY FLOW on the screen: steps, trace window, replay, tape, drift, canc
   let longest = 0, c0 = 0, steps = 0;
   while (stepped.running) { stepped.advance({ steps: 1 }); longest = Math.max(longest, stepped.cycles - c0); c0 = stepped.cycles; steps++; }
   assert.equal(longest, 2 * 144 * 64);
-  assert.equal(stepped.cycles, 2634799);
+  assert.equal(stepped.cycles, 2772513);
   assert.ok(stepped.verdict().ok);
   // advance({ ms }) reads the clock once 8,192 cycles have passed, not only every 16 steps (run.js)
   // (late in arnoldi, where a column's steps take about 18,000 cycles)
@@ -149,12 +151,13 @@ test('ONE-WAY FLOW on the screen: steps, trace window, replay, tape, drift, canc
   const traced = mk({ trace: true });
   traced.finish();
   const tr = traced.trace;
-  assert.equal(tr.count, 135); // 6 + 64 + 1 + 64
-  assert.equal(tr.records.length, 135);
-  assert.equal(tr.at(0).changes.length, 144 * 64 + 65 * 65 + 1); // the arnoldi call: Q, H and m at once
+  assert.equal(tr.count, 6); // the six steps of GMRES
+  assert.equal(tr.records.length, 6);
+  assert.equal(tr.at(0).changes.length, 144 * 64 + 65 * 64 + 1); // the arnoldi call: Q, H and m at once
+  assert.equal(tr.at(3).changes.length, 65 * 64 + 65); // hessenbergQR: H and g
   const late = tr.count - 2, replay = replayTo((o) => mk({ trace: o }), late);
   assert.equal(replay.status, 'paused');
-  assert.deepEqual(replay.trace.stateAt(late).arrays.u.d.map((r) => String(r[0])), tr.stateAt(late).arrays.u.d.map((r) => String(r[0])));
+  for (const name of ['u', 'y', 'g']) assert.deepEqual(replay.trace.stateAt(late).arrays[name].d.map((r) => String(r[0])), tr.stateAt(late).arrays[name].d.map((r) => String(r[0])));
   // a tape window deep in the run (inside arnoldi: tiles written in Frames are seen)
   const taped = mk({ tape: { from: 1000000, max: 2000 } });
   taped.finish();

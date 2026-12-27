@@ -642,6 +642,7 @@ export function makeEnv(f = {}) {
     frame: f.frame || null,
     dims: f.dims || null,
     maxCost: f.maxCost,
+    judge: f.judge || null, // what an old supplied program's io sees (judge.js, native.js): kept by runSheet for kit.js written
     [READY]: true,
   };
 }
@@ -1796,6 +1797,8 @@ function resolve(env, name, pos) {
     if (!op) throw fault(env.own ? `This job supplies no ${name}` : `This job supplies no ${name} for ${env.routine} to use`, 'no-operator', pos);
     rec = op;
   }
+  // the job's apply for its hidden matrix (tiles.js sealedOf) runs only for a product such as A * x
+  if (rec.sealed) throw fault(`${rec.sealed} is hidden, so ${name} cannot be called by name: it is how the job works out ${rec.sealed} * x. Write ${rec.sealed} * x instead, as in w = ${rec.sealed} * x`, 'notation', pos);
   return rec;
 }
 function checkWant(c, sig) {

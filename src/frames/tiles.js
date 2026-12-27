@@ -193,6 +193,11 @@ function offerMap(reg, job) {
   for (const j of reg.offers(job)) for (const name of tilesEarned(j)) if (reg.find(name) === j) m.set(name, j);
   return m;
 }
+/**
+ * The name of a job's hidden matrix (null if none). Its supplied apply only works out A * x: it is an operator
+ * (lang.js hiddenProduct) with `sealed` set to that name, and is neither offered nor callable by name.
+ */
+const sealedOf = (job) => (job.params || []).find((q) => q.hidden)?.name ?? null;
 /** The record with `signature`: how a call to it is written, "lam = dominant(A, v)" (working arrays are not listed). */
 const signed = (rec) => { rec.signature = signatureOf(rec, rec.name).text; return rec; };
 function nativeRecord(name, r, owner) {
@@ -241,8 +246,9 @@ export function tilesFor(job, saved = {}, jobs) {
     const out = {};
     memo.set(j, out);
     for (const [name, earner] of offerMap(reg, j)) out[name] = tileRecord(earner, saved, () => resolve(earner), name);
-    // the job's own supplied programs last: one named like an offered tile shadows it here (registry)
-    for (const [name, r] of Object.entries(j.natives || {})) out[name] = nativeRecord(name, r, j);
+    // the job's own supplied programs last: one named like an offered tile shadows it here (registry);
+    // a hidden matrix's apply is not among them (sealedOf)
+    for (const [name, r] of Object.entries(j.natives || {})) if (!(name === 'apply' && sealedOf(j))) out[name] = nativeRecord(name, r, j);
     return out;
   };
   // The order is today's: offered tiles in the order first met (a later earner replaces an earlier one
@@ -250,6 +256,8 @@ export function tilesFor(job, saved = {}, jobs) {
   const routines = resolve(job);
   const operators = {};
   for (const [name, r] of Object.entries(routines)) if (r.supplied && r.operator) operators[name] = r;
+  const hid = sealedOf(job);
+  if (hid && job.natives?.apply) operators.apply = { ...nativeRecord('apply', job.natives.apply, job), operator: true, sealed: hid };
   return { routines, operators };
 }
 
