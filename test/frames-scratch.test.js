@@ -117,7 +117,7 @@ test('unset: reading it is a notation fault that says which entries; writing set
   assert.equal(run(W, { x: [1, 2, 3] }, { n: 3 }, [L('w', 'rows', ['w.here = 2']), O("s = w' * w")]), null);
   assert.equal(run(W, { x: [1, 2, 3] }, { n: 3 }, [O('w = 0', "s = w' * w")]), null);
   // the same kind as a name never set
-  assert.deepEqual(fault(runSheet([O('s = t')], state(vec('x', [1])), { P })), ['notation', 'Step 1 of block 1: nothing is called t yet']);
+  assert.deepEqual(fault(runSheet([O('s = t')], state(vec('x', [1])), { P })), ['notation', 'Step 1 of block 1: t holds no number yet. Give it one first, for example t = 0']);
 });
 
 test('unset: a rotation reads both its lines; every gap in them is named', () => {

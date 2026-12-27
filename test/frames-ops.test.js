@@ -26,7 +26,7 @@ const T3 = [[2, -1, 0], [-1, 2, -1], [0, -1, 2]];
 const sparseState = (A = T3, extra = []) => makeState([M('A', 'in', ['n', 'n'], null, SPARSE), M('B'), V('u'), V('r', 'out'), ...extra],
   { inputs: { A, B: A, u: A.map((_, i) => i + 1) } }, P, { n: A.length });
 const sparseRun = (sheet, opts = {}, A = T3) => { const st = sparseState(A); return { st, r: runSheet(sheet, st, { P, ...opts }) }; };
-const SPARSE_USE = 'A is kept sparse: it can multiply a column or a block (as in A * u or A\' * u), be handed whole to a program, or be copied whole (as in F = A). Other arithmetic needs a copy';
+const SPARSE_USE = 'A is kept sparse: it can multiply a column or a matrix (as in A * u or A\' * u), be handed whole to a program, or be copied whole (as in F = A). Other arithmetic needs a copy';
 
 test('sparse: the pattern is what was not zero on arrival, kept by rows and by columns', () => {
   const st = sparseState();

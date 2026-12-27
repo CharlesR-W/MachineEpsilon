@@ -14,7 +14,7 @@
 //
 // Authoring errors (a tiles list naming a tile no job earns, tiles that call each other in a circle, …)
 // are recorded in registry(jobs).problems; using that job throws an Error whose message starts with its id.
-import { parseOrder, partShape, signatureOf, cutBy, FUNCS, JOINS, SHAPE_WORD, OP_WORD } from './lang.js';
+import { parseOrder, partShape, signatureOf, cutBy, FUNCS, JOINS, SHAPE_WORD, OP_WORD, OFFERS } from './lang.js';
 
 const DEFAULT_LOOPS = ['diag', 'rows', 'cols', 'entries', 'repeat', 'once'];
 /** Words of the language a tile or a supplied program may not be called. */
@@ -261,6 +261,7 @@ export function tilesFor(job, saved = {}, jobs) {
   for (const [name, r] of Object.entries(routines)) if (r.supplied && r.operator) operators[name] = r;
   const hid = sealedOf(job);
   if (hid && job.natives?.apply) operators.apply = { ...nativeRecord('apply', job.natives.apply, job), operator: true, sealed: hid };
+  OFFERS.set(routines, () => offeredOf(job, jobs)); // for the advice in the executor's messages
   return { routines, operators };
 }
 

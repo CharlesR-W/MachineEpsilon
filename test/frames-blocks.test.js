@@ -218,17 +218,17 @@ test('along the diagonal, X.row and X.col are the whole current row and column',
 
 test('shape hint: cut both ways along the diagonal', () => {
   assert.deepEqual(faultOf([loop('A', 'diag', ['X.here = v'])], state(A3(), X3(), vec('v', [1, 2, 3]))), ['notation',
-    'Step 1 of the loop over the diagonal of A, at diagonal entry 1: X.here is a number, and the right side is a column of 3, because the loop over the diagonal of A cuts X along both its dimensions (both are n): X.row is its whole current row, X.col its whole current column']);
+    'Step 1 of the loop over the diagonal of A, at diagonal entry 1: X.here is a number, and the right side is a column of 3, because the loop over the diagonal of A cuts X by rows and by columns: X.row is its whole current row, X.col its whole current column']);
 });
 
 test('shape hint: cut by rows', () => {
   assert.deepEqual(faultOf([loop('A', 'rows', ['X.here = v'])], state(A3(), X3(), vec('v', [1, 2, 3]))), ['notation',
-    'Step 1 of the loop over the rows of A, at row 1: X.here is a row of 3, and the right side is a column of 3, because the loop over the rows of A cuts X by rows (its rows are n): X.here is its current row']);
+    'Step 1 of the loop over the rows of A, at row 1: X.here is a row of 3, and the right side is a column of 3, because the loop over the rows of A cuts X by rows: X.here is its current row']);
 });
 
 test('shape hint: cut by columns', () => {
   assert.deepEqual(faultOf([loop('A', 'cols', ["X.here = v'"])], state(A3(), X3(), vec('v', [1, 2, 3]))), ['notation',
-    'Step 1 of the loop over the columns of A, at column 1: X.here is a column of 3, and the right side is a row of 3, because the loop over the columns of A cuts X by columns (its columns are n): X.here is its current column']);
+    'Step 1 of the loop over the columns of A, at column 1: X.here is a column of 3, and the right side is a row of 3, because the loop over the columns of A cuts X by columns: X.here is its current column']);
 });
 
 // ---------- the palette ----------
