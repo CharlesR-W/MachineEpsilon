@@ -91,7 +91,12 @@ const SIGN_PRODUCT = { 'row × column': 'row col', 'matrix × column': 'blk col'
  */
 export function earnedBy(job) {
   const sentence = job.earns || '', tiles = tilesEarned(job);
-  const signs = [...sentence.matchAll(/The sign (.+?) is now yours/g)].map((m) => m[1]);
+  // Two wordings name a sign: 'The sign row × column is now yours' and 'you can write a row × a column'.
+  // Only a job that earns no tile earns a sign (a tile's sentence may mention A × x in passing).
+  const signs = tiles.length ? [] : [
+    ...[...sentence.matchAll(/The sign (.+?) is now yours/g)].map((m) => m[1]),
+    ...[...sentence.matchAll(/write an? (row|column|matrix) × an? (row|column|matrix)/g)].map((m) => `${m[1]} × ${m[2]}`),
+  ].filter((s) => SIGN_PRODUCT[s]);
   const products = signs.map((s) => SIGN_PRODUCT[s]).filter(Boolean);
   const tag = [...tiles, ...signs.map((s) => `sign ${s}`)].join(', ');
   return { sentence, tiles, signs, products, tag };
