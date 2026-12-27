@@ -751,3 +751,57 @@ export async function previewAt(job, program, testIndex, place, { saved = {}, si
   }
 }
 export { MAX_PASSES };
+
+/**
+ * The program as the live view runs it while blocks are being filled in (program.js, screen.js). The
+ * engine refuses a whole sheet that holds an empty block, or a repeat until with no "stop if" of its own,
+ * so a block just added would stop every step from showing. Here an empty block becomes a repeat that runs
+ * 0 times (same place, so every path still points at the same step; it costs no time), and an until with
+ * no stop runs its steps once. Run all judges the program itself, which the editor marks on the block.
+ */
+const IDLE_BLOCK = () => ({ kind: 'repeat', times: 0, orders: ['stop if 0 < 1'] });
+export function draftOf(program) {
+  const fix = (blk) => {
+    if (!isBlock(blk)) return blk;
+    if (!(blk.orders || []).length) return IDLE_BLOCK();
+    const out = { ...blk, orders: blk.orders.map(fix) };
+    if (isUntil(blk) && !blk.orders.some((x) => { if (typeof x !== 'string') return false; const c = checkStep(x); return c.ok && /^\s*stop\s+if\b/i.test(x); })) out.times = 1;
+    return out;
+  };
+  return Object.fromEntries(Object.entries(program).map(([name, sheet]) => [name, (sheet || []).map(fix)]));
+}
+
+// ------------------------------------------------------------------ for the arrays view (arrays.js)
+/** The programs a step calls (not built-in functions), by name, in the order they run; [] when it calls none or does not parse. */
+export function callsIn(text) {
+  try { return prepStep(parseOrder(String(text ?? ''))).calls.map((c) => c.fn); } catch { return []; }
+}
+/**
+ * How the loops cut each array where a step is being composed, when no stop there is shown: levels =
+ * [{ blk, pos }], the outer block first ([outer, inner] for a block inside a block), pos counted from 0
+ * (a repeat or a plain block does not cut). → { name: { mode, k, k2 } } as a record's cuts, by the engine's
+ * rule for two loops (lang.js cutOf); { mode: null, clash: [outer, inner] } where both cut an array the same
+ * way; an array no loop cuts is left out.
+ */
+export function cutsFor(levels, state) {
+  const at = (levels || []).map(({ blk, pos }) => {
+    if (!blk || blk.kind !== 'loop' || !state) return null;
+    let info;
+    try { info = loopInfo(blk, state.arrays); } catch { return null; }
+    if (!info.ks.length) return null;
+    const p = Math.max(0, Math.min(info.ks.length - 1, pos ?? 0));
+    return { modes: info.modes, k: info.ks[p], k2: info.k2s ? info.k2s[p] : null };
+  });
+  const [u, cx] = at.length > 1 ? at : [null, at[0] ?? null], out = {};
+  for (const name of Object.keys(state?.arrays || {})) {
+    const m = cx?.modes[name] ?? null, mu = u?.modes[name] ?? null;
+    if (!m && !mu) continue;
+    if (!mu) out[name] = { mode: m, k: cx.k, k2: cx.k2 ?? cx.k };
+    else if (!m) out[name] = { mode: mu, k: u.k, k2: u.k2 ?? u.k };
+    else if (m === 'rows' && mu === 'cols') out[name] = { mode: 'both', k: cx.k, k2: u.k };
+    else if (m === 'cols' && mu === 'rows') out[name] = { mode: 'both', k: u.k, k2: cx.k };
+    else out[name] = { mode: null, clash: [mu, m] };
+  }
+  return out;
+}
+import { prep as prepStep } from '../frames/lang.js';

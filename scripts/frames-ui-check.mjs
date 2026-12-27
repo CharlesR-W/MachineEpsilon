@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT } from './ui-lib.mjs';
 import { open } from './frames-ui-lib.mjs';
-import { frameJob, referenceOf, mainLine } from '../src/ui/frames-adapter.js';
+import { frameJob, referenceOf, mainLine, testsFor } from '../src/ui/frames-adapter.js';
 
 // the page and the helpers that drive it: scripts/frames-ui-lib.mjs
 const { t, page, ok, eq, S, count, text, settle, leave, fresh, M, stored, setStored, flat, blockSel, addBlock, typeStep, tilePieces, tileStep, runAll, jobId, sideways, bg } = await open();
@@ -128,8 +128,8 @@ ok(old.jobs.triangle.solved && await count('.fb a[data-job="triangle"].is-done')
 eq(await M(({ store }) => store.acceptance({ id: 'triangle', frames: true })), { accepted: false, old: true, recheck: null }, 'store.acceptance: not accepted, old solve noted');
 
 // ---- 8. links to a hidden or an unknown job
-await fresh('#job/lists');
-ok(await count('.fb') === 1 && await count('[data-notice]') === 1, `a link to a hidden job (lists) lands on the board with a notice: "${await text('[data-notice] span')}"`);
+await fresh('#job/inverse');
+ok(await count('.fb') === 1 && await count('[data-notice]') === 1, `a link to a hidden job (inverse) lands on the board with a notice: "${await text('[data-notice] span')}"`);
 await S(() => { location.hash = '#job/no-such-job'; }); await settle(400);
 ok(await count('.fb') === 1 && await count('[data-notice]') === 1, `a link to an unknown job too: "${await text('[data-notice] span')}"`);
 
@@ -181,25 +181,31 @@ if (maxOf(during) > 100) {
   console.log(`info load profile (ms): ${JSON.stringify(prof)}`);
 }
 
-// ---- 9b. a large test set (NEAR-ONE, 1105 tests), Stop, leaving mid-run, tray, array functions
+// ---- 9b. NEAR ONE, a table job (5 tests, the last over 1,101 values), Stop, leaving mid-run, tray, array functions
 const nearRef = referenceOf(frameJob('near-one'));
+const nearN = testsFor(frameJob('near-one')).length;
 await setStored('near-one', 0, nearRef);
 await fresh('#job/near-one'); await settle(500);
-ok(await count('.fr-dot') === 0, 'NEAR-ONE: a large test set draws no dots');
-eq(await S(() => document.querySelector('section.fr-tests')?.dataset.testsTotal), '1105', 'NEAR-ONE: the tests card says 1105 tests');
-const pick0 = await text('.fr-picktext');
-await page.click('[data-test-next]'); await settle(150);
-const pick1 = await text('.fr-picktext');
-ok(!!pick0 && !!pick1 && pick0 !== pick1, `NEAR-ONE: "next test" moves the shown test ("${pick0}" -> "${pick1}")`);
+eq([await count('.fr-dot'), await S(() => document.querySelector('section.fr-tests')?.dataset.testsTotal)], [nearN, String(nearN)], `NEAR ONE: ${nearN} tests, a dot for each`);
+const pick0 = await text('.fr-shownline .fr-shown, .fr-shownline b');
+await page.click('.fr-dot[data-test="1"]'); await settle(150);
+const pick1 = await text('.fr-shownline .fr-shown, .fr-shownline b');
+ok(!!pick0 && !!pick1 && pick0 !== pick1, `NEAR ONE: clicking the second dot shows another test ("${pick0}" -> "${pick1}")`);
 const notRunning = () => page.waitForFunction(() => !document.querySelector('section.fr-tests')?.hasAttribute('data-running'), null, { timeout: 240000 });
 await page.focus('[data-run="all"]');
-await S(() => { window.__btn = document.querySelector('[data-run="all"]'); window.__t0 = performance.now(); });
+await S(() => {
+  window.__btn = document.querySelector('[data-run="all"]'); window.__t0 = performance.now(); window.__ran = false; window.__same = true;
+  const c = document.querySelector('section.fr-tests');
+  window.__mo = new MutationObserver(() => { if (c.hasAttribute('data-running')) { window.__ran = true; window.__same &&= document.querySelector('[data-run="all"]') === window.__btn && document.activeElement === window.__btn; } });
+  window.__mo.observe(c, { attributes: true, subtree: true, childList: true });
+});
 await page.keyboard.press('Enter'); await settle(300);
-ok(await S(() => document.querySelector('section.fr-tests').hasAttribute('data-running')), 'NEAR-ONE: the run started');
-ok(await S(() => document.querySelector('[data-run="all"]') === window.__btn && document.activeElement === window.__btn), 'NEAR-ONE: mid-run, Run all is the same element and still has focus');
+ok(await S(() => window.__ran), 'NEAR-ONE: the run started');
+ok(await S(() => window.__same), 'NEAR-ONE: mid-run, Run all is the same element and still has focus');
+await S(() => window.__mo.disconnect());
 await notRunning(); await settle(400);
 const near = await S(() => { const c = document.querySelector('section.fr-tests'); return { passed: c.dataset.testsPassed, failed: c.dataset.testsFailed, t0: window.__t0, longs: window.__long.filter((x) => x.start >= window.__t0) }; });
-eq([near.passed, near.failed], ['1105', '0'], 'NEAR-ONE: all 1105 tests pass, none fail');
+eq([near.passed, near.failed], [String(nearN), '0'], `NEAR ONE: all ${nearN} tests pass, none fail`);
 ok(await count('.fr-accept[data-accepted]') > 0, 'NEAR-ONE: the reference is accepted');
 const nearMax = near.longs.reduce((m, x) => Math.max(m, x.dur), 0);
 ok(nearMax <= 100, `NEAR-ONE: no long task over 100 ms during the run (longest ${nearMax} ms of ${near.longs.length} over 50 ms)`);
@@ -207,16 +213,21 @@ console.log(`info NEAR-ONE longest long task during the run: ${nearMax} ms`);
 const nearRes = () => M(({ store }) => JSON.stringify(store.framesJob('near-one').slots[0].result));
 const res1 = await nearRes();
 ok(!!res1 && res1 !== 'null' && /time/.test(res1), `NEAR-ONE: a result is stored (${res1.slice(0, 80)})`);
+await page.click(`.fr-dot[data-test="${nearN - 1}"]`); await settle(250);
+const tab = await S(() => { const t = document.querySelector('[data-table]'); return t && { total: t.dataset.table, rows: t.querySelectorAll('tbody tr').length, first: t.querySelector('tbody td')?.textContent.trim(), over: t.querySelectorAll('tr.over').length }; });
+ok(!!tab && tab.total === '1101' && tab.rows === 8 && tab.over === 0, `NEAR ONE, last test: the table counts 1,101 values and shows the worst 8, none over the tolerance (${JSON.stringify(tab)})`);
+eq(tab?.first, '0.9053', 'NEAR ONE: the worst value comes first (a = 0.9053)');
+ok(/each with at most 20 cycles/.test(await text('[data-limit="per-value"]') || ''), `NEAR ONE: the limits give the allowance for each value ("${await text('[data-limit="per-value"]')}")`);
 
 // Stop
 await fresh('#job/near-one'); await settle(500);
-await page.click('[data-run="all"]'); await settle(60);
-await page.click('[data-run="all"]');
-await notRunning(); await settle(500);
+// the run takes about a second now, so Run and Stop are clicked in the same task
+ok(await S(() => { const b = document.querySelector('[data-run="all"]'); b.click(); const ran = document.querySelector('section.fr-tests').hasAttribute('data-running'); b.click(); return ran; }), 'NEAR-ONE: Run all, then Stop at once');
+await notRunning(); await settle(1500);
 const res2 = await nearRes();
 eq(res2, res1, 'NEAR-ONE: Stop records nothing (the stored result is unchanged)');
 eq(JSON.parse(res2).time, JSON.parse(res1).time, 'NEAR-ONE: the stored TIME is the same after Stop');
-ok(await count('section.fr-tests[data-tests-passed="1105"]') === 0 || (await text('.fr-picktext')) !== null, `NEAR-ONE: after Stop the card reads "${await text('[data-result="time"] b')}" for TIME`);
+ok(!(await S(() => document.body.innerText.includes('undefined'))), 'NEAR ONE: after Stop the screen never says "undefined"');
 
 // leaving during a run
 await fresh('#job/near-one'); await settle(500);
@@ -238,7 +249,7 @@ eq(await page.getAttribute('[data-tray-toggle]', 'aria-expanded'), 'true', 'unfo
 const shownNow = await tilesShown();
 ok(shownNow.length > 0, `unfolded: tiles visible again (${shownNow.length})`);
 ok(!shownNow.some((x) => /swaprows|rotaterows|argmax/.test(x)), 'NEAR-ONE has no array-function tiles (swaprows, rotaterows, argmax)');
-ok(shownNow.some((x) => /sqrt/.test(x)), 'NEAR-ONE offers a sqrt tile');
+ok(shownNow.some((x) => /abs/.test(x)) && !shownNow.some((x) => /sqrt/.test(x)), 'NEAR-ONE offers abs and no sqrt (no root, no division)');
 
 // editing a step, then moving another, overwrites nothing
 const elimProg = { eliminate: [{ kind: 'loop', of: 'A', how: 'diag', dir: 'fwd', range: 'all', orders: ['A.below = A.below / A.here', 'A.belowRight -= A.below * A.right', 'b.below -= A.below * b.here'] }, { kind: 'once', orders: ['backsolve(A, b, x)'] }] };

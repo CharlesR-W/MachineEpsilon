@@ -35,6 +35,13 @@ test('Next from a side job or after a jump returns to the main line', () => {
   assert.equal(nextUp([], new Set()), null);
 });
 
+test('Continue opens the first main-line job still to do, wherever the player was last', () => {
+  assert.equal(id(continueAt(JOBS, new Set(['dot']), 'triangle')), 'times', 'a jump ahead does not move it');
+  assert.equal(id(continueAt(JOBS, new Set(['dot']), 'norm')), 'times', 'nor does a side job');
+  assert.equal(id(continueAt(JOBS, new Set(['dot', 'times', 'triangle']), 'norm')), 'norm', 'main line done: back to the last job');
+  assert.equal(id(continueAt(JOBS, new Set(['dot', 'times', 'triangle', 'norm']), 'norm')), 'lower');
+});
+
 test('a job accepted in the old language is still to do once it is a Frames job', () => {
   const save = blank();
   save.jobs.dot = { ...blankJob(), solved: true };

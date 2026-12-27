@@ -18,6 +18,7 @@
 .fa-count { flex: none; min-width: 9.5em; text-align: right; font: 500 13px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--ink-2); white-space: nowrap; }
 
 .fa-count.fa-aside { color: var(--ink-3); opacity: .6; }
+.fa-count.fa-faulted { color: var(--fail); }
 .fa-scrub { flex: 1 1 auto; min-width: 60px; margin: 0 10px; height: 22px; background: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; }
 .fa-scrub::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--rule); }
 .fa-scrub::-moz-range-track { height: 4px; border-radius: 2px; background: var(--rule); }
@@ -28,6 +29,10 @@
 .fa-where { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-height: 26px; font-size: 13.5px; color: var(--ink-2); }
 .fa-loop { font-weight: 600; color: var(--ink); white-space: nowrap; }
 .fa-loop:empty { display: none; }
+/* one group per block: the block of the stop, then the block inside it */
+.fa-levels { flex: 1 1 auto; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
+.fa-lv { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.fa-sep { color: var(--ink-3); font-weight: 600; }
 .fa-poswords { font: 500 13px/1 var(--mono); color: var(--ink-2); white-space: nowrap; }
 .fa-dots { display: inline-flex; flex-wrap: wrap; gap: 3px; align-items: center; }
 .fa-dot { min-width: 20px; height: 20px; padding: 0 4px; border-radius: 10px; border: 1px solid var(--rule); background: var(--paper-1);
@@ -36,7 +41,7 @@
 .fa-dot:hover:not([disabled]) { border-color: var(--teal-line); color: var(--ink); }
 .fa-dot.on { background: var(--teal); border-color: var(--teal-deep); color: var(--on-teal); }
 .fa-dot[disabled] { cursor: default; }
-.fa-dots.bar { flex: 0 1 220px; min-width: 100px; }
+.fa-dots.bar { flex: 0 1 auto; width: 220px; min-width: 100px; }
 .fa-bar { position: relative; width: 100%; height: 14px; padding: 0; border: 1px solid var(--rule); border-radius: 7px; background: var(--paper-1); cursor: pointer; }
 .fa-bar i { position: absolute; top: 1px; bottom: 1px; width: 6px; margin-left: -3px; border-radius: 3px; background: var(--teal); }
 .fa-tools { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; }
@@ -75,6 +80,13 @@
 .fa-c.here { background: var(--plate); color: var(--on-plate); border-color: var(--plate); }
 .fa-c.tint { background: var(--fa-fill); color: var(--fa-on); }
 .fa-c.unst { background: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--rule) 55%, transparent) 4px 5px); border-style: dashed; }
+/* not stored: the half a symmetric matrix does not keep, entries outside a triangle or a sparse pattern */
+.fa-c.mirror { background: transparent; border-style: dotted; border-color: color-mix(in srgb, var(--rule) 70%, transparent); }
+.fa-c.zero { background: var(--paper-3); border-color: transparent; }
+.fa-c.mk { justify-content: center; color: var(--teal-deep); font-weight: 600; }
+.fa-c.mk.none { color: var(--ink-3); }
+.fa-c.here.mk, .fa-c.wr.mk { color: var(--on-plate); }
+.fa-c.wr.mk:not(.here) { color: var(--ink); }
 .fa-c.rd { box-shadow: inset 0 0 0 2px var(--rd); }
 .fa-c.wr { background: color-mix(in srgb, var(--wr) 22%, var(--paper-2)); border-color: var(--wr); box-shadow: inset 0 0 0 1px var(--wr); }
 .fa-c.here.wr { background: color-mix(in srgb, var(--wr) 55%, var(--plate)); color: var(--on-plate); }
@@ -87,6 +99,17 @@
 .fa-c.at { outline: 1.5px solid var(--ink); outline-offset: 0; z-index: 2; }
 .fa-composing .fa-c, .fa-composing .fa-map { cursor: pointer; }
 .fa-composing .fa-stage { user-select: none; touch-action: none; }
+
+/* a hidden matrix: a closed box, never its entries */
+.fa-box { display: flex; flex-direction: column; justify-content: center; gap: 6px; padding: 12px 14px; box-sizing: border-box; max-width: 100%;
+  border: 1.5px solid var(--rule-strong); border-radius: var(--r);
+  background: repeating-linear-gradient(135deg, var(--paper-3) 0 6px, color-mix(in srgb, var(--rule) 40%, var(--paper-3)) 6px 7px); color: var(--ink-2); }
+.fa-box-name { font: 500 13px/1.3 var(--mono); color: var(--ink-2); }
+.fa-box-name b { font-weight: 600; color: var(--ink); font-size: 14px; }
+.fa-box-why { font-size: 12.5px; line-height: 16px; color: var(--ink-3); }
+.fa-box.rd { box-shadow: inset 0 0 0 2.5px var(--rd); }
+.fa-box.lit, .fa-box.hv { outline: 2.5px solid var(--teal-line); outline-offset: 1px; }
+.fa-composing .fa-box { cursor: pointer; }
 
 .fa-map { display: block; border: 1px solid var(--rule); border-radius: 2px; image-rendering: pixelated; cursor: crosshair; }
 
@@ -116,6 +139,8 @@
 .fa-key.rd { border: 2px solid var(--rd); }
 .fa-key.here { background: var(--plate); }
 .fa-key.cross { background: var(--teal-tint); border: 1px solid var(--rule-strong); }
+.fa-key.unst { background: repeating-linear-gradient(135deg, var(--paper-3) 0 2px, var(--rule-strong) 2px 3px); border: 1px dashed var(--rule-strong); }
+.fa-key.off { background: var(--paper-3); border: 1px dotted var(--rule-strong); }
 .fa-key.line { width: 12px; border: solid var(--ink); border-width: 0 1.5px; border-radius: 0; }
 .fa-chip { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px; border: 1px solid var(--teal-line); border-radius: 3px; background: var(--teal-tint);
   color: var(--ink); font: 600 12.5px/20px var(--mono); vertical-align: 1px; }
@@ -135,7 +160,7 @@
 .fa-ramp i.hatch { background: repeating-linear-gradient(135deg, var(--paper-3) 0 3px, color-mix(in srgb, var(--rule-strong) 45%, var(--paper-3)) 3px 4px); }
 .fa-mapkey .fa-ramp i { width: 14px; }
 .fa-sign { font: 600 13px/1 var(--mono); color: var(--ink-2); }
-.fa-mapkey .fa-sign + span:not(.fa-ramp) { margin-left: 4px; }
+.fa-ki { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 
 .fa-tape { border-top: 1px solid var(--rule); padding-top: 8px; transition: opacity .15s; }
 .fa-tape.fa-stale { opacity: .5; }
@@ -147,7 +172,24 @@
 .fa-tape li i { font-style: normal; color: var(--ink-3); }
 .fa-tape li.rnd .ex { color: var(--ink-3); text-decoration: underline dotted var(--brass); text-underline-offset: 3px; }
 .fa-tape li.rnd b { box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--brass) 60%, transparent); }
+.fa-tape li.wide b { box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--teal) 55%, transparent); }
+.fa-wide { font: 400 11.5px/1 var(--ui); font-style: normal; color: var(--teal-deep); margin-left: 4px; }
 .fa-tape p { margin: 4px 0 0; font-size: 13px; }
+
+/* inside an opened call: where it was called, the way back, and the call's own step */
+.fa-inside { display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; border: 1px solid var(--teal-line); border-radius: var(--r); background: var(--teal-tint); }
+.fa-inside[hidden] { display: none; }
+.fa-in-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-size: 13.5px; color: var(--ink-2); }
+.fa-in-head b { color: var(--ink); font-family: var(--mono); }
+.fa-in-head .fa-toggle { margin-left: auto; background: var(--paper-1); }
+.fa-in-step { font: 500 13px/18px var(--mono); color: var(--ink); overflow-wrap: anywhere; min-height: 18px; }
+.fa-in-step code { font: inherit; }
+.fa-in-step .dim { font-family: var(--ui); }
+/* "Step into …" for the programs the shown step calls */
+.fa-calls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.fa-calls:empty { display: none; }
+.fa-into { color: var(--ink); border-color: var(--teal-line); }
+.fa-nope { font-size: 13px; color: var(--ink-3); }
 
 @container (max-width: 480px) {
   .fa-count { min-width: 0; font-size: 12px; }

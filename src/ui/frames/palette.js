@@ -25,6 +25,7 @@ const TIPS = {
   rotatecols: 'rotatecols(arrays…, column, column, c, s): the same for two columns',
   identity: 'identity: 1 on the diagonal, 0 elsewhere. Stored whole into a square matrix: Q = identity',
   'stop if': 'stop if a ≤ b: ends this block when the comparison holds (outside a loop: ends the program)',
+  wide: 'wide(…): works the formula out with twice the machine’s digits, then rounds each entry once',
 };
 const FACE = { '-': '−', '*': '×', '-=': '−=', '*=': '×=', '<=': '≤', '>=': '≥', "'": 'ᵀ' };
 const WORD_TILES = ['identity', 'stop if'];
@@ -93,11 +94,11 @@ export class Palette {
   }
   render() {
     const job = this.job, pal = this.s.prog.pal, prog = this.s.prog;
-    const { routine, blk } = prog.contextBlock();
+    const { routine, bpath, blk } = prog.contextBlock();
     const rt = prog.routines.find((r) => r.name === routine) || prog.routines[0];
     const arrays = rt.params.filter((p) => p.kind === 'mat' || p.kind === 'vec');
-    const modes = blk ? prog.modesOf(blk) : null;
-    const tiles = this.s.tiles();
+    const modes = blk ? prog.modesAt(routine, bpath) : null;   // inside a block inside a loop: both loops' cuts
+    const tiles = this.s.tiles().filter((t) => !(pal.disabled || []).includes(t.name));
     const groups = [];
 
     // arrays and parts: the parts the block's cut gives each array, then the whole array
@@ -107,7 +108,7 @@ export class Palette {
       if (m) {
         const joined = new Set(Object.keys(JOINS[m] || {}));
         const own = partsOf(m).filter((p) => !joined.has(p));
-        const extra = pal.parts.filter((r) => r.startsWith(a.name + '.')).map((r) => r.split('.')[1]).filter((p) => !own.includes(p));
+        const extra = pal.parts.filter((r) => r.startsWith(a.name + '.')).map((r) => r.split('.')[1]).filter((p) => !own.includes(p) && partsOf(m).includes(p));   // only parts this cut has
         for (const p of [...own, ...extra]) {
           const mode = modeFor(a.kind, modes, a.name, p);
           parts.push(this.tile(`${a.name}.${p}`, [pic(a.kind, mode, p), `${a.name}.${p}`], `${a.name}.${p}: ${partWords(mode, p) || 'a part'}`, { ref: `${a.name}.${p}`, wide: true }));
@@ -116,22 +117,29 @@ export class Palette {
       parts.push(this.tile(a.name, [pic(a.kind, null, null), a.name], `${a.name}: the whole ${a.kind === 'mat' ? 'matrix' : 'column'}`, { ref: a.name, wide: true }));
     }
     if (pal.funcs.includes('swaprows') || pal.funcs.includes('rotaterows')) parts.push(this.tile('here', 'here', 'here: the current row (or column) of the loop, for swaprows and rotaterows', { wide: true }));
-    if (pal.funcs.includes('rotaterows') || pal.funcs.includes('rotatecols')) parts.push(this.tile('next', 'next', 'next: the row (or column) after the current one', { wide: true }));
+    // a loop over pairs names its two rows here and there (rotaterows(A, here, there, c, s)); other loops have next
+    const paired = !!modes && Object.values(modes).some((m) => !!m && m.startsWith('pair'));
+    if (paired) parts.push(this.tile('there', 'there', 'there: the second row (or column) of the pair, for rotaterows and rotatecols', { wide: true }));
+    else if (pal.funcs.includes('rotaterows') || pal.funcs.includes('rotatecols')) parts.push(this.tile('next', 'next', 'next: the row (or column) after the current one', { wide: true }));
     if (parts.length) groups.push(this.group(modes ? 'Parts' : 'Arrays', parts));
 
     // signs
     const cmp = pal.funcs.includes('stop if') ? ['<=', '<'] : [];
-    const signs = ['=', ...pal.signs, ...BASE_SIGNS.slice(1), ...(tiles.length || pal.funcs.length ? [','] : []), ...cmp];
+    // nothing the job switches off: '/' off takes '/=' with it (the engine reads a /= b as a = a / b)
+    const off = new Set(pal.disabled || []);
+    const signs = ['=', ...pal.signs, ...BASE_SIGNS.slice(1), ...(tiles.length || pal.funcs.length ? [','] : []), ...cmp]
+      .filter((t) => !off.has(t) && !(t.length === 2 && t[1] === '=' && off.has(t[0])));
     groups.push(this.group('Signs', signs.map((t) => this.tile(t, FACE[t] || t, t === '*' ? timesTip(pal.products) : TIPS[t]))));
 
-    if (pal.funcs.length) {
-      groups.push(this.group('Functions', pal.funcs.map((f) => (WORD_TILES.includes(f)
+    const funcs = pal.funcs.filter((f) => !off.has(f));
+    if (funcs.length) {
+      groups.push(this.group('Functions', funcs.map((f) => (WORD_TILES.includes(f)
         ? this.tile(f, f, TIPS[f], { wide: true })
         : this.tile(`${f}( )`, [h('span', { class: 'fr-fn' }, f), '( )'], TIPS[f] || f, { wide: true })))));
     }
 
     // numbers: the test's numbers, names the program set, a new name, and plain numbers
-    const vars = variablesOf(job, prog.program[routine] || []);
+    const vars = variablesOf(job, prog.program[routine] || [], routine);
     const used = new Set([...vars.map((v) => v.name), ...job.params.map((p) => p.name), ...rt.params.map((p) => p.name)]);
     const free = ['t', 's', 'm', 'r', 'v', 'w'].find((n) => !used.has(n)) || 't2';
     const nums = [

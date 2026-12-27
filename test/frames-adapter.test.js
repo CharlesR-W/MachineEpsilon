@@ -838,3 +838,52 @@ test('callsAt / openCall: a tile call opens as a view of its own, also one insid
   assert.equal(cuv.openCall(sup.i, sup.c.which), null);
   assert.equal(A.tilesOf(cu).find((t) => t.name === sup.c.name).opens, false);
 });
+
+test('draftOf: empty blocks and an until without its stop run quietly; paths and the finished program unchanged', async () => {
+  const tk = job('takings'), ref = A.referenceOf(tk);
+  assert.deepEqual(A.draftOf(ref), ref);   // nothing to fill in: the same program
+  const run = async (j, p) => { const v = new A.TestView(j, p, A.defaultTest(j)); await v.ready; return v; };
+  // an empty loop inside the loop over v: the real program faults before its first step, the draft runs
+  const p = structuredClone(ref); p.main[1].orders.push({ kind: 'loop', of: 'w', how: 'rows', dir: 'fwd', range: 'all', orders: [] });
+  p.main.push({ kind: 'once', orders: [] });
+  assert.equal((await run(tk, p)).status, 'fault');
+  const d = A.draftOf(p);
+  assert.equal(d.main.length, p.main.length); assert.equal(d.main[1].orders.length, p.main[1].orders.length);
+  const v = await run(tk, d);
+  assert.equal(v.status, 'done'); assert.equal(v.count, (await run(tk, ref)).count);   // the idle blocks cost nothing
+  // a repeat until without its own stop: the draft runs its steps once
+  const rt = job('root'), r = structuredClone(A.referenceOf(rt));
+  r.root[1].orders.shift();
+  assert.equal((await run(rt, r)).status, 'fault');
+  assert.equal(A.draftOf(r).root[1].times, 1);
+  assert.notEqual((await run(rt, A.draftOf(r))).fault?.message, (await run(rt, r)).fault?.message);
+  assert.equal(A.draftOf(A.referenceOf(rt)).root[1].times, null);
+});
+
+test('callsIn: the programs a step calls, in order; built-in functions and bad text give none', () => {
+  assert.deepEqual(A.callsIn('x = norm(u) + backsolve(H, g, y) * abs(s)'), ['norm', 'backsolve']);
+  assert.deepEqual(A.callsIn('c, s = jacobiRotation(A.here, A.cross, A.there)'), ['jacobiRotation']);
+  assert.deepEqual(A.callsIn('s = max(abs(x))'), []);
+  assert.deepEqual(A.callsIn('x = = ('), []);
+});
+
+test('cutsFor: the cuts worked out for composing match the cuts the run records, also in blocks inside blocks and loops over pairs', async () => {
+  for (const id of ['takings', 'spectrum', 'standing-order']) {
+    const j = job(id), prog = A.referenceOf(j), v = new A.TestView(j, prog, A.defaultTest(j));
+    await v.ready;
+    let n = 0;
+    for (let i = 0; i < Math.min(v.count, 60); i++) {
+      const f = await v.frame(i), r = f.rec;
+      if (!r || !r.cuts) continue;
+      const path = A.pathOf(r), outer = prog[r.routine][path[0]];
+      const levels = [{ blk: outer, pos: r.pos }];
+      if (r.inner && path.length > 2) levels.push({ blk: outer.orders[path[1]], pos: r.inner.pass });
+      const got = A.cutsFor(levels, f.state), want = Object.fromEntries(Object.entries(r.cuts).filter(([, c]) => c && c.mode));
+      // a driver's state also holds the arrays the routine does not see: compare those it does
+      assert.deepEqual(Object.fromEntries(Object.keys(want).map((k) => [k, got[k]])), want, `${id} stop ${i}`);
+      n++;
+    }
+    assert.ok(n > 0, `${id}: some stops inside loops`);
+  }
+  assert.deepEqual(A.cutsFor([], null), {});
+});

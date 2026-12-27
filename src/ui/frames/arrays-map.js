@@ -32,8 +32,34 @@ export function valueColour(T, v, vmax) {
   const [a, b] = T.key === 'dark' ? [0.1, 0.5] : [0.12, 0.68];
   return mix(T['paper-2'], v > 0 ? T.teal : T['ink-2'], a + b * t);
 }
-/** The quiet tone for entries outside the picture (not stored; working space not written yet): a fine hatch. */
+/** Working space not written yet: a fine hatch. */
 export const hatchColour = (T, i, j) => ((i + j) % 4 === 0 ? mix(T['paper-3'], T['rule-strong'], 0.35) : T['paper-3']);
+/** An entry that is not stored (outside a sparse pattern or a triangle; the mirror half of a half-stored matrix): flat and quiet. */
+export const offColour = (T) => mix(T['paper-3'], T['rule'], 0.35);
+/** A row marker that marks a row (empty markers are offColour). */
+export const markColour = (T) => mix(T['paper-2'], T.teal, 0.45);
+
+/** Loops over pairs cut at two positions, k and k2. */
+export const PAIR_MODES = new Set(['pairs', 'pairRows', 'pairCols', 'pairVec']);
+/**
+ * The rows and columns a cut sets apart (drawn with gaps or lines either side): { rows, cols }. k2 is the
+ * second row of a pair, or the column position of an array cut both ways by two nested loops.
+ */
+export function splitsOf(mode, k, k2 = k) {
+  if (!mode || k === null || k === undefined) return { rows: [], cols: [] };
+  const kk = k2 ?? k, two = kk === k ? [k] : [k, kk];
+  switch (mode) {
+    case 'both': return { rows: [k], cols: [kk] };
+    case 'rows': case 'vec': return { rows: [k], cols: [] };
+    case 'cols': return { rows: [], cols: [kk] };
+    case 'pairs': return { rows: two, cols: two };
+    case 'pairRows': case 'pairVec': return { rows: two, cols: [] };
+    case 'pairCols': return { rows: [], cols: two };
+    default: return { rows: [], cols: [] };
+  }
+}
+/** The parts outlined at a cut: the one position, or both of a pair (and where they cross). */
+export const markedParts = (mode) => (mode === 'pairs' ? ['here', 'there', 'cross'] : PAIR_MODES.has(mode) ? ['here', 'there'] : ['here']);
 /** Swatches for the map key: negative large → small, then positive small → large. */
 export function scaleSwatches(T, n = 4) {
   const ts = Array.from({ length: n }, (_, k) => k / (n - 1));
@@ -88,8 +114,9 @@ export class ArrayMap {
     this.imgArr = arr; this.imgKey = key;
   }
   /**
-   * o: { arr, T, colour(i, j) → rgb, key (what the colouring depends on besides arr), cut: { mode, k } | null,
+   * o: { arr, T, colour(i, j) → rgb, key (what the colouring depends on besides arr), cut: { mode, k, k2 } | null,
    *      reads: [rect], writes: [rect], changed: [[i, j]], hover: rect | null, cell: [i, j] | null, lit: [rect] }
+   * A read or write rect with half: 'lower' | 'upper' (a half-stored matrix) is filled only on that half.
    */
   paint(o) {
     const { arr, T } = o, ctx = this.ctx, cw = this.cw, ch = this.ch;
@@ -99,7 +126,12 @@ export class ArrayMap {
     ctx.clearRect(0, 0, this.w, this.h);
     ctx.drawImage(this.off, 0, 0, arr.c, arr.r, 0, 0, this.w, this.h);
     const box = (r) => [r.c0 * cw, r.r0 * ch, (r.c1 - r.c0) * cw, (r.r1 - r.r0) * ch];
-    const fill = (r, c, a) => { if (r.r1 > r.r0 && r.c1 > r.c0) { ctx.fillStyle = rgba(c, a); ctx.fillRect(...box(r)); } };
+    const fill = (r, c, a) => {
+      if (!(r.r1 > r.r0 && r.c1 > r.c0)) return;
+      ctx.fillStyle = rgba(c, a);
+      if (!r.half) { ctx.fillRect(...box(r)); return; }
+      ctx.save(); this.#half(r.half, arr); ctx.clip(); ctx.fillRect(...box(r)); ctx.restore();
+    };
     const stroke = (r, c, wdt, a = 1) => {
       if (!(r.r1 > r.r0 && r.c1 > r.c0)) return;
       const [x, y, w, hh] = box(r);
@@ -108,19 +140,33 @@ export class ArrayMap {
     for (const r of o.reads || []) fill(r, T.rd, 0.22);
     for (const r of o.writes || []) fill(r, T.wr, 0.4);
     if (o.changed?.length) { ctx.fillStyle = rgba(T.wr, 0.55); for (const [i, j] of o.changed) ctx.fillRect(j * cw, i * ch, cw, ch); }
-    // the cut: thin lines either side of the loop's current row and column, the current part outlined
-    if (o.cut && o.cut.mode && o.cut.k !== null) {
-      const { mode, k } = o.cut;
+    // the cut: thin lines either side of the loop's current rows and columns (both rows of a pair), its parts outlined
+    if (o.cut && o.cut.mode && o.cut.k !== null && o.cut.k !== undefined) {
+      const { mode, k } = o.cut, k2 = o.cut.k2 ?? k, sp = splitsOf(mode, k, k2);
       ctx.fillStyle = rgba(T.ink, 0.55);
-      if (mode !== 'cols' && k < arr.r) for (const y of [k * ch, (k + 1) * ch]) if (y > 0 && y < this.h) ctx.fillRect(0, y - 0.5, this.w, 1);
-      if ((mode === 'both' || mode === 'cols') && k < arr.c) for (const x of [k * cw, (k + 1) * cw]) if (x > 0 && x < this.w) ctx.fillRect(x - 0.5, 0, 1, this.h);
-      const here = partRect(arr, mode, 'here', k);
-      if (here) stroke(here, T.ink, 1.5);
+      for (const r of sp.rows) if (r < arr.r) for (const y of [r * ch, (r + 1) * ch]) if (y > 0 && y < this.h) ctx.fillRect(0, y - 0.5, this.w, 1);
+      for (const c of sp.cols) if (c < arr.c) for (const x of [c * cw, (c + 1) * cw]) if (x > 0 && x < this.w) ctx.fillRect(x - 0.5, 0, 1, this.h);
+      for (const part of markedParts(mode)) { const r = partRect(arr, mode, part, k, k2); if (r) stroke(r, T.ink, 1.5); }
     }
     for (const r of o.reads || []) stroke(r, T.rd, 1.5);
     for (const r of o.writes || []) stroke(r, T.wr, 1.5);
     for (const r of o.lit || []) { fill(r, T.teal, 0.16); stroke(r, T['teal-line'], 2.5); }
     if (o.hover) { fill(o.hover, T['teal-line'], 0.12); stroke(o.hover, T['teal-line'], 2); }
     if (o.cell) { const [i, j] = o.cell; ctx.strokeStyle = rgba(T.ink); ctx.lineWidth = 1; ctx.strokeRect(j * cw - 0.5, i * ch - 0.5, cw + 1, ch + 1); }
+  }
+  /** A path around the kept half of a half-stored matrix (lower: j ≤ i; upper: j ≥ i), cell edges as steps. */
+  #half(which, arr) {
+    const ctx = this.ctx, cw = this.cw, ch = this.ch, n = arr.r;
+    ctx.beginPath();
+    if (which === 'lower') {
+      ctx.moveTo(0, 0);
+      for (let i = 0; i < n; i++) { ctx.lineTo(Math.min(i + 1, arr.c) * cw, i * ch); ctx.lineTo(Math.min(i + 1, arr.c) * cw, (i + 1) * ch); }
+      ctx.lineTo(0, n * ch);
+    } else {
+      ctx.moveTo(arr.c * cw, 0); ctx.lineTo(0, 0);
+      for (let i = 0; i < n; i++) { ctx.lineTo(Math.min(i, arr.c) * cw, i * ch); ctx.lineTo(Math.min(i, arr.c) * cw, (i + 1) * ch); }
+      ctx.lineTo(arr.c * cw, n * ch);
+    }
+    ctx.closePath();
   }
 }

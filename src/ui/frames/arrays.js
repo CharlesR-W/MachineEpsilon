@@ -2,11 +2,19 @@
 //
 // The card asks the adapter's TestView for one stop at a time (view.frame(i)) and draws only the latest
 // answer, so scrubbing never waits on stale stops. Small arrays are DOM cells cut FLAME-style around the
-// loop position; large ones are canvas maps (arrays-map.js). While the step bar is open (setCompose) every
-// part is a target: a click picks it, a drag across two neighbouring parts picks their join.
+// loop positions (both rows of a pair); large ones are canvas maps (arrays-map.js); a hidden matrix is a
+// closed box. Each array is cut as the stop's record says (rec.cuts: outer and inner loop together).
+// While the step bar is open (setCompose) every part is a target: a click picks it, a drag across two
+// neighbouring parts picks their join. A stop that calls a program can be stepped into: the call is shown
+// with the same stepping (a CallView), and calls inside it open the same way.
 import { h, fmtNum, fmtInt, esc } from '../format.js';
-import { cutOf, partRect, partAt, partShape, partWords, JOINS, numText, numValue, pathOf, loopWords, unsetMask } from '../frames-adapter.js';
-import { ArrayMap, readTheme, valueColour, driftColour, hatchColour, scaleSwatches, css, lum } from './arrays-map.js';
+import {
+  cutOf, cutsFor, callsIn, partRect, partAt, partShape, partWords, JOINS, numText, numValue, pathOf, loopWords, isUntil,
+  cellKind, markText,
+} from '../frames-adapter.js';
+import {
+  ArrayMap, readTheme, valueColour, driftColour, hatchColour, offColour, markColour, scaleSwatches, css, lum, splitsOf, PAIR_MODES,
+} from './arrays-map.js';
 
 const SMALL_R = 14, SMALL_C = 10;   // up to this size an array is DOM cells with digits
 const MAP_H = 300;                  // the tallest map, in px (one row height for all maps, so columns line up)
@@ -15,6 +23,8 @@ const VEC_W = 14;                   // width of a long column drawn as a map
 const DIM_AFTER = 120;              // ms a far stop may take before the old picture dims
 const TAPE_MAX = 60;                // machine operations listed per step
 const BIG_C = 6, BIG_R = 6;         // tests this small (columns in all, rows) get larger cells
+const DOTS_MAX = 40;                // more positions than this: a bar instead of dots
+const CALLS_AFTER = 120;            // ms a stop must stay shown before its calls are looked up
 
 const ICON = {
   first: 'M3 3h2v10H3zM13 3v10L6 8z', back: 'M11.5 3v10L4.5 8z', fwd: 'M4.5 3v10l7-5z', last: 'M11 3h2v10h-2zM3 3v10l7-5z',
@@ -26,26 +36,66 @@ const POINTER = '<svg class="fa-ptr" viewBox="0 0 10 12" aria-hidden="true"><pat
 
 // ------------------------------------------------------------------ small helpers
 const inRect = (r, i, j) => !!r && i >= r.r0 && i < r.r1 && j >= r.c0 && j < r.c1;
-const rectsOf = (list, name) => (list || []).filter((x) => x.arr === name && x.rect).map((x) => x.rect);
+// a read or write of a half-stored matrix (half: 'lower' | 'upper') touches only that half
+const inHalf = (r, i, j) => !r.half || (r.half === 'lower' ? j <= i : j >= i);
+const rectsOf = (list, name) => (list || []).filter((x) => x.arr === name && x.rect).map((x) => (x.half ? { ...x.rect, half: x.half } : x.rect));
 const cellName = (arr, i, j) => (arr.kind === 'vec' ? `${arr.name}[${i + 1}]` : `${arr.name}[${i + 1}, ${j + 1}]`);
-// a hidden matrix (its d is empty: only A * column reaches it) is drawn as all not-stored hatch
-const unstored = (arr, i, j) => !!arr.hidden || (arr.mask === 'upper' && j < i) || (arr.mask === 'lower' && j > i);
 const isSmall = (arr) => arr.r <= SMALL_R && arr.c <= SMALL_C;
+const kindOf = (arr) => (arr.hidden ? 'box' : isSmall(arr) ? 'dom' : 'map');
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const isObj = (x) => !!x && typeof x === 'object';
+const plural = (s) => (s.endsWith('entry') ? `${s.slice(0, -1)}ies` : s.startsWith('pair of') ? `pairs${s.slice(4)}` : `${s}s`);
+const hasStop = (blk) => (blk.orders || []).some((x) => typeof x === 'string' && /^\s*stop\s+if\b/i.test(x));
+/** A cell's text where the array keeps numbers or row markers (an old value of a change, say). */
+const valText = (arr, v) => (arr.marks ? (markText(v) ? `row ${markText(v)}` : 'no row') : v ? numText(v) : '—');
 /** The joined part made of two neighbouring parts, if the notation has one. */
 const joinOf = (mode, a, b) => { const hit = Object.entries((mode && JOINS[mode]) || {}).find(([, p]) => (p[0] === a && p[1] === b) || (p[0] === b && p[1] === a)); return hit ? hit[0] : null; };
-/** Two blocks that cut the arrays the same way have the same positions. */
-const sameCut = (a, b) => !!a && !!b && a.kind === b.kind && a.of === b.of && a.how === b.how && (a.dir || 'fwd') === (b.dir || 'fwd') && (a.range || 'all') === (b.range || 'all');
-/** The block a stop is in: path = [block, …, step]; blocks inside blocks are entries of `orders`. */
-function blockAt(program, routine, path) {
-  let blk = program?.[routine]?.[path[0]];
-  for (let d = 1; d < path.length - 1 && blk; d++) blk = blk.orders?.[path[d]];
-  return blk && typeof blk === 'object' ? blk : null;
+/** The block at a block path [block, inner block, …] of a routine. */
+function blockIn(program, routine, bpath) {
+  let blk = program?.[routine]?.[bpath[0]];
+  for (let d = 1; d < bpath.length && blk; d++) blk = blk.orders?.[bpath[d]];
+  return isObj(blk) ? blk : null;
+}
+/** The text of the step at a stop's path [block, step] or [block, step, inner step]; null for a block. */
+function stepAt(program, routine, path) {
+  let x = program?.[routine]?.[path[0]];
+  for (let d = 1; d < path.length && isObj(x); d++) x = x.orders?.[path[d]];
+  return typeof x === 'string' ? x : null;
+}
+/** How many stops one pass of a block makes, about (for guessing where a position is). */
+function stopsPerPass(blk, state) {
+  let n = 0;
+  for (const x of blk?.orders || []) {
+    if (!isObj(x)) { n++; continue; }
+    const passes = x.kind === 'loop' ? (cutOf(x, state)?.ks.length ?? 1) : x.kind === 'repeat' ? (x.times ?? 1) : 1;
+    n += Math.max(1, passes) * Math.max(1, (x.orders || []).length);
+  }
+  return Math.max(1, n);
+}
+/** Grid tracks with a gap either side of each set-apart row or column: { tracks, at: index → grid line }. */
+function tracksOf(len, size, apart) {
+  const t = [], at = new Array(len), set = new Set(apart);
+  let gap = false;
+  for (let i = 0; i < len; i++) {
+    if (set.has(i) && i > 0 && !gap) t.push('var(--fa-gap)');
+    t.push(size); at[i] = t.length; gap = false;
+    if (set.has(i) && i < len - 1) { t.push('var(--fa-gap)'); gap = true; }
+  }
+  return { tracks: t.join(' ') || '0px', at };
+}
+/** The mark a cut leaves on a cell: 'here' (the position itself: a plate) or 'cross' (its row and column: a tint). */
+function cutClass(mode, part) {
+  if (!part) return '';
+  if (mode === 'both') return part === 'here' ? 'here' : ['left', 'right', 'above', 'below'].includes(part) ? 'cross' : '';
+  if (mode === 'vec') return part === 'here' ? 'here' : '';
+  if (mode === 'pairVec') return part === 'here' || part === 'there' ? 'here' : '';
+  if (mode === 'pairs') return part === 'here' || part === 'there' || part === 'cross' ? 'here' : '';
+  return part === 'here' || part === 'there' ? 'cross' : '';
 }
 /** A 3 × 3 (or 3 × 1) picture of a part, as on the step tiles. */
 function pic(kind, mode, part) {
   const c = kind === 'vec' ? 1 : 3;
-  const rect = part ? (mode ? partRect({ r: 3, c }, mode, part, 1) : null) : { r0: 0, r1: 3, c0: 0, c1: c };
+  const rect = part ? (mode ? partRect({ r: 3, c }, mode, part, 0, 2) : null) : { r0: 0, r1: 3, c0: 0, c1: c };
   let s = '';
   for (let i = 0; i < 3; i++) for (let j = 0; j < c; j++) s += inRect(rect, i, j) ? '<i class="on"></i>' : '<i></i>';
   return `<span class="fa-pic ${kind === 'vec' ? 'v' : 'm'}">${s}</span>`;
@@ -59,33 +109,42 @@ function shapeWords(arr, mode, part, r) {
 const chip = (kind, mode, name, part, extra = '') => `<span class="fa-chip">${pic(kind, mode, part)}${esc(name)}${part ? '.' + esc(part) : ''}${extra ? `<em>${esc(extra)}</em>` : ''}</span>`;
 const TAPE_SIGN = { '*': '×', '+': '+', '-': '−', '/': '÷' };
 
-/** Per-array figures for colouring: the largest finite |entry| that is not filler, and the worst drift. */
-function statsOf(arr, filler) {
+/** Per-array figures for colouring: the largest finite |entry| among the stored numbers, and the worst drift. */
+function statsOf(arr) {
   let vmax = 0, worst = 0, wi = 0, wj = 0;
+  const s = { vmax, worst, wi, wj, unset: false, off: false, mirror: false, marks: !!arr.marks };
+  if (arr.hidden || arr.marks) return s;
+  const plain = !arr.mask && !arr.sparse && !(arr.unset && arr.unset.n);
   for (let i = 0; i < arr.r; i++) for (let j = 0; j < arr.c; j++) {
-    const v = arr.d[i]?.[j]; if (!v || (filler && filler[i * arr.c + j])) continue; // a hidden matrix has no rows
+    if (!plain) {
+      const k = cellKind(arr, i, j);
+      if (k !== 'number') { if (k === 'unset') s.unset = true; else if (k === 'zero') s.off = true; else if (k === 'mirror') s.mirror = true; continue; }
+    }
+    const v = arr.d[i]?.[j]; if (!v) continue;
     const x = numValue(v), a = Math.abs(x);
     if (a > vmax && Number.isFinite(a)) vmax = a;
     const off = Number.isFinite(v.s) ? Math.abs(x - v.s) : Infinity;
     if (off > worst) { worst = off; wi = i; wj = j; }
   }
-  return { vmax, worst, wi, wj, filler };
+  return Object.assign(s, { vmax, worst, wi, wj });
 }
 
 export class ArraysView {
   /**
    * job: the Frames job; views: { tape, drift } from the adapter's viewsOf(job);
-   * onStop(frame | null): the shown stop changed (frame = { i, rec, state } from TestView.frame);
+   * onStop(frame | null): the shown stop changed (frame = { i, rec, state } from TestView.frame); while a
+   *   call is open it is not told about the call's own stops (the calling stop stays shown in the program);
    * onPick(text): the player picked a part on the arrays while composing ('A.below', 'A.hereDown', 'x').
    */
   constructor({ job, views, onStop = () => {}, onPick = () => {} }) {
     Object.assign(this, { job, views: views || {}, onStop, onPick });
     this.P = job.P ?? 4;
-    this.params = new Map((job.params || []).map((p) => [p.name, p]));
+    this.jobParams = new Map((job.params || []).map((p) => [p.name, p]));
     this.view = null; this.gen = 0; this.ready = false;
+    this.stack = [];   // open calls: [{ view, i, frame, start, widths }] of the views they were opened from
     this.start = null; this.frame = null; this.drawnI = null; this.target = -1; this.navGen = -1;
     this.compose = null; this.preview = null; this.lit = null; this.hover = null; this.drag = null; this.note = null;
-    this.mode = 'values'; this.tapeOpen = false; this.tapeKey = null; this.tapeSeq = 0;
+    this.mode = 'values'; this.tapeOpen = false; this.tapeKey = null; this.tapeSeq = 0; this.callsKey = null;
     this.playing = false; this.playT = 0; this.pumping = false; this.pumpP = null;
     this.blocks = new Map(); this.widths = new Map(); this.T = null; this.destroyed = false;
     this.#build();
@@ -95,8 +154,9 @@ export class ArraysView {
   // ---------------------------------------------------------------- the public interface
   /** Show another run (an adapter TestView). keep: stay at the same stop number where the new run has it. */
   setView(view, { keep = true } = {}) {
-    const had = this.view, oldI = this.drawnI ?? this.target;
-    this.view = view; this.gen++; this.ready = false; this.drawnI = null; this.tapeKey = null;
+    const had = this.view, oldI = this.stack.length ? this.stack[0].i : this.drawnI ?? this.target;
+    if (this.stack.length) { this.#dropCalls(); this.frame = null; }
+    this.view = view; this.gen++; this.ready = false; this.drawnI = null; this.tapeKey = null; this.callsKey = null;
     this.#pause();
     if (!keep) this.widths.clear();
     this.#setStart(view?.start ?? null);
@@ -122,18 +182,20 @@ export class ArraysView {
     if (start === this.start) return false;
     this.start = start;
     // Decided from the test's own arrays, not temporaries, so the size never changes while stepping.
-    const given = Object.values(start?.arrays || {}).filter((a) => !a.temp);
+    const given = Object.values(start?.arrays || {}).filter((a) => !a.temp && !a.hidden);
     this.el.classList.toggle('fa-big', !!given.length && given.reduce((n, a) => n + a.c, 0) <= BIG_C && Math.max(...given.map((a) => a.r)) <= BIG_R);
     return true;
   }
-  /** Go to stop i (-1: memory before the first step). */
+  /** Go to stop i of the program's run (-1: memory before the first step). */
   async show(i) {
+    this.#leaveCalls();
     this.navGen = this.gen;
     await this.view?.ready;
     return this.#want(i);
   }
-  /** Go to the first stop at a place { routine, path, pos? } near the shown stop; false when there is none. */
+  /** Go to the first stop at a place { routine, path, pos?, innerPos? } near the shown stop; false when there is none. */
   async goTo(place) {
+    this.#leaveCalls();
     const view = this.view; if (!view) return false;
     this.navGen = this.gen; this.#pause();
     await view.ready;
@@ -144,25 +206,32 @@ export class ArraysView {
     await this.#want(i);
     return true;
   }
-  /** While a step is composed in a block: draw the arrays cut as that block cuts them, parts clickable. null ends it. */
+  /**
+   * While a step is composed in a block: draw the arrays cut as that block cuts them, parts clickable. null
+   * ends it. path: the block's path ([block], or [block, step] for a block inside a block); pos: the loop
+   * position to show (of the outer block when the path has two places).
+   */
   setCompose(compose) {
-    this.compose = compose && compose.block ? { block: compose.block, pos: compose.pos ?? null, routine: compose.routine ?? null, path: compose.path ?? null } : null;
+    if (compose && compose.block) this.#leaveCalls();
+    this.compose = compose && compose.block ? { block: compose.block, pos: compose.pos ?? null, routine: compose.routine ?? null, path: compose.path ?? null, innerPos: null } : null;
     this.drag = null; this.#pause(); this.#render();
   }
   /** What a step would do (the adapter's previewAt result), drawn over the arrays; null clears. */
   setPreview(preview) {
     const p = preview && preview.frame && preview.frame.state ? preview : null;
     if (p === this.preview) return;
+    if (p) this.#leaveCalls();
     this.preview = p; this.#pause(); this.#render();
   }
   /** Redraw with the theme's colours (the canvases read them once). */
-  retheme() { this.T = null; this.#render(); }
+  retheme() { this.T = null; this.mapKeyOf = null; this.#render(); }
   /** Light parts on the arrays (a palette tile is under the pointer): [{ name, part }] or null. */
   highlight(refs) { this.lit = refs && refs.length ? refs : null; this.#decorate(); }
   destroy() {
-    this.destroyed = true; this.#pause(); clearTimeout(this.dimT);
+    this.destroyed = true; this.#pause(); clearTimeout(this.dimT); clearTimeout(this.callsT);
     removeEventListener('pointerup', this.onUp); removeEventListener('pointercancel', this.onUp);
     this.themeObs?.disconnect();
+    this.#dropCalls();
     this.view = null; this.frame = null; this.preview = null; this.start = null;
   }
 
@@ -176,9 +245,7 @@ export class ArraysView {
     this.$last = btn('last', 'Last step (End)');
     this.$scrub = h('input', { type: 'range', class: 'fa-scrub', 'data-fa': 'scrub', min: 0, max: 0, value: 0, step: 1, 'aria-label': 'Step' });
     this.$count = h('span', { class: 'fa-count', 'data-fa': 'count', 'aria-live': 'polite' });
-    this.$loop = h('span', { class: 'fa-loop' });
-    this.$dots = h('span', { class: 'fa-dots', 'data-fa': 'positions' });
-    this.$posWords = h('span', { class: 'fa-poswords', 'data-fa': 'position' });
+    this.$levels = h('span', { class: 'fa-levels', 'data-fa': 'where' });
     const tools = h('span', { class: 'fa-tools' });
     if (this.views.drift) {
       this.$seg = h('span', { class: 'seg fa-seg', role: 'group', 'aria-label': 'Colour the entries by' },
@@ -190,9 +257,11 @@ export class ArraysView {
       this.$tapeBtn = h('button', { type: 'button', class: 'fa-toggle', 'data-fa': 'tape-toggle', 'aria-expanded': 'false', title: 'Every operation the machine did in this step' }, 'Machine operations');
       tools.append(this.$tapeBtn);
     }
-    this.$where = h('div', { class: 'fa-where' }, this.$loop, this.$dots, this.$posWords, tools);
+    this.$where = h('div', { class: 'fa-where' }, this.$levels, tools);
     const transport = h('div', { class: 'fa-transport', role: 'group', 'aria-label': 'Steps' },
       this.$first, this.$back, this.$play, this.$fwd, this.$last, this.$scrub, this.$count);
+    // inside an opened call: where it was called, the way back, and the call's own step
+    this.$inside = h('div', { class: 'fa-inside', 'data-fa': 'inside', hidden: true });
     this.$tag = h('span', { class: 'fa-tag', hidden: true }, 'preview');
     this.$arrs = h('div', { class: 'fa-arrs' });
     this.$stage = h('div', { class: 'fa-stage', 'data-fa': 'stage' }, this.$tag, this.$arrs);
@@ -200,11 +269,12 @@ export class ArraysView {
     this.$mapKey = h('div', { class: 'fa-legend fa-mapkey', 'data-fa': 'mapkey', hidden: true });
     this.$nums = h('div', { class: 'fa-nums', 'data-fa': 'numbers' });
     this.$gloss = h('div', { class: 'fa-gloss', 'data-fa': 'gloss' });
+    this.$calls = h('div', { class: 'fa-calls', 'data-fa': 'calls' });
     this.$hover = h('div', { class: 'fa-hover', 'data-fa': 'readout' });
     this.$tape = h('div', { class: 'fa-tape', 'data-fa': 'tape', hidden: true });
     this.el = h('section', { class: 'card fr-arrays', tabindex: '0', 'aria-label': 'The arrays, step by step' },
-      h('div', { class: 'fa-head' }, transport, this.$where),
-      this.$stage, this.$mapKey, this.$nums, this.$legend, h('div', { class: 'fa-say' }, this.$gloss, this.$hover), this.$tape);
+      this.$inside, h('div', { class: 'fa-head' }, transport, this.$where),
+      this.$stage, this.$mapKey, this.$nums, this.$legend, h('div', { class: 'fa-say' }, this.$gloss, this.$calls, this.$hover), this.$tape);
 
     this.el.addEventListener('click', (e) => this.#onClick(e));
     this.el.addEventListener('keydown', (e) => this.#onKey(e));
@@ -245,7 +315,7 @@ export class ArraysView {
           if (!f) { this.drawnI = i; break; }
           this.frame = f; this.drawnI = i;
           this.#stale(false); this.#render();
-          this.onStop(f);
+          if (!this.stack.length) this.onStop(f);
         }
       } finally { this.pumping = false; }
       return this.frame;
@@ -256,6 +326,7 @@ export class ArraysView {
   #pause() {
     if (!this.playing) return;
     this.playing = false; clearTimeout(this.playT); this.#renderTransport();
+    this.callsKey = null; this.#loadCalls();
   }
   #togglePlay() {
     if (this.playing) { this.#pause(); return; }
@@ -271,17 +342,33 @@ export class ArraysView {
     if (this.target >= n - 1) this.#want(-1).then(() => { this.playT = setTimeout(step, 400); });
     else step();
   }
-  /** Go to the first stop of the shown block at loop position (or repeat pass) pos. */
-  async #goPos(pos) {
-    const rec = this.frame?.rec, view = this.view;
-    if (this.compose && !(rec && sameCut(this.#blockOfRec(rec), this.compose.block))) { this.compose.pos = pos; this.#render(); return; }
-    if (!rec || !view) return;
-    const path = pathOf(rec), blkPath = path.length > 1 ? path.slice(0, -1) : path, o = path.length > 1 ? path[path.length - 1] : 0;
-    const blk = this.#blockOfRec(rec), L = Math.max(1, blk?.orders?.length || 1);
-    const place = { routine: rec.routine, path: [...blkPath, 0], pos };
-    // Stops come pass by pass, so the place is about (pos − this pass) passes away; find looks around a guess.
-    const guess = clamp(rec.i - o + (pos - rec.pos) * L, 0, Math.max(0, view.count - 1));
-    let i = await view.find(place, guess);
+  /** Does the shown stop lie in the block being composed? */
+  #inCompose(rec) {
+    const c = this.compose;
+    if (!c || !rec || !c.path || (c.routine && rec.routine !== c.routine)) return false;
+    const p = pathOf(rec);
+    return p.length > c.path.length && c.path.every((x, d) => p[d] === x);
+  }
+  /** Go to position (or pass) p of level lv of the "where" strip: 0 the outer block, 1 a block inside it. */
+  async #goPos(lv, p) {
+    const rec = this.frame?.rec, view = this.view, c = this.compose;
+    if (c && !(rec && this.#inCompose(rec))) {
+      if (c.path && c.path.length > 1) { if (lv === 0) c.pos = p; else c.innerPos = p; } else c.pos = p;
+      this.#render(); return;
+    }
+    const levels = this.sc?.cut?.levels || [], state = this.sc?.scene.state;
+    if (!rec || !view || !levels[lv]) return;
+    const path = pathOf(rec);
+    let place, guess;
+    // Stops come pass by pass, so the place is about (p − this pass) passes away; find looks around a guess.
+    if (lv === 0) {
+      place = { routine: rec.routine, path, pos: p, innerPos: null };
+      guess = rec.i + (p - (rec.pos ?? 0)) * stopsPerPass(levels[0].blk, state);
+    } else {
+      place = { routine: rec.routine, path, pos: rec.pos, innerPos: p };
+      guess = rec.i + (p - (rec.inner?.pass ?? 0)) * Math.max(1, (levels[1].blk.orders || []).length);
+    }
+    let i = await view.find(place, clamp(guess, 0, Math.max(0, view.count - 1)));
     if (i < 0 && view === this.view) i = await view.find(place, rec.i);
     if (view !== this.view) return;
     if (i < 0) { this.#say('That position is not reached on this test.'); return; }
@@ -289,35 +376,112 @@ export class ArraysView {
     this.#want(i);
   }
 
+  // ---------------------------------------------------------------- opened calls
+  /** Open call `which` of the shown stop: its own steps, with the same stepping. */
+  #stepInto(which, name) {
+    const v = this.view, i = this.drawnI, f = this.frame;
+    if (!v || i === null || i < 0 || !f) return;
+    this.#pause();
+    this.#say(`Opening ${esc(name)}…`);
+    // openCall runs the test up to this stop at once: let the words show first
+    setTimeout(() => {
+      if (v !== this.view || i !== this.drawnI || this.destroyed) return;
+      let cv = null;
+      try { cv = v.openCall(i, which); } catch (e) { console.warn('Frames: a call could not be opened', e); }
+      if (!cv) { this.#say(`${esc(name)} could not be opened at this step.`); return; }
+      this.stack.push({ view: v, i, frame: f, start: this.start, widths: new Map(this.widths) });
+      this.view = cv; this.gen++; this.ready = false; this.drawnI = null; this.frame = null; this.target = -1;
+      this.tapeKey = null; this.callsKey = null; this.note = null;
+      this.widths = new Map();
+      this.#setStart(cv.start ?? null);
+      this.#stale(false); this.#render();
+      const gen = this.gen;
+      cv.ready.then(() => {
+        if (gen !== this.gen || this.destroyed) return;
+        this.ready = true; this.#setStart(cv.start ?? null); this.navGen = gen;
+        this.#want(-1);
+        this.#render();
+      });
+    }, 30);
+  }
+  /** Close the innermost open call: back to the stop that made it. */
+  #backOut() {
+    const top = this.stack.pop();
+    if (!top) return;
+    this.view?.cancel();
+    this.view = top.view; this.gen++; this.ready = true; this.drawnI = null; this.frame = top.frame;
+    this.tapeKey = null; this.callsKey = null; this.note = null; this.widths = top.widths;
+    this.#setStart(top.start);
+    this.navGen = this.gen;
+    this.#want(top.i);
+    this.el.focus({ preventScroll: true });
+  }
+  /** Close every open call without drawing (the program's own run is shown next). */
+  #leaveCalls() {
+    if (!this.stack.length) return;
+    const root = this.stack[0];
+    this.#dropCalls();
+    this.view = root.view; this.gen++; this.ready = true; this.frame = root.frame; this.drawnI = null;
+    this.target = root.i; this.widths = root.widths; this.tapeKey = null; this.callsKey = null;
+    this.#setStart(root.start);
+    this.#want(root.i);
+  }
+  #dropCalls() {
+    if (!this.stack.length) return;
+    this.view?.cancel();
+    for (const s of this.stack.slice(1)) s.view.cancel();
+    this.stack = [];
+  }
+
   // ---------------------------------------------------------------- what is drawn
-  #blockOfRec(rec) { return rec && this.view ? blockAt(this.view.program, rec.routine, pathOf(rec)) : null; }
+  /** The parameters of what is shown: the job's, or those of the opened call. */
+  #params() {
+    if (!this.stack.length) return this.jobParams;
+    return new Map((this.view?.params || []).filter(isObj).map((p) => [p.name, p]));
+  }
   /** The memory shown and the step whose reads and writes are marked. */
   #scene() {
     const p = this.preview;
     if (p) return { state: p.frame.state, before: p.before, rec: p.frame.rec, preview: true };
-    if (this.frame) return { state: this.frame.state, rec: this.frame.rec, before: null };
+    if (this.frame) return { state: this.frame.state, rec: this.frame.rec, before: null, fault: this.frame.fault || null };
     return { state: this.start, rec: null, before: null };
   }
-  /** How the arrays are cut: { modes, k, blk, info, pos } for a loop, { whole: true } outside one, or null. */
+  /**
+   * How the arrays are cut and where the stop is: { at: { name: { mode, k, k2 } }, levels: [{ blk, pos }] }
+   * (levels: the block of the stop, then the block inside it when there is one), or null with no memory.
+   */
   #cutFor(scene) {
     if (!scene.state) return null;
-    const rec = scene.rec;
-    if (this.compose) {
-      const blk = this.compose.block;
-      if (blk.kind !== 'loop') return { whole: true, blk };
-      const info = cutOf(blk, scene.state);
-      if (!info || !info.ks.length) return { whole: true, blk };
-      let pos = this.compose.pos;
-      if (scene.preview && rec && rec.k !== null && rec.k !== undefined) pos = info.ks.indexOf(rec.k);
-      else if (pos === null && rec && (!this.compose.routine || rec.routine === this.compose.routine) && sameCut(this.#blockOfRec(rec), blk)) pos = rec.pos;
-      pos = clamp(pos ?? 0, 0, info.ks.length - 1);
-      return { modes: info.modes, k: info.ks[pos], blk, info, pos };
+    const prog = this.view?.program, c = this.compose;
+    if (c && !scene.preview) {
+      const rec = scene.rec, inner = c.path && c.path.length > 1;
+      const outer = inner ? blockIn(prog, c.routine, [c.path[0]]) : c.block;
+      const here = rec && (!c.routine || rec.routine === c.routine) && c.path && pathOf(rec)[0] === c.path[0];
+      const levels = [{ blk: outer, pos: c.pos ?? (here ? rec.pos : null) }];
+      if (inner) levels.push({ blk: c.block, pos: c.innerPos ?? (here && this.#inCompose(rec) && rec.inner ? rec.inner.pass : null) });
+      for (const L of levels) if (L.blk?.kind === 'loop') L.pos ??= 0;
+      return { at: cutsFor(levels.map((L) => ({ blk: L.blk, pos: L.pos })), scene.state), levels: levels.filter((L) => L.blk), compose: true };
     }
-    if (!rec) return null;
-    const blk = this.#blockOfRec(rec);
-    if (!blk || blk.kind !== 'loop' || rec.k === null || rec.k === undefined) return blk ? { blk, none: true } : null;
-    const info = cutOf(blk, scene.state);
-    return info ? { modes: info.modes, k: rec.k, blk, info, pos: rec.pos } : { blk, none: true };
+    let rec = scene.rec;
+    if (!rec) return { at: {}, levels: [] };
+    // a step that faults before it runs has no place on its record: the fault has it
+    const pl = scene.fault?.place;
+    if ((rec.b === null || rec.b === undefined) && pl && pl.path?.length) {
+      // a repeat's pass is only in the words ("on pass 301")
+      const pass = /\bpass (\d+)/.exec(pl.at || '');
+      rec = { routine: pl.routine, path: pl.path, pos: pl.position ?? (pass ? +pass[1] - 1 : 0), inner: pl.inner ? { pass: pl.inner.position ?? 0 } : null, cuts: null };
+    }
+    const path = pathOf(rec), outer = path[0] === null || path[0] === undefined ? null : blockIn(prog, rec.routine, [path[0]]);
+    if (!outer) return { at: {}, levels: [] };
+    const levels = [{ blk: outer, pos: rec.pos ?? rec.pass ?? null }];
+    const inner = path.length > 2 ? outer.orders?.[path[1]] : null;
+    if (isObj(inner)) levels.push({ blk: inner, pos: rec.inner?.pass ?? null });
+    return { at: rec.cuts || cutsFor(levels, scene.state), levels };
+  }
+  /** The cut of one array at the shown stop: { mode, k, k2 } or null. */
+  #cutAt(name) {
+    const c = this.sc?.cut?.at?.[name];
+    return c && c.mode ? { mode: c.mode, k: c.k, k2: c.k2 ?? c.k } : null;
   }
   #render() {
     if (this.destroyed) return;
@@ -328,14 +492,16 @@ export class ArraysView {
     for (const ch of rec?.changes || []) {
       if (ch.kind === 'cell') changes.set(`${ch.name}:${ch.i}:${ch.j}`, ch);
       else if (ch.kind === 'array') wholes.add(ch.name);
-      else nums.add(ch.name);
+      else if (ch.kind === 'number' || ch.kind === 'mark') nums.add(ch.name);
     }
-    const flags = { here: false, cross: false, line: false, wr: nums.size > 0, rd: false, cells: false, maps: false, filler: false };
-    this.sc = { scene, cut, changes, wholes, nums, marks: rec, flags, stats: new Map() };
+    const flags = { here: false, cross: false, line: false, wr: nums.size > 0, rd: false, cells: false, maps: false, unset: false, off: false, mirror: false, marks: false };
+    this.sc = { scene, cut, changes, wholes, nums, marks: rec, flags, stats: new Map(), params: this.#params() };
     this.el.classList.toggle('fa-composing', !!this.compose);
+    this.el.classList.toggle('fa-in-call', this.stack.length > 0);
     this.$stage.classList.toggle('fa-previewing', !!scene.preview);
     this.$stage.classList.toggle('fa-drift', this.mode === 'drift');
     this.$tag.hidden = !scene.preview;
+    this.#renderInside();
     this.#renderArrays();
     this.#renderNums();
     this.#renderWhere();
@@ -344,6 +510,7 @@ export class ArraysView {
     this.#sayGloss();
     this.#setHover(this.hover, true);
     this.#loadTape();
+    this.#loadCalls();
   }
 
   #renderTransport() {
@@ -360,60 +527,88 @@ export class ArraysView {
     // While a step is composed without a preview, the cells show where it would run, not the stop: the counter steps back.
     const aside = !!this.compose && !this.preview;
     this.$count.classList.toggle('fa-aside', aside);
-    this.$count.innerHTML = (ready && n && t >= 0 && !this.preview && !aside ? POINTER : '') + esc(words);
+    this.$count.classList.toggle('fa-faulted', ready && t >= 0 && t === v.faultAt);
+    this.$count.innerHTML = (ready && n && t >= 0 && !this.preview && !aside && !this.stack.length ? POINTER : '') + esc(words);
   }
 
-  /** The block of the shown stop (or the one being composed) and its positions, as dots or a bar. */
+  /** Inside an opened call: "Inside arnoldi, called at step 1 · Back out", and the call's step being shown. */
+  #renderInside() {
+    const on = this.stack.length > 0;
+    this.$inside.hidden = !on;
+    if (!on) { this.$inside.replaceChildren(); return; }
+    const top = this.stack[this.stack.length - 1], v = this.view;
+    const chain = [...this.stack.slice(1).map((s) => s.view.name), v.name];
+    const from = this.stack.length > 1 ? ` of ${esc(top.view.name)}` : '';
+    const rec = this.frame?.rec, text = rec ? stepAt(v.program, rec.routine, pathOf(rec)) : null;
+    const step = text ? `<code>${esc(text)}</code>` : `<span class="dim">${this.ready ? (this.drawnI === -1 || this.target === -1 ? `What ${esc(v.name)} was handed, before its first step` : '') : 'Running the call…'}</span>`;
+    this.$inside.innerHTML = `<div class="fa-in-head"><span class="fa-in-where">Inside <b>${chain.map(esc).join(' › ')}</b>, called at step ${fmtInt(top.i + 1)}${from}</span>`
+      + `<button type="button" class="fa-toggle" data-fa="out" title="Back to the step that made this call">Back out</button></div>`
+      + `<div class="fa-in-step" data-fa="call-step">${step}</div>`;
+  }
+
+  /** The block of the shown stop (or the one being composed) and its positions, as dots or a bar: outer, then inner. */
   #renderWhere() {
-    const { scene, cut } = this.sc, rec = scene.rec;
-    const blk = cut?.blk || this.#blockOfRec(rec);
-    let label = '', words = '', n = 0, cur = -1, labels = null;
-    if (!scene.state) label = '';
-    else if (!blk) label = this.frame || scene.preview ? '' : 'Start';
-    else if (blk.kind === 'loop') {
-      const w = loopWords(this.job, blk), info = cut?.info || cutOf(blk, scene.state);
+    const { scene, cut } = this.sc, state = scene.state, groups = [], words = [];
+    const lock = !!scene.preview;
+    (cut?.levels || []).forEach((L, lv) => {
+      const g = this.#levelGroup(L, lv, state, lock);
+      if (groups.length) groups.push(h('span', { class: 'fa-sep', 'aria-hidden': 'true' }, '›'));
+      groups.push(g.el); if (g.words) words.push(g.words);
+    });
+    if (!groups.length && state && !this.frame && !scene.preview && !this.compose) groups.push(h('span', { class: 'fa-loop' }, 'Start'));
+    this.$levels.replaceChildren(...groups);
+    this.sc.whereWords = words.join(', ');
+  }
+  /** One block of the "where" strip: { el, words }. */
+  #levelGroup(L, lv, state, lock) {
+    const blk = L.blk;
+    let label, words = '', n = 0, cur = -1, labels = null, titles = null;
+    if (blk.kind === 'loop') {
+      const w = loopWords(this.job, blk), info = state ? cutOf(blk, state) : null;
       label = `Loop ${w.glyph}`;
       if (info && info.ks.length) {
-        n = info.ks.length; cur = cut?.pos ?? -1; labels = info.ks.map((k) => k + 1);
-        const k = cut?.k;
-        words = k !== null && k !== undefined ? `${w.noun} ${k + 1} of ${info.N}` : `${n} ${w.noun === 'entry' ? 'entries' : w.noun + 's'}`;
+        const pair = !!info.k2s;
+        n = info.ks.length; cur = L.pos ?? -1;
+        labels = info.ks.map((k, p) => (pair ? `${k + 1},${info.k2s[p] + 1}` : String(k + 1)));
+        titles = info.ks.map((k, p) => w.at(k, pair ? info.k2s[p] : null));
+        if (cur >= 0 && cur < n) words = pair ? `${titles[cur]} · pair ${cur + 1} of ${n}` : `${titles[cur]} of ${info.N}`;
+        else words = `${n} ${plural(w.noun)}`;
       } else words = 'no positions on this test';
     } else if (blk.kind === 'repeat') {
-      n = clamp(blk.times | 0, 0, 1000); label = 'Repeat ↻';
-      cur = rec && !this.compose ? rec.pass ?? -1 : -1;
-      words = cur >= 0 ? `pass ${cur + 1} of ${n}` : `${n} passes`;
+      cur = this.compose && !this.sc.scene.preview ? -1 : L.pos ?? -1;
+      if (isUntil(blk)) { label = 'Repeat until ⟳'; words = cur >= 0 ? `pass ${fmtInt(cur + 1)}` : 'until a stop holds'; }
+      else {
+        const times = Math.max(0, blk.times | 0), most = hasStop(blk) ? 'at most ' : '';
+        label = 'Repeat ↻'; n = times;
+        words = cur >= 0 ? `pass ${fmtInt(cur + 1)} of ${most}${fmtInt(times)}` : `${most}${fmtInt(times)} pass${times === 1 ? '' : 'es'}`;
+      }
     } else label = 'Runs once';
-    this.$loop.textContent = label;
-    this.$posWords.textContent = words;
-    const lock = !!scene.preview;
-    if (!n) this.$dots.replaceChildren();
-    else if (n <= 40) {
-      this.$dots.className = 'fa-dots';
-      this.$dots.replaceChildren(...Array.from({ length: n }, (_, p) => h('button', {
-        type: 'button', class: `fa-dot${p === cur ? ' on' : ''}${n > 12 ? ' small' : ''}`, 'data-pos': p, disabled: lock || null,
-        title: labels ? `${loopWords(this.job, blk).noun} ${labels[p]}` : `pass ${p + 1}`, 'aria-label': labels ? `${loopWords(this.job, blk).noun} ${labels[p]}` : `pass ${p + 1}`,
-      }, n <= 12 ? String(labels ? labels[p] : p + 1) : '')));
-    } else {
-      this.$dots.className = 'fa-dots bar';
+    const el = h('span', { class: 'fa-lv', 'data-lv': lv }, h('span', { class: 'fa-loop' }, label));
+    if (n && n <= DOTS_MAX) {
+      el.append(h('span', { class: 'fa-dots', 'data-fa': 'positions' }, ...Array.from({ length: n }, (_, p) => h('button', {
+        type: 'button', class: `fa-dot${p === cur ? ' on' : ''}${n > 12 ? ' small' : ''}`, 'data-pos': p, 'data-lv': lv, disabled: lock || null,
+        title: titles ? titles[p] : `pass ${p + 1}`, 'aria-label': titles ? titles[p] : `pass ${p + 1}`,
+      }, n <= 12 ? (labels ? labels[p] : String(p + 1)) : ''))));
+    } else if (n) {
       const m = h('i', { style: { left: `${cur < 0 ? 0 : ((cur + 0.5) / n) * 100}%` }, hidden: cur < 0 || null });
-      this.$dots.replaceChildren(h('button', { type: 'button', class: 'fa-bar', 'data-fa': 'posbar', 'data-n': n, disabled: lock || null, title: 'Click to go to a position', 'aria-label': 'Positions' }, m));
+      el.append(h('span', { class: 'fa-dots bar', 'data-fa': 'positions' },
+        h('button', { type: 'button', class: 'fa-bar', 'data-fa': 'posbar', 'data-lv': lv, 'data-n': n, disabled: lock || null, title: 'Click to go to a position', 'aria-label': 'Positions' }, m)));
     }
+    if (words) el.append(h('span', { class: 'fa-poswords', 'data-fa': 'position' }, words));
+    return { el, words };
   }
 
   #width(name, arr) {
     // Cells never change width while the same test is shown: the widest text seen so far wins.
-    let w = Math.max(this.widths.get(name) || 0, this.P + 3);
-    for (const row of arr.d) for (const v of row) { const t = v ? numText(v).length : 0; if (t > w) w = t; }
-    w = Math.min(w, 14);
+    let w = Math.max(this.widths.get(name) || 0, arr.marks ? 3 : this.P + 3);
+    if (!arr.marks) for (const row of arr.d) for (const v of row) { const t = v ? numText(v).length : 0; if (t > w) w = t; }
+    w = Math.min(w, 16);
     this.widths.set(name, w);
     return w;
   }
   #stats(name, arr) {
     let s = this.sc.stats.get(name);
-    if (!s) {
-      s = statsOf(arr, isSmall(arr) ? null : unsetMask(arr)); // working space not yet written: hatched on maps, out of the colour scale
-      this.sc.stats.set(name, s);
-    }
+    if (!s) { s = statsOf(arr); this.sc.stats.set(name, s); }
     return s;
   }
   /** Fill colour of an entry in the present colouring, or null for plain paper. */
@@ -428,15 +623,15 @@ export class ArraysView {
 
   #renderArrays() {
     const { scene } = this.sc, state = scene.state;
-    if (!state) { this.$arrs.replaceChildren(h('p', { class: 'fa-empty' }, 'No test to show.')); this.blocks.clear(); return; }
+    if (!state) { this.$arrs.replaceChildren(h('p', { class: 'fa-empty' }, this.view && !this.ready ? 'Running the test…' : 'No test to show.')); this.blocks.clear(); return; }
     if (this.$arrs.querySelector('.fa-empty')) this.$arrs.replaceChildren();
     const names = Object.keys(state.arrays);
-    const bigR = Math.max(1, ...names.map((n) => state.arrays[n]).filter((a) => !isSmall(a)).map((a) => a.r));
+    const bigR = Math.max(1, ...names.map((n) => state.arrays[n]).filter((a) => kindOf(a) === 'map').map((a) => a.r));
     const ch = clamp(Math.floor(MAP_H / bigR), 2, 12);
     let prev = null;
     const seen = new Set();
     for (const name of names) {
-      const arr = state.arrays[name], kind = isSmall(arr) ? 'dom' : 'map';
+      const arr = state.arrays[name], kind = kindOf(arr);
       let b = this.blocks.get(name);
       if (!b || b.kind !== kind) { b?.el.remove(); b = this.#makeBlock(name, kind); this.blocks.set(name, b); }
       const ref = prev ? prev.el.nextSibling : this.$arrs.firstChild;
@@ -444,6 +639,7 @@ export class ArraysView {
       b.arr = arr; prev = b; seen.add(name);
       this.#fillHead(b, arr);
       if (kind === 'dom') this.#fillGrid(b, arr);
+      else if (kind === 'box') this.#fillBox(b, arr);
       else {
         b.map.layout(arr, arr.kind === 'vec' ? VEC_W : clamp(Math.min(ch, Math.floor(MAP_W / Math.max(1, arr.c))), 2, 12), ch);
         this.#mapFlags(b, arr);
@@ -454,74 +650,107 @@ export class ArraysView {
   }
   /** What a map shows at this step, so the keys name only what is there. */
   #mapFlags(b, arr) {
-    const { cut, changes, wholes, marks: rec, flags: f } = this.sc, name = b.name;
+    const { changes, wholes, marks: rec, flags: f } = this.sc, name = b.name;
     f.maps = true;
-    if (cut?.modes?.[name]) f.line = true;
+    if (this.#cutAt(name)) f.line = true;
     if (rec?.reads?.some((r) => r.arr === name)) f.rd = true;
     if (wholes.has(name) || rec?.writes?.some((r) => r.arr === name)) f.wr = true;
     for (const ch of changes.values()) if (ch.name === name) { f.wr = f.cells = true; break; }
-    if (this.mode !== 'drift' && this.#stats(name, arr).filler) f.filler = true;
+    const s = this.#stats(name, arr);
+    if (s.unset) f.unset = true;
+    if (s.off) f.off = true;
+    if (s.mirror) f.mirror = true;
+    if (s.marks) f.marks = true;
   }
-  /** Key for the map colouring: sign by hue, size by depth, on a log scale. */
+  /** Key for the map colouring: sign by hue, size by depth, on a log scale; then the quiet tones that appear. */
   #renderMapKey() {
     const f = this.sc.flags, on = f.maps && this.mode !== 'drift';
     this.$mapKey.hidden = !on;
     if (!on) return;
-    const k = `${this.T.key}:${f.filler}`;
+    const k = `${this.T.key}:${f.unset}:${f.off}:${f.mirror}:${f.marks}`;
     if (this.mapKeyOf === k) return;
     this.mapKeyOf = k;
     const sw = scaleSwatches(this.T), sq = (c) => `<i style="background:${css(c)}"></i>`;
-    this.$mapKey.innerHTML = '<span class="fa-sign">−</span>'
-      + `<span class="fa-ramp" title="negative, large to small · zero · positive, small to large">${sw.neg.map((c) => sq(c)).join('')}<i class="zero"></i>${sw.pos.map((c) => sq(c)).join('')}</span>`
-      + '<span class="fa-sign">+</span><span>darker = larger, over six powers of ten</span>'
-      + (f.filler ? '<span class="fa-ramp"><i class="hatch"></i></span><span>working space not written yet</span>' : '');
+    const item = (sw, words) => `<span class="fa-ki">${sw}<span>${words}</span></span>`;
+    this.$mapKey.innerHTML = `<span class="fa-ki"><span class="fa-sign">−</span><span class="fa-ramp" title="negative, large to small · zero · positive, small to large">${sw.neg.map((c) => sq(c)).join('')}<i class="zero"></i>${sw.pos.map((c) => sq(c)).join('')}</span><span class="fa-sign">+</span></span>`
+      + '<span>darker = larger, over six powers of ten</span>'
+      + (f.off ? item(`<span class="fa-ramp">${sq(offColour(this.T))}</span>`, 'not stored: always zero') : '')
+      + (f.mirror ? item(`<span class="fa-ramp">${sq(offColour(this.T))}</span>`, 'not stored: the same as the entry across the diagonal') : '')
+      + (f.unset ? item('<span class="fa-ramp"><i class="hatch"></i></span>', 'working space not written yet') : '')
+      + (f.marks ? item(`<span class="fa-ramp">${sq(markColour(this.T))}</span>`, 'a row is marked') : '');
   }
   #makeBlock(name, kind) {
     const b = { name, kind };
     b.$name = h('div', { class: 'fa-aname' });
     b.$note = h('div', { class: 'fa-anote' });
     if (kind === 'dom') b.grid = h('div', { class: 'fa-grid' });
+    else if (kind === 'box') b.grid = h('div', { class: 'fa-box', 'data-fa': 'hidden', 'data-a': name });
     else { const c = h('canvas', { class: 'fa-map', 'data-fa': 'map', 'data-a': name }); b.map = new ArrayMap(c); b.grid = c; }
     b.el = h('div', { class: `fa-arr ${kind}`, 'data-a': name }, b.$name, b.grid, b.$note);
     return b;
   }
   #fillHead(b, arr) {
-    const p = this.params.get(b.name);
-    const mode = this.sc.cut?.modes?.[b.name];
+    const p = this.sc.params.get(b.name), cut = this.#cutAt(b.name);
     const size = arr.kind === 'vec' ? `${arr.r}` : `${arr.r} × ${arr.c}`;
-    b.$name.innerHTML = `<b>${esc(b.name)}</b>${b.kind === 'map' || arr.r === 0 || arr.c === 0 ? `<span>${size}</span>` : ''}`;
-    const note = arr.temp ? 'temporary' : arr.mask === 'upper' ? 'upper triangle' : arr.mask === 'lower' ? 'lower triangle'
-      : p?.role === 'out' ? 'answer' : p?.role === 'scratch' ? 'working space' : '';
-    b.$note.textContent = note;
-    b.el.classList.toggle('cut', !!mode);
+    b.$name.innerHTML = b.kind === 'box' ? '' : `<b>${esc(b.name)}</b>${b.kind === 'map' || arr.r === 0 || arr.c === 0 ? `<span>${size}</span>` : ''}`;
+    const notes = [];
+    if (arr.temp) notes.push('temporary');
+    if (arr.marks) notes.push('row markers');
+    if (arr.mask && arr.symmetric) notes.push(`symmetric: only the ${arr.mask} half is kept`);
+    else if (arr.mask) notes.push(`${arr.mask} triangle`);
+    if (arr.sparse) notes.push('sparse');
+    if (p?.role === 'out') notes.push('answer');
+    else if (p?.role === 'scratch') notes.push('working space');
+    if (cut && PAIR_MODES.has(cut.mode)) {
+      const u = cut.mode === 'pairCols' ? 'column' : arr.kind === 'vec' ? 'entry' : 'row';
+      notes.push(`here: ${u} ${cut.k + 1} · there: ${u} ${cut.k2 + 1}`);
+    }
+    b.$note.textContent = notes.join(' · ');
+    b.el.classList.toggle('cut', !!cut);
+  }
+  /** A hidden matrix: a closed box with its name and size, never its entries. */
+  #fillBox(b, arr) {
+    const { marks: rec, flags: f, cut } = this.sc, name = b.name;
+    const rd = !!rec?.reads?.some((r) => r.arr === name);
+    if (rd) f.rd = true;
+    const w = clamp(arr.c * 22, 150, 230), hh = clamp(arr.r * 22, 96, 180);
+    b.grid.style.width = `${w}px`; b.grid.style.minHeight = `${hh}px`;
+    b.grid.classList.toggle('rd', rd);
+    b.grid.classList.toggle('cut', !!cut?.at?.[name]?.mode);
+    b.grid.innerHTML = `<span class="fa-box-name"><b>${esc(name)}</b> · ${arr.r} × ${arr.c}</span><span class="fa-box-why">hidden: it can only be multiplied by a column</span>`;
   }
   #fillGrid(b, arr) {
-    const { cut, changes, wholes, marks: rec, flags: f } = this.sc, name = b.name;
-    const mode = cut?.modes?.[name] || null, k = mode ? cut.k : null;
-    const splitR = !!mode && mode !== 'cols' && k !== null && k < arr.r;
-    const splitC = (mode === 'both' || mode === 'cols') && k !== null && k < arr.c;
-    const track = (len, size, split) => { const t = []; for (let i = 0; i < len; i++) { if (split && i === k && i > 0) t.push('var(--fa-gap)'); t.push(size); if (split && i === k && i < len - 1) t.push('var(--fa-gap)'); } return t.join(' ') || '0px'; };
-    const at = (i, split) => (!split ? i + 1 : i + 1 + (i >= k && k > 0 ? 1 : 0) + (i > k ? 1 : 0));
+    const { changes, wholes, marks: rec, flags: f } = this.sc, name = b.name;
+    const cut = this.#cutAt(name), mode = cut?.mode || null, k = cut ? cut.k : null, k2 = cut ? cut.k2 : null;
+    const sp = splitsOf(mode, k, k2), pairs = mode === 'pairs' ? new Set(sp.rows) : null;
+    const R = tracksOf(arr.r, 'var(--fa-rh)', sp.rows.filter((x) => x < arr.r)), C = tracksOf(arr.c, 'var(--fa-cw)', sp.cols.filter((x) => x < arr.c));
     b.grid.style.setProperty('--fa-chars', this.#width(name, arr));
-    b.grid.style.gridTemplateColumns = track(arr.c, 'var(--fa-cw)', splitC);
-    b.grid.style.gridTemplateRows = track(arr.r, 'var(--fa-rh)', splitR);
+    b.grid.style.gridTemplateColumns = C.tracks;
+    b.grid.style.gridTemplateRows = R.tracks;
     const reads = rectsOf(rec?.reads, name), writes = rectsOf(rec?.writes, name), whole = wholes.has(name);
     const s = this.mode === 'drift' ? this.#stats(name, arr) : null;
     let html = '';
     for (let i = 0; i < arr.r; i++) for (let j = 0; j < arr.c; j++) {
-      const v = arr.d[i]?.[j], un = unstored(arr, i, j) || !!unsetMask(arr)?.[i * arr.c + j], part = partAt(arr, mode, i, j, k); // not kept, or nothing stored yet
-      let cls = 'fa-c';
-      if (un) cls += ' unst';
-      if (part === 'here' && (mode === 'both' || mode === 'vec')) { cls += ' here'; f.here = true; }
-      else if ((part === 'here' && (mode === 'rows' || mode === 'cols')) || (mode === 'both' && (part === 'left' || part === 'right' || part === 'above' || part === 'below'))) { cls += ' cross'; f.cross = true; }
-      const wr = whole || changes.has(`${name}:${i}:${j}`) || writes.some((r) => inRect(r, i, j));
-      if (wr) { cls += ' wr'; f.wr = f.cells = true; } else if (reads.some((r) => inRect(r, i, j))) { cls += ' rd'; f.rd = true; }
-      let style = `grid-row:${at(i, splitR)};grid-column:${at(j, splitC)}`;
-      if (s && !un) {
+      const kd = cellKind(arr, i, j), part = mode && k !== null ? partAt(arr, mode, i, j, k, k2) : '';
+      const v = arr.marks ? arr.d[i]?.[0] : arr.d[i]?.[j];
+      let cls = 'fa-c', text = '';
+      if (kd === 'number') text = v ? numText(v) : '';
+      else if (kd === 'marker') { text = markText(v); cls += text ? ' mk' : ' mk none'; }
+      else if (kd === 'unset') { cls += ' unst'; f.unset = true; }
+      else if (kd === 'mirror') { cls += ' mirror'; f.mirror = true; }
+      else if (kd === 'zero') { cls += ' zero'; f.off = true; }
+      const cc = cutClass(mode, part) || (pairs && (pairs.has(i) || pairs.has(j)) ? 'cross' : '');
+      if (cc) { cls += ` ${cc}`; f[cc] = true; }
+      // a half-stored matrix is read and written only on its kept half
+      const kept = kd !== 'mirror';
+      const wr = kept && (whole || changes.has(`${name}:${i}:${j}`) || writes.some((r) => inRect(r, i, j) && inHalf(r, i, j)));
+      if (wr) { cls += ' wr'; f.wr = f.cells = true; } else if (kept && reads.some((r) => inRect(r, i, j) && inHalf(r, i, j))) { cls += ' rd'; f.rd = true; }
+      let style = `grid-row:${R.at[i]};grid-column:${C.at[j]}`;
+      if (s && kd === 'number') {
         const c = this.#colour(arr, s, v);
         if (c) { style += `;--fa-fill:${css(c)};--fa-on:${lum(c) > 0.5 ? '#1E2B2B' : '#FBF6EA'}`; cls += ' tint'; }
       }
-      html += `<div class="${cls}" style="${style}" data-a="${esc(name)}" data-i="${i}" data-j="${j}"${part ? ` data-part="${part}"` : ''}><span>${un || !v ? '' : numText(v)}</span></div>`;
+      html += `<div class="${cls}" style="${style}" data-a="${esc(name)}" data-i="${i}" data-j="${j}"${part ? ` data-part="${part}"` : ''}><span>${esc(text)}</span></div>`;
     }
     b.grid.innerHTML = html;
   }
@@ -530,7 +759,7 @@ export class ArraysView {
     const { scene, nums } = this.sc, state = scene.state;
     if (!state) { this.$nums.replaceChildren(); return; }
     const rec = scene.rec, own = rec && rec.depth > 0 && rec.numbers ? rec.numbers : null;
-    const scal = own || state.scal || {}, before = scene.before;
+    const scal = own || state.scal || {}, before = scene.before, params = this.sc.params;
     const items = [];
     const changed = (name) => nums.has(name) || (before && (before.scal?.[name] !== scal[name] || before.marks?.[name] !== state.marks?.[name]));
     const item = (name, text, title, extra = '') => {
@@ -544,10 +773,11 @@ export class ArraysView {
         h('b', {}, name), h('span', {}, text)));
     };
     const txt = (v) => (v ? numText(v) : '—');
-    for (const p of this.job.params || []) if (p.kind === 'num') item(p.name, txt(scal[p.name]), p.role === 'out' ? `${p.name}: the number this program gives` : `${p.name}: a number the test gives`, p.role === 'out' ? ' out' : '');
-    for (const name of Object.keys(scal)) if (!this.params.has(name)) item(name, txt(scal[name]), `${name}: a number the program keeps`);
-    for (const [name, row] of Object.entries(state.marks || {})) item(name, `▸ row ${row + 1}`, `${name}: a row marker`, ' mark');
-    this.$nums.replaceChildren(...(items.length ? [h('span', { class: 'fa-lab' }, own ? `Numbers in ${rec.routine}` : 'Numbers'), ...items] : []));
+    for (const p of params.values()) if (p.kind === 'num') item(p.name, txt(scal[p.name]), p.role === 'out' ? `${p.name}: the number this program gives` : `${p.name}: a number the test gives`, p.role === 'out' ? ' out' : '');
+    for (const name of Object.keys(scal)) if (!params.has(name)) item(name, txt(scal[name]), `${name}: a number the program keeps`);
+    for (const [name, row] of Object.entries(state.marks || {})) item(name, markText(row) ? `▸ row ${markText(row)}` : 'no row yet', `${name}: a row marker`, ' mark');
+    const lab = own ? `Numbers in ${rec.routine}` : this.stack.length ? `Numbers in ${this.view.name}` : 'Numbers';
+    this.$nums.replaceChildren(...(items.length ? [h('span', { class: 'fa-lab' }, lab), ...items] : []));
   }
 
   #renderLegend() {
@@ -572,35 +802,41 @@ export class ArraysView {
 
   // ---------------------------------------------------------------- words under the arrays
   #sayGloss() {
-    const v = this.view, { scene } = this.sc, rec = scene.rec;
+    const v = this.view, { scene } = this.sc, rec = scene.rec, F = scene.fault;
     let html = '', cls = '';
-    const fault = v && v.status === 'fault' && v.fault ? v.fault : null;
-    const why = fault ? esc(fault.message || String(fault)) : '';
+    // a fault met between steps (no stop of its own): said after the last step
+    const late = v && this.ready && v.status === 'fault' && v.fault && v.faultAt < 0 ? v.fault : null;
     if (!v) html = '';
     else if (v.error) { cls = 'fault'; html = `This test could not be run: ${esc(v.error.message || String(v.error))}`; }
     else if (scene.preview) html = rec?.note ? esc(rec.note) : 'What this step would do here.';
     else if (this.compose) html = `<span class="dim">${esc(this.#composeWords())}</span>`;
-    else if (!this.ready && !this.frame) html = '<span class="dim">Running the test…</span>';
-    else if (this.ready && v.count === 0) html = fault ? `<span class="fa-fault">The program stopped before its first step was done. ${why}</span>` : '<span class="dim">Add a step to see it run.</span>';
-    else if (!rec) html = 'The memory as the test gives it, before the first step.';
+    else if (!this.ready && !this.frame) html = `<span class="dim">${this.stack.length ? 'Running the call…' : 'Running the test…'}</span>`;
+    else if (F) {
+      // the place is on screen (the program marks the step, the strip its position): the reason alone
+      const placed = !!F.place && rec && rec.b !== null && rec.b !== undefined;
+      html = (rec?.note ? `${esc(rec.note)} ` : '') + `<span class="fa-fault" data-fa="fault"><b>The run stopped at this step.</b> ${esc(placed || (F.place && this.stack.length) ? F.reason : F.message)}</span>`;
+    } else if (this.ready && v.count === 0) html = late ? `<span class="fa-fault" data-fa="fault">The run stopped before its first step. ${esc(late.message || String(late))}</span>` : '<span class="dim">Add a step to see it run.</span>';
+    else if (!rec) html = this.stack.length ? `The memory as ${esc(v.name)} was handed it, before its first step.` : 'The memory as the test gives it, before the first step.';
     else {
       html = rec.note ? esc(rec.note) : this.#autoWords(rec);
-      if (this.ready && this.drawnI === v.count - 1 && fault) html += ` <span class="fa-fault">The program stopped after this step. ${why}</span>`;
+      if (late && this.drawnI === v.count - 1) html += ` <span class="fa-fault" data-fa="fault">The run stopped after this step. ${esc(late.message || String(late))}</span>`;
     }
     this.$gloss.className = `fa-gloss${cls ? ' ' + cls : ''}`;
     this.$gloss.innerHTML = html;
   }
   /** Where a step being composed would run, in the position line's own words. */
   #composeWords() {
-    const blk = this.sc.cut?.blk, pos = this.$posWords.textContent;
-    if (!blk || blk.kind === 'once') return 'A new step here runs once, on whole arrays.';
-    if (blk.kind === 'repeat') return `A new step here runs on every pass${pos ? ` (${pos})` : ''}, on whole arrays.`;
+    const blk = this.compose?.block, pos = this.sc.whereWords;
+    const inner = this.compose?.path?.length > 1, lv = this.sc.cut?.levels || [];
+    const cuts = lv.some((L) => L.blk?.kind === 'loop');
+    if (!blk || (blk.kind === 'once' && !inner)) return 'A new step here runs once, on whole arrays.';
+    if (!cuts) return `A new step here runs on every pass${pos ? ` (${pos})` : ''}, on whole arrays.`;
     return `Where a new step here would run${pos ? `: ${pos}` : ''}. Pick parts on the arrays.`;
   }
   #autoWords(rec) {
     const names = (list) => [...new Set((list || []).map((x) => (x.part ? `${x.arr}.${x.part}` : x.arr)))];
     const w = names(rec.writes), r = names(rec.reads);
-    const ch = (rec.changes || []).filter((c) => c.kind !== 'cell').map((c) => c.name);
+    const ch = (rec.changes || []).filter((c) => c.kind !== 'cell' && c.kind !== 'unset').map((c) => c.name);
     const parts = [];
     if (w.length) parts.push(`wrote ${w.join(', ')}`);
     else if (ch.length) parts.push(`changed ${[...new Set(ch)].join(', ')}`);
@@ -610,24 +846,53 @@ export class ArraysView {
   /** A passing message in the readout line (cleared by the next pointer move). */
   #say(html) { this.note = html; this.$hover.innerHTML = html; }
 
+  /** "Step into …" for each program the shown stop calls (looked up once the stop stays shown, never while playing). */
+  #loadCalls() {
+    const v = this.view, f = this.frame, i = this.drawnI, key = `${this.gen}:${i}`;
+    if (key === this.callsKey) return;
+    this.callsKey = key;
+    clearTimeout(this.callsT);
+    this.$calls.replaceChildren();
+    if (!v || !this.ready || !f?.rec || i === null || i < 0 || this.preview || this.compose || f.fault) return;
+    const text = stepAt(v.program, f.rec.routine, pathOf(f.rec));
+    if (!text || !callsIn(text).length) return;
+    if (this.playing) { this.callsKey = null; return; }
+    this.callsT = setTimeout(async () => {
+      let list = [];
+      try { list = await v.callsAt(i); } catch (e) { console.warn('Frames: the calls of a step could not be listed', e); }
+      if (this.callsKey !== key || v !== this.view || this.destroyed) return;
+      const seen = new Map();
+      this.$calls.replaceChildren(...list.map((c) => {
+        const n = (seen.get(c.name) || 0) + 1; seen.set(c.name, n);
+        const again = list.filter((x) => x.name === c.name).length > 1 ? ` (call ${n})` : '';
+        return c.opens
+          ? h('button', { type: 'button', class: 'fa-toggle fa-into', 'data-fa': 'into', 'data-which': c.which, 'data-name': c.name, title: `Step through ${c.name} as this step runs it` }, `Step into ${c.name}${again}`)
+          : h('span', { class: 'fa-nope', 'data-fa': 'supplied' }, c.why);
+      }));
+    }, CALLS_AFTER);
+  }
+
   // ---------------------------------------------------------------- the pointer on the arrays
-  /** The entry under the pointer: { name, i, j } or null. */
+  /** The entry under the pointer: { name, i, j } or null ({ name, box: true } for a hidden matrix). */
   #hitAt(x, y) {
     const t = document.elementFromPoint(x, y);
     if (!t || !this.$stage.contains(t)) return null;
     const c = t.closest('.fa-c');
     if (c) return { name: c.dataset.a, i: +c.dataset.i, j: +c.dataset.j };
+    const bx = t.closest('.fa-box');
+    if (bx) return { name: bx.dataset.a, i: -1, j: -1, box: true };
     const m = t.closest('canvas.fa-map');
     if (m) { const b = this.blocks.get(m.dataset.a); const at = b && b.map.cellAt({ clientX: x, clientY: y }, b.arr); return at ? { name: b.name, ...at } : null; }
     return null;
   }
-  /** The part an entry belongs to under the present cut: { name, arr, mode, part, rect }. */
+  /** The part an entry belongs to under the present cut: { name, arr, mode, k, k2, part, rect }. */
   #regionOf(hit) {
-    const { scene, cut } = this.sc, arr = hit && scene.state?.arrays[hit.name];
+    const { scene } = this.sc, arr = hit && scene.state?.arrays[hit.name];
     if (!arr) return null;
-    const mode = cut?.modes?.[hit.name] || null, k = mode ? cut.k : null;
-    const part = mode && k !== null ? partAt(arr, mode, hit.i, hit.j, k) : '';
-    return { name: hit.name, arr, mode, k, part, rect: part ? partRect(arr, mode, part, k) : partRect(arr, null, null, 0) };
+    if (hit.box) return { name: hit.name, arr, mode: null, k: null, k2: null, part: '', rect: null, box: true };
+    const c = this.#cutAt(hit.name), mode = c?.mode || null, k = c ? c.k : null, k2 = c ? c.k2 : null;
+    const part = mode && k !== null ? partAt(arr, mode, hit.i, hit.j, k, k2) : '';
+    return { name: hit.name, arr, mode, k, k2, part, rect: part ? partRect(arr, mode, part, k, k2) : partRect(arr, null, null, 0) };
   }
   #onMove(e) {
     const hit = this.#hitAt(e.clientX, e.clientY), o = this.hover;
@@ -670,7 +935,7 @@ export class ArraysView {
     const f = this.drag?.from;
     if (f && f.name === r.name && f.part && r.part && f.part !== r.part) {
       const j = joinOf(r.mode, f.part, r.part);
-      if (j) return { ...r, part: j, rect: partRect(r.arr, r.mode, j, r.k), joined: true };
+      if (j) return { ...r, part: j, rect: partRect(r.arr, r.mode, j, r.k, r.k2), joined: true };
       return { ...r, apart: true };
     }
     if (!this.compose && !r.part) return { ...r, rect: null };
@@ -686,32 +951,40 @@ export class ArraysView {
     const r = this.#hoverRegion(), sc = this.sc;
     if (!r) return this.note || this.#keys();
     const { name, arr, mode, part } = r, i = this.hover.i, j = this.hover.j;
+    if (r.box) return `<b>${esc(name)}</b> is hidden: its entries cannot be seen. A step can only multiply it by a column, as in ${esc(name)} * x${this.compose ? ' <span class="dim">· click to use it</span>' : ''}`;
     if (this.compose) {
       if (r.apart) return `${chip(arr.kind, mode, name, this.drag.from.part)} and ${chip(arr.kind, mode, name, this.#regionOf(this.hover).part)} do not join into one part`;
-      if (!part) return `${chip(arr.kind, null, name, null)} the whole ${arr.kind === 'vec' ? 'column' : 'matrix'}${sc.cut?.modes ? ' (this loop does not cut it)' : ''} <span class="dim">· click to use it</span>`;
+      if (!part) {
+        const clash = sc.cut?.at?.[name]?.clash, any = Object.values(sc.cut?.at || {}).some((c) => c.mode);
+        const why = clash ? ' (both loops cut it the same way, so it has no parts here)' : any ? ' (no loop here cuts it)' : '';
+        return `${chip(arr.kind, null, name, null)} the whole ${arr.kind === 'vec' ? 'column' : 'matrix'}${why} <span class="dim">· click to use it</span>`;
+      }
       const joins = Object.values(JOINS[mode] || {}).some((p) => p.includes(part));
       return `${chip(arr.kind, mode, name, part, shapeWords(arr, mode, part, r.rect))} ${esc(partWords(mode, part))} <span class="dim">· ${r.joined ? 'release to use it' : `click to use it${joins ? ' · drag to a neighbour to join them' : ''}`}</span>`;
     }
-    const where = cellName(arr, i, j);
-    if (arr.hidden) return `<b>${esc(name)}</b> is hidden: its entries cannot be seen, only ${esc(name)} times a column`;
-    if (unstored(arr, i, j)) return `<b>${esc(where)}</b> is not stored (${arr.mask === 'upper' ? 'only the upper triangle is kept' : 'only the lower triangle is kept'})`;
-    if (unsetMask(arr)?.[i * arr.c + j]) return `<b>${esc(where)}</b> has nothing stored in it yet`;
-    const v = arr.d[i]?.[j], key = `${name}:${i}:${j}`, rec = sc.scene.rec;
+    const where = cellName(arr, i, j), kd = cellKind(arr, i, j);
+    if (kd === 'mirror') {
+      const kept = arr.d[j]?.[i];
+      return `<b>${esc(where)}</b> is not stored: ${esc(name)} is symmetric and keeps only its ${esc(arr.mask)} half. It equals ${esc(cellName(arr, j, i))}${kept ? ` = <span class="fa-calc">${esc(numText(kept))}</span>` : ''}`;
+    }
+    if (kd === 'zero') return arr.sparse ? `<b>${esc(where)}</b> is not stored: ${esc(name)} is sparse, and this entry is always 0` : `<b>${esc(where)}</b> is not stored: only the ${esc(arr.mask)} triangle of ${esc(name)} is kept`;
+    if (kd === 'unset') return `<b>${esc(where)}</b> has nothing stored in it yet`;
+    const v = arr.marks ? arr.d[i]?.[0] : arr.d[i]?.[j], key = `${name}:${i}:${j}`, rec = sc.scene.rec;
     const ch = sc.changes.get(key);
-    const oldV = ch ? ch.old : sc.scene.before ? sc.scene.before.arrays[name]?.d[i]?.[j] : undefined;
+    const oldV = ch ? ch.old : sc.scene.before ? (arr.marks ? sc.scene.before.arrays[name]?.d[i]?.[0] : sc.scene.before.arrays[name]?.d[i]?.[j]) : undefined;
     const why = rec?.explain?.[key];
-    const txt = v ? numText(v) : '—';
+    const txt = valText(arr, v);
     let html;
     if (why !== undefined || (ch && oldV !== undefined)) {
-      const was = oldV && numText(oldV) !== txt ? ` <span class="dim">· was ${esc(numText(oldV))}</span>` : '';
+      const was = oldV !== undefined && valText(arr, oldV) !== txt ? ` <span class="dim">· was ${esc(valText(arr, oldV))}</span>` : '';
       html = `<b>${esc(where)}</b> ${sc.scene.preview ? 'would become' : 'became'} `
         + (why !== undefined ? `<span class="fa-calc">${esc(why)}${why === txt ? '' : ` = <b>${esc(txt)}</b>`}</span>` : `<span class="fa-calc"><b>${esc(txt)}</b></span>`) + was;
     } else {
-      html = `<b>${esc(where)}</b> = <span class="fa-calc">${esc(txt)}</span>`;
+      html = arr.marks ? `<b>${esc(where)}</b> ${markText(v) ? `marks <span class="fa-calc">row ${esc(markText(v))}</span>` : 'marks no row yet'}`
+        : `<b>${esc(where)}</b> = <span class="fa-calc">${esc(txt)}</span>`;
       if (part) html += ` <span class="dim">·</span> ${chip(arr.kind, mode, name, part)} <span class="dim">${esc(partWords(mode, part))}</span>`;
     }
-    if (this.mode !== 'drift' && sc.stats.get(name)?.filler?.[i * arr.c + j]) html += ' <span class="dim">· working space not written yet</span>';
-    if (this.mode === 'drift' && v && Number.isFinite(v.s)) {
+    if (this.mode === 'drift' && !arr.marks && v && Number.isFinite(v.s)) {
       const off = Math.abs(numValue(v) - v.s);
       html += off ? ` <span class="dim">· without rounding ${esc(String(Number(v.s.toPrecision(7))))}, off by ${esc(fmtNum(off, 2))}</span>` : ' <span class="dim">· exact</span>';
     }
@@ -728,6 +1001,10 @@ export class ArraysView {
     }
     if (f.wr) out.push(`<span class="fa-key wr"></span>${pv ? 'would be written' : 'written'}`);
     if (f.rd) out.push('<span class="fa-key rd"></span>read');
+    if (!f.maps) {   // the map key names these for maps
+      if (f.unset) out.push('<span class="fa-key unst"></span>not written yet');
+      if (f.off || f.mirror) out.push('<span class="fa-key off"></span>not stored');
+    }
     if (f.cells) out.push(`<span class="dim">· point at a${pv ? ' marked' : ' written'} entry for its arithmetic</span>`);
     return out.join(' ');
   }
@@ -738,8 +1015,8 @@ export class ArraysView {
     const lit = new Map();
     for (const ref of this.lit || []) {
       const arr = sc.scene.state.arrays[ref.name]; if (!arr) continue;
-      const mode = sc.cut?.modes?.[ref.name], k = sc.cut?.k;
-      const r = ref.part ? (mode && k !== null && k !== undefined ? partRect(arr, mode, ref.part, k) : null) : partRect(arr, null, null, 0);
+      const c = this.#cutAt(ref.name);
+      const r = ref.part ? (c ? partRect(arr, c.mode, ref.part, c.k, c.k2) : null) : partRect(arr, null, null, 0);
       if (r) (lit.get(ref.name) || lit.set(ref.name, []).get(ref.name)).push(r);
     }
     for (const [name, b] of this.blocks) {
@@ -751,24 +1028,31 @@ export class ArraysView {
           c.classList.toggle('lit', L.some((r) => inRect(r, i, j)));
           c.classList.toggle('at', !!cell && cell.name === name && cell.i === i && cell.j === j);
         }
+      } else if (b.kind === 'box') {
+        b.grid.classList.toggle('lit', L.length > 0);
+        b.grid.classList.toggle('hv', !!hov && hov.name === name);
       } else this.#paintMap(b, L, H, cell && cell.name === name ? [cell.i, cell.j] : null);
     }
   }
   #paintMap(b, lit, hover, cell) {
-    const { cut, changes, wholes, marks: rec } = this.sc, arr = b.arr, T = this.T, name = b.name;
+    const { changes, wholes, marks: rec } = this.sc, arr = b.arr, T = this.T, name = b.name;
     const s = this.#stats(name, arr), drift = this.mode === 'drift';
-    const plain = T['paper-2'], fill = drift ? null : s.filler;
+    const plain = T['paper-2'], off = offColour(T), mk = markColour(T);
+    const simple = !arr.mask && !arr.sparse && !arr.marks && !(arr.unset && arr.unset.n);
     const colour = (i, j) => {
-      if (unstored(arr, i, j) || (fill && fill[i * arr.c + j])) return hatchColour(T, i, j);
+      const kd = simple ? 'number' : cellKind(arr, i, j);
+      if (kd === 'unset') return hatchColour(T, i, j);
+      if (kd === 'zero' || kd === 'mirror') return off;
+      if (kd === 'marker') { const v = arr.d[i]?.[0]; return v === null || v === undefined ? off : mk; }
       const v = arr.d[i][j];
       return (drift ? this.#colour(arr, s, v) : valueColour(T, v ? numValue(v) : 0, s.vmax)) || plain;
     };
     const changed = [];
     if (!wholes.has(name)) for (const ch of changes.values()) if (ch.name === name) changed.push([ch.i, ch.j]);
-    const mode = cut?.modes?.[name];
+    const c = this.#cutAt(name);
     b.map.paint({
       arr, T, colour, key: `${this.mode}:${T.key}`,
-      cut: mode ? { mode, k: cut.k } : null,
+      cut: c,
       reads: rectsOf(rec?.reads, name), writes: wholes.has(name) ? [partRect(arr, null, null, 0)] : rectsOf(rec?.writes, name),
       changed, hover, cell, lit,
     });
@@ -798,7 +1082,9 @@ export class ArraysView {
       const g = TAPE_SIGN[e.op], lhs = e.op === 'sqrt' ? `√${esc(e.a)}` : `${esc(e.a)} ${g || esc(e.op)} ${esc(e.b)}`;
       // "0.25" and "0.2500" are the same number: only a changed value counts as rounded (a cut-off exact text does)
       const rounded = e.exact !== e.result && Number(e.exact) !== Number(e.result);
-      return `<li${rounded ? ' class="rnd" title="rounded to the machine’s digits"' : ''}><span>${lhs}</span> = ${rounded ? `<span class="ex">${esc(e.exact)}</span> <i>→</i> ` : ''}<b>${esc(e.result)}</b></li>`;
+      const cls = [rounded ? 'rnd' : '', e.wide ? 'wide' : ''].filter(Boolean).join(' ');
+      const wide = e.wide ? ' <em class="fa-wide" title="Worked out inside wide(…), with twice the machine’s digits">twice the digits</em>' : '';
+      return `<li${cls ? ` class="${cls}"` : ''}${rounded ? ' title="rounded to the machine’s digits"' : ''}><span>${lhs}</span> = ${rounded ? `<span class="ex">${esc(e.exact)}</span> <i>→</i> ` : ''}<b>${esc(e.result)}</b>${wide}</li>`;
     }).join('');
     const more = t.total - t.entries.length;
     this.$tape.innerHTML = head(` <span>${fmtInt(t.total)} in this step</span>`) + `<ol>${lines}</ol>${more > 0 ? `<p class="dim">… and ${fmtInt(more)} more</p>` : ''}`;
@@ -814,6 +1100,8 @@ export class ArraysView {
     else if (fa === 'fwd') this.#nav(this.target + 1);
     else if (fa === 'last') this.#nav(n - 1);
     else if (fa === 'play') this.#togglePlay();
+    else if (fa === 'into') this.#stepInto(+t.dataset.which, t.dataset.name);
+    else if (fa === 'out') this.#backOut();
     else if (fa === 'values' || fa === 'drift') {
       this.mode = fa;
       for (const x of this.$seg.children) x.classList.toggle('on', x.dataset.fa === fa);
@@ -824,16 +1112,17 @@ export class ArraysView {
       this.#loadTape();
     } else if (fa === 'posbar') {
       const r = t.getBoundingClientRect(), N = +t.dataset.n;
-      this.#goPos(clamp(Math.floor(((e.clientX - r.left) / r.width) * N), 0, N - 1));
-    } else if (t.dataset.pos !== undefined) this.#goPos(+t.dataset.pos);
+      this.#goPos(+t.dataset.lv || 0, clamp(Math.floor(((e.clientX - r.left) / r.width) * N), 0, N - 1));
+    } else if (t.dataset.pos !== undefined) this.#goPos(+t.dataset.lv || 0, +t.dataset.pos);
     else if (t.dataset.num !== undefined && this.compose) this.onPick(t.dataset.num);
   }
   #nav(i) { this.#pause(); this.navGen = this.gen; this.#want(i); }
+  /** Keys act only while focus is inside this card (the listener is on it): arrows, Home, End, Space. */
   #onKey(e) {
     if (e.altKey || e.ctrlKey || e.metaKey || this.preview) return;
     const n = this.view && this.ready ? this.view.count : 0;
     const go = { ArrowLeft: this.target - 1, ArrowRight: this.target + 1, Home: -1, End: n - 1 }[e.key];
     if (go !== undefined) { e.preventDefault(); if (n) this.#nav(go); }
-    else if (e.key === ' ' && !e.target.closest('[data-num], [data-pos], .fa-seg, .fa-toggle')) { e.preventDefault(); this.#togglePlay(); }
+    else if (e.key === ' ' && !e.target.closest('button, input, .fa-seg')) { e.preventDefault(); this.#togglePlay(); }
   }
 }

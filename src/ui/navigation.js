@@ -22,8 +22,14 @@ export function nextUp(jobs, done, id = null) {
   return main || open.find((j) => j.chapter === here?.chapter) || open[0] || null;
 }
 
-/** What "Continue" opens: the job last opened if it is still to do, else the one after it. Null: all accepted. */
+/**
+ * What "Continue" opens: the first main-line job still to do, whatever was opened last (a jump ahead or a
+ * side job does not move it). With the main line done: the job last opened if it is still to do, else the
+ * one after it. Null: all accepted.
+ */
 export function continueAt(jobs, done, last = null) {
+  const main = jobs.find((j) => j.main && !j.hidden && !done.has(j.id));
+  if (main) return main;
   const job = jobs.find((j) => j.id === last && !j.hidden);
   return job && !done.has(job.id) ? job : nextUp(jobs, done, job?.id);
 }

@@ -1,1 +1,43 @@
 /* Frames job screen: tests bar, figures, limits, hints, table verdicts. */
+
+/* ---- par beside a figure (the Bureau's own figure; ✓ when met), and a hard limit only when broken */
+.fr-fig small.par { font: 400 12.5px var(--mono); color: var(--ink-3); white-space: nowrap; }
+.fr-fig small.par.met, .tfig small.fr-par.met { color: var(--teal); font-weight: 600; }
+.fr-fig small.lim { font-size: 12.5px; color: var(--fail); white-space: nowrap; }
+.tfig small.fr-par { font-family: var(--mono); white-space: nowrap; }
+
+/* ---- under the shown test: its error in words, a table job's values, the test's limits */
+.fr-tdetail { display: grid; gap: 6px; min-width: 0; }
+.fr-tdetail[hidden] { display: none; }
+.fr-tdetail p { margin: 0; }
+.fr-words { font-size: 13.5px; line-height: 19px; color: var(--ink-2); }
+.fr-words.live, .fr-table.live { opacity: .8; }
+.fr-limits { font-size: 12.5px; line-height: 18px; color: var(--ink-3); }
+.fr-limits .fr-lab { margin-right: 2px; }
+.fr-limits .broken { color: var(--fail); font-weight: 600; }
+
+.fr-table { min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.fr-tabhead { font-size: 13.5px; line-height: 19px; color: var(--ink-2); margin: 0 0 2px; }
+.fr-tabhead b { color: var(--ink); font-weight: 600; }
+.fr-table table { border-collapse: collapse; font: 400 13px/18px var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); }
+.fr-table th { font: 500 11.5px/15px var(--ui); color: var(--ink-3); text-align: right; padding: 2px 8px 3px; border-bottom: 1px solid var(--rule); vertical-align: bottom; }
+.fr-table td { text-align: right; padding: 1px 8px; white-space: nowrap; }
+.fr-table th:first-child, .fr-table td:first-child { padding-left: 0; }
+.fr-table tr.over td { color: var(--fail); }
+.fr-tolcell { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.fr-tolbar { display: inline-block; width: 48px; height: 6px; border-radius: 3px; background: var(--paper-0); box-shadow: inset 0 0 0 1px var(--rule); overflow: hidden; }
+.fr-tolbar i { display: block; height: 100%; background: var(--teal); }
+.fr-table tr.over .fr-tolbar i { background: var(--fail); }
+
+/* ---- the acceptance banner: what the job earns */
+.fr-earns { color: var(--ink); }
+.fr-accept code { font: 500 13px var(--mono); padding: 0 5px; border: 1px solid var(--teal-line); border-radius: 4px; background: var(--paper-2); }
+
+/* ---- the outcome of the shown test may be a long sentence: let it wrap */
+.fr-shownline .fr-outcome { overflow-wrap: anywhere; }
+
+@media (max-width: 520px) {
+  .fr-table table { font-size: 12px; }
+  .fr-table th, .fr-table td { padding-left: 5px; padding-right: 5px; }
+  .fr-tolbar { width: 28px; }
+}
