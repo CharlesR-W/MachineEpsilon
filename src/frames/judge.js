@@ -19,7 +19,7 @@ import * as fp from '../engine/fp.js';
 import { frozenCopy, checkRow, thinRows, deckAllowance } from '../engine/platform.js';
 import { execSheet, callRoutine, makeState, makeEnv, FrameError, sheetSize } from './lang.js';
 import { Run } from './run.js';
-import { tilesFor, checkOffered, programRoutines } from './tiles.js';
+import { registry, tilesFor, checkOffered, programRoutines } from './tiles.js';
 import { JOBS } from './jobs.js'; // read only inside functions (jobs.js imports this module)
 
 const ERROR_SLACK = 8 * Number.EPSILON; // as runner.js settleError
@@ -63,7 +63,9 @@ function prepare(job, program, { saved = {}, jobs } = {}) {
       refusal = { kind, message, detail: message.replace(/^.*? uses /, 'it uses '), where: { routine: u.routine, block: u.block, step: u.step, position: null }, uses };
     }
   }
-  return { job, program, programMap, main, routines, operators, signatures, refusal, list };
+  // tiles not offered because the job that earns them has an authoring error (registry): a fault naming one says so
+  const withheld = registry(list).withheld;
+  return { job, program, programMap, main, routines, operators, signatures, refusal, list, withheld };
 }
 
 function quotasOf(job, test, P) {
@@ -231,7 +233,7 @@ export function testRun(job, program, test, opts = {}) {
     job, test, programMap: P.programMap, main: P.main, refusal: P.refusal, state,
     runState: {}, table: [], published: {}, returns: {}, result: undefined, loaded: null,
     driverFailure: null, finished: false, allowance, cap, capFromAllowance: !!limits && test.cycleCap == null && allowance != null,
-    stepCap, stepsStated: !!(limits && limits.stepsStated), quotas,
+    stepCap, stepsStated: !!(limits && limits.stepsStated), quotas, withheld: P.withheld,
   };
   // the main routine's results (its `out` numbers, or the names its signature returns): they are the
   // run's result and do not count against limits.registers
@@ -325,6 +327,14 @@ function faultInfo(f, T) {
   let detail = f.detail ?? f.message, message = f.message;
   if (kind === 'cycle-cap' && T.capFromAllowance && f instanceof FrameError && !/allowance/.test(f.detail)) {
     f.detail = `${f.detail}, five times this test's allowance of ${T.allowance}`;
+    f.compose();
+    detail = f.detail; message = f.message;
+  }
+  // "No program is called arnoldi: span, which earns it, has an authoring error (…)"
+  const name = f instanceof FrameError && /^No program is called (\S+)$/.exec(f.detail)?.[1];
+  const held = name && T.withheld && Object.hasOwn(T.withheld, name) ? T.withheld[name] : null;
+  if (held) {
+    f.detail = `${f.detail}: ${held.id}, which earns it, has an authoring error (${held.message})`;
     f.compose();
     detail = f.detail; message = f.message;
   }

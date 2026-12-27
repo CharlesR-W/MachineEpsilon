@@ -2,21 +2,12 @@
 import * as fp from '../../engine/fp.js';
 import { ref } from '../../engine/index.js';
 import { dominant, quotient, nearest, fast, noShear, spectrum, threeDiagonals, fullSpectrum } from '../../jobs/ch05-resonance.js';
-import { runSheet } from '../lang.js';
-import { M, V, N, loop, once, repeat, fromGame } from '../kit.js';
+import { M, V, N, loop, once, repeat, fromGame, written, runWritten } from '../kit.js';
 
 // ---------- supplied programs ----------
 const num = (x, P) => fp.fromValue(x, P);
 
-/** A supplied program written in Frames itself: stands in for a job that is not made yet. */
-const written = (params, does, sheet) => ({
-  params, does,
-  native(sub, env) {
-    const run = runSheet(sheet, sub, env, { trace: false });
-    if (run.error) throw run.error;
-    return run.cost;
-  },
-});
+// A supplied program written in Frames itself (kit.js written) stands in for a job that is not made yet.
 
 /** Stand-in for chapter 1's STANDING ORDER: P·A = L·U over A, p the row order. */
 const factor = {
@@ -82,9 +73,7 @@ const pairsweep = {
     let cost = 0;
     for (let p = 0; p < n - 1; p++) for (let q = p + 1; q < n; q++) {
       const st = { arrays: {}, scal: { a: d[p][p], b: d[p][q], d: d[q][q] }, marks: {} };
-      const run = runSheet(JACOBI, st, env, { trace: false });
-      if (run.error) throw run.error;
-      cost += run.cost + 12 * n;
+      cost += runWritten(JACOBI, st, env) + 12 * n; // the rotation's steps are charged as they run
       const { c, s } = st.scal;
       for (let k = 0; k < n; k++) { const x = d[k][p], y = d[k][q]; d[k][p] = add(mul(c, x), mul(s, y)); d[k][q] = sub(mul(c, y), mul(s, x)); }
       for (let k = 0; k < n; k++) { const x = d[p][k], y = d[q][k]; d[p][k] = add(mul(c, x), mul(s, y)); d[q][k] = sub(mul(c, y), mul(s, x)); }
@@ -120,7 +109,7 @@ const JACOBI = [once('c = 1', 's = 0', 'stop if b = 0', 'tau = (a - d) / (2 * b)
 // Wished for (requests R1 and R2), in place of the many passes below:
 //   repeat 5 times
 //     for each pair of positions of A, here before there
-//       c, s = jacobi(A.here, A.cross, A.there)
+//       c, s = jacobiRotation(A.here, A.cross, A.there)
 //       rotaterows(A, here, there, c, s)
 //       rotatecols(A, here, there, c, s)
 //   for each diagonal entry of A
@@ -128,7 +117,7 @@ const JACOBI = [once('c = 1', 's = 0', 'stop if b = 0', 'tau = (a - d) / (2 * b)
 //
 // Today: clears the entry beside the diagonal with the other rotation, the one of more than 45°, which also
 // exchanges the two rows and columns: row 1 travels down and meets every other row.
-const PASS_DOWN = loop('A', 'diag', ['c, s = jacobi(A.here, first(A.below), first(A.belowRight))', 'rotaterows(A, here, next, s, -c)', 'rotatecols(A, here, next, s, -c)'], 'fwd', 'butLast');
+const PASS_DOWN = loop('A', 'diag', ['c, s = jacobiRotation(A.here, first(A.below), first(A.belowRight))', 'rotaterows(A, here, next, s, -c)', 'rotatecols(A, here, next, s, -c)'], 'fwd', 'butLast');
 const READ_DIAGONAL = loop('A', 'diag', ['lam.here = A.here']);
 const passes = (k) => [...Array.from({ length: k }, () => PASS_DOWN), READ_DIAGONAL];
 
@@ -144,11 +133,11 @@ const TRIDIAGONAL = [loop('A', 'diag', [
 
 // ---------- SPECTRUM, LARGER: supplied programs ----------
 // Wished for (requests R2 and R7), with nothing supplied but qrstep:
-//   once: tridiagonal(A, v)
+//   once: tridiagonalize(A, v)
 //   for each diagonal entry of A, last to first, not the first
 //     repeat 30 times                                      (T = A.upToHere: rows and columns up to here)
 //       stop if abs(last(A.left)) <= 1e-6 * (abs(A.here) + abs(last(A.aboveLeft)))
-//       c, s = jacobi(last(A.aboveLeft), last(A.left), A.here)
+//       c, s = jacobiRotation(last(A.aboveLeft), last(A.left), A.here)
 //       mu = A.here - last(A.left) * s / c
 //       qrstep(A.upToHere, mu, c.upToHere, s.upToHere)
 //   for each diagonal entry of A
@@ -168,11 +157,11 @@ const qrstep = written([M('T', 'inout'), N('mu'), V('c', 'scratch'), V('s', 'scr
 const settleWith = (...shift) => written([M('T', 'inout'), V('c', 'scratch'), V('s', 'scratch')],
   'QR steps on a tridiagonal T until the last entry beside the diagonal is negligible.',
   [repeat(40, 'a, b, d = corner(T)', 'stop if abs(b) <= 0.000001 * (abs(a) + abs(d))', ...shift, 'qrstep(T, mu, c, s)')]);
-const settle = settleWith('f, g = jacobi(a, b, d)', 'mu = d - b * g / f'); // mu: the eigenvalue of the last 2×2 nearer d
+const settle = settleWith('f, g = jacobiRotation(a, b, d)', 'mu = d - b * g / f'); // mu: the eigenvalue of the last 2×2 nearer d
 const settleByCorner = settleWith('mu = d');
 const settleUnshifted = settleWith('mu = 0');
 const LARGER = [
-  once('tridiagonal(A, v, w, r, lam)', 'settle(A, c, s)'),
+  once('tridiagonalize(A, v, w, r, lam)', 'settle(A, c, s)'),
   loop('A', 'diag', ['settle(A.aboveLeft, c.above, s.above)'], 'back', 'butFirst'),
   READ_DIAGONAL,
 ];
@@ -210,7 +199,7 @@ export const jobs = [
     task: 'Find the eigenvalue of largest size of the symmetric A, and its eigenvector v.',
     does: 'Puts the eigenvalue of largest size of a symmetric A in lam and its eigenvector in v. w and r are working space.',
     fresh: 'repeat runs its steps a fixed number of times, or until a stop step.',
-    loops: ['rows', 'repeat', 'once'], signs: ['+=', '-=', '/='], funcs: ['abs', 'sqrt', 'first'], parts: [],
+    loops: ['rows', 'entries', 'repeat', 'once'], signs: ['+=', '-=', '/='], funcs: ['abs', 'sqrt', 'first'], parts: [],
     reference: DOMINANT,
     solutions: {
       intended: { sheet: DOMINANT, expect: 'pass' },
@@ -229,7 +218,7 @@ export const jobs = [
     task: 'Find only the eigenvalue of largest size, in fewer cycles.',
     does: 'Puts the eigenvalue of largest size of a symmetric A in lam. v, w and r are working space.',
     fresh: 'Only lam is judged.',
-    loops: ['rows', 'repeat', 'once'], signs: ['+=', '-=', '/='], funcs: ['abs', 'sqrt', 'first'], parts: [],
+    loops: ['rows', 'entries', 'repeat', 'once'], signs: ['+=', '-=', '/='], funcs: ['abs', 'sqrt', 'first'], parts: [],
     reference: QUOTIENT,
     solutions: {
       intended: { sheet: QUOTIENT, expect: 'pass' },
@@ -246,7 +235,7 @@ export const jobs = [
     task: 'Find the eigenvalue of A nearest mu, and its eigenvector.',
     does: 'Puts the eigenvalue of a symmetric A nearest mu in lam and its eigenvector in v. F, G, p, w and r are working space.',
     fresh: 'factor keeps an elimination, and resolve solves with it again and again.',
-    loops: ['diag', 'rows', 'repeat', 'once'], signs: ['+=', '-=', '/='], funcs: ['abs', 'sqrt'], parts: [],
+    loops: ['diag', 'rows', 'entries', 'repeat', 'once'], signs: ['+=', '-=', '/='], funcs: ['abs', 'sqrt'], parts: [],
     // Wished for (request R3): 'factor(A - mu * identity, F, p)' in place of the copy and the loop.
     reference: NEAREST,
     solutions: {
@@ -275,7 +264,7 @@ export const jobs = [
     },
   },
   {
-    ...fromGame(noShear, 0.000001), routine: 'jacobi',
+    ...fromGame(noShear, 0.000001), routine: 'jacobiRotation',
     params: [N('a'), N('b'), N('d'), N('c', 'out'), N('s', 'out')],
     task: 'Find the rotation c, s of at most 45° that makes the symmetric matrix [a b; b d] diagonal.',
     does: 'The rotation c, s, of at most 45°, that makes [a b; b d] diagonal.',
@@ -310,7 +299,7 @@ export const jobs = [
     },
   },
   {
-    ...fromGame(threeDiagonals, 0.0001), routine: 'tridiagonal', measure: tridiagonalError,
+    ...fromGame(threeDiagonals, 0.0001), routine: 'tridiagonalize', measure: tridiagonalError,
     params: [M('A', 'inout'), ...scratch('v', 'w', 'r'), V('lam', 'scratch')],
     task: 'Make A tridiagonal without changing its eigenvalues.',
     does: 'Makes a symmetric A tridiagonal with the same eigenvalues. v, w, r and lam are working space.',
@@ -340,8 +329,8 @@ export const jobs = [
       naive: { sheet: [once('spectrum(A, lam, v, w, r)')], expect: 'fail', failsOn: 'random 1, n = 11' },
       'SPECTRUM with 3 sweeps': { sheet: [repeat(3, 'pairsweep(A)'), READ_DIAGONAL], expect: 'fail', failsOn: 'random 1, n = 11' },
       'SPECTRUM with 4 sweeps': { sheet: [repeat(4, 'pairsweep(A)'), READ_DIAGONAL], expect: 'fail', failsOn: 'random 1, n = 11' },
-      'without making it tridiagonal': { sheet: swap(LARGER, 'tridiagonal(A, v, w, r, lam)', []), expect: 'fail', failsOn: 'random 1, n = 11' },
-      'settled once': { sheet: [once('tridiagonal(A, v, w, r, lam)', 'settle(A, c, s)'), READ_DIAGONAL], expect: 'fail', failsOn: 'random 1, n = 11' },
+      'without making it tridiagonal': { sheet: swap(LARGER, 'tridiagonalize(A, v, w, r, lam)', []), expect: 'fail', failsOn: 'random 1, n = 11' },
+      'settled once': { sheet: [once('tridiagonalize(A, v, w, r, lam)', 'settle(A, c, s)'), READ_DIAGONAL], expect: 'fail', failsOn: 'random 1, n = 11' },
       'shift by the last entry': { sheet: withSettle('settleByCorner'), expect: 'fail', failsOn: 'two by two' },
       'no shift': { sheet: withSettle('settleUnshifted'), expect: 'fail', failsOn: 'random 1, n = 11' },
     },

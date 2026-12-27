@@ -52,12 +52,12 @@ const LONGEST_ROW = [
 ];
 
 const SUBTRACT = "A -= S.here * U.here * V.here'";
-const LAYER = 'S.here = rankone(A, U.here, V.here, w, d, B)';
+const LAYER = 'S.here = rankOne(A, U.here, V.here, w, d, B)';
 const PERPENDICULAR = ["U.here -= U.left * (U.left' * U.here)", "V.here -= V.left * (V.left' * V.here)"];
 
 export const jobs = [
   {
-    ...fromGame(rankOne, 1e-4), routine: 'rankone', tiles: ['norm'],
+    ...fromGame(rankOne, 1e-4), routine: 'rankOne', tiles: ['norm'],
     params: [M('A', 'in', ['m', 'n']), V('u', 'out', ['m']), V('v', 'out', ['n']), N('sigma', 'out'), V('w', 'scratch', ['n']), V('d', 'scratch', ['n']), M('B', 'scratch', ['n', 'n'])],
     task: 'Find unit columns u and v and a number sigma so that sigma·u·vᵀ is as close to A as any such matrix can be.',
     does: 'Puts the leading singular vectors of A in u and v and returns the largest singular value.',
@@ -79,7 +79,7 @@ export const jobs = [
     },
   },
   {
-    ...fromGame(rankK, 1e-4), routine: 'svd', tiles: ['rankone', 'norm'],
+    ...fromGame(rankK, 1e-4), routine: 'svd', tiles: ['rankOne', 'norm'],
     params: [M('A', 'inout', ['m', 'n']), M('U', 'out', ['m', 'k']), V('S', 'out', ['k']), M('V', 'out', ['n', 'k']), V('w', 'scratch', ['n']), V('d', 'scratch', ['n']), M('B', 'scratch', ['n', 'n'])],
     task: 'Fill U, S and V with the k leading terms of A, largest first, so that the first j terms are the best rank-j approximation for every j.',
     does: 'Puts the k largest singular values of A in S and their vectors in the columns of U and V. Overwrites A.',

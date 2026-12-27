@@ -149,8 +149,8 @@ export const jobs = [
     },
   },
   {
-    // earns the same tile as SQUARE UP: from here on gramSchmidt is this better program
-    ...fromGame(nearlyParallel, 1), routine: 'gramSchmidt', tiles: ['norm', 'gramSchmidt'],
+    // earns orthonormalize, the better program; SQUARE UP's gramSchmidt stays offered as it was (tile names are unique)
+    ...fromGame(nearlyParallel, 1), routine: 'orthonormalize', tiles: ['norm', 'gramSchmidt'],
     params: qrParams(),
     task: 'As SQUARE UP, but the columns of A are nearly parallel.',
     does: 'Factors A into Q, whose columns are perpendicular and of length one, and an upper triangular R, also when the columns of A are nearly parallel.',
@@ -217,7 +217,7 @@ export const jobs = [
   },
   {
     // The old order has CURVE fourth. Here it follows TRIANGLE BY MIRRORS, whose tile it can use.
-    ...fromGame(curve, 0.001), routine: 'polyfit', tiles: [...EARLIER, 'leastSquares', 'gramSchmidt', 'mirror', 'householderQR'],
+    ...fromGame(curve, 0.001), routine: 'polyfit', tiles: [...EARLIER, 'leastSquares', 'gramSchmidt', 'orthonormalize', 'mirror', 'householderQR'],
     params: [V('t', 'in', ['m']), V('y', 'in', ['m']), V('c', 'out'), M('A', 'scratch', ['m', 'n']), M('Q', 'scratch', ['m', 'n']),
       M('R', 'scratch', ['n', 'n'], 'upper'), M('G', 'scratch'), V('w', 'scratch', ['m']), V('v', 'scratch', ['m']), V('z', 'scratch')],
     natives: { powers },
@@ -238,11 +238,11 @@ export const jobs = [
         expect: 'pass',
       },
       'Gram–Schmidt, y cleared as it goes': {
-        sheet: [once('powers(t, A)', 'gramSchmidt(A, Q, R)', 'w = y'), loop('Q', 'cols', ["z.here = Q.here' * w", 'w -= z.here * Q.here']), once('backsolve(R, z, c)')],
+        sheet: [once('powers(t, A)', 'orthonormalize(A, Q, R)', 'w = y'), loop('Q', 'cols', ["z.here = Q.here' * w", 'w -= z.here * Q.here']), once('backsolve(R, z, c)')],
         expect: 'pass',
       },
       'Gram–Schmidt, all parts at once': {
-        sheet: [once('powers(t, A)', 'gramSchmidt(A, Q, R)', "z = Q' * y", 'backsolve(R, z, c)')],
+        sheet: [once('powers(t, A)', 'orthonormalize(A, Q, R)', "z = Q' * y", 'backsolve(R, z, c)')],
         expect: 'fail', failsOn: 'degree 7, 12 readings',
       },
     },

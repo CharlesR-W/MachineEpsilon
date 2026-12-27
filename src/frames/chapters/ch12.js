@@ -8,8 +8,7 @@ import * as fp from '../../engine/fp.js';
 import {
   nearOne, noDivider, root, length, growth, tenToTheK, angle, evenError, takings, twoRoots, FACT, sineErr,
 } from '../../jobs/ch12-small-routines.js';
-import { runSheet } from '../lang.js';
-import { V, N, loop, once, repeat, fromGame, gameTests } from '../kit.js';
+import { V, N, loop, once, repeat, fromGame, gameTests, written } from '../kit.js';
 
 /**
  * A game job that is called once per value, as one test per value. input, output: the names of the two
@@ -248,18 +247,14 @@ const evenJob = {
 //   for each entry of w: s = w.here + s
 // Today the inner loop is run by a supplied program, in the interpreter, so its rounding and cost are real.
 const CARRY = [loop('w', 'rows', ['old = w.here', 'w.here = t', 'stop if old = 0', 't = old + t', 'w.here = 0'])];
-const carry = {
-  params: [N('t'), V('w', 'inout', ['l'])],
-  does: 'Puts t in the first free entry of w, adding in and clearing the full entries before it.',
-  native(sub, env) {
-    const run = runSheet(CARRY, sub, env, { trace: false });
-    if (run.error) throw run.error;
-    return run.cost;
-  },
-};
+const carry = written([N('t'), V('w', 'inout', ['l'])],
+  'Puts t in the first free entry of w, adding in and clearing the full entries before it.', CARRY);
 const takingsJob = {
   ...fromGame(takings, 0.008), routine: null, tiles: [], natives: { carry },
-  maxCost: 1642, // the old cap is floor(1.6·n) + 4 for each test; this is its value at n = 1024
+  // maxCost: was 1642 (game), now 3700: comparisons cost 1 cycle (each pass of carry's loop runs 'stop if').
+  // The game's cap is floor(1.6·n) + 4 for each test (1642 at n = 1024). The reference needs 3081 at n = 1024
+  // (20% room); compensated (4 steps an entry) needs 4096 and still fails on the cap.
+  maxCost: 3700,
   tests: () => gameTests(takings)().map(({ name, dims: { n }, inputs: { v } }) => ({ name, dims: { n, l: Math.floor(Math.log2(n)) + 1 }, inputs: { v } })),
   params: [V('v'), V('w', 'scratch', ['l']), N('s', 'out')],
   task: 'Put the sum of the entries of v in s.', does: 'Returns the sum of a column.', fresh: '', earns: 'Nothing yet.',

@@ -333,7 +333,7 @@ const ARNOLDI = [
 ];
 const HESSQR = [O('Q = identity'), L('H', 'diag', ['c, s = givens(H.here, first(H.below))', 'rotaterows(H, here, next, c, s)', 'rotatecols(Q, here, next, c, s)'], { range: 'butLast' })];
 const FLOW = [
-  O('m = arnoldi(f, Q, H)', 'z = 0', "first(z) = sqrt(f' * f)", 'hessqr(H, G)', "z = G' * z", 'y = 0'),
+  O('m = arnoldi(f, Q, H)', 'z = 0', "first(z) = sqrt(f' * f)", 'hessenbergQR(H, G)', "z = G' * z", 'y = 0'),
   L('H', 'diag', ['y.here = (z.here - H.right * y.below) / H.here'], { dir: 'back', range: 'butLast' }),
   O('u = 0'),
   L('Q', 'cols', ['u += Q.here * y.here']),
@@ -363,17 +363,17 @@ function natives(A, p) {
   };
   return { apply, givens };
 }
-/** FLOW's memory and env, with arnoldi and hessqr as tiles (supplied) or as routines of the player's program. */
+/** FLOW's memory and env, with arnoldi and hessenbergQR as tiles (supplied) or as routines of the player's program. */
 function flow(A, f, k, p, { own = false, registers = null } = {}) {
   const n = f.length, { apply, givens } = natives(A, p);
   const st = makeState(FLOW_MEMORY, { inputs: { f }, dims: { n } }, p, { k });
   const applyRec = { operator: true, params: apply.params, returns: [] };
   const tiles = {
     arnoldi: { ...ARNOLDI_SIG, sheet: ARNOLDI, inner: () => ({ apply: applyRec }) },
-    hessqr: { ...HESSQR_SIG, sheet: HESSQR, inner: () => ({ givens }) },
+    hessenbergQR: { ...HESSQR_SIG, sheet: HESSQR, inner: () => ({ givens }) },
   };
   const env = own
-    ? makeEnv({ P: p, program: { main: FLOW, arnoldi: ARNOLDI, hessqr: HESSQR }, signatures: { arnoldi: ARNOLDI_SIG, hessqr: HESSQR_SIG }, routines: { givens }, operators: { apply }, registers })
+    ? makeEnv({ P: p, program: { main: FLOW, arnoldi: ARNOLDI, hessenbergQR: HESSQR }, signatures: { arnoldi: ARNOLDI_SIG, hessenbergQR: HESSQR_SIG }, routines: { givens }, operators: { apply }, registers })
     : makeEnv({ P: p, routines: tiles, operators: { apply }, registers });
   return { st, env, sheet: own ? env.program : FLOW };
 }
@@ -410,7 +410,7 @@ const n6 = 6;
 const A6 = Array.from({ length: n6 }, (_, i) => Array.from({ length: n6 }, (_, j) => (i === j ? 4 : 0) + (((i * 3 + j * 5) % 7) - 3) / 7));
 const f6 = Array.from({ length: n6 }, (_, i) => 1 + (i % 3) - i / 10);
 
-test('§9: FLOW calls arnoldi and hessqr (as tiles and as the player\'s own routines) and matches GMRES in plain JS', () => {
+test('§9: FLOW calls arnoldi and hessenbergQR (as tiles and as the player\'s own routines) and matches GMRES in plain JS', () => {
   for (const own of [false, true]) {
     for (const [A, f, k] of [[A6, f6, 4], [A6.slice(0, 5).map((r) => r.slice(0, 5)), f6.slice(0, 5), 5]]) {
       const p = 12, { st, env, sheet } = flow(A, f, k, p, { own });
@@ -422,7 +422,7 @@ test('§9: FLOW calls arnoldi and hessqr (as tiles and as the player\'s own rout
       got.forEach((x, i) => assert.ok(Math.abs(x - want[i]) < 1e-8 * scale, `own ${own}, k ${k}: u[${i}] = ${x}, want ${want[i]}`));
       assert.equal(N(st.scal.m), k);
       assert.equal(run.calls.apply, k);
-      // H is upper triangular after hessqr, and G is orthogonal
+      // H is upper triangular after hessenbergQR, and G is orthogonal
       const H = vals(st.arrays.H), G = vals(st.arrays.G);
       for (let i = 1; i <= k; i++) for (let j = 0; j < i; j++) assert.ok(Math.abs(H[i][j]) < 1e-9, `H[${i}][${j}]`);
       for (let i = 0; i <= k; i++) for (let j = 0; j <= k; j++) assert.ok(Math.abs(G.reduce((s, row) => s + row[i] * row[j], 0) - (i === j ? 1 : 0)) < 1e-9);

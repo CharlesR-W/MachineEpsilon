@@ -9,7 +9,7 @@ const ACCEPT = 'each equation is off by at most 2% of its size.';
 
 // The game's chapter 2 jobs have no job-wide limit, only a cycleCap on each test, which today's judge
 // ignores. cap is the largest of them (the one for n = 40), so it catches the same slow programs.
-const capped = (src, cap) => fromGame({ ...src, limits: { cyclesPerTest: cap } }, TOL);
+const capped = (src, cap) => ({ ...fromGame(src, TOL), maxCost: cap });
 
 /**
  * HALF and NO ROOTS call one routine once and a second one for each of three vectors b (their driver).
@@ -162,12 +162,12 @@ export const jobs = [
   {
     ...capped(ch2.inverse, 19200), routine: null, // a tile (tridiagonalInverse) that no later job wants
     // X's columns have a dimension of their own, so that a loop along the diagonal of A cuts X by rows.
-    tests: () => fromGame({ ...ch2.inverse, limits: {} }, TOL).tests().map((t) => ({ ...t, dims: { ...t.dims, k: t.dims.n } })),
+    tests: () => fromGame(ch2.inverse, TOL).tests().map((t) => ({ ...t, dims: { ...t.dims, k: t.dims.n } })),
     params: [M('A', 'inout'), M('X', 'out', ['n', 'k']), V('l', 'scratch'), V('u', 'scratch'), V('r', 'scratch', ['k']), V('e', 'scratch', ['k']), M('F', 'scratch')],
     task: 'Put the inverse of A in X. A is tridiagonal.',
     does: 'Puts the inverse of a tridiagonal A in X.',
     fresh: '', accept: 'for each column of X, each equation is off by at most 2% of its size.', words: WORDS,
-    loops: ['diag', 'cols', 'once'], ranges: true, signs: ['-='], funcs: ['first'], parts: [],
+    loops: ['diag', 'cols', 'once'], ranges: true, signs: ['-='], funcs: ['first', 'identity'], parts: [],
     // l and u hold the entries beside the diagonal; r remembers the row of X found just before.
     reference: [
       once('X = identity'),

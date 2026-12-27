@@ -1,7 +1,7 @@
 // The composition proof (DESIGN §9): GMRES made of three tiles, judged on the game's own tests,
 // checkers and limits through fromGame(src, tol, { full: true }).
 //   SPAN       earns arnoldi(b in, Q out [n,k], H out [k+1,k+1]) → m      (game job 'span', ch08)
-//   STAIRCASE  earns hessqr(H inout [n,n], Q out [n,n])                   (game job 'staircase', ch04)
+//   STAIRCASE  earns hessenbergQR(H inout [n,n], Q out [n,n])                   (game job 'staircase', ch04)
 //   ONE-WAY FLOW calls both                                               (game job 'one-way-flow', ch08)
 // Each fixture adds only what the Frames job needs that the game job does not have: params, routines
 // in the Frames form, the tile it earns, the tiles it is offered, and (FLOW) the Krylov size k. The
@@ -75,17 +75,17 @@ export const PLAYER_ARNOLDI = [
     'm += 1', 'stop if s <= 0.001 * a', 't = 1 / s', 'q = w * t',
   ]),
 ];
-/** §9's hessqr: a supplied givens per column, the rotation on H's rows and Q's columns. */
+/** §9's hessenbergQR: a supplied givens per column, the rotation on H's rows and Q's columns. */
 export const HESSQR = [
   once('Q = identity'),
   loop('H', 'diag', ['c, s = givens(H.here, first(H.below))', 'rotaterows(H, here, next, c, s)', 'rotatecols(Q, here, next, c, s)'], 'fwd', 'butLast'),
 ];
 /**
- * A player's hessqr, written differently: no givens (its own c and s, kept safe at r = 0 without a
+ * A player's hessenbergQR, written differently: no givens (its own c and s, kept safe at r = 0 without a
  * conditional: e = 1 when r = 0, else 0, because sign(0) = +1; one division, then two multiplications),
  * and Qᵀ gathered by rows, turned at the end.
  */
-export const PLAYER_HESSQR = [
+export const PLAYER_HESSENBERGQR = [
   once('Q = identity'),
   loop('H', 'diag', [
     'a = H.here', 'b = first(H.below)', 'r = sqrt(a * a + b * b)', 'e = (1 + sign(0 - r)) * 0.5',
@@ -94,9 +94,9 @@ export const PLAYER_HESSQR = [
   ], 'fwd', 'butLast'),
   once("Q = Q'"),
 ];
-/** §9's FLOW: arnoldi, then hessqr on H with the turns in G, z = Gᵀ·(|f|, 0, …), back substitution, u = Q·y. */
+/** §9's FLOW: arnoldi, then hessenbergQR on H with the turns in G, z = Gᵀ·(|f|, 0, …), back substitution, u = Q·y. */
 export const FLOW = [
-  once('m = arnoldi(f, Q, H)', 'z = 0', "first(z) = sqrt(f' * f)", 'hessqr(H, G)', "z = G' * z", 'y = 0'),
+  once('m = arnoldi(f, Q, H)', 'z = 0', "first(z) = sqrt(f' * f)", 'hessenbergQR(H, G)', "z = G' * z", 'y = 0'),
   loop('H', 'diag', ['y.here = (z.here - H.right * y.below) / H.here'], 'back', 'butLast'),
   once('u = 0'),
   loop('Q', 'cols', ['u += Q.here * y.here']),
@@ -118,15 +118,15 @@ export const spanJob = {
   tests: () => spanBase.tests().map((t) => (t.inputs.Q ? { ...t, inputs: { ...t.inputs, H: nines(t.dims.k + 1, t.dims.k + 1) } } : t)),
 };
 
-// ---------- STAIRCASE (ch04): earns hessqr ----------
+// ---------- STAIRCASE (ch04): earns hessenbergQR ----------
 const HESSQR_PARAMS = [M('H', 'inout'), M('Q', 'out')];
 export const staircaseJob = {
-  ...fromGame(staircase, 1e-4, { full: true }), routine: 'hessqr', tiles: [],
+  ...fromGame(staircase, 1e-4, { full: true }), routine: 'hessenbergQR', tiles: [],
   does: 'turns an upper Hessenberg H into R, with Q·R = the H given',
   params: HESSQR_PARAMS,
-  routines: [{ name: 'hessqr', params: HESSQR_PARAMS, returns: [] }],
+  routines: [{ name: 'hessenbergQR', params: HESSQR_PARAMS, returns: [] }],
   natives: { givens },
-  reference: { hessqr: HESSQR },
+  reference: { hessenbergQR: HESSQR },
 };
 
 // ---------- ONE-WAY FLOW (ch08): calls both ----------
@@ -140,7 +140,7 @@ const flowBase = fromGame(oneWayFlow, 1e-4, { full: true });
 export function makeFlowJob(k = 64, { limits = null } = {}) {
   const K = Math.max(k + 1, 101);
   return {
-    ...flowBase, routine: null, tiles: ['arnoldi', 'hessqr'], dims: { k },
+    ...flowBase, routine: null, tiles: ['arnoldi', 'hessenbergQR'], dims: { k },
     limits: limits ?? flowBase.limits,
     params: FLOW_MEMORY,
     routines: [{ name: 'flow', params: FLOW_MEMORY }],
@@ -153,5 +153,8 @@ export function makeFlowJob(k = 64, { limits = null } = {}) {
 }
 export const flowJob = makeFlowJob(64);
 
-/** The jobs list for judging: the main line, then the three proof jobs (FLOW last). */
-export const gmresJobs = (flow = flowJob) => [...JOBS, spanJob, staircaseJob, flow];
+/** The jobs list for judging: the real list, with the three proof jobs in place of the chapter jobs of the same ids. */
+export const gmresJobs = (flow = flowJob) => {
+  const mine = { [spanJob.id]: spanJob, [staircaseJob.id]: staircaseJob, [flow.id]: flow };
+  return JOBS.map((j) => mine[j.id] ?? j);
+};

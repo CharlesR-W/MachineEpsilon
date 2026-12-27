@@ -1,5 +1,5 @@
 // The composition proof (DESIGN §9): GMRES as three tiles, on the game's own tests, checkers and
-// limits. SPAN earns arnoldi, STAIRCASE earns hessqr, ONE-WAY FLOW calls both. Fixtures and programs:
+// limits. SPAN earns arnoldi, STAIRCASE earns hessenbergQR, ONE-WAY FLOW calls both. Fixtures and programs:
 // test/fixtures/frames-gmres.js. Timing figures (wall time, slices) are measured by
 // /data/tmp/machine-epsilon-platform/gmres/measure.mjs, not asserted here.
 import { test } from 'node:test';
@@ -11,12 +11,12 @@ import { once, V } from '../src/frames/kit.js';
 import { plateOf } from '../src/jobs/ch08-subspaces.js';
 import {
   spanJob, staircaseJob, flowJob, makeFlowJob, gmresJobs, opCalls, resetOpCalls,
-  ARNOLDI, ARNOLDI_S9, PLAYER_ARNOLDI, HESSQR, PLAYER_HESSQR, FLOW,
+  ARNOLDI, ARNOLDI_S9, PLAYER_ARNOLDI, HESSQR, PLAYER_HESSENBERGQR, FLOW,
 } from './fixtures/frames-gmres.js';
 
 const jobs = gmresJobs();
 const stairCap = (n) => 20 * n * n + 60;
-const PLAYER = { span: { accepted: { arnoldi: PLAYER_ARNOLDI } }, staircase: { accepted: { hessqr: PLAYER_HESSQR } } };
+const PLAYER = { span: { accepted: { arnoldi: PLAYER_ARNOLDI } }, staircase: { accepted: { hessenbergQR: PLAYER_HESSENBERGQR } } };
 const failed = (v) => v.tests.filter((t) => !t.ok).map((t) => `${t.name}: ${t.message}`);
 
 test('a main routine with declared results starts them at 0 (judge.js; m += 1 used to fault)', () => {
@@ -53,8 +53,8 @@ test('SPAN: §9\'s stop rule (relative to |b|) stops too early where |A·q| ≪ 
   assert.match(v.tests.find((t) => t.name === 'low bulk').message, /stops too early/);
 });
 
-test('STAIRCASE: hessqr (reference and a player\'s) passes the game\'s tests within stairCap(n) each', () => {
-  for (const [who, program] of [['reference', HESSQR], ['player', PLAYER_HESSQR]]) {
+test('STAIRCASE: hessenbergQR (reference and a player\'s) passes the game\'s tests within stairCap(n) each', () => {
+  for (const [who, program] of [['reference', HESSQR], ['player', PLAYER_HESSENBERGQR]]) {
     const v = judgeJob(staircaseJob, program, { jobs });
     assert.ok(v.ok, `${who}: ${failed(v).join('; ')}`);
     for (const t of v.tests) {
@@ -67,14 +67,14 @@ test('STAIRCASE: hessqr (reference and a player\'s) passes the game\'s tests wit
   }
 });
 
-test('ONE-WAY FLOW: arnoldi and hessqr compose; arnoldi applies FLOW\'s plate, not SPAN\'s sealed operator', () => {
+test('ONE-WAY FLOW: arnoldi and hessenbergQR compose; arnoldi applies FLOW\'s plate, not SPAN\'s sealed operator', () => {
   resetOpCalls();
   const v = judgeJob(flowJob, FLOW, { jobs });
   assert.ok(v.ok, failed(v).join('; '));
   for (const t of v.tests) {
     assert.equal(t.cap, 3000000);
     assert.ok(t.time <= 3000000);
-    assert.deepEqual(t.calls, { arnoldi: 1, apply: 64, hessqr: 1, givens: 64 });
+    assert.deepEqual(t.calls, { arnoldi: 1, apply: 64, hessenbergQR: 1, givens: 64 });
     assert.ok(t.error <= 1);
   }
   assert.deepEqual({ ...opCalls }, { sealed: 0, plate: 192 });
@@ -90,15 +90,15 @@ test('ONE-WAY FLOW: arnoldi and hessqr compose; arnoldi applies FLOW\'s plate, n
   }
 });
 
-test('ONE-WAY FLOW: a player\'s arnoldi and hessqr compose in all four combinations (saved[jobId].accepted)', () => {
-  const combos = { neither: {}, arnoldi: { span: PLAYER.span }, hessqr: { staircase: PLAYER.staircase }, both: PLAYER };
+test('ONE-WAY FLOW: a player\'s arnoldi and hessenbergQR compose in all four combinations (saved[jobId].accepted)', () => {
+  const combos = { neither: {}, arnoldi: { span: PLAYER.span }, hessenbergQR: { staircase: PLAYER.staircase }, both: PLAYER };
   const cycles = {};
   for (const [name, saved] of Object.entries(combos)) {
     const v = judgeJob(flowJob, FLOW, { jobs, saved });
     assert.ok(v.ok, `${name}: ${failed(v).join('; ')}`);
     for (const t of v.tests) assert.ok(t.time <= 3000000 && t.calls.apply === 64);
-    // the player's hessqr makes its own c and s: no givens calls
-    assert.equal(v.tests[0].calls.givens ?? 0, name === 'hessqr' || name === 'both' ? 0 : 64);
+    // the player's hessenbergQR makes its own c and s: no givens calls
+    assert.equal(v.tests[0].calls.givens ?? 0, name === 'hessenbergQR' || name === 'both' ? 0 : 64);
     cycles[name] = v.time;
   }
   assert.equal(new Set(Object.values(cycles)).size, 4, JSON.stringify(cycles)); // four different programs ran

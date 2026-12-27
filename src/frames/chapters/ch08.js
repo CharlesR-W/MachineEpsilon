@@ -3,8 +3,7 @@ import * as fp from '../../engine/fp.js';
 import {
   span, bestInSpan, threeVectors, copies, claimedAndTrue, oneWayFlow, shortMemory, manyShifts, operatorOf,
 } from '../../jobs/ch08-subspaces.js';
-import { runSheet } from '../lang.js';
-import { M, V, N, loop, once, repeat, fromGame } from '../kit.js';
+import { M, V, N, loop, once, repeat, fromGame, written } from '../kit.js';
 
 // ---------- the operator ----------
 // Every job reaches A only through apply(x, y), and A belongs to the test. Today a supplied program is not
@@ -49,15 +48,8 @@ function withApply(src, tol, edit = () => ({}), maxCost = src.limits.cyclesPerTe
 }
 
 // ---------- stand-ins for tiles other chapters will earn ----------
-/** A supplied program written in Frames. */
-const standIn = (params, does, sheet) => ({
-  params, does,
-  native(sub, env) {
-    const run = runSheet(sheet, sub, env, { trace: false });
-    if (run.error) throw run.error;
-    return run.cost;
-  },
-});
+/** A supplied program written in Frames (kit.js written). */
+const standIn = written;
 /** 5.1 DOMINANT */
 const dominant = standIn([M('A'), V('v', 'scratch'), V('w', 'scratch'), N('lam', 'out')],
   'The eigenvalue of A of largest size, by power iteration.', [
@@ -73,7 +65,7 @@ const cg = standIn(
   ]);
 
 /** 2.x BAND for a symmetric matrix with diagonal d and off-diagonal e (its last entry unused) */
-const tridiagonal = standIn([V('d', 'inout'), V('e'), V('b', 'inout'), V('x', 'out')],
+const tridiagonalSolve = standIn([V('d', 'inout'), V('e'), V('b', 'inout'), V('x', 'out')],
   'Solves T·x = b, T with d on its diagonal and e beside it. Overwrites d and b.', [
     loop('d', 'rows', ['t = e.here / d.here', 'first(d.below) -= t * e.here', 'first(b.below) -= t * b.here'], 'fwd', 'butLast'),
     loop('d', 'rows', ['x.here = b.here / d.here']),
@@ -210,7 +202,7 @@ export const jobs = [
     params: [V('b'), V('d', 'out', ['k']), V('e', 'out', ['k']), V('u', 'scratch'), V('v', 'scratch'), V('w', 'scratch')],
     task: 'Find the k-by-k tridiagonal matrix of A on the span of b, A·b, …: d is its diagonal, e the entries beside it.',
     does: 'The tridiagonal matrix (d, e) of A on the span of b, A·b, …, from three vectors.',
-    loops: ['once', 'rows'], signs: ['-=', '+=', '/='],
+    loops: ['once', 'rows', 'entries'], signs: ['-=', '+=', '/='],
     reference: lanczosBy(),
     solutions: {
       dBeforeStepBack: passes(once('v = b / norm(b)', 'u = 0', 's = 0'),
@@ -226,7 +218,7 @@ export const jobs = [
     params: [V('b'), V('d', 'out', ['k']), V('e', 'out', ['k']), M('Q', 'scratch', ['n', 'k']), M('W', 'scratch', ['n', 'k']),
       V('y', 'scratch', ['k']), V('u', 'scratch'), V('v', 'scratch'), V('w', 'scratch')],
     task: 'As in THREE VECTORS, but each eigenvalue of A may appear once only.',
-    loops: ['once', 'rows', 'cols'], signs: ['-=', '+=', '/='], ranges: true,
+    loops: ['once', 'rows', 'cols', 'entries'], signs: ['-=', '+=', '/='], ranges: true, parts: ['Q.hereLeft'],
     reference: lanczosBy(["w -= Q.hereLeft * (Q.hereLeft' * w)"], ['Q.here = v']),
     solutions: {
       composed: passes(once('m = arnoldi(b, Q, W, w)'),
@@ -304,7 +296,7 @@ export const jobs = [
   // ---------- 8.8 ----------
   {
     ...withApply(manyShifts, 1e-4, ({ dims: { n } }) => ({ dims: { k: 65, j: 6 }, inputs: old({ Q: [n, 65], d: [65], e: [65], g: [65], p: [65], y: [65], u: [n], v: [n], w: [n] }) })),
-    routine: null, natives: { apply, tridiagonal, shiftedCg },
+    routine: null, natives: { apply, tridiagonalSolve, shiftedCg },
     params: [V('f'), V('s', 'in', ['j']), M('U', 'out', ['n', 'j']), M('Q', 'scratch', ['n', 'k']),
       ...['d', 'e', 'g', 'p', 'y'].map((x) => V(x, 'scratch', ['k'])), V('u', 'scratch'), V('v', 'scratch'), V('w', 'scratch')],
     loops: ['once', 'cols', 'rows', 'repeat'], signs: ['-=', '+=', '/=', 'stop if'],
@@ -312,7 +304,7 @@ export const jobs = [
     reference: [
       once('t = norm(f)', 'v = f / t', 'u = 0', 'c = 0'),
       loop('Q', 'cols', ['Q.here = v', 'apply(v, w)', 'w -= c * u', "d.here = v' * w", 'w -= d.here * v', 'c = norm(w)', 'e.here = c', 'u = v', 'v = w / c']),
-      loop('U', 'cols', ['p = 1', 'p = d + s.here * p', 'g = 0', 'first(g) = t', 'tridiagonal(p, e, g, y)', 'U.here = Q * y']),
+      loop('U', 'cols', ['p = 1', 'p = d + s.here * p', 'g = 0', 'first(g) = t', 'tridiagonalSolve(p, e, g, y)', 'U.here = Q * y']),
     ],
     solutions: {
       // Conjugate gradients once for each shift.

@@ -2,8 +2,7 @@
 import * as ch1 from '../../jobs/ch01-triangles.js';
 import { upperOf, unitLowerOf } from '../../jobs/util.js';
 import * as fp from '../../engine/fp.js';
-import { runSheet } from '../lang.js';
-import { M, V, loop, once, gameTests, solveMeasure, fromGame } from '../kit.js';
+import { M, V, loop, once, gameTests, solveMeasure, fromGame, written } from '../kit.js';
 
 /** A solution entry: the program and what it should do. */
 const passes = (...sheet) => ({ sheet, expect: 'pass' });
@@ -14,14 +13,7 @@ const failsOn = (name, ...sheet) => ({ sheet, expect: 'fail', failsOn: name });
 // solve for each b, a column of B), and the player's two programs are job-local natives that run a sheet.
 const LUFACTOR = [M('A', 'inout'), V('p', 'inout')];
 const LUSOLVE = [M('A'), V('p'), V('b'), V('x', 'out'), V('w', 'scratch')];
-const asNative = (params, sheet) => ({
-  params, does: 'A program of this job.',
-  native(sub, env) {
-    const run = runSheet(sheet, sub, env, { trace: false });
-    if (run.error) throw run.error;
-    return run.cost;
-  },
-});
+const asNative = (params, sheet) => written(params, 'A program of this job.', sheet);
 const PIVOT_STEPS = ['q = argmax(abs(A.hereDown))', 'swaprows(A, p, here, q)'];
 /** The pairs of programs that are judged: { suffix: [lufactor, lusolve] }. */
 export const STANDING_ORDER_PAIRS = {
@@ -155,7 +147,8 @@ export const jobs = [
     task: 'Solve A·x = b for one A and 8 columns b that arrive one at a time.',
     does: 'lufactor(A, p) prepares A once; lusolve(A, p, b, x, w) solves for one b.',
     fresh: 'Two programs. A limit on the cycles.',
-    loops: ['diag', 'once'], signs: ['-='], funcs: ['abs', 'argmax', 'swaprows'], parts: ['A.hereDown'],
+    // cols: the driver here is the job's program and loops over the columns of B
+    loops: ['diag', 'cols', 'once'], signs: ['-='], funcs: ['abs', 'argmax', 'swaprows'], parts: ['A.hereDown'],
     tiles: ['backsolve', 'lowersolve', 'solve'],
     natives: {
       reorder,

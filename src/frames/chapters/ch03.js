@@ -110,7 +110,7 @@ export const jobs = [
   },
   {
     // The game caps each test at 30n² + 100 cycles; maxCost is that cap at n = 40, the one test it is for.
-    ...fromGame({ ...suspect, limits: {} }, Math.log10(3)), routine: 'cond', tiles: [], maxCost: 48100,
+    ...fromGame(suspect, Math.log10(3)), routine: 'cond', tiles: [], maxCost: 48100,
     params: [M('A'), M('F'), V('p'), N('kappa', 'out'), V('x', 'scratch'), V('y', 'scratch'), V('z', 'scratch'), V('w', 'scratch'), V('o', 'scratch')],
     task: 'Estimate the condition number of A in the 1-norm. F and p hold the LU factors of A.',
     does: 'Estimates the condition number of A from its LU factors.',

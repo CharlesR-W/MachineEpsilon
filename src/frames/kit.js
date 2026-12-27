@@ -27,6 +27,7 @@ import * as fp from '../engine/fp.js';
 import { makeRng } from '../engine/ref.js';
 import { rowError } from '../jobs/util.js';
 import { adaptNative } from './native.js';
+import { runSheet } from './lang.js';
 
 // ---------- parameters and blocks ----------
 export const M = (name, role = 'in', dims = ['n', 'n'], mask = null) => ({ name, kind: 'mat', role, dims, mask });
@@ -70,7 +71,7 @@ export function fromGame(src, tol, { full = false } = {}) {
   const job = {
     id: src.id, chapter: src.chapter, title: src.title, P: src.precision,
     tests: gameTests(src),
-    maxCost: src.limits.cyclesPerTest, tol,
+    maxCost: src.limits?.cyclesPerTest, tol, // a game job without limits has no cap
     measure(test, st) {
       const mem = {};
       for (const [name, a] of Object.entries(st.arrays)) {
@@ -84,9 +85,24 @@ export function fromGame(src, tol, { full = false } = {}) {
     },
   };
   if (!full) return job;
-  job.limits = { ...src.limits };
+  job.limits = { ...(src.limits || {}) };
   for (const k of ['allowance', 'driver', 'check', 'table']) if (src[k] !== undefined) job[k] = src[k];
   if (src.disabled) job.disabled = [...src.disabled];
   if (src.natives) job.natives = Object.fromEntries(Object.entries(src.natives).map(([name, r]) => [name, adaptNative(name, r)]));
   return job;
 }
+
+// ---------- supplied programs written in Frames ----------
+/**
+ * Run a sheet written in Frames inside a supplied program. Returns what the program should add to its own
+ * cost: 0 while a test runs, because the sheet's steps were already charged on the test's meter as they ran
+ * (env.meter is shared with the caller); the sheet's cost when there is no meter (a supplied program called
+ * on its own). Returning run.cost under a meter charged every step twice, once more per level of nesting.
+ */
+export function runWritten(sheet, st, env) {
+  const run = runSheet(sheet, st, env, { trace: false });
+  if (run.error) throw run.error;
+  return env.meter ? 0 : run.cost;
+}
+/** A supplied program written in Frames itself (a stand-in for a tile, or a player program a driver calls). */
+export const written = (params, does, sheet) => ({ params, does, native: (sub, env) => runWritten(sheet, sub, env) });
