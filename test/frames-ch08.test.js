@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { judgeJob, testRun, testsOf } from '../src/frames/judge.js';
-import { tilesFor, lentCalls } from '../src/frames/tiles.js';
+import { tilesFor } from '../src/frames/tiles.js';
 import { JOBS, jobById } from '../src/frames/jobs.js';
 import { jobs as ch08 } from '../src/frames/chapters/ch08.js';
 import { once, loop } from '../src/frames/kit.js';
@@ -50,9 +50,7 @@ test('chapter 8: calling apply by name is one notation fault that says to write 
   assert.ok(!Object.hasOwn(routines.arnoldi.inner(), 'apply'));
 });
 
-test('chapter 8: no working arrays lent, no stand-ins for tiles that are earned', () => {
-  const ids = new Set(ch08.map((j) => j.id));
-  assert.deepEqual(lentCalls(JOBS).filter((e) => ids.has(e.id)), []);
+test('chapter 8: no stand-ins for tiles that are earned', () => {
   const supplied = Object.fromEntries(ch08.map((j) => [j.id, Object.keys(j.natives || {}).sort()]));
   assert.deepEqual(supplied, {
     span: ['apply'], 'best-in-span': ['apply'], 'three-vectors': ['apply'], copies: ['apply'], 'claimed-and-true': ['apply'],

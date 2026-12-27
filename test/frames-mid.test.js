@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import * as fp from '../src/engine/fp.js';
 import { runSheet } from '../src/frames/lang.js';
 import { judgeJob } from '../src/frames/judge.js';
-import { lentCalls, tilesFor } from '../src/frames/tiles.js';
+import { tilesFor } from '../src/frames/tiles.js';
 import { JOBS } from '../src/frames/jobs.js';
 
 const P = 6;
@@ -104,12 +104,6 @@ test('STAIRCASE: hessenbergQR(H, g), H inout (k+1)×k and g inout of k+1, and th
     assert.equal(t.inputs.g.length, n);
   }
   assert.equal(job.maxCost, Math.max(...tests.map((t) => t.cycleCap))); // fromGame's, the largest cap
-});
-
-test('calls in chapters 4, 5 and 7 list no working arrays', () => {
-  const mine = new Set(JOBS.filter((j) => [4, 5, 7].includes(j.chapter)).map((j) => j.id));
-  assert.ok(mine.has('curve') && mine.has('nearest') && mine.has('rank-k'));
-  assert.deepEqual(lentCalls(JOBS).filter((l) => mine.has(l.id)), []);
 });
 
 test('NEAREST calls STANDING ORDER’s lufactor and lusolve, p a column of row markers', () => {

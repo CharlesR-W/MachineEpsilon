@@ -4,9 +4,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fp from '../src/engine/fp.js';
-import { execSheet, makeEnv, makeState, runSheet, signatureOf } from '../src/frames/lang.js';
+import { callRoutine, execSheet, makeEnv, makeState, runSheet, signatureOf } from '../src/frames/lang.js';
 import { judgeJob } from '../src/frames/judge.js';
-import { lentCalls, tilesFor } from '../src/frames/tiles.js';
+import { tilesFor } from '../src/frames/tiles.js';
 import { JOBS } from '../src/frames/jobs.js';
 
 const P = 6;
@@ -62,11 +62,21 @@ test('working arrays: any other count of things is a fault that says what the ro
   assert.deepEqual(fault(go([O('none(a)')], [vec('a', [1, 2])]).r), ['notation', 'Step 1 of block 1: none takes nothing here']);
 });
 
-test('working arrays (TEMPORARY): the old full list still lends the caller’s arrays', () => {
-  const { st, r } = go([O('dbl(a, b, c)')], [vec('a', [1, 2]), vec('b', [0, 0]), vec('c', [9, 9])]);
-  assert.equal(r.error, null);
-  assert.deepEqual(col(st.arrays.c), [1, 2]); // dbl wrote its w into c
-  assert.deepEqual(col(st.arrays.b), [2, 4]);
+test('working arrays: a call that passes them too (the old full list) is a fault that says they are not passed', () => {
+  const st = state(vec('a', [1, 2]), vec('b', [0, 0]), vec('c', [9, 9]));
+  const r = runSheet([O('dbl(a, b, c)')], st, { P, routines: tiles() });
+  assert.deepEqual(fault(r), ['notation', 'Step 1 of block 1: dbl takes 2 things here: x, y. Its working array w is its own and is not passed']);
+  assert.deepEqual([col(st.arrays.b), col(st.arrays.c)], [[0, 0], [9, 9]]); // nothing ran
+  const routines = { ...tiles(), two: tile([V('x'), V('w', 'scratch'), V('u', 'scratch')], [O('w = x', 'u = w')]) };
+  assert.deepEqual(fault(runSheet([O('two(a, b, c)')], state(vec('a', [1, 2]), vec('b', [0, 0]), vec('c', [9, 9])), { P, routines })),
+    ['notation', 'Step 1 of block 1: two takes 1 thing here: x. Its working arrays w, u are its own and are not passed']);
+  // a driver's positional list is held to the same count; by name, memory's scratch is still lent
+  const env = makeEnv({ P, routines: tiles() });
+  assert.throws(() => drain(callRoutine('dbl', ['a', 'b', 'c'], state(vec('a', [1, 2]), vec('b', [0, 0]), vec('c', [9, 9])), env)),
+    /^Error: Frames: dbl takes 2 arguments \(dbl\(x, y\)\), and the call gives 3: its working arrays \(w\) are its own, not passed$/);
+  const lent = state(vec('x', [1, 2]), vec('y', [0, 0]), vec('w', [9, 9]));
+  drain(callRoutine('dbl', { x: 'x', y: 'y' }, lent, makeEnv({ P, routines: tiles() })));
+  assert.deepEqual([col(lent.arrays.y), col(lent.arrays.w)], [[2, 4], [1, 2]]); // dbl worked in memory's w
 });
 
 test("working arrays: the player's own routines get them afresh too, sized from the job's dims", () => {
@@ -221,17 +231,13 @@ test('in arrays: the routine may write its own copy; the caller keeps its number
   assert.deepEqual([st.arrays.B.d.map((r) => r.map(N)), N(st.scal.m)], [[[1, 2], [3, 4]], 4]);
 });
 
-// ---------- signatures and the calls still in the old form ----------
-test('signatures: the short form a screen shows, and the calls that still pass working arrays', () => {
+// ---------- signatures ----------
+test('signatures: the short form a screen shows', () => {
   const dominant = JOBS.find((j) => j.id === 'dominant');
   assert.equal(signatureOf({ params: dominant.params }, 'dominant').text, 'lam = dominant(A, v)');
   const rankOne = JOBS.find((j) => j.id === 'rank-one');
   assert.equal(tilesFor(rankOne, {}, JOBS).routines.dominant.signature, 'lam = dominant(A, v)');
   const earner = { id: 'earns', chapter: 0, title: 'EARNS', routine: 'dbl', params: [V('x'), V('y', 'out'), V('w', 'scratch')], reference: [O('w = x', 'y = w + w')] };
-  const user = {
-    id: 'uses', chapter: 0, title: 'USES', routine: null, tiles: ['dbl'], params: [V('a'), V('b', 'out'), V('c', 'scratch')],
-    reference: [O('dbl(a, b, c)', 'dbl(a, b)')], solutions: { old: { sheet: [O('dbl(a, b, c)')], expect: 'pass' } },
-  };
-  assert.deepEqual(lentCalls([earner, user]), [{ id: 'uses', count: 2 }]);
+  const user = { id: 'uses', chapter: 0, title: 'USES', routine: null, tiles: ['dbl'], params: [V('a'), V('b', 'out'), V('c', 'scratch')], reference: [O('dbl(a, b)')] };
   assert.equal(tilesFor(user, {}, [earner, user]).routines.dbl.signature, 'dbl(x, y)');
 });

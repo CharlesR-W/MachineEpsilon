@@ -436,7 +436,8 @@ A job's memory and each routine's parameters are declared with `M` (matrix), `V`
 
 - A sparse matrix can multiply a column or a block, be handed whole to a program, or be copied whole;
   storing a number other than zero outside its pattern faults. A hidden one can only multiply a column
-  or be handed whole to a program. Neither can be both, nor have a mask.
+  or be handed whole to a program; each product is one call of the job's `apply` (counted against any
+  quota on `apply`), and `apply` cannot be called by name (§11). Neither can be both, nor have a mask.
 - The screen shows a parameter's size in words: "n rows, n columns, kept sparse", "n or more entries"
   (`signatureOf` in lang.js).
 
@@ -462,6 +463,14 @@ params: [M('A', 'in', ['n', 'n'], null, { sparse: true }), V('x'), V('y', 'out')
 memory: { A: [[2, 0, 0], [0, 3, 1], [0, 0, 4]], x: [1, 1, 1] },
 sheet:  [once('y = A * x')],
 gives:  { y: [2, 4, 4] }, cycles: 9,
+```
+
+```js example
+// a part of a sparse matrix is an ordinary row: each A.here * x costs 5, zeros included (15, against 9 above)
+params: [M('A', 'in', ['n', 'n'], null, { sparse: true }), V('x'), V('y', 'out')],
+memory: { A: [[2, 0, 0], [0, 3, 1], [0, 0, 4]], x: [1, 1, 1] },
+sheet:  [loop('A', 'rows', ['y.here = A.here * x'])],
+gives:  { y: [2, 4, 4] }, cycles: 15,
 ```
 
 ```js example
@@ -498,11 +507,12 @@ gives:  { s: 5 }, cycles: 3,
   unchanged. Passed as `in` and as `out` at once, the `in` side is copied first.
 - **Sizes**: a call works out each dimension name from its arguments and faults on a mismatch.
 - **Who may be called**: the tiles the job offers (every earlier job's tile unless the job lists
-  `tiles`), the routines of the player's own program, and the job's supplied programs. Calls may go 8 deep.
+  `tiles`), the routines of the player's own program, and the job's supplied programs (but not the `apply`
+  of a job whose matrix is hidden: it runs only for `A * x`). Calls may go 8 deep.
 - **Cost**: the call itself is free; the routine's steps cost what they cost. A supplied program costs
   what it says.
-- **Transition**: a call that also lists the working arrays (the old full list) still works, lending the
-  caller's arrays; `frames-check` counts such calls. New jobs should not use it.
+- **Working arrays are never passed**: a call that lists them too (the form before the short call) faults,
+  and the message says which arrays are the routine's own (§11).
 
 ```js example
 tiles:  { norm: { params: [V('x'), N('r', 'out')], returns: ['r'], sheet: [once("r = sqrt(x' * x)")] } },
@@ -561,8 +571,8 @@ The whole price list (a job may change it with `costs`, §10):
 | block ± s × `identity`, n × n | n |
 | `rotaterows`, `rotatecols`: 4 ×, 1 +, 1 − per pair of entries | 6 per pair |
 | `wide(f)` | what f costs; the final rounding is free |
-| a product with a sparse matrix whose fullest row (or column, turned or on the right) has w entries | w × and w − 1 + per entry of the result |
-| a product with a hidden matrix | what the job's `apply` costs, once per product |
+| a product with a sparse matrix whose fullest row (or column, turned or on the right) has w entries | w × and w − 1 + per entry of the result; only with the matrix whole: a part of it, or a copy `F = A`, costs as an ordinary block, zeros included |
+| a product with a hidden matrix | what the job's `apply` costs, once per product (one call of `apply`) |
 | a step in a half-stored matrix across its diagonal | only the kept entries |
 | a call | the routine's own steps; a supplied program what it says |
 | a block header, a pass, a call, a name | 0 |
@@ -687,6 +697,8 @@ The language leaves these out on purpose; each faults (kind `notation`).
 | `s = wide(norm(u) + 1)` | no program inside `wide` | `norm is a program, and no program can run inside wide: ...` |
 | `y = L * x` with a lower L | a triangle is used by its parts, not whole | `L stores nothing above its diagonal, so L cannot be read` |
 | `here = 1` | a word of the language | `here is a word of the language and cannot be a variable` |
+| `dbl(a, b, c)`, c for dbl's working array | working arrays are the routine's own (§8) | `dbl takes 2 things here: x, y. Its working array w is its own and is not passed` |
+| `apply(x, y)` with A hidden | the job's `apply` runs only for `A * x` | `A is hidden, so apply cannot be called by name: ...` |
 
 ```js example
 memory: { x: [1, 2] },
@@ -788,4 +800,20 @@ fault:  'Step 1 of the loop over the diagonal of L, at diagonal entry 1: L store
 memory: { x: [1, 2] },
 sheet:  [once('here = 1')],
 fault:  'Step 1 of block 1: here is a word of the language and cannot be a variable',
+```
+
+```js example
+tiles:  { dbl: { params: [V('x'), V('y', 'out'), V('w', 'scratch')], sheet: [once('w = x', 'y = w + w')] } },
+memory: { a: [1, 2], b: [0, 0], c: [0, 0] },
+sheet:  [once('dbl(a, b, c)')],
+fault:  'Step 1 of block 1: dbl takes 2 things here: x, y. Its working array w is its own and is not passed',
+```
+
+```js example
+params: [M('A', 'in', ['n', 'n'], null, { hidden: true }), V('x'), V('y', 'out')],
+memory: { x: [1, 2] }, dims: { n: 2 },
+natives: { apply: { params: [V('u'), V('v', 'out')], operator: true,
+  native(sub) { sub.arrays.u.d.forEach((row, i) => { sub.arrays.v.d[i][0] = row[0]; }); return 3; } } },
+sheet:  [once('apply(x, y)')],
+fault:  'Step 1 of block 1: A is hidden, so apply cannot be called by name: it is how the job works out A * x. Write A * x instead, as in w = A * x',
 ```

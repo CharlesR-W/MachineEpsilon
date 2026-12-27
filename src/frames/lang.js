@@ -1756,9 +1756,8 @@ const bindOrder = (qs) => (qs.some(later) ? [...qs.keys()].sort((a, b) => later(
  * What a record takes and gives. With `returns` (DESIGN §2): every param is passed and the returns are
  * the routine's own numbers, starting at 0 (so "m += 1" works). Without (the prototype form): the `out`
  * numbers among the params are the results, and must be set. `scratch` params are the routine's own
- * working arrays, made afresh for each call and not passed: ins are the params a call lists, all the old
- * list with them (still accepted for now, lending the caller's arrays), text the short form
- * "lam = dominant(A, v)".
+ * working arrays, made afresh for each call and not passed: ins are the params a call lists, all every
+ * param (a driver's named ctx.call may lend memory's scratch), text the short form "lam = dominant(A, v)".
  */
 function sigOf(rec, name) {
   let s = SIGS.get(rec);
@@ -1781,10 +1780,16 @@ function sigOf(rec, name) {
  * the screen; sizes: { U: 'n or more rows, n columns', b: 'n or more entries', x: 'n entries' }.
  */
 export const signatureOf = (rec, name) => sigOf(rec, name);
-/** The fault for a call listing the wrong number of things: "dominant takes 2 things here: A, v". */
-function takesFault(fn, sig, pos) {
-  const n = sig.ins.length;
-  return new FrameError(`${fn} takes ${n ? `${n} thing${n === 1 ? '' : 's'} here: ${sig.ins.map((q) => q.name).join(', ')}` : 'nothing here'}`, pos);
+/**
+ * The fault for a call listing the wrong number of things: "dominant takes 2 things here: A, v". A call
+ * listing every parameter, working arrays too (the old call form), is told why: "… Its working arrays
+ * w, r are its own and are not passed".
+ */
+function takesFault(fn, sig, count, pos) {
+  const n = sig.ins.length, ws = sig.scratch.map((q) => q.name);
+  const why = ws.length && count === sig.all.length
+    ? `. Its working ${ws.length === 1 ? `array ${ws[0]} is` : `arrays ${ws.join(', ')} are`} its own and ${ws.length === 1 ? 'is' : 'are'} not passed` : '';
+  return new FrameError(`${fn} takes ${n ? `${n} thing${n === 1 ? '' : 's'} here: ${sig.ins.map((q) => q.name).join(', ')}` : 'nothing here'}${why}`, pos);
 }
 const OWN = new WeakMap();
 function ownRecord(env, name, pos) {
@@ -2117,11 +2122,8 @@ function* callPhase(cx, node) {
   for (const c of node.calls) {
     const rec = resolve(env, c.fn, c.pos), sig = sigOf(rec, c.fn);
     checkWant(c, sig);
-    // TEMPORARY (until the chapter files call tiles in the short form): a call listing every parameter,
-    // working arrays included, lends the caller's arrays as before. tiles.js lentCalls lists such calls.
-    const lend = c.args.length !== sig.ins.length && sig.scratch.length > 0 && c.args.length === sig.all.length;
-    const qs = lend ? sig.all : sig.ins;
-    if (c.args.length !== qs.length) throw takesFault(c.fn, sig, c.pos);
+    const qs = sig.ins; // working arrays are the routine's own (made afresh in invoke), never passed
+    if (c.args.length !== qs.length) throw takesFault(c.fn, sig, c.args.length, c.pos);
     const sub = { arrays: {}, scal: {}, marks: {} }, binds = [], lens = {};
     for (const i of bindOrder(qs)) {
       const q = qs[i], a = c.args[i];
@@ -2139,10 +2141,10 @@ function* callPhase(cx, node) {
     unalias(binds, sub);
     if (env.own && env.hooks.call) { // run.js openCall: this call, as it is about to run, for a run of its own
       const keep = env.hooks.call(cx.meter.stops, node.calls.indexOf(c), c.fn);
-      if (keep) keep(heldCall(env, c.fn, rec, sub, lend ? null : lens));
+      if (keep) keep(heldCall(env, c.fn, rec, sub, lens));
     }
     const c0 = cx.meter.cycles;
-    yield* invoke(env, c.fn, rec, sub, { name: c.fn, binds, state: st, env }, lend ? null : lens);
+    yield* invoke(env, c.fn, rec, sub, { name: c.fn, binds, state: st, env }, lens);
     copyOut(binds, sub, cx.res);
     cx.results.set(c, results(sig, sub, c.fn));
     if (cx.res) { const n = cx.meter.cycles - c0; cx.res.note = `${c.fn} ran: ${n} cycle${n === 1 ? '' : 's'}`; }
@@ -2411,13 +2413,11 @@ export function* callRoutine(name, bindings, state, env) {
   env = ready(env);
   const rec = resolve(env, name, null), sig = sigOf(rec, name), P = env.P;
   const positional = Array.isArray(bindings), named = !positional && bindings ? bindings : {};
-  // Working arrays: made afresh, except (TEMPORARY, as in callPhase) a positional list of every
-  // parameter, and, by name, one the bindings name or memory has (the job's main routine works in its
-  // memory's scratch, which the screen shows).
-  const lent = !sig.scratch.length ? [] : positional ? (bindings.length !== sig.ins.length && bindings.length === sig.all.length ? sig.scratch : [])
-    : sig.scratch.filter((q) => Object.hasOwn(named, q.name) || getArr(state, q.name));
+  // Working arrays: made afresh, except, by name, one the bindings name or memory has (the job's main
+  // routine works in its memory's scratch, which the screen shows). A positional list never has them.
+  const lent = positional || !sig.scratch.length ? [] : sig.scratch.filter((q) => Object.hasOwn(named, q.name) || getArr(state, q.name));
   const qs = lent.length ? sig.all.filter((q) => !sig.scratch.includes(q) || lent.includes(q)) : sig.ins;
-  if (positional && bindings.length !== qs.length) throw new Error(`Frames: ${name} takes ${sig.ins.length} argument${sig.ins.length === 1 ? '' : 's'} (${sig.text}), and the call gives ${bindings.length}`);
+  if (positional && bindings.length !== qs.length) throw new Error(`Frames: ${name} takes ${sig.ins.length} argument${sig.ins.length === 1 ? '' : 's'} (${sig.text}), and the call gives ${bindings.length}${bindings.length === sig.all.length && sig.scratch.length ? `: its working arrays (${sig.scratch.map((q) => q.name).join(', ')}) are its own, not passed` : ''}`);
   const sub = { arrays: {}, scal: {}, marks: {} }, binds = [], lens = {};
   for (const i of bindOrder(qs)) {
     const q = qs[i], b = positional ? bindings[i] : Object.hasOwn(named, q.name) ? named[q.name] : q.name;
