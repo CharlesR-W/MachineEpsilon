@@ -10,12 +10,14 @@ const failsOn = (name, ...sheet) => ({ sheet, expect: 'fail', failsOn: name });
 export const jobs = [
   {
     id: 'triangle', chapter: 1, title: 'TRIANGLE', P: 3, routine: 'backsolve',
-    params: [M('U', 'in', ['n', 'n'], 'upper'), V('b'), V('x', 'out')],
+    // tall: U may have more rows than columns and b more entries (least squares, GMRES); backsolve uses
+    // the top square of U and the first n entries of b.
+    params: [M('U', 'in', ['n', 'n'], 'upper', { tall: true }), V('b', 'in', ['n'], { tall: true }), V('x', 'out')],
     task: 'Solve U·x = b for x. U is upper triangular: it stores nothing below its diagonal.',
     does: 'Solves U·x = b, reading only the upper triangle of U.',
     fresh: 'A loop along the diagonal of a matrix. At each diagonal entry the matrix is cut both ways, into here, left, right, above, below and four corner blocks; the columns are cut at the same row.',
-    loops: ['diag'], signs: [], funcs: [], parts: [],
-    tests: gameTests(ch1.triangle), measure: solveMeasure((inp) => upperOf(inp.U)),
+    loops: ['diag', 'once'], signs: [], funcs: [], parts: [],
+    tests: gameTests(ch1.triangle), measure: solveMeasure((inp) => upperOf(inp.U)), maxCost: ch1.triangle.limits.cyclesPerTest,
     reference: [loop('U', 'diag', ['x.here = (b.here - U.right * x.below) / U.here'], 'back')],
     solutions: {
       'top down': failsOn('two rows', loop('U', 'diag', ['x.here = (b.here - U.right * x.below) / U.here'])),
@@ -30,8 +32,8 @@ export const jobs = [
     task: 'Solve L·x = b for x. L is unit lower triangular: nothing above its diagonal, and every diagonal entry counts as 1 whatever number is stored there.',
     does: 'Solves L·x = b, reading only below the diagonal of L and taking the diagonal as 1.',
     fresh: 'The same kind of loop, in the other direction.',
-    loops: ['diag'], signs: [], funcs: [], parts: [],
-    tests: gameTests(ch1.lower), measure: solveMeasure((inp) => unitLowerOf(inp.L)),
+    loops: ['diag', 'once'], signs: [], funcs: [], parts: [],
+    tests: gameTests(ch1.lower), measure: solveMeasure((inp) => unitLowerOf(inp.L)), maxCost: ch1.lower.limits.cyclesPerTest,
     reference: [loop('L', 'diag', ['x.here = b.here - L.left * x.above'])],
     solutions: {
       'divides by the diagonal': failsOn('two rows', loop('L', 'diag', ['x.here = (b.here - L.left * x.above) / L.here'])),
@@ -47,7 +49,7 @@ export const jobs = [
     does: 'Solves A·x = b by elimination without exchanging rows. Overwrites A and b.',
     fresh: 'Blocks: a column × a row is a block. And a program you have finished is a tile: backsolve(A, b, x) reads only the upper triangle of A.',
     loops: ['diag', 'once'], signs: ['-='], funcs: [], parts: [],
-    tests: gameTests(ch1.eliminate), measure: solveMeasure((inp) => inp.A),
+    tests: gameTests(ch1.eliminate), measure: solveMeasure((inp) => inp.A), maxCost: ch1.eliminate.limits.cyclesPerTest,
     reference: [loop('A', 'diag', ['A.below = A.below / A.here', 'A.belowRight -= A.below * A.right', 'b.below -= A.below * b.here']), once('backsolve(A, b, x)')],
     solutions: {
       naive: failsOn('two equations', once('backsolve(A, b, x)')),
@@ -66,7 +68,7 @@ export const jobs = [
     does: 'Solves A·x = b by elimination, exchanging rows so that it never divides by a tiny number. Overwrites A and b.',
     fresh: 'argmax tells which row holds the largest entry of a column; a variable can remember that row; swaprows exchanges two rows. A joined part: A.hereDown is here and below together (drag across both on the arrays).',
     loops: ['diag', 'once'], signs: ['-='], funcs: ['abs', 'argmax', 'swaprows'], parts: ['A.hereDown'],
-    tests: gameTests(ch1.smallPivot), measure: solveMeasure((inp) => inp.A),
+    tests: gameTests(ch1.smallPivot), measure: solveMeasure((inp) => inp.A), maxCost: ch1.smallPivot.limits.cyclesPerTest,
     reference: [
       loop('A', 'diag', ['p = argmax(abs(A.hereDown))', 'swaprows(A, b, here, p)', 'A.below = A.below / A.here', 'A.belowRight -= A.below * A.right', 'b.below -= A.below * b.here']),
       once('backsolve(A, b, x)'),

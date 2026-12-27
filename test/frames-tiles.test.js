@@ -208,13 +208,13 @@ test("a tile whose job is set aside is not offered; calling it is the ordinary f
 
 // ---------- graph, order, cycles ----------
 test('graph and order: the tiles a job depends on, dependencies first', () => {
-  assert.deepEqual(graph(JOBS).refine, { tile: 'refine', calls: [{ name: 'solve', job: 'small-pivot' }, { name: 'residual', job: 'residue' }] });
+  assert.deepEqual(graph(JOBS).refine, { tile: 'refine', calls: [{ name: 'lufactor', job: 'standing-order' }, { name: 'lusolve', job: 'standing-order' }, { name: 'residual', job: 'residue' }] });
   assert.deepEqual(graph(JOBS).dot, { tile: null, calls: [] });
-  assert.deepEqual(order(byId('refine'), JOBS), [{ name: 'backsolve', job: 'triangle' }, { name: 'solve', job: 'small-pivot' }, { name: 'residual', job: 'residue' }]);
+  assert.deepEqual(order(byId('refine'), JOBS), [{ name: 'lowersolve', job: 'lower' }, { name: 'backsolve', job: 'triangle' }, { name: 'lufactor', job: 'standing-order' }, { name: 'residual', job: 'residue' }]);
   assert.deepEqual(order(byId('mirrors'), JOBS).map((t) => t.name), ['norm', 'mirror']);
   // the player's own programs count: a solve that does not call backsolve
   const saved = { 'small-pivot': { accepted: [once('x = b')] } };
-  assert.deepEqual(order(byId('refine'), JOBS, saved).map((t) => t.name), ['solve', 'residual']);
+  assert.deepEqual(order(byId('refine'), JOBS, saved, [once('solve(A, b, x)')]).map((t) => t.name), ['solve']);
   // and a program given directly
   assert.deepEqual(order(byId('refine'), JOBS, {}, [once('solve(A, b, x)')]).map((t) => t.name), ['backsolve', 'solve']);
 });
@@ -290,7 +290,7 @@ test('offeredOf is what the screen shows', () => {
   const len = offeredOf(byId('length'), JOBS);
   assert.deepEqual(len.signs, ['+=', '-=']);
   assert.deepEqual(len.funcs, ['abs', 'argmax', 'swaprows', 'wide', 'max', 'sqrt', 'stop if']);
-  assert.deepEqual(offeredOf(byId('refine'), JOBS).tiles, ['solve', 'residual']);
+  assert.deepEqual(offeredOf(byId('refine'), JOBS).tiles, ['solve', 'lufactor', 'lusolve', 'residual']);
 });
 
 test('offeredOf leaves out what the job switches off', () => {

@@ -1554,8 +1554,21 @@ function normParam(q) {
   const p = { name: q.name, kind, role: q.role || q.mode || (q.out ? 'out' : 'in'), dims: (q.dims || q.shape || (kind === 'vec' ? ['n'] : ['n', 'n'])).map(normDim), mask: q.mask || null };
   if (q.marks) p.marks = true; // a column of row markers
   if (q.symmetric && q.mask) p.symmetric = true; // half-stored symmetric
+  if (q.tall) p.tall = true; // its first dimension is "at least": the routine sees the top rows (bindArray)
   return p;
 }
+/** How big a parameter must be, for the screen: 'n or more rows, n columns', 'n or more entries', 'k+1 entries'. */
+function sizeText(q) {
+  if (q.kind === 'num') return 'a number';
+  const [d0, d1] = q.dims.map(normDim), more = q.tall ? ' or more' : '';
+  return q.kind === 'vec' ? `${d0}${more} entries` : `${d0}${more} rows, ${d1} columns`;
+}
+/**
+ * Binding order: a tall parameter whose first dimension it does not settle itself (b of backsolve, not U)
+ * after the others, so that what they settle tells how much of it to use.
+ */
+const later = (q) => !!q.tall && !q.dims.slice(1).some((d) => baseDim(d) === baseDim(q.dims[0]));
+const bindOrder = (qs) => (qs.some(later) ? [...qs.keys()].sort((a, b) => later(qs[a]) - later(qs[b])) : qs.keys());
 /**
  * What a record takes and gives. With `returns` (DESIGN §2): every param is passed and the returns are
  * the routine's own numbers, starting at 0 (so "m += 1" works). Without (the prototype form): the `out`
@@ -1575,11 +1588,15 @@ function sigOf(rec, name) {
   const scratch = all.filter((q) => q.role === 'scratch' && q.kind !== 'num');
   const ins = scratch.length ? all.filter((q) => !scratch.includes(q)) : all;
   const rets = !Array.isArray(rec.returns) ? params.filter(isOut).map((q) => q.name) : rec.returns.map(String);
-  s = { ins, all, scratch, rets, legacy, text: `${rets.length ? rets.join(', ') + ' = ' : ''}${name}(${ins.map((q) => q.name).join(', ')})` };
+  s = { ins, all, scratch, rets, legacy, text: `${rets.length ? rets.join(', ') + ' = ' : ''}${name}(${ins.map((q) => q.name).join(', ')})`,
+    sizes: Object.fromEntries(all.map((q) => [q.name, sizeText(q)])) };
   SIGS.set(rec, s);
   return s;
 }
-/** What a record takes and gives (sigOf): { ins, all, scratch, rets, legacy, text }, for tiles.js. */
+/**
+ * What a record takes and gives (sigOf): { ins, all, scratch, rets, legacy, text, sizes }, for tiles.js and
+ * the screen; sizes: { U: 'n or more rows, n columns', b: 'n or more entries', x: 'n entries' }.
+ */
 export const signatureOf = (rec, name) => sigOf(rec, name);
 /** The fault for a call listing the wrong number of things: "dominant takes 2 things here: A, v". */
 function takesFault(fn, sig, pos) {
@@ -1637,13 +1654,14 @@ function bindArray(name, q, arr, rect, shape, whole, label, part, pos, sub, bind
   const sameMask = whole && (q.mask || null) === arr.mask;
   // A block on the diagonal of a half-stored array is itself symmetric: it may go to a program that keeps the same half.
   const sameHalf = arr.symmetric && q.symmetric && q.mask === arr.mask && rect.r0 === rect.c0 && rect.r1 === rect.c1;
-  if (arr.mask && !sameMask && !sameHalf && maskBad(arr.mask, rect)) throw storedFault(arr, label, 'handed to a program', pos);
   const flip = shape === 'row';
-  const R = flip ? rect.c1 - rect.c0 : rect.r1 - rect.r0, C = flip ? 1 : rect.c1 - rect.c0;
+  let R = flip ? rect.c1 - rect.c0 : rect.r1 - rect.r0;
+  const C = flip ? 1 : rect.c1 - rect.c0;
   const dims = q.dims;
   const sizes = q.kind === 'vec' ? [R] : [R, C];
   // Solve the dimension names from the sizes handed over (k from Q [n, k], then H [k+1, k+1] must agree).
-  for (let x = 0; x < sizes.length && x < dims.length; x++) {
+  // A tall parameter's first dimension is settled last, as "at least" (below).
+  for (let x = q.tall ? 1 : 0; x < sizes.length && x < dims.length; x++) {
     const dn = dims[x], len = sizes[x], { base, off } = parseDim(dn);
     const axis = x ? 'columns' : q.kind === 'vec' ? 'entries' : 'rows';
     if (base === null) {
@@ -1660,11 +1678,40 @@ function bindArray(name, q, arr, rect, shape, whole, label, part, pos, sub, bind
     if (val < 0) throw new FrameError(`${name} wants ${q.name} to have ${normDim(dn)} ${axis}, and ${label} has only ${len}`, pos);
     lens[base] = { val, len, off, name: q.name };
   }
-  const written = q.role !== 'in', byRef = whole && written && !flip, cow = whole && !written && !flip;
+  // tall (backsolve's U and b): at least as many rows (entries) as the first dimension says. The routine
+  // sees the top rows (first entries) only: no copy when it only reads them, no cycles either way.
+  let narrowed = false;
+  if (q.tall) {
+    const { base, off } = parseDim(dims[0]), axis = q.kind === 'vec' ? 'entries' : 'rows';
+    let need;
+    if (base === null) need = off;
+    else if (Object.hasOwn(lens, base)) need = lens[base].val + off;
+    else { // nothing else settles it: all of it
+      if (R - off < 0) throw new FrameError(`${name} wants ${q.name} to have ${normDim(dims[0])} ${axis}, and ${label} has only ${R}`, pos);
+      need = R; lens[base] = { val: R - off, len: R, off, name: q.name };
+    }
+    if (R < need) {
+      const was = base === null ? null : lens[base];
+      if (q.kind === 'mat' && normDim(dims[0]) === normDim(dims[1])) throw new FrameError(`${name} wants ${q.name} to have at least as many rows as columns: ${label} has ${R} rows and ${C} columns`, pos);
+      throw new FrameError(`${name} wants ${q.name} to have at least ${need} ${axis}${was ? `; ${was.name} makes ${base} ${was.val}${off ? `, so that is ${need}` : ''}` : ''}, and ${label} has ${R}`, pos);
+    }
+    if (R > need) {
+      narrowed = true;
+      rect = flip ? { ...rect, c1: rect.c0 + need } : { ...rect, r1: rect.r0 + need };
+      R = need;
+    }
+  }
+  if (arr.mask && !sameMask && !sameHalf && maskBad(arr.mask, rect)) throw storedFault(arr, label, 'handed to a program', pos); // a tall one: its top square only
+  const written = q.role !== 'in', byRef = whole && written && !flip && !narrowed, cow = whole && !written && !flip;
   let d, unset = null;
   if (byRef || cow) {
     if (byRef && arr.cow) ownArray(arr); // the caller's own `in` copy, about to be written through
     d = arr.d; unset = arr.unset || null;
+    if (narrowed) { // the top rows: the caller's rows themselves (a first write copies them, as for any `in`)
+      d = d.slice(0, R);
+      unset = unset && unset.n && anyUnset(arr, rect) ? { n: 0, m: unset.m.slice(0, R * C) } : null;
+      if (unset) for (const u of unset.m) unset.n += u;
+    }
   } else {
     d = new Array(R);
     for (let x = 0; x < R; x++) {
@@ -1697,7 +1744,7 @@ function unalias(binds, sub) {
   for (const b of binds) {
     if (!b.cow) continue;
     const p = sub.arrays[b.param];
-    if (binds.some((w) => w.byRef && sub.arrays[w.param].d === p.d)) ownArray(p);
+    if (binds.some((w) => w.byRef && (sub.arrays[w.param].d === p.d || w.arr === b.arr))) ownArray(p); // (a tall one shares rows, not d)
   }
 }
 /** Write back what a program wrote into copied parts; note reads and writes for a traced step. */
@@ -1842,7 +1889,7 @@ function* callPhase(cx, node) {
     const qs = lend ? sig.all : sig.ins;
     if (c.args.length !== qs.length) throw takesFault(c.fn, sig, c.pos);
     const sub = { arrays: {}, scal: {}, marks: {} }, binds = [], lens = {};
-    for (let i = 0; i < qs.length; i++) {
+    for (const i of bindOrder(qs)) {
       const q = qs[i], a = c.args[i];
       if (q.kind === 'num') {
         const v = ev(cx, a);
@@ -2134,15 +2181,15 @@ export function* callRoutine(name, bindings, state, env) {
   const qs = lent.length ? sig.all.filter((q) => !sig.scratch.includes(q) || lent.includes(q)) : sig.ins;
   if (positional && bindings.length !== qs.length) throw new Error(`Frames: ${name} takes ${sig.ins.length} argument${sig.ins.length === 1 ? '' : 's'} (${sig.text}), and the call gives ${bindings.length}`);
   const sub = { arrays: {}, scal: {}, marks: {} }, binds = [], lens = {};
-  qs.forEach((q, i) => {
-    const b = positional ? bindings[i] : Object.hasOwn(named, q.name) ? named[q.name] : q.name;
+  for (const i of bindOrder(qs)) {
+    const q = qs[i], b = positional ? bindings[i] : Object.hasOwn(named, q.name) ? named[q.name] : q.name;
     if (q.kind === 'num') {
       if (!positional && typeof b === 'string') {
-        if (Object.hasOwn(state.scal, b)) { sub.scal[q.name] = state.scal[b]; return; }
+        if (Object.hasOwn(state.scal, b)) { sub.scal[q.name] = state.scal[b]; continue; }
         if (!Object.hasOwn(named, q.name)) throw new Error(`Frames: ${name} needs ${q.name}, and memory has no number of that name`);
       }
       sub.scal[q.name] = inValue(b, P, name, q.name);
-      return;
+      continue;
     }
     let arr, rect, shape, label, whole;
     if (typeof b === 'string') {
@@ -2152,7 +2199,7 @@ export function* callRoutine(name, bindings, state, env) {
     } else if (b && typeof b === 'object' && typeof b.name === 'string') ({ arr, rect, shape, label } = viewOf(state, b)), (whole = false);
     else throw new Error(`Frames: ${name} needs an array or a view for ${q.name}`);
     bindArray(name, q, arr, rect, shape, whole, label, null, null, sub, binds, lens);
-  });
+  }
   if (!sig.legacy) for (const r of sig.rets) sub.scal[r] = constOf(P).zero;
   unalias(binds, sub);
   if (!env.depth) env.meter.runs++;
