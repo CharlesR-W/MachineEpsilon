@@ -31,7 +31,7 @@ export class FrameError extends Error {
   compose() { this.message = faultMessage(this); return this; }
 }
 // "A" is the article unless a verb follows: then it is an array called A ("A is a 2 × 2 block").
-const lowerFirst = (s) => (/^(?:A(?! (?:is|has|was|holds|keeps|cannot|does|wants|must)\b)|[A-Z][a-z]+)(?=[\s:,.]|$)/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
+const lowerFirst = (s) => (/^(?:A(?! (?:is|has|was|holds|keeps|cannot|does|wants|must)\b)(?!\.\w)|[A-Z][a-z]+)(?=[\s:,.]|$)/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 function placeText(w) {
   let s = w.step === null || w.step === undefined
@@ -547,6 +547,11 @@ export function makeState(params, test, P, dims = null) {
     if (q.kind === 'num') { if (q.role !== 'out' && given !== undefined) st.scal[q.name] = fp.fromValue(given, P); continue; }
     const qd = q.dims || (q.kind === 'vec' ? ['n'] : ['n', 'n']);
     const r = size(qd[0]), c = q.kind === 'vec' ? 1 : size(qd[1]);
+    if ((q.sparse || q.hidden) && (q.kind !== 'mat' || q.mask || q.marks || (q.sparse && q.hidden))) throw new Error(`Frames: ${q.name} can be sparse or hidden only as a full matrix, and not both`);
+    if (q.hidden) { // no entries in memory: the job's operator apply stands for it
+      st.arrays[q.name] = { name: q.name, kind: 'mat', r, c, dims: qd.map(normDim), mask: null, hidden: true, d: [] };
+      continue;
+    }
     if (q.marks) { // a column of row markers: each entry a row counted from 0, or null (no marker yet; −1 when given)
       const d = Array.from({ length: r }, (_, i) => [markIn(given ? given[i] : -1, q.name)]);
       st.arrays[q.name] = { name: q.name, kind: 'vec', r, c: 1, dims: qd.map(normDim), mask: null, marks: true, d };
@@ -556,6 +561,7 @@ export function makeState(params, test, P, dims = null) {
     st.arrays[q.name] = { name: q.name, kind: q.kind, r, c, dims: qd.map(normDim), mask: q.mask || null, d };
     if (q.symmetric && q.mask) st.arrays[q.name].symmetric = true;
     if (q.role === 'scratch' && !given && r * c) st.arrays[q.name].unset = allUnset(r, c);
+    if (q.sparse) st.arrays[q.name].sparse = patternOf(d, r, c);
   }
   return st;
 }
@@ -928,6 +934,133 @@ function putMark(cx, arr, tgt, v, nd) {
   }
 }
 
+// ---------- sparse and hidden matrices ----------
+// A matrix declared sparse: true keeps the pattern of the entries that were not zero when it was loaded:
+// arr.sparse = { rows, cols, inP }, the pattern listed by rows and by columns ({ rp, ci, w }: row i holds
+// the columns ci[rp[i]] … ci[rp[i + 1] − 1]; w the most entries of one row) and inP[i * c + j] = 1 inside
+// it. Its entries are read and stored as usual, except that a store outside the pattern must be zero. A
+// product with it works over the pattern alone and costs, for each entry of the result, w multiplications
+// and w − 1 additions, w being its fullest row (its fullest column when it is turned or on the right): the
+// price of keeping each row padded to the fullest one. Other arithmetic on it whole is refused.
+// A matrix declared hidden: true has no entries in memory (d is empty): it may only multiply a column,
+// which runs the job's operator apply (one call of apply, at its price), or be handed whole to a routine.
+export function patternOf(d, r, c) {
+  const rp = new Int32Array(r + 1), ci = [], inP = new Uint8Array(r * c), cn = new Int32Array(c);
+  let w = 0, cw = 0;
+  for (let i = 0; i < r; i++) {
+    const row = d[i];
+    for (let j = 0; j < c; j++) if (row[j].m !== 0) { ci.push(j); inP[i * c + j] = 1; cn[j]++; }
+    rp[i + 1] = ci.length;
+    if (rp[i + 1] - rp[i] > w) w = rp[i + 1] - rp[i];
+  }
+  const tp = new Int32Array(c + 1);
+  for (let j = 0; j < c; j++) { tp[j + 1] = tp[j] + cn[j]; if (cn[j] > cw) cw = cn[j]; }
+  const ti = new Int32Array(ci.length), at = tp.slice(0, c);
+  for (let i = 0; i < r; i++) for (let k = rp[i]; k < rp[i + 1]; k++) ti[at[ci[k]]++] = i;
+  return { rows: { rp, ci: Int32Array.from(ci), w }, cols: { rp: tp, ci: ti, w: cw }, inP };
+}
+export const sparseStoreText = (name, i, j) => `${name} is kept sparse: only the entries that were not zero when it arrived can be stored into, and row ${i + 1}, column ${j + 1} is not one of them`;
+const sparseUse = (name) => `${name} is kept sparse: it can multiply a column or a block (as in ${name} * u or ${name}' * u), be handed whole to a program, or be copied whole (as in F = ${name}). Other arithmetic needs a copy`;
+const hiddenFault = (name, why, pos) => new FrameError(`${name} is hidden: ${why}. It can only multiply a column, as in ${name} * u, or be handed whole to a program`, pos);
+/** A store of x into entry (i, j) of a sparse array: zero anywhere, other numbers inside the pattern. */
+function patternCheck(arr, i, j, x, pos) {
+  if (x !== null && x.m !== 0 && !arr.sparse.inP[i * arr.c + j]) throw new FrameError(sparseStoreText(arr.name, i, j), pos);
+}
+/** The sparse or hidden array a factor names whole (A, A', either in brackets): { arr, t (turned), nd }. */
+function specialOf(cx, nd) {
+  let t = false;
+  for (;;) { if (nd.k === 'paren') nd = nd.a; else if (nd.k === 'tr') { t = !t; nd = nd.a; } else break; }
+  if (nd.k !== 'ref' || nd.part || nd.first) return null;
+  const arr = getArr(cx.st, nd.name);
+  return arr && (arr.sparse || arr.hidden) ? { arr, t, nd } : null;
+}
+/** s (sparse, as written: turned when s.t) times o when left, o times s otherwise. */
+function sparseProduct(cx, nd, s, o, left) {
+  const arr = s.arr, name = arr.name, S = arr.sparse;
+  if (o.t === 'ident' || o.t === 'num') throw new FrameError(sparseUse(name), nd.pos);
+  needArith(o, left ? nd.b : nd.a);
+  if (cx.dis !== null && cx.dis.has('*')) throw disabledFault('*', nd.pos);
+  const fR = s.t ? arr.c : arr.r, fC = s.t ? arr.r : arr.c, f = { t: 'blk', r: fR, c: fC };
+  const a = left ? f : o, b = left ? o : f, pair = `${a.t} ${b.t}`;
+  const out = { 'blk col': 'col', 'row blk': 'row', 'blk blk': 'blk' }[pair];
+  if (!out) throw new FrameError(`${cap(describe(a))} times ${describe(b)} is not defined`, nd.pos);
+  if (cx.products !== null && !cx.products.includes(pair)) throw new FrameError(`A ${SHAPE_WORD[a.t]} × a ${SHAPE_WORD[b.t]} is not a sign of this job yet. Write it with a loop, one entry at a time`, nd.pos);
+  if (a.c !== b.r) throw new FrameError(`${cap(describe(a))} cannot multiply ${describe(b)}: ${a.c} against ${b.r} entries`, nd.pos);
+  if (o.holes) throw holeFault(cx, o.holes, cx.half ? cx.half.pos : null);
+  if (halfShaped(cx, out, a.r, b.c)) throw new FrameError(`${sparseUse(name)}, and a product with it cannot be stored into half of a matrix`, nd.pos);
+  if (arr.unset && arr.unset.n) throw unsetFault(arr, name, { r0: 0, r1: arr.r, c0: 0, c1: arr.c }, s.nd.pos);
+  // the factor's rows (left) or columns (right) as lists over the pattern; A' by rows is A by columns
+  const L = left !== s.t ? S.rows : S.cols, w = L.w, R = a.r, C = b.c, n = left ? R : C, m = left ? C : R;
+  const costs = cx.costs;
+  if (w > 1 && cx.dis !== null && cx.dis.has('+')) throw disabledFault('+', nd.pos);
+  cx.meter.charge(R * C * (w * costs['*'] + (w > 0 ? w - 1 : 0) * costs['+']));
+  if (cx.res) cx.res.reads.push({ arr: name, part: null, rect: { r0: 0, r1: arr.r, c0: 0, c1: arr.c } });
+  // line l of the factor (a row when left, a column otherwise) meets position q of o's column or row x
+  const d = arr.d, oe = o.e, P = cx.P, mul = cx.F.mul, add = cx.F.add, hook = cx.op, zero = cx.c.zero;
+  const fx = (l, q) => (L === S.rows ? d[l][q] : d[q][l]); // the matrix entry: row l of A, or column l of A
+  const e = new Array(R * C), tr = cx.tr, xs = tr ? new Array(R * C) : null, ps = tr ? new Array(R * C) : null;
+  for (let l = 0; l < n; l++) {
+    const k0 = L.rp[l], k1 = L.rp[l + 1];
+    for (let x = 0; x < m; x++) {
+      const at = left ? l * C + x : x * C + l;
+      let acc = null;
+      for (let k = k0; k < k1; k++) {
+        const q = L.ci[k], fv = fx(l, q), ov = left ? oe[q * C + x] : oe[x * fR + q];
+        const u = left ? fv : ov, v = left ? ov : fv, p = mul(u, v, P);
+        if (hook !== null) hook('*', u, v, p);
+        if (acc === null) acc = p; else { const sm = add(acc, p, P); if (hook !== null) hook('+', acc, p, sm); acc = sm; }
+      }
+      e[at] = acc === null ? zero : acc;
+      if (tr) {
+        if (acc === null) { xs[at] = '0'; ps[at] = 3; continue; }
+        const K = k1 - k0, tx = new Array(2 * K), tp = new Array(2 * K), rs = new Array(2 * K);
+        for (let k = k0, z = 0; k < k1; k++, z += 2) {
+          const q = L.ci[k], fv = fx(l, q), oi = left ? q * C + x : x * fR + q, fi = left ? z : z + 1, oz = left ? z + 1 : z;
+          tx[fi] = fp.toText(fv); tp[fi] = prec(fv); rs[fi] = fv;
+          tx[oz] = o.x[oi]; tp[oz] = o.p[oi]; rs[oz] = oe[oi];
+        }
+        const build = (t, w2) => { const terms = new Array(K); for (let z = 0; z < K; z++) terms[z] = `${wrap(t[2 * z], w2[2 * z], 2)} × ${wrap(t[2 * z + 1], w2[2 * z + 1], 2)}`; return terms.join(' + '); };
+        xs[at] = say(cx, tx, tp, rs, 10 * K, build, e[at], K === 1 ? 2 : 1); ps[at] = cx.sp;
+      }
+    }
+  }
+  const v = new Val(out, R, C, e, xs, ps);
+  const fd = s.t ? [arr.dims[1], arr.dims[0]] : arr.dims;
+  if (out !== 'row') v.dr = left ? fd[0] ?? null : o.dr;
+  if (out !== 'col') v.dc = left ? o.dc : fd[1] ?? null;
+  return v;
+}
+/** A (hidden) times the column b: a call of the job's operator apply. */
+function hiddenProduct(cx, nd, s, b) {
+  const arr = s.arr, name = arr.name, env = cx.env;
+  if (s.t) throw hiddenFault(name, 'it cannot be turned', nd.a.pos);
+  if (b.t === 'ident') throw new FrameError(IDENT_USE, nd.b.pos);
+  needArith(b, nd.b);
+  if (b.t !== 'col' || b.r !== arr.c) throw hiddenFault(name, `it can only multiply a column of ${arr.c} entries, and this is ${describe(b)}`, nd.pos);
+  if (cx.P !== env.P) throw hiddenFault(name, 'a product with it runs the job\'s own program apply, which wide cannot hold', nd.pos); // inside wide
+  if (cx.dis !== null && cx.dis.has('*')) throw disabledFault('*', nd.pos);
+  const op = env.operators && Object.hasOwn(env.operators, 'apply') ? env.operators.apply : null;
+  if (!op) throw fault(`This job supplies no apply, so ${name} * … cannot be worked out`, 'no-operator', nd.pos);
+  const sig = sigOf(op, 'apply'), qi = sig.all.find((q) => q.kind === 'vec' && q.role === 'in'), qo = sig.all.find((q) => q.kind === 'vec' && q.role !== 'in');
+  if (!qi || !qo || sig.all.length !== 2) throw new Error(`Frames: the job's apply should take one column in and give one column out`);
+  const n = arr.r, zero = cx.c.zero, xd = new Array(b.r), yd = new Array(n);
+  for (let i = 0; i < b.r; i++) xd[i] = [b.e[i]];
+  for (let i = 0; i < n; i++) yd[i] = [zero];
+  const sub = { arrays: {}, scal: {}, marks: {} };
+  sub.arrays[qi.name] = { name: qi.name, kind: 'vec', r: b.r, c: 1, dims: qi.dims.slice(), mask: null, d: xd };
+  sub.arrays[qo.name] = { name: qo.name, kind: 'vec', r: n, c: 1, dims: qo.dims.slice(), mask: null, d: yd, unset: allUnset(n, 1) };
+  // two arrays of their own (io.overlaps says they share nothing)
+  const binds = [qi, qo].map((q) => ({ param: q.name, array: name, part: null, arr: { name: q.name }, rect: { r0: 0, r1: q === qi ? b.r : n, c0: 0, c1: 1 }, flip: false, R: q === qi ? b.r : n, C: 1, written: q === qo, byRef: false, cow: false }));
+  const c0 = cx.meter.cycles, it = invoke(env, 'apply', op, sub, { name: 'apply', binds, state: cx.st, env }, null);
+  while (!it.next().done);
+  const y = sub.arrays[qo.name].d, e = new Array(n);
+  for (let i = 0; i < n; i++) e[i] = y[i][0];
+  const v = new Val('col', n, 1, e, null, null);
+  v.dr = arr.dims[0] ?? null;
+  if (cx.res) { const k = cx.meter.cycles - c0; cx.res.note = `apply ran for ${name} × …: ${k} cycle${k === 1 ? '' : 's'}`; }
+  return cx.tr ? atoms(v) : v;
+}
+
 function readRef(cx, nd) {
   const st = cx.st, arr = getArr(st, nd.name);
   if (!arr) {
@@ -945,6 +1078,12 @@ function readRef(cx, nd) {
   if (nd.first && cx.dis !== null && cx.dis.has('first')) throw disabledFault('first', nd.pos);
   const rect = rectOf(cx, arr, nd);
   if (arr.marks) return markOf(cx, arr, nd, rect);
+  if (arr.hidden) {
+    if (nd.part || nd.first) throw hiddenFault(arr.name, 'its entries cannot be read', nd.pos);
+    const h = new Val('blk', arr.r, arr.c, NO_E, null, null);
+    h.hid = arr.name;
+    return h;
+  }
   if (maskBad(arr.mask, rect)) {
     if (arr.symmetric && cx.half && !nd.first) return halfRead(cx, arr, nd, rect);
     throw storedFault(arr, refText(nd), 'read', nd.pos, nd, cx);
@@ -955,10 +1094,13 @@ function readRef(cx, nd) {
   for (let i = r0, q = 0; i < r1; i++) { const row = d[i]; for (let j = c0; j < c1; j++) e[q++] = row[j]; }
   const v = nameDims(cx, new Val(shapeOf(cx, arr, nd), R, C, e, null, null), arr, nd);
   v.origin = r0;
+  if (arr.sparse && !nd.part && !nd.first) v.sparse = arr.name; // whole: a copy may be stored, nothing else
   return cx.tr ? atoms(v) : v;
 }
 
 function needArith(v, nd) {
+  if (v.hid) throw hiddenFault(v.hid, 'it cannot be used in arithmetic or copied', nd.pos);
+  if (v.sparse) throw new FrameError(sparseUse(v.sparse), nd.pos);
   if (v.t === 'mark') throw new FrameError(`${v.name ? `${v.name} is a row marker. It` : 'A row marker'} names a row for swaprows, and cannot be used in arithmetic`, nd.pos);
   if (v.t === 'ident') throw new FrameError(IDENT_USE, nd.pos);
 }
@@ -1023,6 +1165,7 @@ function ev(cx, nd) {
       const o = new Val(v.t, v.r, v.c, v.e, x, p);
       o.origin = v.origin; o.dr = v.dr; o.dc = v.dc;
       if (v.holes) o.holes = v.holes;
+      if (v.sparse) o.sparse = v.sparse;
       return o;
     }
     case 'neg': {
@@ -1041,7 +1184,9 @@ function ev(cx, nd) {
       return o;
     }
     case 'tr': {
-      const v = ev(cx, nd.a); needArith(v, nd);
+      const v = ev(cx, nd.a);
+      if (v.hid) throw hiddenFault(v.hid, 'it cannot be turned', nd.pos);
+      needArith(v, nd);
       const t = TURN[v.t];
       if (v.r === 1 || v.c === 1) { const o = new Val(t, v.c, v.r, v.e, v.x, v.p); o.dr = v.dc; o.dc = v.dr; if (v.holes) o.holes = v.holes; return o; } // same order row-major
       const R = v.c, C = v.r, n = R * C, e = new Array(n);
@@ -1055,7 +1200,19 @@ function ev(cx, nd) {
       }
       return o;
     }
-    case 'bin': return binary(cx, nd, ev(cx, nd.a), ev(cx, nd.b));
+    case 'bin': {
+      if (nd.op === '*') { // a product with a sparse or hidden matrix whole never copies its entries
+        const sa = specialOf(cx, nd.a);
+        if (sa) return sa.arr.hidden ? hiddenProduct(cx, nd, sa, ev(cx, nd.b)) : sparseProduct(cx, nd, sa, ev(cx, nd.b), true);
+        const sb = specialOf(cx, nd.b);
+        if (sb) {
+          const a = ev(cx, nd.a);
+          if (sb.arr.hidden) throw hiddenFault(sb.arr.name, `${describe(a)} × ${sb.arr.name} cannot be worked out`, nd.pos);
+          return sparseProduct(cx, nd, sb, a, false);
+        }
+      }
+      return binary(cx, nd, ev(cx, nd.a), ev(cx, nd.b));
+    }
     case 'call': return callFn(cx, nd);
     default: throw new FrameError('This cannot be worked out', nd.pos);
   }
@@ -1314,6 +1471,7 @@ function makeTemp(cx, tgt, v, nd, old) {
   const st = cx.st, name = tgt.name;
   if (v.t === 'row') throw new FrameError(`A temporary is a column or a matrix, and this is ${describe(v)}: turn it with ' first, as in ${name} = (…)'`, nd.pos);
   if (v.t === 'ident') throw new FrameError(`identity has no size of its own: store it into a square matrix, as in Q = identity`, nd.pos);
+  if (v.hid) throw hiddenFault(v.hid, 'it cannot be copied', nd.pos);
   if (!old) {
     if (Object.hasOwn(st.scal, name) || Object.hasOwn(st.marks, name)) throw new FrameError(`${name} already holds ${Object.hasOwn(st.scal, name) ? 'a number' : 'a row marker'}, so it cannot become ${describe(v)}. A temporary needs a name not yet used`, nd.pos);
   }
@@ -1354,6 +1512,7 @@ function assign(cx, tgt, v, nd, op) {
     }
     return;
   }
+  if (arr.hidden) throw hiddenFault(arr.name, 'nothing can be stored into it', tgt.pos);
   // "=" of a column or matrix into a whole temporary makes it anew (it may change size and names).
   if (arr.temp && op === '=' && !tgt.part && !tgt.first && v.t !== 'num' && v.t !== 'ident' && v.t !== 'mark') { makeTemp(cx, tgt, v, nd, arr); return; }
   if (arr.marks) { putMark(cx, arr, tgt, v, nd); return; }
@@ -1366,9 +1525,11 @@ function assign(cx, tgt, v, nd, op) {
     if (tgt.part || tgt.first || arr.kind !== 'mat' || arr.r !== arr.c) throw new FrameError(IDENT_USE, nd.pos);
     v = identity(cx, R, C, v.e[0]);
   }
+  if (v.sparse && op === '=') v.sparse = null; // a whole sparse matrix may be copied into another
   needArith(v, nd.expr || nd);
   const spread = v.t === 'num' && tshape !== 'num' && op === '=';
   if (!spread && (v.t !== tshape || v.r !== R || v.c !== C)) throw new FrameError(`${refText(tgt)} is ${describe({ t: tshape, r: R, c: C })}, and the right side is ${describe(v)}`, nd.pos);
+  if (arr.sparse) for (let i = 0, q = 0; i < R; i++) for (let j = 0; j < C; j++, q++) patternCheck(arr, r0 + i, c0 + j, v.e[spread ? 0 : q], nd.pos);
   if (arr.cow) ownArray(arr);
   const e = v.e, d = arr.d;
   if (half) {
@@ -1400,7 +1561,8 @@ function store(cx, nd) {
     nd.targets.forEach((t, i) => assign(cx, t, num1(cx, outs[i]), nd, '='));
     return;
   }
-  const tgt = nd.target, h = halfOf(cx, tgt);
+  const tgt = nd.target, h = halfOf(cx, tgt), ta = getArr(cx.st, tgt.name);
+  if (ta && ta.hidden) throw hiddenFault(ta.name, 'nothing can be stored into it', tgt.pos);
   if (h) { h.pos = nd.pos; cx.half = h; }
   try {
     if (nd.op === '=') { assign(cx, tgt, loopMark(cx, nd) || ev(cx, nd.expr), nd, '='); return; }
@@ -1459,6 +1621,8 @@ function act(cx, nd) {
     const { arrs, lines: [r1, r2] } = lineArgs(cx, c, 2, 'row', 'swaprows(A, b, here, p)');
     for (const a of arrs) {
       const arr = st.arrays[a.name];
+      if (arr.hidden) throw hiddenFault(a.name, 'its rows cannot be exchanged', a.pos);
+      if (arr.sparse) throw new FrameError(`${a.name} is kept sparse, so its rows cannot be exchanged. Exchange the rows of a copy`, a.pos);
       if (arr.mask) throw new FrameError(`${a.name} stores only a triangle, so its rows cannot be exchanged`, a.pos);
       if (Math.max(r1, r2) >= arr.r) throw new FrameError(`${a.name} has no row ${Math.max(r1, r2) + 1}`, a.pos);
     }
@@ -1480,6 +1644,8 @@ function act(cx, nd) {
     let across = 0;
     for (const a of arrs) {
       const arr = st.arrays[a.name];
+      if (arr.hidden) throw hiddenFault(a.name, `its ${what}s cannot be rotated`, a.pos);
+      if (arr.sparse) throw new FrameError(`${a.name} is kept sparse, so its ${what}s cannot be rotated. Rotate the ${what}s of a copy`, a.pos);
       if (arr.mask) throw new FrameError(`${a.name} stores only a triangle, so its ${what}s cannot be rotated`, a.pos);
       if (!byRow && arr.kind === 'vec') throw new FrameError(`${a.name} is a single column: rotatecols needs a matrix`, a.pos);
       if (Math.max(i1, i2) >= (byRow ? arr.r : arr.c)) throw new FrameError(`${a.name} has no ${what} ${Math.max(i1, i2) + 1}`, a.pos);
@@ -1529,6 +1695,7 @@ function stopIf(cx, nd) {
   for (const [v, side] of [[a, nd.a], [b, nd.b]]) {
     if (v.t === 'mark') throw new FrameError(`${v.name ? `${v.name} is a row marker. It` : 'A row marker'} names a row for swaprows, and cannot be compared`, side.pos);
     if (v.t === 'ident') throw new FrameError(IDENT_USE, side.pos);
+    if (v.hid) throw hiddenFault(v.hid, 'it cannot be compared', side.pos);
     if (v.t !== 'num') throw new FrameError(`A comparison is between two numbers, and this is ${describe(v)}`, side.pos);
   }
   cx.meter.charge(cx.costs.compare);
@@ -1632,6 +1799,8 @@ function bindArray(name, q, arr, rect, shape, whole, label, part, pos, sub, bind
   const want = q.kind === 'vec' ? 'column' : 'matrix';
   const ok = q.kind === 'vec' ? shape === 'col' || shape === 'row' : shape === 'blk';
   if (!ok) throw new FrameError(`${name} wants a ${want} for ${q.name}, and ${label} is a ${SHAPE_WORD[shape]}`, pos);
+  if (arr.hidden && !whole) throw hiddenFault(label, 'its entries cannot be read, so no part of it can be handed over', pos);
+  if (arr.hidden && q.role !== 'in') throw hiddenFault(arr.name, `${name} may store into ${q.name}, and nothing can be stored into it`, pos);
   if (!!q.marks !== !!arr.marks) throw new FrameError(q.marks ? `${name} wants a column of row markers for ${q.name}, and ${label} holds numbers` : `${name} wants numbers for ${q.name}, and ${label} holds row markers`, pos);
   // A triangle keeps its rule when handed over whole to a program that expects one; otherwise only stored entries may be handed over.
   const sameMask = whole && (q.mask || null) === arr.mask;
@@ -1684,6 +1853,8 @@ function bindArray(name, q, arr, rect, shape, whole, label, part, pos, sub, bind
   const p = sub.arrays[q.name] = { name: q.name, kind: q.kind, r: R, c: C, dims: dims.slice(), mask: q.mask || null, d };
   if (q.marks) p.marks = true;
   if (q.symmetric && q.mask) p.symmetric = true;
+  if (whole && arr.hidden) p.hidden = true;
+  if (whole && arr.sparse && !flip) p.sparse = arr.sparse;
   if (unset) p.unset = unset;
   if (cow) p.cow = true;
   binds.push({ param: q.name, array: arr.name, part, arr, rect, flip, R, C, written, byRef, cow });
@@ -1705,6 +1876,7 @@ function copyOut(binds, sub, res) {
   for (const b of binds) {
     if (b.written && !b.byRef) {
       const p = sub.arrays[b.param], d = p.d, { arr, rect, flip, R, C } = b;
+      if (arr.sparse) for (let x = 0; x < R; x++) for (let y = 0; y < C; y++) patternCheck(arr, flip ? rect.r0 : rect.r0 + x, flip ? rect.c0 + x : rect.c0 + y, d[x][y], b.pos ?? null);
       if (arr.cow) ownArray(arr);
       for (let x = 0; x < R; x++) {
         if (flip) arr.d[rect.r0][rect.c0 + x] = d[x][0];

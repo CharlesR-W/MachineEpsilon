@@ -16,7 +16,7 @@
 //
 // kit.js and judge.js import this; it must not import either. No DOM and no Node-only API here.
 import * as fp from '../engine/fp.js';
-import { FrameError, ownArray } from './lang.js';
+import { FrameError, ownArray, sparseStoreText } from './lang.js';
 
 /** The old engine's fault kinds a supplied program may raise, and the Frames kind each becomes. */
 const KINDS = {
@@ -95,6 +95,7 @@ function arrayHandle(name, q, a, P) {
       let j = 0, value, shadow;
       if (isMat) { j = b; value = c; shadow = e === undefined ? c : e; } else { value = b; shadow = c === undefined ? b : c; }
       at(i, j);
+      if (a.sparse && value !== 0 && !a.sparse.inP[i * C + j]) throw nativeFault(name, sparseStoreText(q.name, i, j), 'native');
       if (a.cow) ownArray(a);
       const row = a.d[i], u = a.unset;
       if (u && u.n && u.m[i * C + j]) { u.m[i * C + j] = 0; u.n--; }
@@ -122,7 +123,11 @@ function runOld(name, r, params, sub, env, info) {
   const P = env.P, judge = env.judge || {};
   const args = {}, staged = new Map(), outs = [];
   for (const q of params) {
-    if (q.kind !== 'num') { args[q.name] = arrayHandle(name, q, sub.arrays[q.name], P); continue; }
+    if (q.kind !== 'num') {
+      if (sub.arrays[q.name] && sub.arrays[q.name].hidden) throw nativeFault(name, `${q.name} is hidden: its entries cannot be read, so it can only be handed to a program written in steps`, 'native');
+      args[q.name] = arrayHandle(name, q, sub.arrays[q.name], P);
+      continue;
+    }
     if (q.role !== 'out') {
       const v = sub.scal[q.name];
       args[q.name] = v === undefined ? { value: undefined, shadow: undefined } : { value: fp.toNumber(v), shadow: v.s };

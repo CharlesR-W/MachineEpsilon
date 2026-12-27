@@ -1,12 +1,12 @@
 // Chapter 6: iterative methods on a 12 × 12 plate (n = 144 unknowns). The job format is described in ../kit.js.
 //
-// A is a real 144 × 144 array here, with at most 5 nonzero entries a row. Until the language has sparse
-// arrays (docs/frames/reports/ch06.md, R1), a product written A * u would charge for the zeros too, so
-// the two operations that meet A are supplied programs that charge for its nonzero entries only: apply
-// (the game's own native, at the game's price of 9 cycles a row) and backsolve (the tile of TRIANGLE).
+// A is a real 144 × 144 array here, with at most 5 nonzero entries a row. In RELAX and CONJUGATE it is
+// sparse (M(..., { sparse: true })): the program writes A * u, which costs the game's 9 cycles a row. The
+// other jobs still meet A through supplied programs that charge for its nonzero entries only: apply (the
+// game's own native, at the same price) and backsolve (the tile of TRIANGLE).
 import * as fp from '../../engine/fp.js';
 import { relax, inPlace, overshoot, downhill, twoDirections, conjugate, precondition, plate } from '../../jobs/ch06-fields.js';
-import { M, V, loop, once, repeat, fromGame } from '../kit.js';
+import { M, V, N, loop, once, repeat, fromGame } from '../kit.js';
 
 // ---------- supplied programs ----------
 const apply = {
@@ -66,14 +66,18 @@ function onPlate(src, tol) {
 const WORDS = { off: 'the residual f − A·u has length', of: 'of the length of f' };
 const FAINT = 'faint load, old u';
 const work = (...names) => names.map((name) => V(name, 'scratch'));
+const sparseA = M('A', 'in', ['n', 'n'], null, { sparse: true });
+/** CONJUGATE's tests: goal = 9e-10 · f'f, the threshold on r'r its stand-in always used (the game asks for 1e-8 · f'f). */
+const withGoal = (job) => ({ ...job, tests: () => job.tests().map((t) => ({ ...t, inputs: { ...t.inputs, goal: 9e-10 * t.inputs.f.reduce((s, x) => s + x * x, 0) } })) });
 
 // ---------- programs ----------
 const start = ['u = 0', "ff = f' * f", 'apply(A, u, r)', 'r = f - r'];
 
-const jacobi = (step) => [
+const jacobi = (step, residual = ['apply(A, u, r)', 'r = f - r']) => [
   once('u = 0', "ff = f' * f"),
-  repeat(1000, 'apply(A, u, r)', 'r = f - r', "stop if r' * r <= 1.6e-5 * ff", step),
+  repeat(1000, ...residual, "stop if r' * r <= 1.6e-5 * ff", step),
 ];
+const jacobiA = (step) => jacobi(step, ['r = f - A * u']); // A sparse, the product written
 const seidel = (eps) => [
   once('u = 0', "ff = f' * f"),
   repeat(1000, 'apply(A, u, r)', 'r = f - r', `stop if r' * r <= ${eps} * ff`, 'backsolve(A, r, d)', 'u += d'),
@@ -96,11 +100,16 @@ const plane = [
     'det = rw * pq - pw * pw', 'a = (rr * pq - rp * pw) / det', 'b = (rp * rw - rr * pw) / det',
     'p = a * r + b * p', 'u += p', 'r = r - a * w - b * q'),
 ];
-const cg = (eps = '9e-10') => [
-  once(...start, 'p = r', "rr = r' * r"),
+// CONJUGATE: A sparse, and the caller's goal for r'r
+const cgA = (goal = 'goal') => [
+  once('u = 0', 'r = f - A * u', 'p = r', "rr = r' * r"),
   repeat(1000,
-    `stop if rr <= ${eps} * ff`, 'apply(A, p, w)', "t = rr / (p' * w)", 'u += t * p', 'r -= t * w',
+    `stop if rr <= ${goal}`, 'w = A * p', "t = rr / (p' * w)", 'u += t * p', 'r -= t * w',
     "new = r' * r", 'p = r + (new / rr) * p', 'rr = new'),
+];
+const steepestA = (goal = 'goal') => [
+  once('u = 0', 'r = f - A * u'),
+  repeat(1000, "rr = r' * r", `stop if rr <= ${goal}`, 'w = A * r', "t = rr / (r' * w)", 'u += t * r', 'r -= t * w'),
 ];
 const noReset = (sheet) => sheet.map((b) => ({ ...b, orders: b.orders.filter((s) => s !== 'u = 0') }));
 const fixedStop = (sheet) => sheet.map((b) => ({ ...b, orders: b.orders.map((s) => s.replace(' * ff', '')) }));
@@ -124,18 +133,18 @@ const base = { words: WORDS, funcs: [], parts: [], loops: ['once', 'repeat'], si
 export const jobs = [
   {
     ...base, ...onPlate(relax, 1e-2), routine: 'jacobi',
-    params: [M('A'), V('f'), V('u', 'inout'), ...work('r')], natives: { apply }, tiles: [],
+    params: [sparseA, V('f'), V('u', 'inout'), ...work('r')], tiles: [],
     task: 'Solve A·u = f. Every diagonal entry of A is 4.',
     does: 'Solves A·u = f when every diagonal entry of A is 4.',
-    fresh: 'apply(A, x, y) puts A·x in y. stop if ends the block.',
+    fresh: 'A is sparse: A * u multiplies only its nonzero entries, 9 cycles a row. stop if ends the block.',
     accept: 'the residual f − A·u is at most 1% of the length of f.',
-    reference: jacobi('u += 0.25 * r'),
+    reference: jacobiA('u += 0.25 * r'),
     solutions: {
-      intended: { sheet: jacobi('u += 0.25 * r'), expect: 'pass' },
-      naive: { sheet: jacobi('u += r'), expect: 'fail', failsOn: 'one hot cell' },
-      'a little too bold': { sheet: jacobi('u += 0.3 * r'), expect: 'fail', failsOn: 'one hot cell' },
-      'too timid': { sheet: jacobi('u += 0.1 * r'), expect: 'fail', failsOn: 'hot top row' },
-      ...halfRepairs(jacobi('u += 0.25 * r')),
+      intended: { sheet: jacobiA('u += 0.25 * r'), expect: 'pass' },
+      naive: { sheet: jacobiA('u += r'), expect: 'fail', failsOn: 'one hot cell' },
+      'a little too bold': { sheet: jacobiA('u += 0.3 * r'), expect: 'fail', failsOn: 'one hot cell' },
+      'too timid': { sheet: jacobiA('u += 0.1 * r'), expect: 'fail', failsOn: 'hot top row' },
+      ...halfRepairs(jacobiA('u += 0.25 * r')),
     },
   },
   {
@@ -183,14 +192,15 @@ export const jobs = [
   },
   {
     ...base, ...onPlate(downhill, 1e-2), routine: 'steepestDescent',
-    params: [M('A'), V('f'), V('u', 'inout'), ...work('r', 'w')], natives: { apply }, tiles: ['jacobi'],
+    // A is sparse so that the tile jacobi, which writes A * u, pays only for its nonzero entries here too
+    params: [sparseA, V('f'), V('u', 'inout'), ...work('r', 'w')], natives: { apply }, tiles: ['jacobi'],
     task: 'Solve A·u = f on plates of unknown material and scale. A is symmetric positive definite.',
     does: 'Solves A·u = f for a symmetric positive definite A.',
     fresh: 'nothing.',
     accept: 'the residual f − A·u is at most 1% of the length of f.',
     reference: steepest('1.6e-5'),
     solutions: {
-      naive: { sheet: [once('jacobi(A, f, u, r)')], expect: 'fail', failsOn: 'hot cell, scale 50' },
+      naive: { sheet: [once('jacobi(A, f, u)')], expect: 'fail', failsOn: 'hot cell, scale 50' },
       'smallest residual each step': { sheet: steepest('1.6e-5', "r' * w / (w' * w)"), expect: 'pass' },
       ...halfRepairs(steepest('1.6e-5')),
     },
@@ -225,16 +235,17 @@ export const jobs = [
     },
   },
   {
-    ...base, ...onPlate(conjugate, 1e-4), routine: 'conjugateGradient',
-    params: [M('A'), V('f'), V('u', 'inout'), ...work('r', 'p', 'w')], natives: { apply }, tiles: ['steepestDescent'],
+    ...base, ...withGoal(onPlate(conjugate, 1e-4)), routine: 'conjugateGradient',
+    params: [sparseA, V('f'), V('u', 'inout'), N('goal'), ...work('r', 'p', 'w')], tiles: ['steepestDescent'],
     task: 'Solve A·u = f as accurately, with one scratch column fewer and in fewer cycles.',
-    does: 'Solves A·u = f for a symmetric positive definite A.',
-    fresh: 'nothing.',
+    does: 'Solves A·u = f for a symmetric positive definite A, until the residual r = f − A·u has r\'r ≤ goal.',
+    fresh: 'goal: stop once r\'r is at most goal (each test gives 9e-10 · f\'f). A is sparse: A * u multiplies only its nonzero entries, 9 cycles a row.',
     accept: 'the residual f − A·u is at most 0.01% of the length of f.',
-    reference: cg(),
+    reference: cgA(),
     solutions: {
-      naive: { sheet: steepest('9e-10'), expect: 'fail', failsOn: 'hot top row, scale 0.02' },
-      ...halfRepairs(cg()),
+      naive: { sheet: steepestA(), expect: 'fail', failsOn: 'hot top row, scale 0.02' },
+      'trusts the old u': { sheet: noReset(cgA()), expect: 'fail', failsOn: FAINT },
+      'a fixed threshold': { sheet: cgA('9e-10'), expect: 'fail', failsOn: FAINT },
     },
   },
   {
@@ -246,7 +257,7 @@ export const jobs = [
     //   Loop over the columns of M:  M.here = M.here / c.here
     //   conjugateGradient(M, g, v, r, p, w)
     //   Loop over the entries of u:  u.here = v.here / c.here
-    params: [M('A'), V('f'), V('d'), V('u', 'inout'), M('M', 'scratch'), ...work('r', 'p', 'w', 'z')],
+    params: [sparseA, V('f'), V('d'), V('u', 'inout'), M('M', 'scratch'), ...work('r', 'p', 'w', 'z')], // A sparse: see DOWNHILL
     natives: { apply, backsolve }, tiles: ['conjugateGradient'],
     task: 'Solve A·u = f where each cell’s row and column of A are in that cell’s own units. d is the diagonal of A.',
     does: 'Solves A·u = f for a symmetric positive definite A with diagonal d, whatever its units.',
@@ -256,7 +267,7 @@ export const jobs = [
     loops: ['once', 'repeat', 'diag', 'entries'], funcs: ['sqrt'],
     reference: pcg(),
     solutions: {
-      naive: { sheet: [once('conjugateGradient(A, f, u, r, p, w)')], expect: 'fail', failsOn: 'units grow by column' },
+      naive: { sheet: [once("conjugateGradient(A, f, u, 9e-10 * (f' * f))")], expect: 'fail', failsOn: 'units grow by column' },
       'measured against |f|': { sheet: pcg({ from: "f' * f" }), expect: 'fail', failsOn: 'one cell in large units' },
       'stops on the plain residual': { sheet: pcg({ stop: "r' * r <= 9e-10 * (f' * f)" }), expect: 'fail', failsOn: 'one cell in large units' },
       ...halfRepairs(pcg()),

@@ -175,7 +175,9 @@ const gap = (x) => { const g = Math.abs(toNumber(x) - x.s); return Number.isNaN(
 export function driftOf(state) {
   const out = {};
   for (const name of Object.keys(state.arrays)) {
-    const d = state.arrays[name].d;
+    const a = state.arrays[name];
+    if (a.marks || a.hidden) continue; // row markers are not numbers; a hidden matrix's entries are never seen
+    const d = a.d;
     let worst = 0, at = [0, 0], big = 0;
     for (let i = 0; i < d.length; i++) {
       const row = d[i];
@@ -193,6 +195,7 @@ export function driftOf(state) {
 function worstOf(state) {
   const out = {};
   for (const name of Object.keys(state.arrays)) {
+    if (state.arrays[name].marks || state.arrays[name].hidden) continue;
     let worst = 0;
     for (const row of state.arrays[name].d) for (let j = 0; j < row.length; j++) { const g = gap(row[j]); if (g > worst) worst = g; }
     out[name] = worst;
