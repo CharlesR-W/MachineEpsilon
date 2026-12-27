@@ -7,6 +7,7 @@
 //   --tests  a line for every test     --json  the results as JSON (an error of null: no finite error)
 // Exit code: 0 all as expected, 1 something is not, 2 a name that is neither a chapter nor a job.
 import { JOBS, judge } from '../src/frames/jobs.js';
+import { registry } from '../src/frames/tiles.js';
 
 const args = process.argv.slice(2);
 const flags = args.filter((a) => a.startsWith('--')), names = args.filter((a) => !a.startsWith('--'));
@@ -76,4 +77,12 @@ else {
   if (!results.length) console.log(`No Frames jobs yet in ${names.join(', ')}`);
   else console.log(bad.length ? `${bad.length} of ${results.length} jobs FAILED: ${bad.map((r) => r.id).join(', ')}` : `all ${results.length} jobs as expected`);
 }
-process.exitCode = bad.length ? 1 : 0;
+// Authoring errors in the whole list (src/frames/tiles.js registry), whichever jobs were checked: each sets
+// its job aside, so they fail the check too. With --json they go to stderr, keeping stdout the results.
+const problems = registry(JOBS).problems;
+if (problems.length) {
+  const say = flags.includes('--json') ? console.error : console.log;
+  say(`${problems.length} authoring ${problems.length === 1 ? 'error' : 'errors'} in the list of jobs:`);
+  for (const p of problems) say(`  ${p.id}: ${p.message}`);
+}
+process.exitCode = bad.length || problems.length ? 1 : 0;

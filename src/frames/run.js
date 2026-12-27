@@ -17,7 +17,7 @@
 //
 // No DOM and no Node-only API here.
 
-import { FrameError } from './lang.js';
+import { FrameError, openedCall, IDLE } from './lang.js';
 import { MachineFault, toNumber, toText, exactText } from '../engine/fp.js';
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -130,9 +130,11 @@ export class Trace {
 /**
  * tape: { from = 0, max = 2000 }. One entry per arithmetic operation of the machine (+ − × / sqrt, at any
  * depth: steps, tiles written in Frames, the built-in rotaterows / rotatecols), numbered from 0 for the
- * whole run; entries[n] is operation from + n: { i, stop, op, a, b, result } with machine numbers (b null
- * for sqrt). `stop` is the stop of the player's program the operation belongs to (a tile's operations
- * belong to the step that called it). count = operations so far. Supplied programs (natives) are not
+ * whole run; entries[n] is operation from + n: { i, stop, op, a, b, result, wide } with machine numbers
+ * (b null for sqrt). `stop` is the stop of the player's program the operation belongs to (a tile's
+ * operations belong to the step that called it). `wide` is true for an operation inside wide(…), whose
+ * result keeps twice the machine's digits (the rounding wide makes at its end is not an operation).
+ * count = operations so far. Supplied programs (natives) are not
  * seen unless they call env.hooks.op themselves; their cycles are still charged.
  */
 export class Tape {
@@ -145,16 +147,19 @@ export class Tape {
   /** The function for env.hooks.op. */
   hook() {
     const lo = this.from, hi = this.from + this.max, meter = this.meter, entries = this.entries;
-    return (op, a, b, result) => {
+    return (op, a, b, result, wide = false) => {
       const i = this.count++;
-      if (i >= lo && i < hi) entries.push({ i, stop: meter ? meter.stops : -1, op, a, b, result });
+      if (i >= lo && i < hi) entries.push({ i, stop: meter ? meter.stops : -1, op, a, b, result, wide });
     };
   }
 }
-/** A tape entry as text: { a, b, exact, result }; exact is the unrounded result (fp.exactText). */
+/**
+ * A tape entry as text: { a, b, exact, result }; exact is the unrounded result (fp.exactText), worked out
+ * for 2P digits when the entry is inside wide (its result shows all 2P digits).
+ */
 export function tapeText(entry, P) {
   const { op, a, b, result } = entry;
-  return { a: toText(a), b: b ? toText(b) : null, exact: exactText(op, a, b, P), result: toText(result) };
+  return { a: toText(a), b: b ? toText(b) : null, exact: exactText(op, a, b, entry.wide ? 2 * P : P), result: toText(result) };
 }
 
 // ---------- drift ----------
@@ -170,7 +175,9 @@ const gap = (x) => { const g = Math.abs(toNumber(x) - x.s); return Number.isNaN(
 export function driftOf(state) {
   const out = {};
   for (const name of Object.keys(state.arrays)) {
-    const d = state.arrays[name].d;
+    const a = state.arrays[name];
+    if (a.marks || a.hidden) continue; // row markers are not numbers; a hidden matrix's entries are never seen
+    const d = a.d;
     let worst = 0, at = [0, 0], big = 0;
     for (let i = 0; i < d.length; i++) {
       const row = d[i];
@@ -188,6 +195,7 @@ export function driftOf(state) {
 function worstOf(state) {
   const out = {};
   for (const name of Object.keys(state.arrays)) {
+    if (state.arrays[name].marks || state.arrays[name].hidden) continue;
     let worst = 0;
     for (const row of state.arrays[name].d) for (let j = 0; j < row.length; j++) { const g = gap(row[j]); if (g > worst) worst = g; }
     out[name] = worst;
@@ -203,6 +211,31 @@ function worstOf(state) {
 export function replayTo(makeRun, i, { from = i, max = 4000, maxCells = 200000 } = {}) {
   const run = makeRun({ from: Math.min(from, i), max, maxCells });
   run.advance({ stops: i + 1 });
+  return run;
+}
+
+/**
+ * Open the call of a tile (or of one of the player's routines) made at stop i as a run of its own, for the
+ * screen to show what happens inside it. makeRun(traceOptions) must return a fresh Run of the same test
+ * (as for replayTo); it is run again, untraced, as far as stop i, where the call is caught as it is about
+ * to run. which: the call's place among the calls of that step, from 0 (`c, s = givens(a, b)` has one;
+ * `x = f(u) + g(v)` two). → a new Run, not started, of the called program on exactly what it was handed
+ * (same machine digits, costs and switched-off operations; cycles from 0; no cycle ceiling, call quotas or
+ * register limit), traced as asked, with run.call = { name, stop: i, which }; its result is
+ * { returns } in the order of the program's results. null when stop i makes no such call (or the run
+ * ended before it) or the program called is a supplied one (it has no steps). Opening a call inside the
+ * opened run works the same way: openCall((t) => openCall(makeRun, i, { trace: t }), j).
+ */
+export function openCall(makeRun, i, { which = 0, trace = true, tape = null, drift = null } = {}) {
+  const outer = makeRun(null);
+  if (!outer.env || !outer.env.hooks) throw new Error('Frames: openCall needs a Run made with its env');
+  let held = null;
+  outer.env.hooks.call = (stop, n) => (stop === i && n === which ? (c) => { held = c; } : null);
+  try { outer.advance({ stops: i + 1 }); } finally { outer.cancel(); }
+  const o = held && openedCall(held);
+  if (!o) return null;
+  const run = new Run(o.gen, { state: o.state, env: o.env, trace, tape, drift });
+  run.call = { name: held.name, stop: i, which };
   return run;
 }
 
@@ -228,7 +261,7 @@ export class Run {
     if (tape) {
       if (!env || !env.hooks) throw new Error('Frames: a Run with a tape needs the env its generator was made with');
       const tp = new Tape(this.meter, tape === true ? {} : tape), h = tp.hook(), prev = env.hooks.op;
-      env.hooks.op = prev ? (op, a, b, r) => { prev(op, a, b, r); h(op, a, b, r); } : h;
+      env.hooks.op = prev ? (op, a, b, r, w) => { prev(op, a, b, r, w); h(op, a, b, r, w); } : h;
       this.tape = tp;
     }
     if (trace) {
@@ -257,15 +290,19 @@ export class Run {
     const t0 = ms === Infinity ? 0 : now(), m = this.meter;
     // the clock is read every 16 steps, or sooner once CLOCK_CYCLES have passed since the last reading:
     // 16 long steps (GMRES at k = 64 has steps of 18,000 cycles) took 12–20 ms against a slice of 8
-    let n = 0, s = 0, c = m ? m.cycles : 0;
+    // an IDLE yield (an inner block that ran no step) is not a step, but it is a turn for the clock
+    let n = 0, s = 0, t = 0, c = m ? m.cycles : 0;
     try {
       for (;;) {
         const r = this.gen.next();
         if (r.done) { this.result = r.value; this.status = 'done'; return this.status; }
-        n++;
-        if (r.value >= 0) s++;
-        if (n >= steps || s >= stops) break;
-        if (t0 && ((n & 15) === 0 || (m && m.cycles - c >= CLOCK_CYCLES))) {
+        t++;
+        if (r.value !== IDLE) {
+          n++;
+          if (r.value >= 0) s++;
+          if (n >= steps || s >= stops) break;
+        }
+        if (t0 && ((t & 15) === 0 || (m && m.cycles - c >= CLOCK_CYCLES))) {
           if (now() - t0 >= ms) break;
           if (m) c = m.cycles;
         }

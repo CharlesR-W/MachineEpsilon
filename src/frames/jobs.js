@@ -1,7 +1,7 @@
 // The Frames jobs, in the order they are played, and what runs and judges them. The jobs themselves are
 // in chapters/, one file per chapter; their format is described in kit.js.
 import { makeState } from './lang.js';
-import { tilesFor } from './tiles.js';
+import { registry, tilesFor } from './tiles.js';
 import { judgeJob, testsOf } from './judge.js';
 import { jobs as ch00 } from './chapters/ch00.js';
 import { jobs as ch01 } from './chapters/ch01.js';
@@ -17,7 +17,9 @@ import { jobs as ch12 } from './chapters/ch12.js';
 
 /** The main line, in the order it is played (the game's chapter numbers are out of order here). */
 export const MAIN_LINE = [
-  'dot', 'times', 'triangle', 'lower', 'eliminate', 'small-pivot', 'refine', 'length', 'square-up', 'mirror', 'mirrors',
+  'dot', 'times', 'triangle', 'lower', 'eliminate', 'small-pivot', 'standing-order', 'residue', 'refine', 'length',
+  'square-up', 'mirror', 'mirrors', 'turn', 'staircase', 'dominant', 'rank-one', 'rank-k', 'relax', 'downhill',
+  'conjugate', 'span', 'best-in-span', 'one-way-flow',
 ];
 
 const ALL = [...ch00, ...ch01, ...ch02, ...ch03, ...ch04, ...ch05, ...ch06, ...ch07, ...ch08, ...ch10, ...ch12];
@@ -36,8 +38,52 @@ JOBS.forEach((j, i) => {
   j.loops ??= ['diag', 'rows', 'cols', 'entries', 'repeat', 'once'];
   j.signs ??= []; j.funcs ??= []; j.parts ??= [];
   j.earns ??= j.routine ? `${j.routine} is now a tile in later jobs.` : '';
+  if (j.version !== undefined && !(Number.isInteger(j.version) && j.version >= 1)) throw new Error(`${j.id}: version must be a whole number from 1 up`);
 });
+// Chapter 10 is not shown yet: its jobs are judged and checked, and not published as playable.
+for (const j of ch10) j.hidden = true;
 export const jobById = (id) => JOBS.find((j) => j.id === id);
+
+// ---------- what the screen and the saves read ----------
+/** Every job as the game lists it, in JOBS order: main (on the main line) and hidden (not shown yet). */
+export const PUBLISHED = Object.freeze(JOBS.map((j) => Object.freeze({
+  id: j.id, chapter: j.chapter, title: j.title, main: MAIN_LINE.includes(j.id), hidden: !!j.hidden, frames: true,
+})));
+/** A job's version (job.version, a whole number; 1 when not given or for an unknown id). A save made under an older version is stale. */
+export const versionOf = (id) => jobById(id)?.version ?? 1;
+/** The tile a job earns, or null (also for an unknown id). */
+export const tileOf = (id) => jobById(id)?.routine ?? null;
+/** The job that earns a tile, or null (tile names are unique; a job set aside by the registry earns nothing). */
+export const earnerOf = (name) => {
+  const j = registry(JOBS).earners[name]?.[0];
+  return j && !registry(JOBS).problemOf(j) ? j.id : null;
+};
+const DEPENDS = new WeakMap(); // registry → Map(job object → ids): no cache is keyed by a job id
+/**
+ * The ids of the jobs whose tiles this job can call, transitively (offered to it, offered inside those
+ * tiles, …), dependencies first, without repeats, never the job itself. Offered, not called: a player's
+ * program may call any offered tile, so this lists more than the reference needs. [] for an unknown id.
+ */
+export function dependsOn(id) {
+  const job = jobById(id);
+  if (!job) return [];
+  const reg = registry(JOBS);
+  let known = DEPENDS.get(reg);
+  if (!known) DEPENDS.set(reg, (known = new Map()));
+  if (known.has(job)) return [...known.get(job)];
+  const out = [], seen = new Set([job]);
+  const visit = (j) => {
+    for (const e of reg.offers(j)) {
+      if (seen.has(e)) continue;
+      seen.add(e);
+      visit(e);
+      out.push(e.id);
+    }
+  };
+  visit(job);
+  known.set(job, out);
+  return [...out];
+}
 export const arraysOf = (job) => job.params.filter((p) => p.kind !== 'num');
 
 /** The tests of a job, made once (judge.js keeps them). */

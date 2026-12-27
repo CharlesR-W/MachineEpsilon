@@ -1,40 +1,30 @@
 // Chapter 12: small routines. The job format is described in ../kit.js.
 //
-// Most jobs here turn one number into another, and the game calls the routine once for every value on a
-// deck, with a cycle allowance for each value. Until the judge can do that, perValue makes each value a
-// test of its own, so maxCost is the allowance for one value. `forbid` (signs that may not be used) is
-// written on the jobs that need it, and nothing enforces it yet.
+// Most jobs here turn one number into another. The game judges them with a table driver (sweep and
+// tableDriver in src/jobs/): for each value on a deck it calls the routine once, keeps a row { at, value,
+// error, cycles, steps }, and fails the deck when one value takes more than its allowance of cycles or
+// steps; the checker takes the worst row. fromGame(src, tol, { full: true }) brings that driver, the
+// checker, the per-value allowances, the decks (all of their values) and the switched-off operations
+// unchanged; the jobs below add memory, the reference and the solutions.
 import * as fp from '../../engine/fp.js';
 import {
-  nearOne, noDivider, root, length, growth, tenToTheK, angle, evenError, takings, twoRoots, FACT, sineErr,
+  nearOne, noDivider, root, length, growth, tenToTheK, angle, evenError, takings, twoRoots, FACT, fmtValue,
 } from '../../jobs/ch12-small-routines.js';
-import { runSheet } from '../lang.js';
-import { V, N, loop, once, repeat, fromGame, gameTests } from '../kit.js';
+import { V, N, loop, once, repeat, until, fromGame, gameTests, tableDriver } from '../kit.js';
 
-/**
- * A game job that is called once per value, as one test per value. input, output: the names of the two
- * numbers; exact(v): the right answer; err(y, v): the signed error (relative if left out); cap: cycles for
- * one value; every: keep one value in this many (and the last) of lists longer than 100; more: inputs loaded
- * for each value; dims: their sizes.
- */
-function perValue(src, tol, { input, output, exact, err, cap, every = 1, more = {}, dims = {} }) {
-  const errorOf = err || ((y, v) => { const t = exact(v); return t === 0 ? (y === 0 ? 0 : Infinity) : (y - t) / t; });
-  return {
-    ...fromGame(src, tol), maxCost: cap,
-    tests: () => gameTests(src)().flatMap(({ name, values }) => values
-      .filter((v, i) => values.length <= 100 || i % every === 0 || i === values.length - 1)
-      .map((v) => ({ name: values.length === 1 ? name : `${name}: ${v}`, dims, inputs: { ...more, [input]: v } }))),
-    measure: (test, st) => (output in st.scal ? Math.abs(errorOf(fp.toNumber(st.scal[output]), test.inputs[input])) : Infinity),
-  };
+/** A game table job judged the game's way. Its decks bring their own inputs; more: inputs to put in instead. */
+function table(src, tol, { more = null, dims = {}, calls = null } = {}) {
+  const job = { ...fromGame(src, tol, { full: true, calls }), dims };
+  if (more) job.tests = () => gameTests(src)().map((t) => ({ ...t, inputs: { ...t.inputs, ...more } }));
+  return job;
 }
-const NO_UNITS = ['/', 'sqrt'];
 const REL = (what) => ({ off: 'the worst answer is off by', of: `of ${what}` });
-const COEFFS = { more: { c: FACT }, dims: { m: FACT.length } }; // c = 1/k!, k = 0 … 40
+const COEFFS = { dims: { m: FACT.length } }; // c = 1/k!, k = 0 … 40, as the game's decks give it
 
 // ---------- 12.1 to 12.3: no division, no square root ----------
 const near = {
-  ...perValue(nearOne, 0.003, { input: 'a', output: 'x', exact: (a) => 1 / a, cap: 20 }),
-  routine: 'near', forbid: NO_UNITS, tiles: [],
+  ...table(nearOne, 0.003), // 20 cycles and 100 steps for each a; / and sqrt switched off (the game's)
+  routine: 'near', tiles: [],
   params: [N('a'), N('x', 'out')],
   task: 'Put 1/a in x without dividing. a is between 0.9 and 1.1.',
   does: 'Returns 1/a for a between 0.9 and 1.1.',
@@ -47,13 +37,14 @@ const near = {
     twoTerms: { sheet: [once('t = 1 - a', 'x = 1 + t * (1 + t)')], expect: 'pass' },
     powers: { sheet: [once('t = 1 - a', 'p = 1', 'x = 1'), repeat(6, 'p = p * t', 'x += p')], expect: 'pass' },
     corrections: { sheet: [once('x = 2 - a'), repeat(2, 'x = x * (2 - a * x)')], expect: 'pass' },
-    // With forbid enforced: { sheet: [once('x = 1 / a')], expect: 'fail' }. Today it passes.
+    divides: { sheet: [once('x = 1 / a')], expect: 'fail', failsOn: 'a = 1' },
+    dividesInPlace: { sheet: [once('x = 1', 'x /= a')], expect: 'fail', failsOn: 'a = 1' },
   },
 };
 
 const recip = {
-  ...perValue(noDivider, 0.003, { input: 'a', output: 'x', exact: (a) => 1 / a, cap: 30, every: 10 }),
-  routine: 'recip', forbid: NO_UNITS, tiles: ['near'],
+  ...table(noDivider, 0.003), // 30 cycles and 200 steps for each a
+  routine: 'recip', tiles: ['near'],
   params: [N('a'), N('x', 'out')],
   task: 'Put 1/a in x without dividing. a is between 1 and 10.',
   does: 'Returns 1/a for a between 1 and 10.',
@@ -77,21 +68,22 @@ const recip = {
   },
 };
 
-// b = a·100^(−j) in [1, 100), and f = 10^j: multiplying by 100 or 0.01 rounds nothing.
+// b = a·100^(−j) in [1, 100), and f = 10^j: multiplying by 100 or 0.01 rounds nothing. Each is a repeat
+// until (no count: it runs until its stop if holds; it was repeat 200 times, more than a needs).
 const SCALE = [
-  repeat(200, 'stop if b < 100', 'b = 0.01 * b', 'f = 10 * f'),
-  repeat(200, 'stop if b >= 1', 'b = 100 * b', 'f = 0.1 * f'),
+  until('stop if b < 100', 'b = 0.01 * b', 'f = 10 * f'),
+  until('stop if b >= 1', 'b = 100 * b', 'f = 0.1 * f'),
 ];
 const HERON = (n) => repeat(n, 'x = 0.5 * (x + b * recip(x))');
 const rootJob = {
-  ...perValue(root, 0.003, { input: 'a', output: 'r', exact: Math.sqrt, cap: 1000, every: 8 }),
-  routine: 'root', forbid: NO_UNITS, tiles: ['recip'],
+  ...table(root, 0.003), // 1,000 cycles and 3,000 steps for each a
+  routine: 'root', tiles: ['recip'],
   params: [N('a'), N('r', 'out')],
   task: 'Put the square root of a in r without / or sqrt. a is 0, or anything from 10⁻³⁰⁰ to 10³⁰⁰.',
   does: 'Returns the square root of any number that is not negative.',
   fresh: 'recip(y) gives 1/y for y between 1 and 10.',
   accept: 'on every value of a, r is within 0.3% of the square root; the root of 0 is 0.',
-  words: REL('the square root'), loops: ['once', 'repeat'], signs: ['+=', 'stop if'], funcs: ['abs', 'sign'],
+  words: REL('the square root'), loops: ['once', 'repeat', 'until'], signs: ['+=', 'stop if'], funcs: ['abs', 'sign'],
   reference: [once('r = 0', 'stop if a = 0', 'b = a', 'f = 1'), ...SCALE, once('x = 1 + 0.09 * b'), HERON(4), once('r = f * x')],
   solutions: {
     naive: { sheet: [once('b = a', 'x = 1 + 0.09 * b'), HERON(4), once('r = x')], expect: 'fail', failsOn: 'a = 3e111' },
@@ -136,7 +128,11 @@ const lengthJob = {
 
 const HORNER = (x) => loop('c', 'rows', [`y = y * ${x} + c.here`], 'back');
 const growthJob = {
-  ...perValue(growth, 0.006, { input: 'x', output: 'y', exact: Math.exp, cap: 250, every: 8, ...COEFFS }),
+  // 250 cycles and 500 steps for each x.
+  // changed from the game: / is offered (the game switched off / and sqrt here; sqrt stays off), accepted by the
+  // owner: e^x = 1/e^-x is one step (docs/frames/reports/ch12.md); without /, ROOT's scaling again: withRecip.
+  // wide stays on: c holds 1/k! to only 4 digits, so no wider sum saves x = -5 (powersWide fails, 51 times over).
+  ...table(growth, 0.006, { ...COEFFS, calls: { grow: 'main' } }), disabled: ['sqrt'],
   routine: null, tiles: ['recip'],
   params: [N('x'), V('c', 'in', ['m']), N('y', 'out')],
   task: 'Put eˣ in y, for x from −10 to 10. c holds 1/k! for k = 0 to 40.',
@@ -167,7 +163,11 @@ const EXPO = (step, cut, fix) => [
   once('y = f * y', 'stop if x >= 0', 'y = 1 / y'),
 ];
 const expJob = {
-  ...perValue(tenToTheK, 0.003, { input: 'x', output: 'y', exact: Math.exp, cap: 300, every: 8, ...COEFFS }),
+  // 300 cycles, 1,000 steps for each x.
+  // changed from the game: / is offered (the game switched off / and sqrt here; sqrt stays off), accepted by the
+  // owner, as in GROWTH. wide is switched off (the game had no acc here): it works k·2.303 out exactly, so any
+  // two 4-digit parts of ln 10 pass (twoPartsWide) and the lesson, a first part whose multiples are exact, is lost.
+  ...table(tenToTheK, 0.003, { ...COEFFS, calls: { expo: 'exp' } }), disabled: ['sqrt', 'wide'],
   routine: 'exp', tiles: ['recip'],
   params: [N('x'), V('c', 'in', ['m']), N('y', 'out')],
   task: 'Put eˣ in y, for x from −100 to 100. c holds 1/k! for k = 0 to 40.',
@@ -186,6 +186,8 @@ const expJob = {
       expect: 'pass',
     },
     squares: { sheet: [once('z = 0.0078125 * x', 'y = 0'), HORNER('z'), repeat(7, 'y = y * y')], expect: 'fail', failsOn: 'x = 100' },
+    // passes with wide on; switched off, it faults on the first test
+    twoPartsWide: { sheet: EXPO('2.303', '1.151', 'z = wide(abs(x) - k * 2.303 + k * 0.0004149)'), expect: 'fail', failsOn: 'x = 1' },
   },
 };
 
@@ -197,7 +199,10 @@ const REDUCE = (step, cut) => [
   repeat(100, `stop if r <= ${cut}`, `r = r - ${step}`, 'k += 1', 'g = -g'),
 ];
 const angleJob = {
-  ...perValue(angle, 0.003, { input: 'x', output: 's', exact: Math.sin, err: sineErr, cap: 200, every: 8, more: { c: SINE }, dims: { m: SINE.length } }),
+  ...table(angle, 0.003, { more: { c: SINE }, dims: { m: SINE.length } }), // 200 cycles and 1,000 steps for each x
+  // wide is switched off as well as / and sqrt (the game had no acc here): it works k·3.142 out exactly, so two
+  // 4-digit parts of π pass (twoPartsWide) and the lesson, a first part whose multiples are exact, is lost.
+  disabled: ['/', 'sqrt', 'wide'],
   routine: 'sine', tiles: [],
   params: [N('x'), V('c', 'in', ['m']), N('s', 'out')],
   task: 'Put sin x in s, for x from −100 to 100. sin x = x·(c₁ + c₂·x² + c₃·x⁴ + …).',
@@ -210,14 +215,26 @@ const angleJob = {
     oneConstant: { sheet: [...REDUCE('3.142', '1.571'), ...SKER], expect: 'fail', failsOn: 'x = 81.68' },
     twoParts: { sheet: [...REDUCE('3.142', '1.571'), once('r = abs(x) - k * 3.1', 'r = r - k * 0.04159'), ...SKER], expect: 'fail', failsOn: 'x = 81.68' },
     threeParts: { sheet: [...REDUCE('3.142', '1.571'), once('r = abs(x) - k * 3.1', 'r = r - k * 0.04', 'r = r - k * 0.001593'), ...SKER], expect: 'pass' },
+    // passes with wide on; switched off, it faults on the first test
+    twoPartsWide: { sheet: [...REDUCE('3.142', '1.571'), once('r = wide(abs(x) - k * 3.142 + k * 0.0004073)'), ...SKER], expect: 'fail', failsOn: 'x = 0.5' },
   },
 };
 
 // The old job asked for three numbers and evaluated the polynomial itself. Here the player writes the
 // polynomial, and seven cycles for each x leave room for three coefficients and not for a fourth.
+// The game's decks, checker and switched-off operations; the driver is the game's table driver, calling the
+// player's routine once for each x with 7 cycles for each (no step allowance; the deck's cap is 7 per value).
+const evenTable = {
+  ...fromGame(evenError, 0.0015, { full: true }),
+  tests: () => gameTests(evenError)().map(({ name, values }) => ({ name, values, cycleCap: 7 * values.length })),
+  driver: tableDriver({
+    routine: 'main', values: (t) => t.values, cycles: 7, format: fmtValue,
+    row: (x, [s]) => ({ at: x, value: s, error: (s - Math.sin(x)) / Math.sin(x) }),
+  }),
+};
 const POLY = (a, b, c) => [once('z = x * x', `s = x * (${a} - z * (${b} - z * ${c}))`)];
 const evenJob = {
-  ...perValue(evenError, 0.0015, { input: 'x', output: 's', exact: Math.sin, cap: 7, every: 40 }),
+  ...evenTable,
   routine: null, tiles: [],
   params: [N('x'), N('s', 'out')],
   task: 'Put sin x in s, for x from 0.001 to 1.571, in at most 7 cycles.',
@@ -234,58 +251,41 @@ const evenJob = {
 };
 
 // ---------- 12.9: a loop inside a loop ----------
-// The wished program (docs/frames/reports/ch12.md, R1). w has one entry for each power of two up to n, all
-// zero at the start; w.here holds a sum of 1, 2, 4, … readings, or 0 when it is free:
-//   for each entry of v:
-//     t = v.here
-//     for each entry of w:
-//       old = w.here
-//       w.here = t
-//       stop if old = 0
-//       t = old + t
-//       w.here = 0
-//   once: s = 0
-//   for each entry of w: s = w.here + s
-// Today the inner loop is run by a supplied program, in the interpreter, so its rounding and cost are real.
-const CARRY = [loop('w', 'rows', ['old = w.here', 'w.here = t', 'stop if old = 0', 't = old + t', 'w.here = 0'])];
-const carry = {
-  params: [N('t'), V('w', 'inout', ['l'])],
-  does: 'Puts t in the first free entry of w, adding in and clearing the full entries before it.',
-  native(sub, env) {
-    const run = runSheet(CARRY, sub, env, { trace: false });
-    if (run.error) throw run.error;
-    return run.cost;
-  },
-};
+// The game's program (docs/frames/reports/ch12.md, R1), written with a loop in a loop. w has one entry for
+// each power of two up to n, all zero at the start; w.here holds a sum of 1, 2, 4, … readings, or 0 when it
+// is free. The inner loop carries t into the first free entry of w, adding in and clearing the full entries
+// before it; its stop if ends the inner loop only.
+const CARRY = loop('w', 'rows', ['old = w.here', 'w.here = t', 'stop if old = 0', 't = old + t', 'w.here = 0']);
+// The game's 1.6 cycles a reading, times 2.25. The reference takes 3.01·n (3081 at n = 1024: 20% room under
+// 3690; 1963 at n = 655: 20%; 13 at n = 4, cap 18); compensated summation takes 4·n and is still stopped.
+const TAKE_RATE = 3.6;
 const takingsJob = {
-  ...fromGame(takings, 0.008), routine: null, tiles: [], natives: { carry },
-  maxCost: 1642, // the old cap is floor(1.6·n) + 4 for each test; this is its value at n = 1024
-  tests: () => gameTests(takings)().map(({ name, dims: { n }, inputs: { v } }) => ({ name, dims: { n, l: Math.floor(Math.log2(n)) + 1 }, inputs: { v } })),
+  ...fromGame(takings, 0.008, { full: true }), routine: null, tiles: [],
+  // wide is switched off as well as / and sqrt (the game had no acc here): wide(o' * v) sums in twice the
+  // digits within the cap (wideSum), and the job is about keeping digits without it.
+  disabled: ['/', 'sqrt', 'wide'],
+  // limit: was floor(1.6·n) + 4 for each test (game), now floor(TAKE_RATE·n) + 4: comparisons cost 1 cycle
+  // in Frames, and each pass of the inner loop runs 'stop if'. See TAKE_RATE.
+  tests: () => gameTests(takings)().map(({ name, dims: { n }, inputs: { v }, stepCap }) => (
+    { name, dims: { n, l: Math.floor(Math.log2(n)) + 1 }, inputs: { v }, cycleCap: Math.floor(TAKE_RATE * n) + 4, stepCap })),
   params: [V('v'), V('w', 'scratch', ['l']), N('s', 'out')],
   task: 'Put the sum of the entries of v in s.', does: 'Returns the sum of a column.', fresh: '', earns: 'Nothing yet.',
   accept: 's is within 0.8% of the exact sum.',
-  words: { off: 's is off by', of: 'of the exact sum' }, loops: ['once', 'entries'], signs: ['+=', 'stop if'],
-  reference: [loop('v', 'rows', ['carry(v.here, w)']), once('s = 0'), loop('w', 'rows', ['s = w.here + s'])],
+  words: { off: 's is off by', of: 'of the exact sum' }, loops: ['once', 'entries'], nesting: true, signs: ['+=', 'stop if'],
+  reference: [once('w = 0'), loop('v', 'rows', ['t = v.here', CARRY]), once('s = 0'), loop('w', 'rows', ['s = w.here + s'])],
   solutions: {
     naive: { sheet: [once('s = 0'), loop('v', 'rows', ['s += v.here'])], expect: 'fail', failsOn: 'odd length' },
     compensated: { sheet: [once('s = 0', 'c = 0'), loop('v', 'rows', ['y = v.here - c', 't = s + y', 'c = (t - s) - y', 's = t'])], expect: 'fail', failsOn: 'steady takings' },
+    // passes with wide on (about 2,047 cycles at n = 1024); switched off, it faults on the first test
+    wideSum: { sheet: [once('o = v', 'o = 1', "s = wide(o' * v)")], expect: 'fail', failsOn: 'four numbers' },
   },
 };
 
 // ---------- 12.10 ----------
-// The game writes this with acc, its 8-digit register. As with residual in ch03.js, wide arithmetic is a
-// supplied program today; the wished step is D = wide(b * b - 4 * a * c) (R3).
-const discriminant = {
-  params: [N('a'), N('b'), N('c'), N('D', 'out')],
-  does: 'Returns b² − 4ac, worked out with twice as many digits.',
-  native({ scal }, { P }) {
-    const { a, b, c } = scal, W = 2 * P;
-    scal.D = fp.round(fp.sub(fp.mul(b, b, W), fp.mul(fp.mul(fp.fromInt(4, W), a, W), c, W), W), P);
-    return 4;
-  },
-};
+// The game writes this with acc, its 8-digit register; here it is wide(…) (R3 in the report), which replaced
+// the supplied discriminant(a, b, c) (cost 4, the same as the formula inside wide).
 const rootsGame = fromGame(twoRoots, 0.003);
-const PLAIN_D = 'D = b * b - 4 * a * c', WIDE_D = 'D = discriminant(a, b, c)';
+const PLAIN_D = 'D = b * b - 4 * a * c', WIDE_D = 'D = wide(b * b - 4 * a * c)';
 const TEXTBOOK = ['s = sqrt(D)', 'x1 = (-b - s) / (2 * a)', 'x2 = (-b + s) / (2 * a)'];
 const STABLE = ['q = -0.5 * (b + sign(b) * sqrt(D))', 'x1 = 0', 'x2 = 0', 'stop if q = 0', 'x1 = q / a', 'x2 = c / q'];
 const rootsJob = {
@@ -297,14 +297,14 @@ const rootsJob = {
     const scal = fp.cmp(x1, x2) <= 0 ? { ...st.scal } : { ...st.scal, x1: x2, x2: x1 };
     return rootsGame.measure(test, { ...st, scal });
   },
-  routine: 'quadraticRoots', tiles: [], natives: { discriminant },
+  routine: 'quadraticRoots', tiles: [],
   params: [N('a'), N('b'), N('c'), N('x1', 'out'), N('x2', 'out')],
   task: 'Put the two real roots of a·x² + b·x + c = 0 in x1 and x2, in either order.',
   does: 'Returns the two real roots of a·x² + b·x + c = 0.',
-  fresh: 'discriminant(a, b, c) gives b² − 4ac, worked out with twice as many digits.',
+  fresh: 'wide(…) works out the formula inside with twice as many digits, and rounds it once at the end.',
   accept: 'each root is within 0.3%; a root that is exactly 0 must be 0.',
   words: { off: 'the worse root is off by', of: 'of its size' },
-  loops: ['once'], signs: ['stop if'], funcs: ['abs', 'sign', 'sqrt'],
+  loops: ['once'], signs: ['stop if'], funcs: ['abs', 'sign', 'sqrt', 'wide'],
   reference: [once(WIDE_D, ...STABLE)],
   solutions: {
     naive: { sheet: [once(PLAIN_D, ...TEXTBOOK)], expect: 'fail', failsOn: 'one large, one small' },

@@ -1,62 +1,63 @@
-// The composition proof (DESIGN §9): GMRES made of three tiles, judged on the game's own tests,
-// checkers and limits through fromGame(src, tol, { full: true }).
-//   SPAN       earns arnoldi(b in, Q out [n,k], H out [k+1,k+1]) → m      (game job 'span', ch08)
-//   STAIRCASE  earns hessqr(H inout [n,n], Q out [n,n])                   (game job 'staircase', ch04)
-//   ONE-WAY FLOW calls both                                               (game job 'one-way-flow', ch08)
-// Each fixture adds only what the Frames job needs that the game job does not have: params, routines
-// in the Frames form, the tile it earns, the tiles it is offered, and (FLOW) the Krylov size k. The
-// proof jobs live here, not in src/frames/chapters/. Judge them with jobs: gmresJobs(…).
-//
-// Two programs per tile: the reference (§9's text, lifted from test/frames-notation.test.js) and a
-// "player" program written differently, which must pass its own job and compose just as well.
-import * as fp from '../../src/engine/fp.js';
-import { span, oneWayFlow } from '../../src/jobs/ch08-subspaces.js';
-import { staircase } from '../../src/jobs/ch04-right-angles.js';
-import { fromGame, M, V, N, once, loop } from '../../src/frames/kit.js';
+// The composition proof (DESIGN §9), now on the chapter jobs themselves: ONE-WAY FLOW (ch08) is GMRES from
+// three earned tiles, judged on the game's own tests, checker and limits.
+//   SPAN       earns m = arnoldi(A, b, Q, H)    A hidden, Q [n,k], H [k+1,k]   (ch08)
+//   STAIRCASE  earns hessenbergQR(H, g)         H [k+1,k], g [k+1]             (ch04)
+//   TRIANGLE   earns backsolve(U, b, x)         U and b tall                   (ch01)
+//   ONE-WAY FLOW calls all three: m = arnoldi(A, f, Q, H), g = (|f|, 0, …), hessenbergQR(H, g),
+//                backsolve(H, g, y), u = Q * y.
+// This file adds only counters on the two operators, ONE-WAY FLOW with another Krylov size k (for the
+// sweep) and a "player" program for arnoldi and for hessenbergQR, written differently from the chapter's
+// references, which must pass their own jobs and compose just as well. Judge with jobs: gmresJobs(…).
 import { JOBS } from '../../src/frames/jobs.js';
+import { once, loop } from '../../src/frames/kit.js';
+
+const byId = (id) => JOBS.find((j) => j.id === id);
 
 // ---------- operators, counted ----------
-/** Calls of each game operator since the last reset: SPAN's sealed apply and FLOW's plate apply. */
+/** Products since the last reset: SPAN's sealed apply and ONE-WAY FLOW's plate apply. */
 export const opCalls = { sealed: 0, plate: 0 };
 export const resetOpCalls = () => { opCalls.sealed = 0; opCalls.plate = 0; };
 const counted = (rec, key) => ({ ...rec, native: (sub, env, info) => { opCalls[key]++; return rec.native(sub, env, info); } });
 
-// ---------- the supplied givens (§9: safe at 0, 0) ----------
-/** c, s = givens(a, b): c = a/r, s = b/r with r = sqrt(a² + b²); c = 1, s = 0 when r = 0. 19 cycles. */
-export const givens = {
-  params: [N('a'), N('b')], returns: ['c', 's'],
-  does: 'c, s of the rotation that turns (a, b) into (r, 0); 1, 0 when a = b = 0',
-  native(sub, env) {
-    const p = env.P, { a, b } = sub.scal, r = fp.sqrt(fp.add(fp.mul(a, a, p), fp.mul(b, b, p), p), p);
-    if (r.m === 0) { sub.scal.c = fp.fromInt(1, p); sub.scal.s = fp.fromInt(0, p); } else { sub.scal.c = fp.div(a, r, p); sub.scal.s = fp.div(b, r, p); }
-    return 19;
-  },
+// ---------- the jobs ----------
+const span = byId('span'), flow = byId('one-way-flow');
+export const spanJob = { ...span, natives: { ...span.natives, apply: counted(span.natives.apply, 'sealed') } };
+export const staircaseJob = byId('staircase');
+const nines = (r, c = null) => (c === null ? new Array(r).fill(9) : Array.from({ length: r }, () => new Array(c).fill(9)));
+/**
+ * ONE-WAY FLOW with Krylov size k (the chapter's is 64). Where the chapter preloads 9s ('eddy 6, corners'),
+ * they are made again at size k. limits: in place of the game's (for the call-quota test).
+ */
+export function makeFlowJob(k = 64, { limits = null } = {}) {
+  return {
+    ...flow, dims: { k }, limits: limits ?? flow.limits,
+    natives: { ...flow.natives, apply: counted(flow.natives.apply, 'plate') },
+    tests: () => flow.tests().map((t) => {
+      const n = t.dims.n, dims = { ...t.dims, k };
+      if (!t.inputs.Q) return { ...t, dims };
+      return { ...t, dims, inputs: { f: t.inputs.f, u: nines(n), Q: nines(n, k), H: nines(k + 1, k), g: nines(k + 1), y: nines(k), W: nines(n, k), r: nines(n) } };
+    }),
+  };
+}
+export const flowJob = makeFlowJob(64);
+
+/** The jobs list for judging: the real list, with the counted jobs in place of the chapter jobs of the same ids. */
+export const gmresJobs = (f = flowJob) => {
+  const mine = { [spanJob.id]: spanJob, [f.id]: f };
+  return JOBS.map((j) => mine[j.id] ?? j);
 };
 
 // ---------- the programs ----------
-/**
- * §9's arnoldi: two passes of Gram–Schmidt per column. One change from §9's text: §9 stops when the new
- * part is ≤ 10⁻³·|b| (a = |b|, taken once); SPAN's check wants ≤ 10⁻³·|A·Q[:, j]|, and §9's rule fails
- * 'low bulk' and 'random, n = 30' (|A·q| ≪ |b|: it stops at m = 1 with 0.4 of A·q new). So a = |A·q|,
- * taken after each apply (ARNOLDI_S9 keeps §9's text, for the test that shows this).
- */
-export const ARNOLDI = [
-  once('H = 0', 'w = b', "s = sqrt(b' * b)"),
-  loop('Q', 'cols', [
-    'Q.here = w / s', 'apply(Q.here, w)', "a = sqrt(w' * w)",
-    "H.hereUp = Q.hereLeft' * w", 'w -= Q.hereLeft * H.hereUp',
-    "d = Q.hereLeft' * w", 'w -= Q.hereLeft * d', 'H.hereUp += d',
-    "s = sqrt(w' * w)", 'first(H.below) = s', 'm += 1', 'stop if s <= 0.001 * a',
-  ]),
-];
-/** §9's arnoldi exactly as written there (stop relative to |b|): fails SPAN on two tests. */
+/** SPAN's reference: two passes of Gram–Schmidt per column, stopping when the new part is ≤ 10⁻³·|A·q|. */
+export const ARNOLDI = span.reference;
+/** §9's arnoldi as written there: the stop relative to |b|, taken once. It fails SPAN on two tests. */
 export const ARNOLDI_S9 = [
-  once('H = 0', 'w = b', "a = sqrt(b' * b)", 's = a'),
+  once('H = 0', 'w = b', 'a = norm(b)', 's = a', 'm = 0'),
   loop('Q', 'cols', [
-    'Q.here = w / s', 'apply(Q.here, w)',
+    'Q.here = w / s', 'w = A * Q.here',
     "H.hereUp = Q.hereLeft' * w", 'w -= Q.hereLeft * H.hereUp',
     "d = Q.hereLeft' * w", 'w -= Q.hereLeft * d', 'H.hereUp += d',
-    "s = sqrt(w' * w)", 'first(H.below) = s', 'm += 1', 'stop if s <= 0.001 * a',
+    's = norm(w)', 'first(H.below) = s', 'm += 1', 'stop if s <= 0.001 * a',
   ]),
 ];
 /**
@@ -66,92 +67,28 @@ export const ARNOLDI_S9 = [
  * their sum.
  */
 export const PLAYER_ARNOLDI = [
-  once('H = 0', 'w = b', "s = sqrt(b' * b)", 't = 1 / s', 'q = b * t'),
+  once('H = 0', 'w = b', "s = sqrt(b' * b)", 't = 1 / s', 'q = b * t', 'm = 0'),
   loop('Q', 'cols', [
-    'Q.here = q', 'apply(Q.here, w)', "a = sqrt(w' * w)",
+    'Q.here = q', 'w = A * Q.here', "a = sqrt(w' * w)",
     "d = Q.hereLeft' * w", 'w -= Q.hereLeft * d',
     "e = Q.hereLeft' * w", 'w -= Q.hereLeft * e',
     'H.hereUp = d + e', "s = sqrt(w' * w)", 'first(H.below) = s',
     'm += 1', 'stop if s <= 0.001 * a', 't = 1 / s', 'q = w * t',
   ]),
 ];
-/** §9's hessqr: a supplied givens per column, the rotation on H's rows and Q's columns. */
-export const HESSQR = [
-  once('Q = identity'),
-  loop('H', 'diag', ['c, s = givens(H.here, first(H.below))', 'rotaterows(H, here, next, c, s)', 'rotatecols(Q, here, next, c, s)'], 'fwd', 'butLast'),
-];
+/** STAIRCASE's reference: givens per column, the rotation on H's rows and g together. */
+export const HESSQR = staircaseJob.reference;
 /**
- * A player's hessqr, written differently: no givens (its own c and s, kept safe at r = 0 without a
+ * A player's hessenbergQR, written differently: no givens (its own c and s, kept safe at r = 0 without a
  * conditional: e = 1 when r = 0, else 0, because sign(0) = +1; one division, then two multiplications),
- * and Qᵀ gathered by rows, turned at the end.
+ * and g turned by a rotation of its own.
  */
-export const PLAYER_HESSQR = [
-  once('Q = identity'),
+export const PLAYER_HESSENBERGQR = [
   loop('H', 'diag', [
     'a = H.here', 'b = first(H.below)', 'r = sqrt(a * a + b * b)', 'e = (1 + sign(0 - r)) * 0.5',
     't = 1 / (r + e)', 'c = (a + e) * t', 's = b * t',
-    'rotaterows(H, here, next, c, s)', 'rotaterows(Q, here, next, c, s)',
-  ], 'fwd', 'butLast'),
-  once("Q = Q'"),
+    'rotaterows(H, here, next, c, s)', 'rotaterows(g, here, next, c, s)',
+  ]),
 ];
-/** §9's FLOW: arnoldi, then hessqr on H with the turns in G, z = Gᵀ·(|f|, 0, …), back substitution, u = Q·y. */
-export const FLOW = [
-  once('m = arnoldi(f, Q, H)', 'z = 0', "first(z) = sqrt(f' * f)", 'hessqr(H, G)', "z = G' * z", 'y = 0'),
-  loop('H', 'diag', ['y.here = (z.here - H.right * y.below) / H.here'], 'back', 'butLast'),
-  once('u = 0'),
-  loop('Q', 'cols', ['u += Q.here * y.here']),
-];
-
-// ---------- SPAN (ch08): earns arnoldi ----------
-const ARNOLDI_PARAMS = [V('b', 'in'), M('Q', 'out', ['n', 'k']), M('H', 'out', ['k+1', 'k+1'])];
-const nines = (r, c = null) => (c === null ? new Array(r).fill(9) : Array.from({ length: r }, () => new Array(c).fill(9)));
-const spanBase = fromGame(span, 1e-3, { full: true });
-export const spanJob = {
-  ...spanBase, routine: 'arnoldi', tiles: [],
-  does: 'an orthonormal basis Q of the Krylov subspace of A and b, H with A·Q = Q·H, m its size',
-  params: [...ARNOLDI_PARAMS, N('m', 'out')],
-  routines: [{ name: 'arnoldi', params: ARNOLDI_PARAMS, returns: ['m'] }],
-  natives: { apply: counted(spanBase.natives.apply, 'sealed') },
-  reference: { arnoldi: ARNOLDI },
-  // the game's tests; where the game preloads 9s (Q, v, w on 'old numbers in Q'), H gets them too
-  // (v and w are temporaries here)
-  tests: () => spanBase.tests().map((t) => (t.inputs.Q ? { ...t, inputs: { ...t.inputs, H: nines(t.dims.k + 1, t.dims.k + 1) } } : t)),
-};
-
-// ---------- STAIRCASE (ch04): earns hessqr ----------
-const HESSQR_PARAMS = [M('H', 'inout'), M('Q', 'out')];
-export const staircaseJob = {
-  ...fromGame(staircase, 1e-4, { full: true }), routine: 'hessqr', tiles: [],
-  does: 'turns an upper Hessenberg H into R, with Q·R = the H given',
-  params: HESSQR_PARAMS,
-  routines: [{ name: 'hessqr', params: HESSQR_PARAMS, returns: [] }],
-  natives: { givens },
-  reference: { hessqr: HESSQR },
-};
-
-// ---------- ONE-WAY FLOW (ch08): calls both ----------
-export const FLOW_MEMORY = [V('f', 'in'), V('u', 'out'), M('Q', 'scratch', ['n', 'k']), M('H', 'scratch', ['k+1', 'k+1']), M('G', 'scratch', ['k+1', 'k+1']), V('z', 'scratch', ['k+1']), V('y', 'scratch', ['k+1'])];
-const flowBase = fromGame(oneWayFlow, 1e-4, { full: true });
-/**
- * FLOW with Krylov size k. Its memory replaces the game's scratch (Q 144×101, H 101×100, y, z, t); where
- * the game preloads 9s ('eddy 6, corners'), every array of ours but f gets 9s. limits: replaces the
- * game's limits (for the call-quota test).
- */
-export function makeFlowJob(k = 64, { limits = null } = {}) {
-  const K = Math.max(k + 1, 101);
-  return {
-    ...flowBase, routine: null, tiles: ['arnoldi', 'hessqr'], dims: { k },
-    limits: limits ?? flowBase.limits,
-    params: FLOW_MEMORY,
-    routines: [{ name: 'flow', params: FLOW_MEMORY }],
-    natives: { apply: counted(flowBase.natives.apply, 'plate') },
-    reference: FLOW,
-    tests: () => flowBase.tests().map((t) => (t.inputs.Q
-      ? { ...t, inputs: { f: t.inputs.f, u: nines(t.dims.n), Q: nines(t.dims.n, K), H: nines(K, K), G: nines(K, K), z: nines(K), y: nines(K) } }
-      : t)),
-  };
-}
-export const flowJob = makeFlowJob(64);
-
-/** The jobs list for judging: the main line, then the three proof jobs (FLOW last). */
-export const gmresJobs = (flow = flowJob) => [...JOBS, spanJob, staircaseJob, flow];
+/** ONE-WAY FLOW's reference: GMRES from the three tiles. */
+export const FLOW = flow.reference;

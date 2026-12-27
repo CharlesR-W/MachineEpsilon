@@ -17,9 +17,9 @@
 // No DOM and no Node-only API here.
 import * as fp from '../engine/fp.js';
 import { frozenCopy, checkRow, thinRows, deckAllowance } from '../engine/platform.js';
-import { execSheet, callRoutine, makeState, makeEnv, FrameError, sheetSize } from './lang.js';
+import { execSheet, callRoutine, makeState, makeEnv, FrameError, sheetSize, markIn, patternOf } from './lang.js';
 import { Run } from './run.js';
-import { tilesFor, checkOffered, programRoutines } from './tiles.js';
+import { registry, tilesFor, checkOffered, programRoutines } from './tiles.js';
 import { JOBS } from './jobs.js'; // read only inside functions (jobs.js imports this module)
 
 const ERROR_SLACK = 8 * Number.EPSILON; // as runner.js settleError
@@ -63,7 +63,9 @@ function prepare(job, program, { saved = {}, jobs } = {}) {
       refusal = { kind, message, detail: message.replace(/^.*? uses /, 'it uses '), where: { routine: u.routine, block: u.block, step: u.step, position: null }, uses };
     }
   }
-  return { job, program, programMap, main, routines, operators, signatures, refusal, list };
+  // tiles not offered because the job that earns them has an authoring error (registry): a fault naming one says so
+  const withheld = registry(list).withheld;
+  return { job, program, programMap, main, routines, operators, signatures, refusal, list, withheld };
 }
 
 function quotasOf(job, test, P) {
@@ -80,13 +82,16 @@ function quotasOf(job, test, P) {
 }
 
 // ---------- memory as plain numbers ----------
+// An entry with nothing stored in it yet (a scratch array the test did not load; lang.js `unset`) holds
+// 0, and drivers and checkers read it as 0.
 function plainArray(a) {
+  if (a.marks) return a.d.map(([v]) => (v === null ? -1 : v)); // a column of row markers: rows from 0, −1 for none
   return a.kind === 'vec' ? a.d.map((row) => fp.toNumber(row[0])) : a.d.map((row) => row.map(fp.toNumber));
 }
 /** Memory as the old checkers see it: vectors number[], matrices number[][], numbers. */
 export function memOf(st) {
   const mem = {};
-  for (const [name, a] of Object.entries(st.arrays)) if (!a.temp) mem[name] = plainArray(a);
+  for (const [name, a] of Object.entries(st.arrays)) if (!a.temp && !a.hidden) mem[name] = plainArray(a); // a hidden matrix has no entries
   for (const [name, v] of Object.entries(st.scal)) mem[name] = fp.toNumber(v);
   return mem;
 }
@@ -103,7 +108,7 @@ function makeCtx(T) {
     get steps() { return meter.steps; },
     fail(message) { throw new DriverFailure(String(message)); },
     read(name) {
-      if (Object.hasOwn(state.arrays, name)) return plainArray(state.arrays[name]);
+      if (Object.hasOwn(state.arrays, name)) return state.arrays[name].hidden ? undefined : plainArray(state.arrays[name]);
       return Object.hasOwn(state.scal, name) ? fp.toNumber(state.scal[name]) : undefined;
     },
     load(name, values) {
@@ -113,12 +118,16 @@ function makeCtx(T) {
         state.scal[name] = fp.fromValue(Number(values), P);
         return;
       }
+      if (a.hidden) throw new Error(`load: '${name}' is hidden, and has no entries to load`);
       if (!values || values.length !== a.r) throw new Error(`load: '${name}' has ${a.r} ${a.kind === 'vec' ? 'entries' : 'rows'}, and ${values ? values.length : 0} were given`);
       for (let i = 0; i < a.r; i++) {
+        if (a.marks) { a.d[i][0] = markIn(values[i], name); continue; }
         if (a.kind === 'vec') { a.d[i][0] = fp.fromValue(values[i], P); continue; }
         if (!values[i] || values[i].length !== a.c) throw new Error(`load: row ${i} of '${name}' needs ${a.c} numbers`);
         for (let j = 0; j < a.c; j++) a.d[i][j] = fp.fromValue(values[i][j], P);
       }
+      if (a.unset) delete a.unset; // every entry now holds a number
+      if (a.sparse) a.sparse = patternOf(a.d, a.r, a.c); // the pattern is what arrived
     },
     get state() { return T.runState; },
     keep(record) { T.table.push(checkRow(record)); },
@@ -127,11 +136,11 @@ function makeCtx(T) {
       T.published[name] = frozenCopy(value);
     },
     array(name) {
-      if (!Object.hasOwn(state.arrays, name)) return undefined;
+      if (!Object.hasOwn(state.arrays, name) || state.arrays[name].hidden) return undefined;
       const a = state.arrays[name];
       return {
         name, kind: a.kind, rows: a.r, cols: a.c, length: a.r,
-        get: (i, j = 0) => fp.toNumber(a.d[i][a.kind === 'vec' ? 0 : j]),
+        get: (i, j = 0) => (a.marks ? a.d[i][0] ?? -1 : fp.toNumber(a.d[i][a.kind === 'vec' ? 0 : j])),
         toPlain: () => plainArray(a),
       };
     },
@@ -181,7 +190,8 @@ function* testGen(T) {
       T.result = r.returns.map((v) => (v === undefined ? null : fp.toNumber(v))); // as ctx.call gives them
     }
   } catch (e) {
-    if (e instanceof DriverFailure) { T.driverFailure = e.message; return; }
+    // the game's ctx.fail texts may start in lower case (src/jobs): the player reads a capital
+    if (e instanceof DriverFailure) { T.driverFailure = e.message ? e.message[0].toUpperCase() + e.message.slice(1) : e.message; return; }
     throw e;
   }
   T.finished = true;
@@ -200,15 +210,18 @@ function stepCapFault(cap, stated) {
 function callStep(T) {
   const m = T.meter;
   m.steps++;
-  if (T.stepCap != null && m.steps > T.stepCap) throw stepCapFault(T.stepCap, T.stepsStated);
+  if (T.stepCap != null && m.steps + m.idle > T.stepCap) throw stepCapFault(T.stepCap, T.stepsStated);
 }
 
-/** The step cap (old runner: test.stepCap, else limits.stepsPerTest), checked after every step. */
+/**
+ * The step cap (old runner: test.stepCap, else limits.stepsPerTest), checked after every step. An inner
+ * block that ran no step (meter.idle, lang.js) counts against it as one, though it is not a step.
+ */
 function* stepCapped(gen, meter, cap, stated) {
   for (;;) {
     const r = gen.next();
     if (r.done) return r.value;
-    if (meter.steps > cap) throw stepCapFault(cap, stated);
+    if (meter.steps + meter.idle > cap) throw stepCapFault(cap, stated);
     yield r.value;
   }
 }
@@ -231,7 +244,7 @@ export function testRun(job, program, test, opts = {}) {
     job, test, programMap: P.programMap, main: P.main, refusal: P.refusal, state,
     runState: {}, table: [], published: {}, returns: {}, result: undefined, loaded: null,
     driverFailure: null, finished: false, allowance, cap, capFromAllowance: !!limits && test.cycleCap == null && allowance != null,
-    stepCap, stepsStated: !!(limits && limits.stepsStated), quotas,
+    stepCap, stepsStated: !!(limits && limits.stepsStated), quotas, withheld: P.withheld,
   };
   // the main routine's results (its `out` numbers, or the names its signature returns): they are the
   // run's result and do not count against limits.registers
@@ -244,6 +257,7 @@ export function testRun(job, program, test, opts = {}) {
     registers: limits ? limits.registers ?? null : null, returns,
   });
   env.judge = { test, job: job.id, state: T.runState }; // what an old supplied program's io sees (native.js)
+  env.dims = { ...(job.dims || {}), ...(test.dims || {}) }; // sizes for the working arrays of the player's own routines
   T.env = env; T.meter = env.meter;
   T.seed = sig && Array.isArray(sig.returns) ? returns : []; // declared results (not old `out` numbers)
   T.ctx = makeCtx(T);
@@ -328,10 +342,18 @@ function faultInfo(f, T) {
     f.compose();
     detail = f.detail; message = f.message;
   }
+  // "No program is called arnoldi: span, which earns it, has an authoring error (…)"
+  const name = f instanceof FrameError && /^No program is called (\S+)$/.exec(f.detail)?.[1];
+  const held = name && T.withheld && Object.hasOwn(T.withheld, name) ? T.withheld[name] : null;
+  if (held) {
+    f.detail = `${f.detail}: ${held.id}, which earns it, has an authoring error (${held.message})`;
+    f.compose();
+    detail = f.detail; message = f.message;
+  }
   const w = f.where;
   return {
     kind, message, detail,
-    where: w ? { routine: w.routine, block: w.block, step: w.step ?? null, position: w.position ?? null } : null,
+    where: w ? { routine: w.routine, block: w.block, step: w.step ?? null, position: w.position ?? null, ...(w.inner ? { inner: { step: w.inner.step ?? null, position: w.inner.position ?? null } } : {}) } : null,
     trail: (f.trail || []).map((t) => t.routine),
     gameKind: f.gameKind,
   };

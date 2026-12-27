@@ -8,11 +8,13 @@ import { JOBS, jobById, judge } from '../src/frames/jobs.js';
 import { once, repeat, V } from '../src/frames/kit.js';
 import { plateOf, operatorOf } from '../src/jobs/ch08-subspaces.js';
 import {
-  standingOrderJob, standingOrderProgram, turnJob, turnProgram, nearOneJob, nearOneProgram,
+  turnJob, turnProgram, nearOneJob, nearOneProgram,
   claimedJob, bestJob, twiceJob, lengthJob, lengthProgram,
 } from './fixtures/frames-proofs.js';
 
 const jobs = [...JOBS];
+// STANDING ORDER is the chapter job itself (lufactor and lusolve, p a column of row markers)
+const standingOrderJob = jobById('standing-order'), standingOrderProgram = standingOrderJob.reference;
 const worst = (v) => Math.max(...v.tests.map((t) => t.error));
 
 // ---------- the three proofs ----------
@@ -24,8 +26,8 @@ test('STANDING ORDER: the game driver, checker and 1,800-cycle cap, on a Frames 
   const n7 = v.tests.find((t) => t.name === 'random, n = 7');
   assert.equal(n7.time, 1199);
   assert.ok(worst(v) < 0.25, `worst error ${worst(v)}`);
-  assert.equal(v.size, 9);
-  assert.equal(v.message, 'Passed every test: 3212 cycles in all, 9 steps.');
+  assert.equal(v.size, 11);
+  assert.equal(v.message, 'Passed every test: 3212 cycles in all, 11 steps.');
 });
 
 test('TURN: named driver calls, outs to memory, the game checker on c and s', () => {
@@ -125,7 +127,7 @@ test('size (STANDING ORDER with at most 5 steps)', () => {
   assert.equal(v.ok, false);
   assert.ok(v.tests.every((t) => t.ok));
   assert.deepEqual(v.broken, ['size']);
-  assert.equal(v.message, 'The program has 9 steps, and this job allows at most 5.');
+  assert.equal(v.message, 'The program has 11 steps, and this job allows at most 5.');
 });
 
 test('time (NEAR ONE with at most 1,000 cycles in all)', () => {
@@ -147,7 +149,7 @@ test('steps: the game step cap, and the driver failing a value', () => {
   assert.equal(v.tests[0].broken, 'cycle-cap');
   assert.equal(v.tests[0].message, 'In near, step 1 of the repeat block, on pass 20: over the limit of 20 cycles for one test');
   assert.equal(v.tests[4].broken, 'error');
-  assert.equal(v.tests[4].message, 'value 0.9 took 32 cycles; at most 20 are allowed');
+  assert.equal(v.tests[4].message, 'Value 0.9 took 32 cycles; at most 20 are allowed');
 });
 
 test('disabled / and sqrt (LENGTH): a fault naming the step; the Frames length job still passes', () => {
@@ -171,7 +173,7 @@ test("registers: the job's out numbers are the result and do not count", () => {
   assert.ok(Array.isArray(t.result) && t.result.length === 1 && typeof t.result[0] === 'number');
   const r = judgeJob(job, [once("t = v' * v", 's = sqrt(t)')], { jobs }).tests[0];
   assert.equal(r.broken, 'registers');
-  assert.match(r.message, /^Step 1 of block 1: too many names: the machine has 0 registers .* and t would be one more\. Reuse/);
+  assert.match(r.message, /^Step 1 of block 1: not enough registers: t would be one more number, and this job's machine has 0 registers beyond its memory\. Reuse/);
 });
 
 test('strict: a loop the job does not offer is refused before the test runs', () => {

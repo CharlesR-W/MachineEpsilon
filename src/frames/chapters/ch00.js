@@ -80,8 +80,8 @@ export const jobs = [
     },
   },
   {
-    // The game caps each test at 6 cycles per entry of v; maxCost is that cap for the longest v (200).
-    ...fromGame(ledger, 2), routine: 'sum', tiles: [], maxCost: 1200,
+    // Judged as the game judges it: each test capped at 6 cycles per entry of v (its own cycleCap).
+    ...fromGame(ledger, 2, { full: true }), routine: 'sum', tiles: [],
     params: [V('v'), N('s', 'out')],
     task: 'Put the sum of the entries of v in s. v is long.',
     does: 'Returns the sum of a column without losing its small entries.',
