@@ -1,2 +1,265 @@
-// Chapter 6: fields. No Frames jobs yet; the job format is described in ../kit.js.
-export const jobs = [];
+// Chapter 6: iterative methods on a 12 × 12 plate (n = 144 unknowns). The job format is described in ../kit.js.
+//
+// A is a real 144 × 144 array here, with at most 5 nonzero entries a row. Until the language has sparse
+// arrays (docs/frames/reports/ch06.md, R1), a product written A * u would charge for the zeros too, so
+// the two operations that meet A are supplied programs that charge for its nonzero entries only: apply
+// (the game's own native, at the game's price of 9 cycles a row) and backsolve (the tile of TRIANGLE).
+import * as fp from '../../engine/fp.js';
+import { relax, inPlace, overshoot, downhill, twoDirections, conjugate, precondition, plate } from '../../jobs/ch06-fields.js';
+import { M, V, loop, once, repeat, fromGame } from '../kit.js';
+
+// ---------- supplied programs ----------
+const apply = {
+  params: [M('A', 'in', ['m', 'n']), V('x'), V('y', 'out', ['m'])],
+  does: 'Puts A·x in y. Costs 9 cycles a row: only the nonzero entries of A are multiplied.',
+  native({ arrays: { A, x, y } }, { P }) {
+    // As in the game: each row is summed in float64 and rounded once, when it is stored.
+    const xs = x.d.map(([v]) => fp.toNumber(v));
+    for (let i = 0; i < A.r; i++) {
+      let s = 0;
+      for (let j = 0; j < A.c; j++) if (A.d[i][j].m) s += fp.toNumber(A.d[i][j]) * xs[j];
+      if (!(Math.abs(s) < 1e300)) throw new Error('a number of 10^300 or more in size');
+      y.d[i][0] = fp.fromValue(s, P);
+    }
+    return 9 * A.r;
+  },
+};
+
+const backsolve = {
+  params: [M('U', 'in', ['n', 'n'], 'upper'), V('b'), V('x', 'out')],
+  does: 'Solves U·x = b, reading only the upper triangle of U. Only its nonzero entries are multiplied.',
+  native({ arrays: { U, b, x } }, { P }) {
+    // The program of TRIANGLE, x.here = (b.here − U.right · x.below) / U.here, without the zeros of U.
+    let cost = 0;
+    for (let i = U.r - 1; i >= 0; i--) {
+      let dot = null;
+      for (let j = i + 1; j < U.c; j++) {
+        if (!U.d[i][j].m) continue;
+        const t = fp.mul(U.d[i][j], x.d[j][0], P);
+        dot = dot ? fp.add(dot, t, P) : t;
+        cost += 2; // a multiplication, and an addition or (once) the subtraction from b.here
+      }
+      x.d[i][0] = fp.div(dot ? fp.sub(b.d[i][0], dot, P) : b.d[i][0], U.d[i][i], P);
+      cost += 4;
+    }
+    return cost;
+  },
+};
+
+// ---------- tests ----------
+/** The matrix of a game test as rows of numbers. */
+function matrixOf(test) {
+  const T = plate.tableOf(test);
+  return Array.from({ length: plate.CELLS }, (_, k) => {
+    const row = Array(plate.CELLS).fill(0);
+    row[k] = T.diag[k];
+    T.nb[k].forEach((v, m) => { if (T.col[k][m] !== k) row[T.col[k][m]] = v; });
+    return row;
+  });
+}
+/** fromGame, with A handed to the program as an array. */
+function onPlate(src, tol) {
+  const base = fromGame(src, tol);
+  return { ...base, tests: () => base.tests().map((t) => ({ ...t, inputs: { ...t.inputs, A: matrixOf(t) } })) };
+}
+
+const WORDS = { off: 'the residual f − A·u has length', of: 'of the length of f' };
+const FAINT = 'faint load, old u';
+const work = (...names) => names.map((name) => V(name, 'scratch'));
+
+// ---------- programs ----------
+const start = ['u = 0', "ff = f' * f", 'apply(A, u, r)', 'r = f - r'];
+
+const jacobi = (step) => [
+  once('u = 0', "ff = f' * f"),
+  repeat(1000, 'apply(A, u, r)', 'r = f - r', "stop if r' * r <= 1.6e-5 * ff", step),
+];
+const seidel = (eps) => [
+  once('u = 0', "ff = f' * f"),
+  repeat(1000, 'apply(A, u, r)', 'r = f - r', `stop if r' * r <= ${eps} * ff`, 'backsolve(A, r, d)', 'u += d'),
+];
+const sor = (omega, eps = '1.6e-7') => [
+  once('u = 0', "ff = f' * f", 'M = A'),
+  loop('M', 'diag', [`M.here /= ${omega}`]),
+  repeat(1000, 'apply(A, u, r)', 'r = f - r', `stop if r' * r <= ${eps} * ff`, 'backsolve(M, r, d)', 'u += d'),
+];
+const steepest = (eps, t = "rr / (r' * w)") => [
+  once(...start),
+  repeat(1000, "rr = r' * r", `stop if rr <= ${eps} * ff`, 'apply(A, r, w)', `t = ${t}`, 'u += t * r', 'r -= t * w'),
+];
+const plane = [
+  once(...start, "rr = r' * r", 'apply(A, r, w)', "t = rr / (r' * w)", 'p = t * r', 'u += p', 'r -= t * w'),
+  repeat(1000,
+    "rr = r' * r", 'stop if rr <= 9e-10 * ff',
+    'apply(A, r, w)', 'apply(A, p, q)',
+    "rw = r' * w", "pw = p' * w", "pq = p' * q", "rp = r' * p",
+    'det = rw * pq - pw * pw', 'a = (rr * pq - rp * pw) / det', 'b = (rp * rw - rr * pw) / det',
+    'p = a * r + b * p', 'u += p', 'r = r - a * w - b * q'),
+];
+const cg = (eps = '9e-10') => [
+  once(...start, 'p = r', "rr = r' * r"),
+  repeat(1000,
+    `stop if rr <= ${eps} * ff`, 'apply(A, p, w)', "t = rr / (p' * w)", 'u += t * p', 'r -= t * w',
+    "new = r' * r", 'p = r + (new / rr) * p', 'rr = new'),
+];
+const noReset = (sheet) => sheet.map((b) => ({ ...b, orders: b.orders.filter((s) => s !== 'u = 0') }));
+const fixedStop = (sheet) => sheet.map((b) => ({ ...b, orders: b.orders.map((s) => s.replace(' * ff', '')) }));
+
+const pcg = ({ from = "f' * z", stop = 'rz <= 9e-10 * ff' } = {}) => [
+  loop('M', 'diag', ['M.here = d.here']),
+  once('u = 0', 'backsolve(M, f, z)', `ff = ${from}`, 'apply(A, u, r)', 'r = f - r', 'backsolve(M, r, z)', 'p = z', "rz = r' * z"),
+  repeat(1000,
+    `stop if ${stop}`, 'apply(A, p, w)', "t = rz / (p' * w)", 'u += t * p', 'r -= t * w',
+    'backsolve(M, r, z)', "new = r' * z", 'p = z + (new / rz) * p', 'rz = new'),
+];
+
+/** The two half-repairs every job of the chapter keeps, both caught by a faint load over an old u. */
+const halfRepairs = (sheet) => ({
+  'trusts the old u': { sheet: noReset(sheet), expect: 'fail', failsOn: FAINT },
+  'a fixed threshold': { sheet: fixedStop(sheet), expect: 'fail', failsOn: FAINT },
+});
+/** What the jobs of the chapter share. */
+const base = { words: WORDS, funcs: [], parts: [], loops: ['once', 'repeat'], signs: ['+=', '-='] };
+
+export const jobs = [
+  {
+    ...base, ...onPlate(relax, 1e-2), routine: 'jacobi',
+    params: [M('A'), V('f'), V('u', 'inout'), ...work('r')], natives: { apply }, tiles: [],
+    task: 'Solve A·u = f. Every diagonal entry of A is 4.',
+    does: 'Solves A·u = f when every diagonal entry of A is 4.',
+    fresh: 'apply(A, x, y) puts A·x in y. stop if ends the block.',
+    accept: 'the residual f − A·u is at most 1% of the length of f.',
+    reference: jacobi('u += 0.25 * r'),
+    solutions: {
+      intended: { sheet: jacobi('u += 0.25 * r'), expect: 'pass' },
+      naive: { sheet: jacobi('u += r'), expect: 'fail', failsOn: 'one hot cell' },
+      'a little too bold': { sheet: jacobi('u += 0.3 * r'), expect: 'fail', failsOn: 'one hot cell' },
+      'too timid': { sheet: jacobi('u += 0.1 * r'), expect: 'fail', failsOn: 'hot top row' },
+      ...halfRepairs(jacobi('u += 0.25 * r')),
+    },
+  },
+  {
+    ...base, ...onPlate(inPlace, 1e-2), routine: 'gaussSeidel',
+    // The program this job is for needs a loop inside a repeat (report, R2). With it and sparse arrays (R1):
+    //   u = 0
+    //   ff = f' * f
+    //   Repeat 1000 times:
+    //     e = 0
+    //     Loop ↘ along the diagonal of A:
+    //       t = f.here - A.left * u.above - A.here * u.here - A.right * u.below
+    //       u.here += t / A.here
+    //       e += t * t
+    //     stop if e <= 4e-5 * ff
+    // The reference below is the same method as whole-array steps: a backward sweep is a backsolve with A.
+    params: [M('A'), V('f'), V('u', 'inout'), ...work('r', 'd')], natives: { apply, backsolve }, tiles: [],
+    task: 'Solve A·u = f on plates of mixed metals: the diagonal of A changes from row to row.',
+    does: 'Solves A·u = f when each diagonal entry of A is at least the rest of its row together.',
+    fresh: 'nothing.',
+    accept: 'the residual f − A·u is at most 1% of the length of f.',
+    reference: seidel('1.6e-5'),
+    solutions: {
+      naive: { sheet: jacobi('u += 0.25 * r'), expect: 'fail', failsOn: 'hot cell, copper centre' },
+      'a fixed threshold': halfRepairs(seidel('1.6e-5'))['a fixed threshold'],
+    },
+  },
+  {
+    ...base, ...onPlate(overshoot, 1e-3), routine: 'sor',
+    // With R1 and R2: the program of IN PLACE with  u.here += 1.7 * t / A.here  and  3e-7 * ff.
+    params: [M('A'), V('f'), V('u', 'inout'), M('M', 'scratch'), ...work('r', 'd')], natives: { apply, backsolve }, tiles: [],
+    task: 'Solve A·u = f on the same plates, ten times more accurately, in fewer cycles.',
+    does: 'Solves A·u = f when each diagonal entry of A is at least the rest of its row together.',
+    fresh: 'nothing.',
+    accept: 'the residual f − A·u is at most 0.1% of the length of f.',
+    loops: ['once', 'repeat', 'diag'], signs: ['+=', '-=', '/=', '*='],
+    reference: sor('1.7'),
+    solutions: {
+      naive: { sheet: seidel('1.6e-7'), expect: 'fail', failsOn: 'hot top row, two halves' },
+      'omega 1.6': { sheet: sor('1.6'), expect: 'pass' },
+      'omega 1.8': { sheet: sor('1.8'), expect: 'pass' },
+      'omega 1.3': { sheet: sor('1.3'), expect: 'fail', failsOn: 'hot cell, copper centre' },
+      'omega 2': { sheet: sor('2'), expect: 'fail', failsOn: 'hot top row, two halves' },
+      'a fixed threshold': halfRepairs(sor('1.7'))['a fixed threshold'],
+    },
+  },
+  {
+    ...base, ...onPlate(downhill, 1e-2), routine: 'steepestDescent',
+    params: [M('A'), V('f'), V('u', 'inout'), ...work('r', 'w')], natives: { apply }, tiles: ['jacobi'],
+    task: 'Solve A·u = f on plates of unknown material and scale. A is symmetric positive definite.',
+    does: 'Solves A·u = f for a symmetric positive definite A.',
+    fresh: 'nothing.',
+    accept: 'the residual f − A·u is at most 1% of the length of f.',
+    reference: steepest('1.6e-5'),
+    solutions: {
+      naive: { sheet: [once('jacobi(A, f, u, r)')], expect: 'fail', failsOn: 'hot cell, scale 50' },
+      'smallest residual each step': { sheet: steepest('1.6e-5', "r' * w / (w' * w)"), expect: 'pass' },
+      ...halfRepairs(steepest('1.6e-5')),
+    },
+  },
+  {
+    ...base, ...onPlate(twoDirections, 1e-4), routine: null,
+    // Shorter, and closer to the idea, with sparse arrays (report, R1) and columns set side by side (R4).
+    // D is n × 2, W is n × 2, S is 2 × 2, g and c have 2 entries, and solve is the tile of SMALL PIVOT:
+    //   u = 0
+    //   ff = f' * f
+    //   r = f
+    //   p = A * f
+    //   Repeat 1000 times:
+    //     stop if r' * r <= 9e-10 * ff
+    //     D = [r, p]
+    //     W = A * D
+    //     S = D' * W
+    //     g = D' * r
+    //     solve(S, g, c)
+    //     p = D * c
+    //     u += p
+    //     r -= W * c earns: 'Nothing new is earned: CONJUGATE does the same work with one product a step.',
+    params: [M('A'), V('f'), V('u', 'inout'), ...work('r', 'p', 'w', 'q')], natives: { apply }, tiles: ['steepestDescent'],
+    task: 'Solve A·u = f on plates of the same kind, a hundred times more accurately.',
+    does: 'Solves A·u = f for a symmetric positive definite A.',
+    fresh: 'nothing.',
+    accept: 'the residual f − A·u is at most 0.01% of the length of f.',
+    reference: plane,
+    solutions: {
+      naive: { sheet: steepest('9e-10'), expect: 'fail', failsOn: 'hot top row, scale 0.02' },
+      ...halfRepairs(plane),
+    },
+  },
+  {
+    ...base, ...onPlate(conjugate, 1e-4), routine: 'conjugateGradient',
+    params: [M('A'), V('f'), V('u', 'inout'), ...work('r', 'p', 'w')], natives: { apply }, tiles: ['steepestDescent'],
+    task: 'Solve A·u = f as accurately, with one scratch column fewer and in fewer cycles.',
+    does: 'Solves A·u = f for a symmetric positive definite A.',
+    fresh: 'nothing.',
+    accept: 'the residual f − A·u is at most 0.01% of the length of f.',
+    reference: cg(),
+    solutions: {
+      naive: { sheet: steepest('9e-10'), expect: 'fail', failsOn: 'hot top row, scale 0.02' },
+      ...halfRepairs(cg()),
+    },
+  },
+  {
+    ...base, ...onPlate(precondition, 1e-4), routine: 'pcg',
+    // The reference divides r by d with a backsolve on the diagonal matrix M. With sparse arrays (report, R1)
+    // the job has a shorter program that changes the units and calls the tile (M is n × n; c, g, v are columns):
+    //   M = A
+    //   Loop over the rows of M:     c.here = sqrt(d.here),  M.here = M.here / c.here,  g.here = f.here / c.here
+    //   Loop over the columns of M:  M.here = M.here / c.here
+    //   conjugateGradient(M, g, v, r, p, w)
+    //   Loop over the entries of u:  u.here = v.here / c.here
+    params: [M('A'), V('f'), V('d'), V('u', 'inout'), M('M', 'scratch'), ...work('r', 'p', 'w', 'z')],
+    natives: { apply, backsolve }, tiles: ['conjugateGradient'],
+    task: 'Solve A·u = f where each cell’s row and column of A are in that cell’s own units. d is the diagonal of A.',
+    does: 'Solves A·u = f for a symmetric positive definite A with diagonal d, whatever its units.',
+    fresh: 'nothing.',
+    accept: 'with entry k divided by the square root of d(k), the residual f − A·u is at most 0.01% of the length of f.',
+    words: { off: 'the residual, each entry divided by √d, has length', of: 'of the length of f divided in the same way' },
+    loops: ['once', 'repeat', 'diag', 'entries'], funcs: ['sqrt'],
+    reference: pcg(),
+    solutions: {
+      naive: { sheet: [once('conjugateGradient(A, f, u, r, p, w)')], expect: 'fail', failsOn: 'units grow by column' },
+      'measured against |f|': { sheet: pcg({ from: "f' * f" }), expect: 'fail', failsOn: 'one cell in large units' },
+      'stops on the plain residual': { sheet: pcg({ stop: "r' * r <= 9e-10 * (f' * f)" }), expect: 'fail', failsOn: 'one cell in large units' },
+      ...halfRepairs(pcg()),
+    },
+  },
+];
