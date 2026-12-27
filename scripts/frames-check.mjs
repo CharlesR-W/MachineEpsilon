@@ -7,7 +7,7 @@
 //   --tests  a line for every test     --json  the results as JSON (an error of null: no finite error)
 // Exit code: 0 all as expected, 1 something is not, 2 a name that is neither a chapter nor a job.
 import { JOBS, judge } from '../src/frames/jobs.js';
-import { registry, lentCalls } from '../src/frames/tiles.js';
+import { registry } from '../src/frames/tiles.js';
 
 const args = process.argv.slice(2);
 const flags = args.filter((a) => a.startsWith('--')), names = args.filter((a) => !a.startsWith('--'));
@@ -76,9 +76,6 @@ else {
   }
   if (!results.length) console.log(`No Frames jobs yet in ${names.join(', ')}`);
   else console.log(bad.length ? `${bad.length} of ${results.length} jobs FAILED: ${bad.map((r) => r.id).join(', ')}` : `all ${results.length} jobs as expected`);
-  // Informational, never a failure: calls still in the old full form, lending the caller's working arrays.
-  const lent = lentCalls(JOBS).filter((l) => scope.some((j) => j.id === l.id));
-  if (lent.length) console.log(`${lent.reduce((n, l) => n + l.count, 0)} calls still pass working arrays: ${lent.map((l) => `${l.id} (${l.count})`).join(', ')}`);
 }
 // Authoring errors in the whole list (src/frames/tiles.js registry), whichever jobs were checked: each sets
 // its job aside, so they fail the check too. With --json they go to stderr, keeping stdout the results.

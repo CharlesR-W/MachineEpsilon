@@ -11,7 +11,6 @@
 //   order(job, jobs, saved, program) → [{ name, job }]          the tiles it depends on, dependencies first
 //   offeredOf(job, jobs)           → { signs, funcs, parts, loops, products, tiles, disabled }
 //   checkOffered(job, program, jobs) → [{ routine, block, step, what, kind, message }]
-//   lentCalls(jobs)                → [{ id, count }]   calls that still pass working arrays (TEMPORARY)
 //
 // Authoring errors (a tiles list naming a tile no job earns, tiles that call each other in a circle, …)
 // are recorded in registry(jobs).problems; using that job throws an Error whose message starts with its id.
@@ -263,41 +262,6 @@ export function tilesFor(job, saved = {}, jobs) {
   const hid = sealedOf(job);
   if (hid && job.natives?.apply) operators.apply = { ...nativeRecord('apply', job.natives.apply, job), operator: true, sealed: hid };
   return { routines, operators };
-}
-
-/**
- * TEMPORARY (until every chapter file calls in the short form): the calls in jobs' references and
- * solutions that list a routine's working arrays too (the old full list), which the executor still
- * accepts by lending the caller's arrays. [{ id, count }] for the jobs that have any, in list order.
- * A call is looked up as the executor does: the job's own routines, then what tilesFor offers it.
- */
-export function lentCalls(jobs) {
-  const reg = registry(jobs), out = [];
-  for (const job of jobs) {
-    if (reg.problemOf(job)) continue;
-    let offered = null, count = 0;
-    const recOf = (fn) => {
-      const own = job.routines?.find((r) => r.name === fn);
-      if (own) return { name: fn, params: own.params, returns: own.returns };
-      offered ??= tilesFor(job, {}, jobs).routines;
-      return Object.hasOwn(offered, fn) ? offered[fn] : null;
-    };
-    const programs = [job.reference, ...Object.values(job.solutions || {}).map((s) => s && s.sheet)];
-    for (const program of programs) {
-      for (const { text } of stepsOf(programRoutines(job, program))) {
-        const p = parse(text);
-        if (p.node) walk(p.node, (n) => {
-          if (n.k !== 'call' || isFunc(n.fn)) return;
-          const rec = recOf(n.fn);
-          if (!rec || !rec.params) return;
-          const sig = signatureOf(rec, n.fn), k = (n.args || []).length;
-          if (sig.scratch.length && k !== sig.ins.length && k === sig.all.length) count++;
-        });
-      }
-    }
-    if (count) out.push({ id: job.id, count });
-  }
-  return out;
 }
 
 // ---------- the dependency graph ----------

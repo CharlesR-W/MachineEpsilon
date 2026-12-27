@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import * as fp from '../src/engine/fp.js';
 import { makeState, runSheet } from '../src/frames/lang.js';
 import { testRun, testsOf } from '../src/frames/judge.js';
-import { tilesFor, lentCalls, checkOffered } from '../src/frames/tiles.js';
+import { tilesFor, checkOffered } from '../src/frames/tiles.js';
 import { JOBS, jobById } from '../src/frames/jobs.js';
 import { M, V, N, once, repeat, loop } from '../src/frames/kit.js';
 
@@ -36,11 +36,6 @@ test('every ch06 job takes A sparse and supplies no apply; the programs write th
     [['in-place', ['backsolve']], ['overshoot', ['backsolve']]]);
   // no game original of the chapter has a driver, per-test caps, call quotas or switched-off parts to bring over
   for (const j of CH6) assert.deepEqual([j.driver, j.limits, j.disabled], [undefined, undefined, undefined], j.id);
-});
-
-test('no ch06 call passes working arrays', () => {
-  const ids = new Set(CH6.map((j) => j.id));
-  assert.deepEqual(lentCalls(JOBS).filter((c) => ids.has(c.id)), []);
 });
 
 // ---------- the tiles of the main line ----------
