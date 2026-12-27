@@ -17,7 +17,7 @@
 // No DOM and no Node-only API here.
 import * as fp from '../engine/fp.js';
 import { frozenCopy, checkRow, thinRows, deckAllowance } from '../engine/platform.js';
-import { execSheet, callRoutine, makeState, makeEnv, FrameError, sheetSize } from './lang.js';
+import { execSheet, callRoutine, makeState, makeEnv, FrameError, sheetSize, markIn } from './lang.js';
 import { Run } from './run.js';
 import { registry, tilesFor, checkOffered, programRoutines } from './tiles.js';
 import { JOBS } from './jobs.js'; // read only inside functions (jobs.js imports this module)
@@ -83,6 +83,7 @@ function quotasOf(job, test, P) {
 
 // ---------- memory as plain numbers ----------
 function plainArray(a) {
+  if (a.marks) return a.d.map(([v]) => (v === null ? -1 : v)); // a column of row markers: rows from 0, −1 for none
   return a.kind === 'vec' ? a.d.map((row) => fp.toNumber(row[0])) : a.d.map((row) => row.map(fp.toNumber));
 }
 /** Memory as the old checkers see it: vectors number[], matrices number[][], numbers. */
@@ -117,6 +118,7 @@ function makeCtx(T) {
       }
       if (!values || values.length !== a.r) throw new Error(`load: '${name}' has ${a.r} ${a.kind === 'vec' ? 'entries' : 'rows'}, and ${values ? values.length : 0} were given`);
       for (let i = 0; i < a.r; i++) {
+        if (a.marks) { a.d[i][0] = markIn(values[i], name); continue; }
         if (a.kind === 'vec') { a.d[i][0] = fp.fromValue(values[i], P); continue; }
         if (!values[i] || values[i].length !== a.c) throw new Error(`load: row ${i} of '${name}' needs ${a.c} numbers`);
         for (let j = 0; j < a.c; j++) a.d[i][j] = fp.fromValue(values[i][j], P);
@@ -133,7 +135,7 @@ function makeCtx(T) {
       const a = state.arrays[name];
       return {
         name, kind: a.kind, rows: a.r, cols: a.c, length: a.r,
-        get: (i, j = 0) => fp.toNumber(a.d[i][a.kind === 'vec' ? 0 : j]),
+        get: (i, j = 0) => (a.marks ? a.d[i][0] ?? -1 : fp.toNumber(a.d[i][a.kind === 'vec' ? 0 : j])),
         toPlain: () => plainArray(a),
       };
     },

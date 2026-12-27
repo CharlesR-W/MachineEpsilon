@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JOBS, routinesFor } from '../src/frames/jobs.js';
-import { registry, tilesFor, graph, order, offeredOf, checkOffered } from '../src/frames/tiles.js';
+import { registry, tilesFor, graph, order, offeredOf, checkOffered, tilesEarned } from '../src/frames/tiles.js';
 import { M, V, N, loop, once, repeat } from '../src/frames/kit.js';
 import * as fp from '../src/engine/fp.js';
 
@@ -63,7 +63,7 @@ test('inside a tile, what its own job offers is callable (refine → solve → b
 test('a job that is not in the list comes after all of them', () => {
   const fixture = job('proof', null, ['y = x']);
   const names = Object.keys(tilesFor(fixture, {}, JOBS).routines);
-  assert.deepEqual(names, JOBS.filter((j) => j.routine).map((j) => j.routine));
+  assert.deepEqual(names, JOBS.flatMap(tilesEarned)); // STANDING ORDER earns two: lufactor, lusolve
 });
 
 // ---------- player's programs ----------

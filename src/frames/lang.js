@@ -446,10 +446,22 @@ export function makeState(params, test, P, dims = null) {
     if (q.kind === 'num') { if (q.role !== 'out' && given !== undefined) st.scal[q.name] = fp.fromValue(given, P); continue; }
     const qd = q.dims || (q.kind === 'vec' ? ['n'] : ['n', 'n']);
     const r = size(qd[0]), c = q.kind === 'vec' ? 1 : size(qd[1]);
+    if (q.marks) { // a column of row markers: each entry a row counted from 0, or null (no marker yet; −1 when given)
+      const d = Array.from({ length: r }, (_, i) => [markIn(given ? given[i] : -1, q.name)]);
+      st.arrays[q.name] = { name: q.name, kind: 'vec', r, c: 1, dims: qd.map(normDim), mask: null, marks: true, d };
+      continue;
+    }
     const d = Array.from({ length: r }, (_, i) => Array.from({ length: c }, (_, j) => fp.fromValue(given ? (q.kind === 'vec' ? given[i] : given[i][j]) : 0, P)));
     st.arrays[q.name] = { name: q.name, kind: q.kind, r, c, dims: qd.map(normDim), mask: q.mask || null, d };
+    if (q.symmetric && q.mask) st.arrays[q.name].symmetric = true;
   }
   return st;
+}
+/** A marker as a driver or a test gives it (a row from 0; −1, null or undefined for none) → the entry stored. */
+export function markIn(x, name) {
+  if (x === -1 || x === null || x === undefined) return null;
+  if (!Number.isInteger(x) || x < 0) throw new Error(`Frames: ${name} holds row markers (rows counted from 0, or −1 for none), and was given ${x}`);
+  return x;
 }
 
 // ---------- costs, meter, env ----------
@@ -600,7 +612,7 @@ function makeCx(st, env) {
     st, env, P, F: P <= fp.MAX_FAST_P ? fp.fast : fp.big, meter: env.meter, costs: costsOf(env),
     dis: env.disabled && env.disabled.size ? env.disabled : null, op: (env.hooks && env.hooks.op) || null,
     products: env.own ? env.products || null : null, c: constOf(P),
-    k: null, modes: null, info: null, res: null, tr: false, text: '', results: null, stop: false,
+    k: null, modes: null, info: null, res: null, tr: false, text: '', results: null, stop: false, half: null,
     left: TEXT_BUDGET, sp: 3, // characters of explanation the traced step may still make; say()'s precedence
     // registers (DESIGN §6.2): the names this run of the routine has made, when the job limits them
     reg: env.own && env.registers !== null && env.registers !== undefined ? { max: env.registers, names: [], free: env.returns || [] } : null,
@@ -663,21 +675,122 @@ function maskBad(mask, r) {
   if (!mask || r.r1 <= r.r0 || r.c1 <= r.c0) return false;
   return mask === 'upper' ? r.c0 < r.r1 - 1 : r.c1 - 1 > r.r0;
 }
-const storedFault = (arr, label, verb, pos) => new FrameError(`${arr.name} stores nothing ${arr.mask === 'upper' ? 'below' : 'above'} its diagonal, so ${label} cannot be ${verb}`, pos);
+const storedFault = (arr, label, verb, pos, nd = null, cx = null) => (arr.symmetric ? halfStoredFault(arr, label, verb, pos, nd, cx)
+  : new FrameError(`${arr.name} stores nothing ${arr.mask === 'upper' ? 'below' : 'above'} its diagonal, so ${label} cannot be ${verb}`, pos));
+
+// ---------- half-stored symmetric arrays ----------
+// An array declared symmetric with a mask keeps one half (DESIGN: request N15). A step that stores into a
+// part across its diagonal works out, charges and writes only the entries kept: cx.half says which while
+// that step runs. Entries of a value that are not worked out are null (v.holes names the array whose
+// half is missing); reading another symmetric array's part of the same size across the diagonal is
+// allowed then, as long as the entries it lacks are ones the step does not keep.
+const kept = (mask, i, j) => (mask === 'upper' ? j >= i : j <= i);
+/** The part of the same numbers in a symmetric array (A.above ↔ A.left'), when the loop cuts it both ways. */
+function mirrorPart(mode, part) {
+  const row = mode === 'both' && part && TABLE.both[part];
+  if (!row) return null;
+  for (const [p, r] of Object.entries(TABLE.both)) if (r[0] === row[1] && r[1] === row[0]) return p;
+  return null;
+}
+function halfStoredFault(arr, label, verb, pos, nd, cx) {
+  const half = `${arr.name} keeps only its ${arr.mask === 'upper' ? 'upper' : 'lower'} half (it is symmetric)`;
+  const mode = nd && nd.part && cx ? modeOf(cx, arr) : null, m = nd && !nd.first ? mirrorPart(mode, nd.part) : null;
+  if (m && m !== nd.part) {
+    const other = `${arr.name}.${m}`;
+    return new FrameError(verb === 'read' ? `${half}, so ${label} cannot be read. ${other}' holds the same numbers` : `${half}, so ${label} cannot be ${verb}. Its numbers are kept in ${other}, turned`, pos);
+  }
+  if (verb === 'read') return new FrameError(`${half}, and ${label} reaches across its diagonal. Such a part can be read only by a step that stores into a part of ${arr.name} of the same size, which then works out the kept half alone, as in ${halfExample(arr)}`, pos);
+  if (verb === 'handed to a program') {
+    const lh = `the ${arr.mask === 'upper' ? 'upper' : 'lower'} half`;
+    return new FrameError(`${half}, so ${label} cannot be handed to a program that wants a whole block. Only a program that keeps ${lh}${label === arr.name ? '' : ' of a symmetric array'} can take it`, pos);
+  }
+  return new FrameError(`${half}, so ${label} cannot be ${verb}`, pos);
+}
+const halfExample = (arr) => (arr.mask === 'upper' ? `${arr.name}.belowRight -= ${arr.name}.right' * ${arr.name}.right` : `${arr.name}.belowRight -= ${arr.name}.below * ${arr.name}.below'`);
+/** The fault when a step would need an entry of a half-stored array that is not kept. */
+const holeFault = (cx, name, pos) => {
+  const arr = getArr(cx.st, name);
+  return new FrameError(`This step needs entries of ${name} across its diagonal, and ${name} keeps only its ${arr && arr.mask === 'upper' ? 'upper' : 'lower'} half. Work out the kept half only, as in ${arr ? halfExample(arr) : `${name}.belowRight -= ${name}.below * ${name}.below'`}`, pos);
+};
+/** cx.half for a step storing into `tgt`: { arr, rect, R, C, keep, n } when tgt reaches across the diagonal of a half-stored array. */
+function halfOf(cx, tgt) {
+  const arr = getArr(cx.st, tgt.name);
+  if (!arr || !arr.symmetric || tgt.first) return null;
+  const rect = rectOf(cx, arr, tgt);
+  if (!maskBad(arr.mask, rect)) return null;
+  const R = rect.r1 - rect.r0, C = rect.c1 - rect.c0, keep = new Uint8Array(R * C);
+  let n = 0;
+  for (let i = 0; i < R; i++) for (let j = 0; j < C; j++) if (kept(arr.mask, rect.r0 + i, rect.c0 + j)) { keep[i * C + j] = 1; n++; }
+  return n ? { arr, rect, R, C, keep, n } : null; // nothing kept: the ordinary fault
+}
+/** Reading a part of a symmetric array across its diagonal while cx.half is set: the kept entries, null for the rest. */
+function halfRead(cx, arr, nd, rect) {
+  const h = cx.half, R = rect.r1 - rect.r0, C = rect.c1 - rect.c0;
+  if (R !== h.R || C !== h.C) throw storedFault(arr, refText(nd), 'read', nd.pos, nd, cx);
+  const e = new Array(R * C), d = arr.d;
+  for (let i = 0, q = 0; i < R; i++) for (let j = 0; j < C; j++, q++) {
+    if (kept(arr.mask, rect.r0 + i, rect.c0 + j)) e[q] = d[rect.r0 + i][rect.c0 + j];
+    else if (h.keep[q]) throw holeFault(cx, arr.name, nd.pos);
+    else e[q] = null;
+  }
+  if (cx.res) cx.res.reads.push({ arr: nd.name, part: nd.part, rect, half: arr.mask });
+  const v = nameDims(cx, new Val(shapeOf(cx, arr, nd), R, C, e, null, null), arr, nd);
+  v.origin = rect.r0; v.holes = arr.name;
+  if (cx.tr) { v.x = e.map((r) => (r === null ? '' : fp.toText(r))); v.p = e.map((r) => (r === null ? 3 : prec(r))); }
+  return v;
+}
+/** Is the value worked out over the target of cx.half (its size)? Then only the kept entries are computed. */
+const halfShaped = (cx, t, r, c) => cx.half && t !== 'num' && r === cx.half.R && c === cx.half.C;
+
+// ---------- columns of row markers ----------
+// A vector declared with marks: true holds a row marker in each entry (a row counted from 0) or null.
+// One entry is read as a row marker (free); storing one is free; a marker is never a number.
+function markOf(cx, arr, nd, rect) {
+  const label = refText(nd), shape = shapeOf(cx, arr, nd);
+  if (shape !== 'num') throw new FrameError(`${arr.name} holds row markers, one in each entry, and ${label} is ${describe({ t: shape, r: rect.r1 - rect.r0, c: 1 })}. Use one entry at a time, as in ${arr.name}.here`, nd.pos);
+  const row = arr.d[rect.r0][0];
+  if (row === null) throw new FrameError(`${label} holds no row marker yet. Store one first, as in ${arr.name}.here = argmax(abs(A.hereDown))`, nd.pos);
+  if (cx.res) cx.res.reads.push({ arr: nd.name, part: nd.part, rect });
+  const o = new Val('mark', 1, 1, NO_E, null, null);
+  o.row = row; o.why = `kept in ${label}`; o.name = label;
+  return o;
+}
+/** Store a row marker into one entry of a column of row markers. */
+function putMark(cx, arr, tgt, v, nd) {
+  const rect = rectOf(cx, arr, tgt), label = refText(tgt), shape = shapeOf(cx, arr, tgt);
+  if (shape !== 'num') throw new FrameError(`${arr.name} holds row markers, one in each entry, and ${label} is ${describe({ t: shape, r: rect.r1 - rect.r0, c: 1 })}. Store into one entry at a time, as in ${arr.name}.here`, tgt.pos);
+  if (v.t !== 'mark') throw new FrameError(`${arr.name} holds row markers, and the right side is ${describe(v)}. A row marker comes from argmax, from here or next, or from another marker`, nd.pos);
+  arr.d[rect.r0][0] = v.row;
+  const res = cx.res;
+  if (res) {
+    res.explain[`${arr.name}:${rect.r0}:0`] = `row ${v.row + 1}`;
+    res.writes.push({ arr: arr.name, part: tgt.part, rect });
+    res.shape = { t: 'mark', r: 1, c: 1 };
+    res.note = `${label} marks row ${v.row + 1}${v.why ? ` (${v.why})` : ''}`;
+  }
+}
 
 function readRef(cx, nd) {
   const st = cx.st, arr = getArr(st, nd.name);
   if (!arr) {
     if (nd.part || nd.first) throw new FrameError(`No array is called ${nd.name}`, nd.pos);
     if (Object.hasOwn(st.scal, nd.name)) return num1(cx, st.scal[nd.name]);
-    if (Object.hasOwn(st.marks, nd.name)) throw new FrameError(`${nd.name} is a row marker. It names a row for swaprows, and cannot be used in arithmetic`, nd.pos);
+    if (Object.hasOwn(st.marks, nd.name)) { // a named row marker: to be stored, or handed to swaprows
+      const o = new Val('mark', 1, 1, NO_E, null, null);
+      o.row = st.marks[nd.name]; o.why = `kept in ${nd.name}`; o.name = nd.name;
+      return o;
+    }
     if (nd.name === 'identity') return identVal(cx, cx.c.one, cx.tr ? '1' : null, 3);
     if (nd.name === 'here' || nd.name === 'next') throw new FrameError(`"${nd.name}" alone names a row or column for swaprows and rotaterows. A part is written with its array, as in A.here`, nd.pos);
     throw new FrameError(`Nothing is called ${nd.name} yet`, nd.pos);
   }
   if (nd.first && cx.dis !== null && cx.dis.has('first')) throw disabledFault('first', nd.pos);
   const rect = rectOf(cx, arr, nd);
-  if (maskBad(arr.mask, rect)) throw storedFault(arr, refText(nd), 'read', nd.pos);
+  if (arr.marks) return markOf(cx, arr, nd, rect);
+  if (maskBad(arr.mask, rect)) {
+    if (arr.symmetric && cx.half && !nd.first) return halfRead(cx, arr, nd, rect);
+    throw storedFault(arr, refText(nd), 'read', nd.pos, nd, cx);
+  }
   if (cx.res) cx.res.reads.push({ arr: nd.name, part: nd.part, rect });
   const { r0, r1, c0, c1 } = rect, R = r1 - r0, C = c1 - c0, e = new Array(R * C), d = arr.d;
   for (let i = r0, q = 0; i < r1; i++) { const row = d[i]; for (let j = c0; j < c1; j++) e[q++] = row[j]; }
@@ -687,7 +800,7 @@ function readRef(cx, nd) {
 }
 
 function needArith(v, nd) {
-  if (v.t === 'mark') throw new FrameError('A row marker cannot be used in arithmetic', nd.pos);
+  if (v.t === 'mark') throw new FrameError(`${v.name ? `${v.name} is a row marker. It` : 'A row marker'} names a row for swaprows, and cannot be used in arithmetic`, nd.pos);
   if (v.t === 'ident') throw new FrameError(IDENT_USE, nd.pos);
 }
 // identity (REQUESTS N17): a value { t: 'ident', r: 0, c: 0, e: [s] } stands for s·I, sized by what it meets.
@@ -747,9 +860,10 @@ function ev(cx, nd) {
       const v = ev(cx, nd.a);
       if (!cx.tr || !v.x) return v;
       const n = v.e.length, x = new Array(n), p = new Array(n);
-      for (let i = 0; i < n; i++) { x[i] = say1(cx, v, i, 2, (s, q) => wrap(s, q, 3), v.e[i], 3); p[i] = cx.sp; }
+      for (let i = 0; i < n; i++) { if (v.e[i] === null) { x[i] = ''; p[i] = 3; continue; } x[i] = say1(cx, v, i, 2, (s, q) => wrap(s, q, 3), v.e[i], 3); p[i] = cx.sp; }
       const o = new Val(v.t, v.r, v.c, v.e, x, p);
       o.origin = v.origin; o.dr = v.dr; o.dc = v.dc;
+      if (v.holes) o.holes = v.holes;
       return o;
     }
     case 'neg': {
@@ -757,23 +871,25 @@ function ev(cx, nd) {
       if (v.t === 'ident') return identVal(cx, fp.neg(v.e[0]), cx.tr ? `−${wrap(v.x[0], v.p[0], 3)}` : null, 0);
       needArith(v, nd);
       const n = v.e.length, e = new Array(n);
-      for (let i = 0; i < n; i++) e[i] = fp.neg(v.e[i]);
+      for (let i = 0; i < n; i++) e[i] = v.e[i] === null ? null : fp.neg(v.e[i]);
       const o = new Val(v.t, v.r, v.c, e, null, null);
       o.dr = v.dr; o.dc = v.dc;
+      if (v.holes) o.holes = v.holes;
       if (cx.tr) {
         o.x = new Array(n); o.p = new Array(n);
-        for (let i = 0; i < n; i++) { o.x[i] = say1(cx, v, i, 3, (s, q) => `−${wrap(s, q, 3)}`, e[i], 0); o.p[i] = cx.sp; }
+        for (let i = 0; i < n; i++) { if (e[i] === null) { o.x[i] = ''; o.p[i] = 3; continue; } o.x[i] = say1(cx, v, i, 3, (s, q) => `−${wrap(s, q, 3)}`, e[i], 0); o.p[i] = cx.sp; }
       }
       return o;
     }
     case 'tr': {
       const v = ev(cx, nd.a); needArith(v, nd);
       const t = TURN[v.t];
-      if (v.r === 1 || v.c === 1) { const o = new Val(t, v.c, v.r, v.e, v.x, v.p); o.dr = v.dc; o.dc = v.dr; return o; } // same order row-major
+      if (v.r === 1 || v.c === 1) { const o = new Val(t, v.c, v.r, v.e, v.x, v.p); o.dr = v.dc; o.dc = v.dr; if (v.holes) o.holes = v.holes; return o; } // same order row-major
       const R = v.c, C = v.r, n = R * C, e = new Array(n);
       for (let i = 0; i < R; i++) for (let j = 0; j < C; j++) e[i * C + j] = v.e[j * R + i];
       const o = new Val(t, R, C, e, null, null);
       o.dr = v.dc; o.dc = v.dr;
+      if (v.holes) o.holes = v.holes;
       if (cx.tr) {
         o.x = new Array(n); o.p = new Array(n);
         for (let i = 0; i < R; i++) for (let j = 0; j < C; j++) { o.x[i * C + j] = v.x[j * R + i]; o.p[i * C + j] = v.p[j * R + i]; }
@@ -790,20 +906,30 @@ const OP_TEXT = { '+': [' + ', 1, 1, 1], '-': [' − ', 1, 2, 1], '*': [' × ', 
 /** Elementwise a op b into t r × c; a one-number side is spread over the other. */
 function arith(cx, op, a, b, t, r, c) {
   const n = r * c, ae = a.e, be = b.e, da = ae.length === 1 ? 0 : 1, db = be.length === 1 ? 0 : 1;
-  cx.meter.charge(n * cx.costs[op]);
+  const keep = halfShaped(cx, t, r, c) ? cx.half.keep : null; // half-stored target: its kept entries only
+  if (keep === null && (a.holes || b.holes)) throw holeFault(cx, a.holes || b.holes, cx.half ? cx.half.pos : null);
+  cx.meter.charge((keep === null ? n : cx.half.n) * cx.costs[op]);
   const F = cx.F, P = cx.P, f = op === '+' ? F.add : op === '-' ? F.sub : op === '*' ? F.mul : F.div;
   const e = new Array(n), hook = cx.op;
-  if (hook === null) for (let i = 0, ia = 0, ib = 0; i < n; i++, ia += da, ib += db) e[i] = f(ae[ia], be[ib], P);
+  if (keep !== null) for (let i = 0, ia = 0, ib = 0; i < n; i++, ia += da, ib += db) {
+    if (!keep[i]) { e[i] = null; continue; }
+    const x = ae[ia], y = be[ib];
+    if (x === null || y === null) throw holeFault(cx, a.holes || b.holes, cx.half.pos);
+    e[i] = f(x, y, P); if (hook !== null) hook(op, x, y, e[i]);
+  }
+  else if (hook === null) for (let i = 0, ia = 0, ib = 0; i < n; i++, ia += da, ib += db) e[i] = f(ae[ia], be[ib], P);
   else for (let i = 0, ia = 0, ib = 0; i < n; i++, ia += da, ib += db) { const v = f(ae[ia], be[ib], P); e[i] = v; hook(op, ae[ia], be[ib], v); }
   const o = new Val(t, r, c, e, null, null);
   if (t !== 'num') { // elementwise: the left side's dimension names, else the right side's
     o.dr = a.t !== 'num' && a.dr !== null ? a.dr : b.t !== 'num' ? b.dr : null;
     o.dc = a.t !== 'num' && a.dc !== null ? a.dc : b.t !== 'num' ? b.dc : null;
   }
+  if (keep !== null) o.holes = cx.half.arr.name;
   if (cx.tr) {
     const [sep, ma, mb, p] = OP_TEXT[op], x = new Array(n), xp = new Array(n);
     const build = (t, q) => `${wrap(t[0], q[0], ma)}${sep}${wrap(t[1], q[1], mb)}`;
     for (let i = 0, ia = 0, ib = 0; i < n; i++, ia += da, ib += db) {
+      if (e[i] === null) { x[i] = ''; xp[i] = 3; continue; }
       x[i] = say(cx, [a.x[ia], b.x[ib]], [a.p[ia], b.p[ib]], [ae[ia], be[ib]], sep.length + 4, build, e[i], p);
       xp[i] = cx.sp;
     }
@@ -814,10 +940,23 @@ function arith(cx, op, a, b, t, r, c) {
 /** a (R × K) times b (K × C): each entry is K products and K − 1 additions, in order. */
 function product(cx, a, b, t) {
   const R = a.r, K = a.c, C = b.c, costs = cx.costs;
-  cx.meter.charge(R * C * (K * costs['*'] + (K > 0 ? K - 1 : 0) * costs['+']));
+  if (a.holes || b.holes) throw holeFault(cx, a.holes || b.holes, cx.half ? cx.half.pos : null);
+  const keep = halfShaped(cx, t, R, C) ? cx.half.keep : null; // half-stored target: its kept entries only
+  cx.meter.charge((keep === null ? R * C : cx.half.n) * (K * costs['*'] + (K > 0 ? K - 1 : 0) * costs['+']));
   const ae = a.e, be = b.e, P = cx.P, mul = cx.F.mul, add = cx.F.add, e = new Array(R * C), hook = cx.op;
-  if (K === 0) e.fill(cx.c.zero);
-  else if (hook === null) {
+  if (K === 0) { e.fill(cx.c.zero); if (keep !== null) for (let o = 0; o < R * C; o++) if (!keep[o]) e[o] = null; }
+  else if (keep !== null) {
+    for (let i = 0, o = 0; i < R; i++) for (let j = 0; j < C; j++, o++) {
+      if (!keep[o]) { e[o] = null; continue; }
+      let acc = null;
+      for (let q = 0; q < K; q++) {
+        const x = ae[i * K + q], y = be[q * C + j], m = mul(x, y, P);
+        if (hook !== null) hook('*', x, y, m);
+        if (acc === null) acc = m; else { const s = add(acc, m, P); if (hook !== null) hook('+', acc, m, s); acc = s; }
+      }
+      e[o] = acc;
+    }
+  } else if (hook === null) {
     for (let i = 0, o = 0; i < R; i++) {
       const base = i * K;
       for (let j = 0; j < C; j++) {
@@ -841,6 +980,7 @@ function product(cx, a, b, t) {
   }
   const v = new Val(t, R, C, e, null, null);
   if (t !== 'num') { v.dr = a.dr; v.dc = b.dc; } // rows from the left, columns from the right
+  if (keep !== null) v.holes = cx.half.arr.name;
   if (cx.tr) {
     const x = new Array(R * C), p = new Array(R * C);
     // operands of an entry: a's row i and b's column j, interleaved (a, b, a, b, …)
@@ -850,6 +990,7 @@ function product(cx, a, b, t) {
       return terms.join(' + ');
     };
     for (let i = 0, o = 0; i < R; i++) for (let j = 0; j < C; j++, o++) {
+      if (e[o] === null) { x[o] = ''; p[o] = 3; continue; }
       if (K === 0) { x[o] = '0'; p[o] = 3; continue; }
       const xs = new Array(2 * K), ps = new Array(2 * K), rs = new Array(2 * K);
       for (let q = 0; q < K; q++) {
@@ -911,33 +1052,38 @@ function callFn(cx, nd) {
   switch (fn) {
     case 'abs': {
       const v = one(), n = v.e.length, e = new Array(n);
-      for (let i = 0; i < n; i++) e[i] = fp.abs(v.e[i]);
+      for (let i = 0; i < n; i++) e[i] = v.e[i] === null ? null : fp.abs(v.e[i]);
       const o = new Val(v.t, v.r, v.c, e, null, null);
       o.origin = v.origin; o.dr = v.dr; o.dc = v.dc;
-      if (cx.tr) { o.x = new Array(n); o.p = new Array(n); for (let i = 0; i < n; i++) { o.x[i] = say1(cx, v, i, 2, (s) => `|${s}|`, e[i], 3); o.p[i] = cx.sp; } }
+      if (v.holes) o.holes = v.holes;
+      if (cx.tr) { o.x = new Array(n); o.p = new Array(n); for (let i = 0; i < n; i++) { if (e[i] === null) { o.x[i] = ''; o.p[i] = 3; continue; } o.x[i] = say1(cx, v, i, 2, (s) => `|${s}|`, e[i], 3); o.p[i] = cx.sp; } }
       return o;
     }
     case 'sign': { // as on the game's machine, zero takes the positive sign
       const v = one(), n = v.e.length, e = new Array(n);
-      for (let i = 0; i < n; i++) e[i] = v.e[i].m < 0 ? cx.c.minus : cx.c.one;
+      for (let i = 0; i < n; i++) e[i] = v.e[i] === null ? null : v.e[i].m < 0 ? cx.c.minus : cx.c.one;
       const o = new Val(v.t, v.r, v.c, e, null, null);
       o.dr = v.dr; o.dc = v.dc;
-      if (cx.tr) { o.x = new Array(n); o.p = new Array(n); for (let i = 0; i < n; i++) { o.x[i] = say1(cx, v, i, 6, (s) => `sign(${s})`, e[i], 3); o.p[i] = cx.sp; } }
+      if (v.holes) o.holes = v.holes;
+      if (cx.tr) { o.x = new Array(n); o.p = new Array(n); for (let i = 0; i < n; i++) { if (e[i] === null) { o.x[i] = ''; o.p[i] = 3; continue; } o.x[i] = say1(cx, v, i, 6, (s) => `sign(${s})`, e[i], 3); o.p[i] = cx.sp; } }
       return o;
     }
     case 'sqrt': {
       const v = one(), n = v.e.length;
-      for (let i = 0; i < n; i++) if (v.e[i].m < 0) throw new FrameError(`Square root of a negative number: ${srcOf(cx, nd.args[0])} is ${fp.toText(v.e[i])}`, nd.pos, 'arithmetic');
-      cx.meter.charge(n * cx.costs.sqrt);
+      let m = 0; // entries worked out (a half-stored target's missing half is not)
+      for (let i = 0; i < n; i++) if (v.e[i] !== null) { m++; if (v.e[i].m < 0) throw new FrameError(`Square root of a negative number: ${srcOf(cx, nd.args[0])} is ${fp.toText(v.e[i])}`, nd.pos, 'arithmetic'); }
+      cx.meter.charge(m * cx.costs.sqrt);
       const e = new Array(n), sq = cx.F.sqrt, hook = cx.op;
-      for (let i = 0; i < n; i++) { e[i] = sq(v.e[i], P); if (hook !== null) hook('sqrt', v.e[i], null, e[i]); }
+      for (let i = 0; i < n; i++) { if (v.e[i] === null) { e[i] = null; continue; } e[i] = sq(v.e[i], P); if (hook !== null) hook('sqrt', v.e[i], null, e[i]); }
       const o = new Val(v.t, v.r, v.c, e, null, null);
       o.dr = v.dr; o.dc = v.dc;
-      if (cx.tr) { o.x = new Array(n); o.p = new Array(n); for (let i = 0; i < n; i++) { o.x[i] = say1(cx, v, i, 3, (s, q) => `√${wrap(s, q, 3)}`, e[i], 3); o.p[i] = cx.sp; } }
+      if (v.holes) o.holes = v.holes;
+      if (cx.tr) { o.x = new Array(n); o.p = new Array(n); for (let i = 0; i < n; i++) { if (e[i] === null) { o.x[i] = ''; o.p[i] = 3; continue; } o.x[i] = say1(cx, v, i, 3, (s, q) => `√${wrap(s, q, 3)}`, e[i], 3); o.p[i] = cx.sp; } }
       return o;
     }
     case 'max': {
       const v = one(), n = v.e.length;
+      if (v.holes) throw holeFault(cx, v.holes, nd.pos);
       if (!n) throw new FrameError('max of an empty part: there is nothing to choose from', nd.pos);
       cx.meter.charge((n - 1) * cx.costs.compare);
       let best = 0;
@@ -948,6 +1094,7 @@ function callFn(cx, nd) {
     }
     case 'argmax': {
       const v = one();
+      if (v.holes) throw holeFault(cx, v.holes, nd.pos);
       if (v.t !== 'col' || v.origin < 0) throw new FrameError('argmax picks a row, so it needs a column of an array, such as abs(A.hereDown)', nd.pos);
       if (!v.r) throw new FrameError('argmax of an empty part: there is nothing to choose from', nd.pos);
       cx.meter.charge((v.r - 1) * cx.costs.compare);
@@ -1050,8 +1197,10 @@ function assign(cx, tgt, v, nd, op) {
   }
   // "=" of a column or matrix into a whole temporary makes it anew (it may change size and names).
   if (arr.temp && op === '=' && !tgt.part && !tgt.first && v.t !== 'num' && v.t !== 'ident' && v.t !== 'mark') { makeTemp(cx, tgt, v, nd, arr); return; }
-  const rect = rectOf(cx, arr, tgt);
-  if (maskBad(arr.mask, rect)) throw storedFault(arr, refText(tgt), 'written', tgt.pos);
+  if (arr.marks) { putMark(cx, arr, tgt, v, nd); return; }
+  if (v.t === 'mark') throw new FrameError(`${tgt.name} holds numbers, and ${v.name ? `${v.name} is a row marker` : 'the right side is a row marker'}. Only a name or a column of row markers can keep a row marker`, nd.pos);
+  const rect = rectOf(cx, arr, tgt), half = cx.half && cx.half.arr === arr ? cx.half : null; // half: only the kept entries are written
+  if (!half && maskBad(arr.mask, rect)) throw storedFault(arr, refText(tgt), 'written', tgt.pos, tgt, cx);
   const tshape = shapeOf(cx, arr, tgt);
   const { r0, c0 } = rect, R = rect.r1 - r0, C = rect.c1 - c0;
   if (v.t === 'ident') {
@@ -1062,6 +1211,18 @@ function assign(cx, tgt, v, nd, op) {
   const spread = v.t === 'num' && tshape !== 'num' && op === '=';
   if (!spread && (v.t !== tshape || v.r !== R || v.c !== C)) throw new FrameError(`${refText(tgt)} is ${describe({ t: tshape, r: R, c: C })}, and the right side is ${describe(v)}`, nd.pos);
   const e = v.e, d = arr.d;
+  if (half) {
+    const keep = half.keep;
+    for (let i = 0, q = 0; i < R; i++) for (let j = 0; j < C; j++, q++) {
+      if (!keep[q]) continue;
+      const x = e[spread ? 0 : q];
+      if (x === null) throw holeFault(cx, v.holes || arr.name, nd.pos);
+      d[r0 + i][c0 + j] = x;
+      if (res) res.explain[`${tgt.name}:${r0 + i}:${c0 + j}`] = v.x[spread ? 0 : q];
+    }
+    if (res) { res.writes.push({ arr: tgt.name, part: tgt.part, rect, half: arr.mask }); res.shape = { t: spread ? tshape : v.t, r: R, c: C }; }
+    return;
+  }
   if (spread) { const x = e[0]; for (let i = 0; i < R; i++) { const row = d[r0 + i]; for (let j = 0; j < C; j++) row[c0 + j] = x; } }
   else for (let i = 0, q = 0; i < R; i++) { const row = d[r0 + i]; for (let j = 0; j < C; j++) row[c0 + j] = e[q++]; }
   if (res) {
@@ -1077,10 +1238,24 @@ function store(cx, nd) {
     nd.targets.forEach((t, i) => assign(cx, t, num1(cx, outs[i]), nd, '='));
     return;
   }
-  const tgt = nd.target;
-  if (nd.op === '=') { assign(cx, tgt, ev(cx, nd.expr), nd, '='); return; }
-  const bin = nd.bin || { k: 'bin', op: nd.op[0], pos: nd.pos, a: tgt, b: nd.expr };
-  assign(cx, tgt, binary(cx, bin, readRef(cx, tgt), ev(cx, nd.expr)), nd, nd.op);
+  const tgt = nd.target, h = halfOf(cx, tgt);
+  if (h) { h.pos = nd.pos; cx.half = h; }
+  try {
+    if (nd.op === '=') { assign(cx, tgt, loopMark(cx, nd) || ev(cx, nd.expr), nd, '='); return; }
+    const bin = nd.bin || { k: 'bin', op: nd.op[0], pos: nd.pos, a: tgt, b: nd.expr };
+    assign(cx, tgt, binary(cx, bin, readRef(cx, tgt), ev(cx, nd.expr)), nd, nd.op);
+  } finally { if (h) cx.half = null; }
+}
+/** "p.here = here" (or next) into a column of row markers: the loop's current (following) row as a marker. */
+function loopMark(cx, nd) {
+  const x = nd.expr;
+  if (x.k !== 'ref' || x.part || x.first || (x.name !== 'here' && x.name !== 'next') || getArr(cx.st, x.name)) return null;
+  const arr = getArr(cx.st, nd.target.name);
+  if (!arr || !arr.marks) return null;
+  if (cx.k === null) throw new FrameError(`"${x.name}" is the ${x.name === 'here' ? 'current' : 'following'} row of a loop, and exists only inside one`, x.pos);
+  const o = new Val('mark', 1, 1, NO_E, null, null);
+  o.row = x.name === 'here' ? cx.k : cx.k + 1; o.why = `the ${x.name === 'here' ? 'current' : 'following'} row of the loop`;
+  return o;
 }
 
 /** The two rows (or columns) and the leading arrays of swaprows / rotaterows / rotatecols. */
@@ -1089,7 +1264,13 @@ function lineArgs(cx, c, count, what, example) {
   const fail = () => new FrameError(`${c.fn} takes arrays, then two ${what}s${count > 2 ? ', then two numbers' : ''}, as in ${example}`, c.pos);
   let i = 0;
   for (; i < c.args.length; i++) {
-    const a = c.args[i];
+    const a = c.args[i], ma = a.k === 'ref' && (a.part || a.first) ? getArr(st, a.name) : undefined;
+    if (ma && ma.marks) { // p.here: the row kept in one entry of a column of row markers
+      if (a.first && cx.dis !== null && cx.dis.has('first')) throw disabledFault('first', a.pos);
+      lines.push(markOf(cx, ma, a, rectOf(cx, ma, a)).row);
+      if (lines.length === 2) { i++; break; }
+      continue;
+    }
     if (a.k !== 'ref' || a.part || a.first) break;
     if (getArr(st, a.name)) { if (lines.length) throw fail(); arrs.push(a); }
     else if (a.name === 'here' || a.name === 'next') {
@@ -1173,7 +1354,11 @@ function act(cx, nd) {
 
 function stopIf(cx, nd) {
   const a = ev(cx, nd.a), b = ev(cx, nd.b);
-  for (const [v, side] of [[a, nd.a], [b, nd.b]]) if (v.t !== 'num') throw v.t === 'ident' ? new FrameError(IDENT_USE, side.pos) : new FrameError(`A comparison is between two numbers, and this is ${describe(v)}`, side.pos);
+  for (const [v, side] of [[a, nd.a], [b, nd.b]]) {
+    if (v.t === 'mark') throw new FrameError(`${v.name ? `${v.name} is a row marker. It` : 'A row marker'} names a row for swaprows, and cannot be compared`, side.pos);
+    if (v.t === 'ident') throw new FrameError(IDENT_USE, side.pos);
+    if (v.t !== 'num') throw new FrameError(`A comparison is between two numbers, and this is ${describe(v)}`, side.pos);
+  }
   cx.meter.charge(cx.costs.compare);
   const s = fp.cmp(a.e[0], b.e[0]);
   cx.stop = nd.op === '<' ? s < 0 : nd.op === '<=' ? s <= 0 : nd.op === '>' ? s > 0 : nd.op === '>=' ? s >= 0 : s === 0;
@@ -1194,7 +1379,10 @@ function runStep(cx, node) {
 const SIGS = new WeakMap();
 function normParam(q) {
   const kind = q.kind === 'vector' ? 'vec' : q.kind === 'matrix' ? 'mat' : q.kind;
-  return { name: q.name, kind, role: q.role || q.mode || (q.out ? 'out' : 'in'), dims: (q.dims || q.shape || (kind === 'vec' ? ['n'] : ['n', 'n'])).map(normDim), mask: q.mask || null };
+  const p = { name: q.name, kind, role: q.role || q.mode || (q.out ? 'out' : 'in'), dims: (q.dims || q.shape || (kind === 'vec' ? ['n'] : ['n', 'n'])).map(normDim), mask: q.mask || null };
+  if (q.marks) p.marks = true; // a column of row markers
+  if (q.symmetric && q.mask) p.symmetric = true; // half-stored symmetric
+  return p;
 }
 /**
  * What a record takes and gives. With `returns` (DESIGN §2): every param is passed and the returns are
@@ -1258,9 +1446,12 @@ function bindArray(name, q, arr, rect, shape, whole, label, part, pos, sub, bind
   const want = q.kind === 'vec' ? 'column' : 'matrix';
   const ok = q.kind === 'vec' ? shape === 'col' || shape === 'row' : shape === 'blk';
   if (!ok) throw new FrameError(`${name} wants a ${want} for ${q.name}, and ${label} is a ${SHAPE_WORD[shape]}`, pos);
+  if (!!q.marks !== !!arr.marks) throw new FrameError(q.marks ? `${name} wants a column of row markers for ${q.name}, and ${label} holds numbers` : `${name} wants numbers for ${q.name}, and ${label} holds row markers`, pos);
   // A triangle keeps its rule when handed over whole to a program that expects one; otherwise only stored entries may be handed over.
   const sameMask = whole && (q.mask || null) === arr.mask;
-  if (arr.mask && !sameMask && maskBad(arr.mask, rect)) throw storedFault(arr, label, 'handed to a program', pos);
+  // A block on the diagonal of a half-stored array is itself symmetric: it may go to a program that keeps the same half.
+  const sameHalf = arr.symmetric && q.symmetric && q.mask === arr.mask && rect.r0 === rect.c0 && rect.r1 === rect.c1;
+  if (arr.mask && !sameMask && !sameHalf && maskBad(arr.mask, rect)) throw storedFault(arr, label, 'handed to a program', pos);
   const flip = shape === 'row';
   const R = flip ? rect.c1 - rect.c0 : rect.r1 - rect.r0, C = flip ? 1 : rect.c1 - rect.c0;
   const dims = q.dims;
@@ -1296,6 +1487,8 @@ function bindArray(name, q, arr, rect, shape, whole, label, part, pos, sub, bind
     }
   }
   sub.arrays[q.name] = { name: q.name, kind: q.kind, r: R, c: C, dims: dims.slice(), mask: q.mask || null, d };
+  if (q.marks) sub.arrays[q.name].marks = true;
+  if (q.symmetric && q.mask) sub.arrays[q.name].symmetric = true;
   binds.push({ param: q.name, array: arr.name, part, arr, rect, flip, R, C, written, byRef });
 }
 /** Write back what a program wrote into copied parts; note reads and writes for a traced step. */
