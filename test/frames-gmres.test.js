@@ -50,8 +50,8 @@ test('SPAN: arnoldi (reference and a player\'s) passes the game\'s tests, checke
 
 test('SPAN: §9\'s stop rule (relative to |b|) stops too early where |A·q| ≪ |b|', () => {
   const v = judgeJob(spanJob, ARNOLDI_S9, { jobs });
-  assert.deepEqual(v.tests.filter((t) => !t.ok).map((t) => t.name), ['low bulk', 'random, n = 30']);
-  assert.match(v.tests.find((t) => t.name === 'low bulk').message, /stops too early/);
+  assert.deepEqual(v.tests.filter((t) => !t.ok).map((t) => t.name), ['one large eigenvalue', 'random, n = 30']);
+  assert.match(v.tests.find((t) => t.name === 'one large eigenvalue').message, /stops too early/);
 });
 
 test('STAIRCASE: hessenbergQR (reference and a player\'s) passes the game\'s tests within stairCap(n) each', () => {
@@ -63,7 +63,7 @@ test('STAIRCASE: hessenbergQR (reference and a player\'s) passes the game\'s tes
       assert.equal(t.cap, stairCap(k));
       assert.ok(t.time <= t.cap);
     }
-    for (const name of ['H all zero', 'H[0, 0] = 0', 'g = (5, 0, …, 0)']) assert.ok(v.tests.find((t) => t.name === name).ok);
+    for (const name of ['H all zero', 'top left entry 0', 'g = (5, 0, …, 0)']) assert.ok(v.tests.find((t) => t.name === name).ok);
     assert.equal(v.tests[0].calls.givens ?? 0, who === 'reference' ? 2 : 0);
   }
 });
@@ -73,8 +73,8 @@ test('ONE-WAY FLOW: arnoldi, hessenbergQR and backsolve compose; arnoldi applies
   const v = judgeJob(flowJob, FLOW, { jobs });
   assert.ok(v.ok, failed(v).join('; '));
   for (const t of v.tests) {
-    assert.equal(t.cap, 3000000);
-    assert.ok(t.time <= 3000000);
+    assert.equal(t.cap, 3300000);
+    assert.ok(t.time <= 3300000);
     const { arnoldi, apply, hessenbergQR, givens, backsolve } = t.calls;
     assert.deepEqual({ arnoldi, apply, hessenbergQR, givens, backsolve }, { arnoldi: 1, apply: 64, hessenbergQR: 1, givens: 64, backsolve: 1 });
     assert.ok(t.error <= 1);
@@ -98,7 +98,7 @@ test('ONE-WAY FLOW: a player\'s arnoldi and hessenbergQR compose in all four com
   for (const [name, saved] of Object.entries(combos)) {
     const v = judgeJob(flowJob, FLOW, { jobs, saved });
     assert.ok(v.ok, `${name}: ${failed(v).join('; ')}`);
-    for (const t of v.tests) assert.ok(t.time <= 3000000 && t.calls.apply === 64);
+    for (const t of v.tests) assert.ok(t.time <= 3300000 && t.calls.apply === 64);
     // the player's hessenbergQR makes its own c and s: no givens calls
     assert.equal(v.tests[0].calls.givens ?? 0, name === 'hessenbergQR' || name === 'both' ? 0 : 64);
     cycles[name] = v.time;
@@ -106,20 +106,20 @@ test('ONE-WAY FLOW: a player\'s arnoldi and hessenbergQR compose in all four com
   assert.equal(new Set(Object.values(cycles)).size, 4, JSON.stringify(cycles)); // four different programs ran
 });
 
-test('ONE-WAY FLOW: k = 60 misses on eddy 6 by about 1.5×, 64 and 66 pass, 68 goes over 3,000,000 cycles', () => {
+test('ONE-WAY FLOW: k = 60 misses on eddy 6 by about 1.5×, 64 to 68 pass, 72 goes over 3,300,000 cycles', () => {
   const at = (k) => { const job = makeFlowJob(k); return judgeJob(job, FLOW, { jobs: gmresJobs(job) }); };
   const v60 = at(60);
   assert.deepEqual(v60.tests.filter((t) => !t.ok).map((t) => t.name), ['eddy 6, corners']);
   const e = v60.tests[2].error;
   assert.ok(e > 1.3 && e < 1.7, `k = 60: ${e}`);
-  assert.ok(at(66).ok);
-  const v68 = at(68);
-  for (const t of v68.tests) assert.equal(t.fault?.kind, 'cycle-cap');
+  assert.ok(at(68).ok);
+  const v72 = at(72);
+  for (const t of v72.tests) assert.equal(t.fault?.kind, 'cycle-cap');
 });
 
 test('ONE-WAY FLOW: the call quota faults with call-quota (63 calls at k = 64; 100 calls at k = 101)', () => {
   const one = (job) => { const run = testRun(job, FLOW, testsOf(job)[0], { jobs: gmresJobs(job) }); run.finish(); return run.verdict(); };
-  const q63 = one(makeFlowJob(64, { limits: { cyclesPerTest: 3000000, calls: { apply: 63 } } }));
+  const q63 = one(makeFlowJob(64, { limits: { cyclesPerTest: 3300000, calls: { apply: 63 } } }));
   assert.equal(q63.fault?.kind, 'call-quota');
   assert.equal(q63.calls.apply, 63);
   // with the game's limits, k = 101 is over the cycle cap long before call 101 …
@@ -174,5 +174,5 @@ test('ONE-WAY FLOW on the screen: steps, trace window, replay, tape, drift, canc
   assert.equal(v.ok, false);
   const last = v.tests.at(-1);
   assert.equal(last.broken, 'cancelled');
-  assert.ok(last.time > 0 && last.time < 3000000);
+  assert.ok(last.time > 0 && last.time < 3300000);
 });

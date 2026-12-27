@@ -14,15 +14,16 @@ import { M, V, N, loop, once, repeat, fromGame, written } from '../kit.js';
 const hiddenA = M('A', 'in', ['n', 'n'], null, { hidden: true });
 /**
  * fromGame(src, tol, { full: true }), with edit(test) -> { dims, inputs } for what the Frames memory needs
- * that the game's does not have (sizes, old numbers where the game preloads them).
+ * that the game's does not have (sizes, old numbers where the game preloads them), and names: { the game's
+ * test name: the name shown here }, where the game's says nothing about what is in the test.
  */
-function game(src, tol, edit = () => ({})) {
+function game(src, tol, edit = () => ({}), names = {}) {
   const job = fromGame(src, tol, { full: true }), make = job.tests;
   return {
     ...job,
     tests: () => make().map((t) => {
       const e = edit(t);
-      return { ...t, dims: { ...t.dims, ...e.dims }, inputs: { ...t.inputs, ...e.inputs } };
+      return { ...t, name: names[t.name] ?? t.name, dims: { ...t.dims, ...e.dims }, inputs: { ...t.inputs, ...e.inputs } };
     }),
   };
 }
@@ -89,10 +90,18 @@ const old = (sizes) => Object.fromEntries(Object.entries(sizes).map(([name, [r, 
 // SPAN judged the game's way, A hidden: each A * column is a call of the game's apply, k calls a test.
 // Where the game preloads 9s (Q, v, w on 'old numbers in Q'), H gets them too (v and w are not memory here).
 const spanBase = fromGame(span, 1, { full: true });
+const SPAN_NAMES = {
+  small: 'n = 20, k = 4', 'bridge, k = 8': 'n = 40, k = 8', 'bridge, k = 10 (40)': 'n = 40, k = 10', 'bridge, k = 10 (60)': 'n = 60, k = 10',
+  'low bulk': 'one large eigenvalue', 'three notes': 'b from 3 eigenvectors',
+};
 const spanJob = {
   ...spanBase, check: spanCheck,
-  tests: () => spanBase.tests().map((t) => ({ ...t, calls: { apply: t.dims.k }, ...(t.inputs.Q ? { inputs: { ...t.inputs, H: block(t.dims.k + 1, t.dims.k, 9) } } : {}) })),
+  tests: () => spanBase.tests().map((t) => ({ ...t, name: SPAN_NAMES[t.name] ?? t.name, calls: { apply: t.dims.k }, ...(t.inputs.Q ? { inputs: { ...t.inputs, H: block(t.dims.k + 1, t.dims.k, 9) } } : {}) })),
 };
+// What the texts below repeat. The screen shows them as plain text.
+const hidden = (x) => `A is hidden: the only thing you can do with it is multiply it by a column, as in A * ${x}.`;
+const RESIDUAL_WORDS = { off: 'the residual f − A·u is', of: 'of the length of f' };
+const EIGEN_WORDS = { off: 'the eigenvalue is off by', of: 'of the largest eigenvalue of A' };
 const fails = (failsOn, ...sheet) => ({ sheet, expect: 'fail', failsOn });
 const passes = (...sheet) => ({ sheet, expect: 'pass' });
 
@@ -153,27 +162,44 @@ const gcr = written([M('A'), V('f'), V('u', 'out'), M('Q', 'inout', ['n', 'k']),
 /** ONE-WAY FLOW: GMRES from three tiles. H·y as near (|f|, 0, …, 0) as it can be: hessenbergQR turns H and g together. */
 const GMRES = [once('m = arnoldi(A, f, Q, H)', 'g = 0', 'first(g) = norm(f)', 'hessenbergQR(H, g)', 'backsolve(H, g, y)', 'u = Q * y')];
 
+/** GCR with one or two earlier directions (p, and o), and A times each (q, and z). */
+const KEEP_ONE = ['stop if norm(r) <= 0.00004 * norm(f)', 'w = A * r', "c = q' * w", 'p = r - c * p', 'q = w - c * q',
+  't = norm(q)', 'p /= t', 'q /= t', "a = q' * r", 'u += a * p', 'r -= a * q'];
+const KEEP_TWO = ['stop if norm(r) <= 0.00004 * norm(f)', 'w = A * r', "c = q' * w", "e = z' * w", 'v = r - c * p - e * o', 'w -= c * q', 'w -= e * z',
+  'o = p', 'z = q', 't = norm(w)', 'p = v / t', 'q = w / t', "a = q' * r", 'u += a * p', 'r -= a * q'];
+
 export const jobs = [
   // ---------- 8.1 ----------
   {
     ...spanJob, routine: 'arnoldi',
     params: [M('A', 'in', ['n', 'n'], null, { hidden: true }), V('b'), M('Q', 'out', ['n', 'k']), M('H', 'out', ['k+1', 'k']), N('m', 'out')],
-    task: 'Fill Q with perpendicular columns of length one: the first j span b, A·b, …, Aʲ⁻¹·b. Fill H so that A·Q = Q·H on the columns made. Stop where nothing new is left; m counts the columns.',
-    does: 'Perpendicular columns Q of length one spanning b, A·b, A²·b, …, with A·Q = Q·H (H one row taller than wide); m counts them.',
-    fresh: 'A is hidden: A * Q.here is all it allows, one call of the job\'s apply each, k calls a test.',
-    accept: 'the rule of the game job; the first column of Q is b / |b| (not −b / |b|); and each column j < m of H within 0.01% of |A·Q[:, j]|: Qᵀ·A·Q[:, j] down to the diagonal, just below it Q[:, j+1]ᵀ·A·Q[:, j] with its sign (for the last column, the length of the rest of A·Q[:, j]), and 0 further below, so that A·Q = Q·H holds with H as stored',
+    task: 'Fill Q with an orthonormal basis of the Krylov subspace of A and b, and fill H so that A·Q = Q·H. The Krylov subspace holds every combination of b, A·b, A²·b and so on. Orthonormal columns have length 1 and are perpendicular to each other. Put the number of columns you made in m. Stop after a column when at most 0.1% of the length of A times that column is perpendicular to the columns made; otherwise go on to all k columns.',
+    does: 'm = arnoldi(A, b, Q, H) fills Q with an orthonormal basis of the span of b, A·b, A²·b and so on, and H so that A·Q = Q·H. m counts the columns.',
+    fresh: 'A is hidden: the only thing you can do with it is multiply it by a column, as in A * Q.here. Each product is one call of apply, and a test allows k calls. '
+      + 'The first column of Q must be b / |b|, with a plus sign. H has k + 1 rows and k columns. Each column of H says how to make A times that column of Q out of the columns of Q. '
+      + 'H.hereUp, down to the diagonal, holds the amounts of the columns so far. first(H.below), just under the diagonal, holds the amount of the next column, with the sign that makes A·Q = Q·H hold. '
+      + 'For the last column made, it holds the length of what is left over. Every entry further down is 0. Q.hereLeft is the columns of Q up to and including this one.',
+    accept: 'the columns of Q are orthonormal to within 0.001, the first is b / |b|, m is where the task says to stop, and each column of Q·H is within 0.01% of A times that column of Q, on every test.',
+    earns: 'arnoldi is now a tile in later jobs: m = arnoldi(A, b, Q, H).',
+    words: { off: 'the worst check is at', of: 'of what is allowed' },
+    hints: [
+      'On the test "n = 40, k = 10", only 0.004% of the length of A⁸·b is perpendicular to b, A·b and the other lower powers. Rounding has already changed that part by a few percent. So make each product perpendicular to the columns so far before you multiply by A again.',
+      'Clear H and start with w = b. Loop over the columns of Q: Q.here is w divided by its length, and then w = A * Q.here. The column Q.hereLeft\' * w holds the amount of each column so far in w. Subtract Q.hereLeft times those amounts from w, and add them to H.hereUp.',
+      'One subtraction leaves too much rounding error on the test "one large eigenvalue". Do it twice, and add both sets of amounts to H.hereUp. Keep a = norm(w) from before the subtractions. Afterwards s = norm(w) goes in first(H.below) and m goes up by 1. Stop if s <= 0.001 * a. This is the Arnoldi process.',
+    ],
+    par: { cycles: 249854, size: 18, error: 0.0173 }, views: ['drift'],
     loops: ['once', 'cols'], signs: ['-=', '+=', '/=', 'stop if'], parts: ['Q.hereLeft', 'H.hereUp'],
     reference: spanBy(twice(clean)),
     solutions: {
       intended: passes(...spanBy(twice(clean))),
       // Powers of A first, made perpendicular afterwards. Its k calls are spent on the powers, so H is
-      // left 0: it fails H on every test, and the game's own check from bridge, k = 8 on.
-      naive: fails('bridge, k = 10 (40)', once('H = 0', 'w = b', 'm = 0'),
+      // left 0: it fails H on every test, and the game's own check from n = 40, k = 8 on.
+      naive: fails('n = 40, k = 10', once('H = 0', 'w = b', 'm = 0'),
         loop('Q', 'cols', ['Q.here = w / norm(w)', 'm += 1', 'w = A * Q.here']),
         loop('Q', 'cols', [...twice("Q.here -= Q.left * (Q.left' * Q.here)"), 'Q.here /= norm(Q.here)'])),
-      onePass: fails('low bulk', ...spanBy([clean])),
+      onePass: fails('one large eigenvalue', ...spanBy([clean])),
       noStop: fails('no new direction', ...spanBy(twice(clean), '')),
-      stopAtZero: fails('three notes', ...spanBy(twice(clean), 'stop if s <= 0')),
+      stopAtZero: fails('b from 3 eigenvectors', ...spanBy(twice(clean), 'stop if s <= 0')),
       // Q and H right but for signs, which the game's Q alone cannot see; GMRES (ONE-WAY FLOW) fails with either.
       minusBelow: fails('three stations', ...swap(spanBy(twice(clean)), 'first(H.below) = s', 'first(H.below) = -s')),
       fromMinusB: fails('three stations', ...swap(spanBy(twice(clean)), 'w = b', 'w = -b')),
@@ -184,14 +210,25 @@ export const jobs = [
   // ---------- 8.2 ----------
   {
     // where the game preloads old numbers (Q, S, v and w on 'old numbers in S'), H, y and z get them too
-    ...game(bestInSpan, 1e-5, ({ dims: { n, k }, inputs }) => (inputs.S ? { inputs: old({ H: [k + 1, k], y: [k], z: [k] }) } : {})),
+    ...game(bestInSpan, 1e-5, ({ dims: { n, k }, inputs }) => (inputs.S ? { inputs: old({ H: [k + 1, k], y: [k], z: [k] }) } : {}),
+    { 'in the plane': 'n = 3, k = 2', 'clear leader': 'second eigenvalue far below', 'best 3': 'n = 60 (1)', 'best 4': 'n = 60 (2)', 'best 11': 'n = 60 (3)', 'best 14': 'n = 60 (4)' }),
     routine: null,
     params: [hiddenA, V('b'), M('Q', 'scratch', ['n', 'k']), M('H', 'scratch', ['k+1', 'k']), M('S', 'scratch', ['k', 'k']),
       V('y', 'scratch', ['k']), V('z', 'scratch', ['k']), N('lam', 'out')],
-    task: 'With k products A * x, find the largest eigenvalue of A as well as they allow.',
-    fresh: 'A is hidden: A * x is all it allows, k products a test.',
+    task: 'Put the largest eigenvalue of A in lam, with at most k products of A and a column. k is the number of columns of Q: 2 on the test "n = 3, k = 2" and 10 on the others. A is symmetric and none of its eigenvalues is negative. The other arrays are working space.',
+    does: 'Finds the largest eigenvalue of a symmetric A from k products with A.',
+    fresh: 'A * column is counted wherever it is made, also inside a tile: dominant(A, y) would use up the k products. S.hereUp is a column of S from the top down to the diagonal.',
+    accept: 'lam is within 0.001% of the largest eigenvalue of A, on every test.',
+    earns: 'No tile is earned: call arnoldi and dominant when you need this.', words: EIGEN_WORDS,
+    hints: [
+      'Multiplying b by A again and again uses only the last column and ignores the earlier ones. On "n = 3, k = 2", b = (1, 0, 0) and A·b = (2, 1, 0). The eigenvector you need is (1, 1, 0), a combination of the two. Look for the best combination of all the columns you make.',
+      'Let Q be the orthonormal columns from arnoldi. For a column x = Q·y, x\'·A·x = y\'·S·y, where S = Q\'·A·Q has k rows and k columns. The largest eigenvalue of S is the best estimate these columns allow. S costs no more products with A: since A·Q = Q·H, S is H without its last row.',
+      'Call arnoldi(A, b, Q, H) first. Then loop over the columns of Q: copy H.hereUp into S.hereUp, and copy S.above\' into S.left so that S is exactly symmetric. After the loop, start from y = 1 and use dominant on S. S is not hidden, so its products are not counted. This is the Rayleigh–Ritz method.',
+    ],
+    par: { cycles: 542914, size: 6, error: 0.167 }, views: [],
     loops: ['once', 'cols', 'diag', 'repeat'], signs: ['-=', '+=', '/=', 'stop if'], parts: ['Q.hereLeft', 'H.hereUp', 'S.hereUp', 'y.hereUp'],
-    reference: [once('m = arnoldi(A, b, Q, H)'), sFromH, ...largest],
+    // ch05's dominant on S, from (1, 1, …, 1)
+    reference: [once('m = arnoldi(A, b, Q, H)'), sFromH, once('y = 1', 'lam = dominant(S, y)')],
     solutions: {
       byHand: passes(once('w = b', 'S = 0'),
         loop('Q', 'cols', [
@@ -199,13 +236,14 @@ export const jobs = [
           ...twice(null).flatMap(() => ["y.hereUp = Q.hereLeft' * w", 'S.hereUp += y.hereUp', 'w -= Q.hereLeft * y.hereUp']),
           "S.left = S.above'",
         ]), ...largest),
-      // ch05's dominant on S, from (1, 1, …, 1)
-      withDominant: passes(once('m = arnoldi(A, b, Q, H)'), sFromH, once('y = 1', 'lam = dominant(S, y)')),
-      naive: fails('in the plane', once('w = b'), loop('Q', 'cols', ['Q.here = w / norm(w)', 'w = A * Q.here', "lam = Q.here' * w"])),
+      ownIteration: passes(once('m = arnoldi(A, b, Q, H)'), sFromH, ...largest),
+      // dominant on A itself: its products are counted, and k are not enough
+      dominantOnA: fails('n = 3, k = 2', once('w = b', 'lam = dominant(A, w)')),
+      naive: fails('n = 3, k = 2', once('w = b'), loop('Q', 'cols', ['Q.here = w / norm(w)', 'w = A * Q.here', "lam = Q.here' * w"])),
       // S = Qᵀ·(A·Q) made again: k more products
-      applyAgain: fails('in the plane', once('m = arnoldi(A, b, Q, H)'),
+      applyAgain: fails('n = 3, k = 2', once('m = arnoldi(A, b, Q, H)'),
         loop('Q', 'cols', ['w = A * Q.here', "S.hereUp = Q.hereLeft' * w", "S.left = S.above'"]), ...largest),
-      onePass: fails('clear leader', once('w = b', 'S = 0'),
+      onePass: fails('second eigenvalue far below', once('w = b', 'S = 0'),
         loop('Q', 'cols', [
           'Q.here = w / norm(w)', 'w = A * Q.here',
           "S.hereUp = Q.hereLeft' * w", 'w -= Q.hereLeft * S.hereUp', "S.left = S.above'",
@@ -215,19 +253,31 @@ export const jobs = [
   // ---------- 8.3 ----------
   {
     // e has k entries here (the game's k − 1, and one more the program may fill)
-    ...game(threeVectors, 1e-3, ({ dims: { k }, inputs }) => ({ inputs: { e: [...(inputs?.e ?? ones(k - 1, 0)), 9].slice(0, k) } })),
+    ...game(threeVectors, 1e-3, ({ dims: { k }, inputs }) => ({ inputs: { e: [...(inputs?.e ?? ones(k - 1, 0)), 9].slice(0, k) } }),
+    { 'clear leader': 'second eigenvalue far below', 'three 47': 'second eigenvalue close (1)', 'three 96': 'second eigenvalue close (2)', 'three 105': 'second eigenvalue close (3)' }),
     routine: 'lanczos',
     params: [hiddenA, V('b'), V('d', 'out', ['k']), V('e', 'out', ['k']), V('u', 'scratch'), V('v', 'scratch'), V('w', 'scratch')],
-    task: 'Find the k-by-k tridiagonal matrix of A on the span of b, A·b, …: d is its diagonal, e the entries beside it.',
-    does: 'The tridiagonal matrix (d, e) of A on the span of b, A·b, …, from three vectors.',
-    fresh: 'This machine has 16 registers beyond its memory: u, v and w are the only room for columns.',
+    task: 'Fill d and e with a tridiagonal matrix T whose largest eigenvalue is the largest eigenvalue of A. T has k rows and k columns, nonzero only on the diagonal and just beside it. d is the diagonal, and e.here is the entry to the right of d.here and also the one below it. The last entry of e is not used. A is symmetric, n = 150 and k = 30. At most 30 products with A are allowed.',
+    does: 'lanczos(A, b, d, e) gives the tridiagonal matrix of a symmetric A on the span of b, A·b, A²·b and so on. d is its diagonal, e the entries beside it.',
+    fresh: 'This machine has 16 registers: room for 16 numbers beyond the arrays of the job. u, v and w are the only room for columns. A temporary column stops the run, and so does a tile with working columns of its own. ' + hidden('v'),
+    accept: 'the largest eigenvalue of T is within 0.001% of the largest eigenvalue of A, on every test.',
+    earns: 'lanczos is now a tile in later jobs: lanczos(A, b, d, e).', words: EIGEN_WORDS,
+    hints: [
+      'In BEST IN SPAN, S is tridiagonal except for rounding, because A is symmetric. A times a column of Q is then a combination of three columns only: the column before, the column itself and the next one. So each new column needs only the last two, and Q need not be stored.',
+      'Loop over the entries of d. v is the current column and u is the one before. In each step, w = A * v. Subtract from w its part along u and its part along v. The amount along v is d.here. The length of what is left is e.here, and w divided by that length is the next column.',
+      'Start with v = b / norm(b), u = 0 and s = 0. The amount of u in w is the length s from the step before, so subtract s * u first. Then d.here is v\' * w. After the second subtraction, keep the new length in s and in e.here. Last, move v to u and w / s to v. This is the Lanczos process.',
+    ],
+    par: { cycles: 962276, size: 12, error: 0.252 }, views: [],
     loops: ['once', 'rows', 'entries'], signs: ['-=', '+=', '/='],
     reference: lanczosBy(),
     solutions: {
       dBeforeStepBack: passes(once('v = b / norm(b)', 'u = 0', 's = 0'),
         loop('d', 'rows', ['w = A * v', "d.here = v' * w", 'w -= d.here * v', 'w -= s * u', 's = norm(w)', 'e.here = s', 'u = v', 'v = w / s'])),
-      naive: fails('three 47', once('v = b / norm(b)', 'd = 0', 'e = 0'),
+      naive: fails('second eigenvalue close (1)', once('v = b / norm(b)', 'd = 0', 'e = 0'),
         loop('d', 'rows', ['w = A * v', "a = v' * w", 'v = w / norm(w)']), once('first(d) = a')),
+      // only the part along v is subtracted
+      forgetsU: fails('second eigenvalue far below', once('v = b / norm(b)'),
+        loop('d', 'rows', ['w = A * v', "d.here = v' * w", 'w -= d.here * v', 's = norm(w)', 'e.here = s', 'v = w / s'])),
     },
   },
   // ---------- 8.4 ----------
@@ -235,18 +285,29 @@ export const jobs = [
     // where the game preloads old numbers (d, e, Q and w on 'old numbers'), H, u and v get them too
     ...game(copies, 1e-3, ({ dims: { n, k }, inputs }) => ({
       inputs: { ...(inputs.Q ? old({ H: [k + 1, k], u: [n], v: [n] }) : {}), e: [...(inputs?.e ?? ones(k - 1, 0)), 9].slice(0, k) },
-    })),
+    }), { 'copies 1': 'n = 100 (1)', 'copies 2': 'n = 100 (2)', 'copies 3': 'n = 100 (3)', 'copies 4': 'n = 100 (4)' }),
     routine: null,
     params: [hiddenA, V('b'), V('d', 'out', ['k']), V('e', 'out', ['k']), M('Q', 'scratch', ['n', 'k']), M('H', 'scratch', ['k+1', 'k']),
       V('u', 'scratch'), V('v', 'scratch'), V('w', 'scratch')],
-    task: 'As in THREE VECTORS, but each eigenvalue of A may appear once only.',
+    task: 'Fill d and e with a tridiagonal matrix T whose four largest eigenvalues are the four largest eigenvalues of A. T has k rows and k columns, with d on its diagonal and e.here just right of and just below d.here. The last entry of e is not used. A is symmetric, n = 100 and k = 40, and its eigenvalues are all different. At most 40 products with A are allowed.',
+    does: 'Gives a tridiagonal matrix with the four largest eigenvalues of a symmetric A, each of them once.',
+    fresh: 'Q has room for all 40 columns, and there is no limit on registers. ' + hidden('v'),
+    accept: 'each of the four largest eigenvalues of T, repeats counted, differs from the matching eigenvalue of A by at most 0.001% of the largest eigenvalue of A, on every test.',
+    earns: 'No tile is earned. arnoldi also makes every column perpendicular to all the earlier ones.', words: EIGEN_WORDS,
+    hints: [
+      'On the test "n = 100 (1)", lanczos(A, b, d, e) gives a T that has the largest eigenvalue of A four times. The second largest eigenvalue of A is 0.66 times the largest. In exact arithmetic the columns v are perpendicular. With 7 digits, the late ones are far from perpendicular to the early ones.',
+      'Once T has the largest eigenvalue, rounding puts a little of its eigenvector back into w. Each product with A makes that part larger, and the run finds the same eigenvalue again. Keep every column in Q, and make w perpendicular to all of them.',
+      'Loop over the entries of d with u, v and w, as THREE VECTORS does, and begin each step with Q.here = v. After subtracting s * u and d.here * v from w, subtract Q.left * (Q.left\' * w) as well. Only then take s = norm(w). This is the Lanczos process with full reorthogonalization.',
+    ],
+    par: { cycles: 2598648, size: 14, error: 0.0497 }, views: ['drift'],
     loops: ['once', 'rows', 'cols', 'entries'], signs: ['-=', '+=', '/='], ranges: true, parts: ['Q.hereLeft'],
-    reference: lanczosBy(["w -= Q.hereLeft * (Q.hereLeft' * w)"], ['Q.here = v']),
+    reference: lanczosBy(["w -= Q.left * (Q.left' * w)"], ['Q.here = v']),
     solutions: {
+      hereToo: passes(...lanczosBy(["w -= Q.hereLeft * (Q.hereLeft' * w)"], ['Q.here = v'])),
       // SPAN's arnoldi: H is then tridiagonal but for rounding
       composed: passes(once('m = arnoldi(A, b, Q, H)'), loop('Q', 'cols', ['d.here = H.here', 'e.here = first(H.below)'])),
       twice: passes(...lanczosBy(twice("w -= Q.hereLeft * (Q.hereLeft' * w)"), ['Q.here = v'])),
-      naive: fails('copies 1', once('lanczos(A, b, d, e)')),
+      naive: fails('n = 100 (1)', once('lanczos(A, b, d, e)')),
     },
   },
   // ---------- 8.5 ----------
@@ -254,18 +315,28 @@ export const jobs = [
     ...game(claimedAndTrue, 1e-5),
     routine: null,
     params: [hiddenA, V('f'), V('u', 'out'), V('d', 'scratch'), V('r', 'scratch')],
-    task: 'Solve A·u = f to within 0.001%.',
+    task: 'Solve A·u = f for u. A is the matrix of a 12 by 12 plate (n = 144) with copper strips that conduct up to 10,000 times better than the other cells. f is the heat put into each cell. A is symmetric positive definite. Each test has its own cycle limit, from 190,000 to 1,500,000.',
+    does: 'Solves A·u = f for a symmetric positive definite A until the residual f − A·u itself is small.',
+    fresh: hidden('u'),
+    accept: 'the residual f − A·u, worked out from your u, is at most 0.001% of the length of f, on every test.',
+    earns: 'No tile is earned.', words: RESIDUAL_WORDS,
+    hints: [
+      'On the test "strips 1/10000, rivet" (heat put into one cell), conjugateGradient stops when its own r is 0.0004% of the length of f. The residual f − A·u is then 0.0039%. The tile updates u and r in separate steps with separate rounding, so its r drifts away from f − A·u.',
+      'A smaller goal does not help, because the tile looks only at its own r. When the tile stops, work out r = f - A * u yourself. If r is still too long, solve A·d = r for a correction d, and add d to u. REFINE does the same with lusolve.',
+      'Start from u = 0. In a repeat: set r = f - A * u, stop if r\' * r is at most 0.000000000016 * (f\' * f), set d = 0, call conjugateGradient with r and d in place of f and u, and add d to u. A goal near 0.000000000005 * (f\' * f) is a little below the limit. This is residual replacement.',
+    ],
+    par: { cycles: 2139263, size: 7, error: 0.268 }, views: ['drift'],
     loops: ['once', 'repeat'], signs: ['-=', '+=', 'stop if'],
-    // ch06's conjugateGradient, aimed each time at a part of what is left
+    // ch06's conjugateGradient, aimed each time a little below the limit
     reference: [
       once('u = 0'),
-      repeat(20, 'r = f - A * u', "stop if r' * r <= 0.000000000016 * (f' * f)", 'd = 0', "conjugateGradient(A, r, d, 0.0000001 * (r' * r))", 'u += d'),
+      repeat(20, 'r = f - A * u', "stop if r' * r <= 0.000000000016 * (f' * f)", 'd = 0', "conjugateGradient(A, r, d, 0.000000000005 * (f' * f))", 'u += d'),
     ],
     solutions: {
+      // The target of every inner run set from what is left.
+      partOfR: passes(once('u = 0'),
+        repeat(20, 'r = f - A * u', "stop if r' * r <= 0.000000000016 * (f' * f)", 'd = 0', "conjugateGradient(A, r, d, 0.0000001 * (r' * r))", 'u += d')),
       naive: fails('strips 1/10000, rivet', once('u = 0', "conjugateGradient(A, f, u, 0.000000000016 * (f' * f))")),
-      // The target of every inner run set from f.
-      fixedGoal: passes(once('u = 0'),
-        repeat(20, 'r = f - A * u', "stop if r' * r <= 0.000000000016 * (f' * f)", 'd = 0', "conjugateGradient(A, r, d, 0.000000000005 * (f' * f))", 'u += d')),
       aimLower: fails('strips 1/10000, rivet', once('u = 0', "conjugateGradient(A, f, u, 0.0000000000000016 * (f' * f))")),
       measureEveryStep: fails('strips 1/10000, rivet',
         once('u = 0', 'r = f', 'd = r', "a = r' * r", "g = 0.000000000016 * (f' * f)"),
@@ -274,8 +345,10 @@ export const jobs = [
   },
   // ---------- 8.6 ----------
   // GMRES from three tiles: SPAN's arnoldi, STAIRCASE's hessenbergQR, TRIANGLE's backsolve. k = 64 columns,
-  // 64 products a test: k = 60 misses eddy 6 by about 1.5 times; k = 66 still fits and k = 68 goes over 3,000,000 cycles
-  // (test/frames-gmres.test.js). The game's memory has 101 columns, which 100 calls cannot fill.
+  // 64 products a test: k = 60 misses eddy 6 by about 1.5 times. The game's limit of 3,000,000 cycles left the
+  // reference (2,772,513) 7.6% of room; 3,300,000 leaves 16%. k = 68 still fits and k = 72 goes over
+  // (test/frames-gmres.test.js). Programs that keep one or two earlier directions fail on error at any limit.
+  // The game's memory has 101 columns, which 100 calls cannot fill.
   {
     // where the game preloads old numbers ('eddy 6, corners'), every array of ours but f gets them
     ...game(oneWayFlow, 1e-4, ({ dims: { n }, inputs }) => ({
@@ -284,8 +357,18 @@ export const jobs = [
     routine: 'gmres', dims: { k: 64 }, // k also sizes the working arrays of gmres called elsewhere
     params: [hiddenA, V('f'), V('u', 'out'), M('Q', 'scratch', ['n', 'k']), M('H', 'scratch', ['k+1', 'k']), V('g', 'scratch', ['k+1']),
       V('y', 'scratch', ['k']), M('W', 'scratch', ['n', 'k']), V('r', 'scratch')],
-    task: 'Solve A·u = f to within 0.01%. A is not symmetric.',
-    does: 'Solves A·u = f for any A by GMRES on k columns, as far as they go.',
+    limits: { ...oneWayFlow.limits, cyclesPerTest: 3300000 }, maxCost: 3300000,
+    task: 'Solve A·u = f for u, where A is not symmetric. A is the matrix of a 12 by 12 plate (n = 144) with a stream carrying heat across it. f is the heat put into each cell. x\' * A * x is positive for every column x except 0. At most 100 products with A are allowed.',
+    does: 'gmres(A, f, u) solves A·u = f for an A that need not be symmetric, from one run of arnoldi with 64 columns.',
+    fresh: 'The working arrays have k = 64 columns, and H and g have k + 1 rows. A program need not use all of them. ' + hidden('f'),
+    accept: 'the residual f − A·u is at most 0.01% of the length of f, on every test.',
+    earns: 'gmres is now a tile in later jobs: gmres(A, f, u).', words: RESIDUAL_WORDS,
+    hints: [
+      'conjugateGradient chooses its steps for a symmetric A. Here it uses up the 100 products on every test. arnoldi works for any A. Look for u as a combination of the columns it makes: u = Q·y, with the y that makes f − A·u as short as possible.',
+      'Start arnoldi from f. Its first column is f / |f|, so f is Q·g with g = (|f|, 0, …, 0). Since A·Q = Q·H, the length of f − A·u is the length of g − H·y. So y solves a small least squares problem, and H is zero below the entries just under its diagonal.',
+      'No loop is needed. After m = arnoldi(A, f, Q, H), set g = 0 and first(g) = norm(f). hessenbergQR(H, g) makes H upper triangular and applies the same rotations to g. Then backsolve with H and g gives y, and u is Q times y. This is GMRES, the generalized minimal residual method.',
+    ],
+    par: { cycles: 8317539, size: 6, error: 0.456 }, views: [],
     loops: ['once', 'cols'], signs: ['-=', '+=', '/=', 'stop if'],
     reference: GMRES,
     solutions: {
@@ -298,12 +381,20 @@ export const jobs = [
           'Q.here = r + c * (Q.left * y.above)', 'y.above = 0', 'y.here = 1', 'W.here = A * Q.here',
           "t = a / (Q.here' * W.here)", 'u += t * Q.here', 'r -= t * W.here', "b = r' * r", 'c = b / a', 'a = b',
         ])),
+      // the tile of chapter 6: it uses up the products
+      conjugateTile: fails('stream 3, edge', once("conjugateGradient(A, f, u, 0.0000000016 * (f' * f))")),
+      // GCR that keeps only the last direction p and q = A·p, 64 steps
+      oneDirection: fails('eddy 4, rivet', once('u = 0', 'r = f', 'p = 0 * f', 'q = 0 * f'), loop('Q', 'cols', KEEP_ONE)),
+      twoDirections: fails('eddy 4, rivet', once('u = 0', 'r = f', 'p = 0 * f', 'q = 0 * f', 'o = 0 * f', 'z = 0 * f'), loop('Q', 'cols', KEEP_TWO)),
       alongR: fails('eddy 4, rivet', once('u = 0', 'r = f'),
         loop('Q', 'cols', ['stop if norm(r) <= 0.00004 * norm(f)', 'Q.here = r', 'W.here = A * Q.here', "t = (W.here' * r) / (W.here' * W.here)", 'u += t * Q.here', 'r -= t * W.here'])),
     },
   },
   // ---------- 8.7 ----------
+  // Not shown: the arrays here hold 2,021 numbers where the game lent 928, so the lesson (little memory) is
+  // not enforced, and the reference has 4% of room. It stays judged and checked.
   {
+    hidden: true,
     ...game(shortMemory, 1e-4, ({ dims: { n } }) => ({ dims: { k: 5 }, inputs: old({ Q: [n, 5], W: [n, 5], h: [5], d: [n], r: [n], s: [n], w: [n] }) })),
     routine: null, natives: { ...fromGame(shortMemory, 1e-4, { full: true }).natives, gcr },
     params: [hiddenA, V('f'), V('u', 'out'), M('Q', 'scratch', ['n', 'k']), M('W', 'scratch', ['n', 'k']), V('h', 'scratch', ['k']),
@@ -326,7 +417,18 @@ export const jobs = [
     params: [hiddenA, V('f'), V('s', 'in', ['j']), M('U', 'out', ['n', 'j']), M('Q', 'scratch', ['n', 'k']),
       ...['d', 'e', 'g', 'p', 'y'].map((x) => V(x, 'scratch', ['k'])), V('u', 'scratch'), V('v', 'scratch'), V('w', 'scratch')],
     loops: ['once', 'cols', 'rows', 'repeat'], signs: ['-=', '+=', '/=', 'stop if'],
-    task: 'Column j of U must solve (A + s·I)·u = f for entry j of s, to within 0.01%.',
+    task: 'Solve (A + s·I)·u = f for each of the six numbers in s, and put each u in its own column of U. I is the identity matrix, so s·I adds s to every diagonal entry of A. A is the matrix of a 12 by 12 plate (n = 144) and is symmetric positive definite. The first number in s is 0 and the others are positive. At most 65 products with A are allowed in all.',
+    does: 'Solves (A + s·I)·u = f for six numbers s from one set of 65 products with A.',
+    fresh: 'Two tiles are supplied for this job, and you need not write them. tridiagonalSolve(d, e, b, x) solves T·x = b, where T is tridiagonal with d on its diagonal and e beside it. It overwrites d and b. '
+      + 'shiftedCg(A, f, s, u, goal) solves (A + s·I)·u = f by conjugate gradients, until its r has r\'·r at most goal. In a loop over the columns of U, s.here is the number for this column. ' + hidden('v'),
+    accept: 'for each of the six numbers, the residual f − (A + s·I)·u is at most 0.01% of the length of f, on every test.',
+    earns: 'No tile is earned.', words: { off: 'the worst residual f − (A + s·I)·u is', of: 'of the length of f' },
+    hints: [
+      'Six runs of shiftedCg use up the 65 products before U is full, even when each run starts from the u before it. But f, A·f, A²·f and so on span the same subspace as f, (A + s·I)·f, (A + s·I)²·f and so on. So one orthonormal Q, made with A alone, serves all six numbers.',
+      'Use the 65 products in one loop over the columns of Q. A is symmetric, so Q\'·A·Q is tridiagonal, with d on its diagonal and e beside it. Q\'·(A + s·I)·Q is the same matrix with s added to every entry of d. Each s then needs one call of tridiagonalSolve and no product with A.',
+      'Loop 1: Q.here = v, w = A * v, then subtract the parts of w along u and v and fill d.here and e.here. Loop 2, over the columns of U: p = 1 and then p = d + s.here * p adds s.here to all of d. Set g = 0 and first(g) = norm(f), solve for y with p, e and g, and take Q * y. This is the multi-shift Lanczos method.',
+    ],
+    par: { cycles: 1207785, size: 21, error: 0.0966 }, views: [],
     reference: [
       once('t = norm(f)', 'v = f / t', 'u = 0', 'c = 0'),
       loop('Q', 'cols', ['Q.here = v', 'w = A * v', 'w -= c * u', "d.here = v' * w", 'w -= d.here * v', 'c = norm(w)', 'e.here = c', 'u = v', 'v = w / c']),
@@ -336,6 +438,9 @@ export const jobs = [
       // Conjugate gradients once for each shift.
       naive: fails('halves 1/3, rivet', loop('U', 'cols', [
         'shiftedCg(A, f, s.here, U.here, 0.0000000016 * (f\' * f))'])),
+      // The same, each run started from the u before it (w): solve for the change v.
+      warmStart: fails('uniform, rivet', once('w = 0 * f', 'v = 0 * f'), loop('U', 'cols', [
+        'r = f - A * w', 'r -= s.here * w', "shiftedCg(A, r, s.here, v, 0.0000000016 * (f' * f))", 'w += v', 'U.here = w'])),
     },
   },
 ];

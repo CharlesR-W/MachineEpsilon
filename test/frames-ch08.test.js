@@ -59,7 +59,7 @@ test('chapter 8: no stand-ins for tiles that are earned', () => {
   // the earned tiles the references and solutions call
   const ref = (id) => JSON.stringify(jobById(id).reference), sol = (id, name) => JSON.stringify(jobById(id).solutions[name].sheet);
   assert.match(ref('best-in-span'), /arnoldi\(A, b, Q, H\)/);
-  assert.match(sol('best-in-span', 'withDominant'), /dominant\(S, y\)/);
+  assert.match(ref('best-in-span'), /dominant\(S, y\)/);
   assert.match(sol('copies', 'composed'), /arnoldi\(A, b, Q, H\)/);
   assert.match(ref('claimed-and-true'), /conjugateGradient\(A, r, d, /);
   for (const call of ['arnoldi(A, f, Q, H)', 'hessenbergQR(H, g)', 'backsolve(H, g, y)']) assert.ok(ref('one-way-flow').includes(call), call);
@@ -82,11 +82,11 @@ test('chapter 8: the game\'s caps on products, counted wherever the product is m
   assert.ok(v.ok, failed(v).join('; '));
   assert.deepEqual(v.tests.map((t) => t.cap), [190000, 520000, 690000, 1500000, 1180000]);
   for (const t of v.tests) assert.ok(t.time <= 0.75 * t.cap, `${t.name}: ${t.time} of ${t.cap}`); // room of 25% or more
-  // the other jobs keep the game's cycles per test
+  // the other jobs keep the game's cycles per test, but ONE-WAY FLOW (the game's 3,000,000 left 7.6% of room)
   const perTest = Object.fromEntries(ch08.map((j) => [j.id, j.limits?.cyclesPerTest ?? null]));
   assert.deepEqual(perTest, {
     span: 70000, 'best-in-span': 140000, 'three-vectors': 200000, copies: 900000, 'claimed-and-true': null,
-    'one-way-flow': 3000000, 'short-memory': 1200000, 'many-shifts': 2000000,
+    'one-way-flow': 3300000, 'short-memory': 1200000, 'many-shifts': 2000000,
   });
 });
 

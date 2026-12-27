@@ -7,6 +7,9 @@ import * as fp from '../../engine/fp.js';
 // ---------- what the player could already have at each point (jobs of chapters 1, 3 and 12) ----------
 const EARLIER = ['backsolve', 'lowersolve', 'eliminate', 'solve', 'refine', 'norm'];
 
+/** The game's tests under the names Frames uses: its x[0] is first(x) here. names: { old: new } or a function. */
+const renamed = (tests, names) => tests.map((t) => ({ ...t, name: typeof names === 'function' ? names(t.name) : names[t.name] ?? t.name }));
+
 // ---------- SURVEY and CURVE ----------
 const NORMAL_EQUATIONS = [once("G = A' * A", "z = A' * b", 'solve(G, z, x)')];
 /** The first n rows of a tall A, copied into G, and the first n entries of b, into z. */
@@ -40,10 +43,40 @@ const MODIFIED_GRAM_SCHMIDT = [once('Q = A'), loop('Q', 'cols', [
   'Q.right -= Q.here * R.right',
 ])];
 
+// ---------- MIRROR ----------
+/**
+ * The interface of mirror for a column of zeros (it may occur in TRIANGLE BY MIRRORS and TRIDIAGONAL):
+ * alpha = 0, beta = 0, and first(v) not zero, since TRIANGLE BY MIRRORS divides by it. LAPACK does the
+ * same (tau = 0, v = (1, 0, …)). It costs one comparison and saves the callers a guard they cannot write.
+ */
+const MIRROR_START = ['alpha = -sign(first(x)) * norm(x)', 'v = x', 'first(v) = 1', 'beta = 0', 'stop if alpha = 0'];
+const MIRROR = [once(...MIRROR_START, 'first(v) = first(x) - alpha', "beta = 2 / (v' * v)")];
+const gameMirror = fromGame(mirror, 0.00005);
+const mirrorTests = () => [
+  ...renamed(gameMirror.tests(), (name) => name.replace('x[0]', 'first(x)')),
+  { name: 'x all zero', dims: { n: 3 }, inputs: { x: [0, 0, 0], v: [9, 9, 9] } },
+  { name: 'zeros below first(x) < 0', dims: { n: 3 }, inputs: { x: [-7, 0, 0], v: [0, 0.5, 0] } },
+];
+/** The game's check, which divides by the length of x, and the rule above for x all zero. */
+function mirrorMeasure(test, st) {
+  if (test.inputs.x.some((v) => v !== 0)) return gameMirror.measure(test, st);
+  const v = colOf(st, 'v'), zero = (name) => st.scal[name] !== undefined && fp.toNumber(st.scal[name]) === 0;
+  return zero('alpha') && zero('beta') && v[0] !== 0 && Math.abs(v[0]) >= 1e-100 * Math.hypot(...v) ? 0 : Infinity;
+}
+/** TRIANGLE BY MIRRORS with columns that are zero from the diagonal down, or already zero below it. */
+const mirrorsTests = () => [
+  ...gameTests(mirrors)(),
+  { name: 'column 2 all zero', dims: { m: 4, n: 3 }, inputs: { A: [[1, 0, 2], [2, 0, -1], [-2, 0, 3], [4, 0, 1]], b: [1, 2, -1, 3] } },
+  { name: 'column 1 zero below its top entry', dims: { m: 4, n: 3 }, inputs: { A: [[5, 1, 2], [0, 3, -1], [0, 4, 2], [0, 0, 6]], b: [2, 1, -1, 4] } },
+];
+
 // ---------- TURN ----------
-/** The entries x[k], y[k] that TURN rotates. */
-const turnTests = () => gameTests(turn)().map((t) => ({ ...t, inputs: { ...t.inputs, a: t.inputs.x[t.inputs.k], b: t.inputs.y[t.inputs.k] } }));
-const rotated = (x, y, c, s) => [x.map((v, j) => c * v + s * y[j]), x.map((v, j) => c * y[j] - s * v)];
+const TURN_NAMES = {
+  'x[0] = 3, y[0] = 4': 'a = 3, b = 4', 'k = 1': 'a and b from row 2', 'y[k] is already 0': 'b is already 0', 'x[k] = y[k] = 0': 'a = b = 0',
+  'x[k] = 0': 'a = 0', 'n = 1': 'one row', 'n = 12, k = 11': '12 rows, a and b from the last',
+};
+/** a and b are the entries x[k], y[k] that TURN rotates. */
+const turnTests = () => renamed(gameTests(turn)(), TURN_NAMES).map((t) => ({ ...t, inputs: { ...t.inputs, a: t.inputs.x[t.inputs.k], b: t.inputs.y[t.inputs.k] } }));
 /**
  * givens(a, b): c = 1, s = 0 when b = 0 (the owner's rule), by ending the program early with stop if
  * (1 cycle); otherwise scaled by |a| + |b| before squaring, so that neither overflows nor underflows.
@@ -56,19 +89,6 @@ const GIVENS = [once('c = 1', 's = 0', 'stop if b = 0', 'h = abs(a) + abs(b)', '
 const GIVENS_NO_STOP = [once('h = abs(a) + abs(b)', 'e = (1 + sign(0 - h)) * 0.5', 'h += e', 'c = abs(a) / h', 's = sign(a) * b / h', 'r = sqrt(c * c + s * s) + e', 'c = (c + e) / r', 's /= r')];
 const ROTATE = [once('t = x', 'x = c * x + s * y', 'y = c * y - s * t')];
 const ROTATE_ENTRIES = [loop('x', 'entries', ['p = x.here', 'x.here = c * p + s * y.here', 'y.here = c * y.here - s * p'])];
-/** The other half of TURN: u and w of its tests, with the right c and s to six digits. */
-const rotateTests = () => gameTests(turn)().map(({ name, dims, inputs: { x, y, k, u, w } }) => {
-  const r = Math.hypot(x[k], y[k]), six = (v) => Number(v.toPrecision(6));
-  return { name, dims, inputs: { x: u, y: w, c: r ? six(x[k] / r) : 1, s: r ? six(y[k] / r) : 0 } };
-});
-function rotateMeasure(test, st) {
-  const { x, y, c, s } = test.inputs, want = rotated(x, y, c, s), got = [colOf(st, 'x'), colOf(st, 'y')];
-  return Math.max(...want.flatMap((col, i) => col.map((v, j) => {
-    const scale = Math.abs(x[j]) + Math.abs(y[j]), d = Math.abs(got[i][j] - v);
-    return scale === 0 ? (d === 0 ? 0 : Infinity) : d / scale;
-  })));
-}
-
 // ---------- STAIRCASE ----------
 /**
  * The game's n × n Hessenberg matrices, with the last column split off as g: H is then (k + 1) × k, as
@@ -78,7 +98,7 @@ function rotateMeasure(test, st) {
 function stairTests() {
   const split = (t) => ({
     ...t, // the game's cycle cap, 20n² + 60 for its n × n H
-    name: t.name.replace(/n = (\d+)/, (_, n) => `${n} by ${n - 1}`).replace('in Q', 'in H'),
+    name: ({ 'three by three': 'three by two', 'H[0, 0] = 0': 'top left entry 0' })[t.name] ?? t.name.replace(/n = (\d+)/, (_, n) => `${n} by ${n - 1}`),
     dims: { k: t.dims.n - 1 },
     inputs: { H: t.inputs.H.map((row) => row.slice(0, -1)), g: t.inputs.H.map((row) => row.at(-1)) },
   });
@@ -116,10 +136,17 @@ export const jobs = [
   {
     ...fromGame(survey, 0.001), routine: 'leastSquares', tiles: EARLIER,
     params: [M('A', 'in', ['m', 'n']), V('b', 'in', ['m']), V('x', 'out'), M('G', 'scratch'), V('z', 'scratch')],
-    task: 'A has more rows than columns. Find the x that makes the length of b − A·x as small as possible.',
-    does: 'Finds the x that makes b − A·x shortest.',
-    fresh: "A' is A with rows and columns exchanged.",
-    accept: 'b − A·x is perpendicular to every column of A, to within 0.1% of the size of A times the length of b.',
+    task: 'A has more rows than columns, so in general no x makes A·x equal to b. Put in x the least squares solution: the x that makes the residual b − A·x as short as possible. G (n by n) and z (n entries) are working space.',
+    does: 'Finds the x that makes the residual b − A·x shortest (least squares). A has more rows than columns.',
+    fresh: "A' is A with rows and columns exchanged. It has a row for each column of A.",
+    accept: 'the residual b − A·x has dot product 0 with every column of A, to within 0.1% of the size of A times the length of b. The size of A is the square root of the sum of its squared entries.',
+    earns: 'leastSquares is now a tile in later jobs.',
+    par: { cycles: 1691, size: 3, error: 0.275 }, views: [],
+    hints: [
+      'Step through "one length, 4 readings". A is a column of four 1s and b holds four readings of one length, from 10.18 to 10.41. The best x is their average, 10.29. The first row alone gives 10.24. The program must use every row of A.',
+      'At the best x the residual b − A·x has dot product 0 with every column of A. If it did not, changing x a little would make the residual shorter. Each column gives one equation, so there are n equations for the n unknowns in x.',
+      "Written together, the n equations are A'·(b − A·x) = 0, or (A'·A)·x = A'·b. They are called the normal equations. One once block is enough: put the matrix in G, put the right-hand side in z, and let solve find x.",
+    ],
     words: { off: 'the worst column misses by', of: 'of the size of A times the length of b' },
     loops: ['once', 'diag', 'rows', 'cols'], signs: ['-='], funcs: [], parts: [],
     reference: NORMAL_EQUATIONS,
@@ -135,10 +162,17 @@ export const jobs = [
   {
     ...fromGame(squareUp, 1), routine: 'gramSchmidt',
     params: qrParams(),
-    task: 'Factor A as Q·R. Give Q mutually perpendicular columns of length one. Store R on and above its diagonal.',
-    does: 'Factors A into Q, whose columns are perpendicular and of length one, and an upper triangular R.',
-    fresh: 'As you visit the columns of A, Q.here is a whole column and R.here is a diagonal entry. The earlier columns of Q form Q.left.',
+    task: 'Find the QR factorization of A: A = Q·R. The columns of Q must be orthonormal, which means that each has length 1 and any two have dot product 0. R is upper triangular: write its diagonal and the entries above it. Q and R may hold old numbers at the start.',
+    does: 'Factors A = Q·R: Q has orthonormal columns (length 1, any two with dot product 0) and R is upper triangular.',
+    fresh: 'In a loop over the columns of A, Q.here is a whole column and Q.left is all the columns before it. R.here is a diagonal entry and R.above is the entries above it.',
     accept: QR_ACCEPT,
+    earns: 'gramSchmidt is now a tile in later jobs.',
+    par: { cycles: 3440, size: 5, error: 0.028 }, views: [],
+    hints: [
+      'Step through "two columns": A has the columns (3, 4, 0) and (7, 1, 12). The first has length 5, so column 1 of Q is (0.6, 0.8, 0). Column 2 of A has dot product 5 with it. Subtract 5 times (0.6, 0.8, 0) and (4, −3, 12) is left. That has dot product 0 with column 1 of Q, and length 13.',
+      'Use one loop over the columns of A, first to last. For each column, find its dot product with every column in Q.left. Subtract from A.here that many times each of those columns. Divide what is left by its length to get Q.here. The dot products and the length are the entries of R.',
+      "This is the Gram–Schmidt method. Q.left' * A.here gives all the dot products at once, as a column; keep it in R.above. Q.left * R.above is then the part to subtract. Get R.here from norm after the subtraction, and divide Q.here by it last.",
+    ],
     words: { off: 'the larger error uses', of: 'of its allowance' },
     loops: ['once', 'cols'], signs: ['-=', '/='], funcs: ['sqrt'], parts: [],
     reference: GRAM_SCHMIDT,
@@ -160,10 +194,16 @@ export const jobs = [
     // earns orthonormalize, the better program; SQUARE UP's gramSchmidt stays offered as it was (tile names are unique)
     ...fromGame(nearlyParallel, 1), routine: 'orthonormalize', tiles: ['norm', 'gramSchmidt'],
     params: qrParams(),
-    task: 'As SQUARE UP, but the columns of A are nearly parallel.',
-    does: 'Factors A into Q, whose columns are perpendicular and of length one, and an upper triangular R, also when the columns of A are nearly parallel.',
-    fresh: 'Nothing new.',
+    task: 'Find the QR factorization A = Q·R, as in SQUARE UP: Q has orthonormal columns (length 1, any two with dot product 0) and R is upper triangular. Here the columns of A are nearly parallel, and the tile gramSchmidt is not accurate enough. Q and R may hold old numbers at the start.',
+    does: 'Factors A = Q·R like gramSchmidt, and is more accurate when the columns of A are nearly parallel.',
     accept: QR_ACCEPT,
+    earns: 'orthonormalize is now a tile in later jobs.',
+    par: { cycles: 9823, size: 6, error: 0.148 }, views: ['tape', 'drift'],
+    hints: [
+      'Run gramSchmidt(A, Q, R) on "three nearly parallel". The columns of A are (1, e, 0, 0), (1, 0, e, 0) and (1, 0, 0, e) with e = 0.0041. Columns 2 and 3 of Q should have dot product 0 and have about −0.1. Very little of a column is left after the subtractions, so rounding errors are a large part of it.',
+      'gramSchmidt takes every dot product from the original column. Take each one from what is left after the earlier subtractions, so that it also removes their rounding errors. To do that, change the order: as soon as a column of Q is finished, subtract its part from all the later columns.',
+      "This is modified Gram–Schmidt. Copy A to Q in a once block, then loop over the columns of Q. First get R.here and Q.here from the length of Q.here. Then Q.here' * Q.right gives the dot products with all the later columns, a row to keep in R.right. Last, subtract Q.here * R.right from Q.right.",
+    ],
     words: { off: 'the larger error uses', of: 'of its allowance' },
     loops: ['once', 'cols'], signs: ['+=', '-=', '/='], funcs: ['sqrt'], parts: [],
     reference: MODIFIED_GRAM_SCHMIDT,
@@ -179,31 +219,48 @@ export const jobs = [
     },
   },
   {
-    ...fromGame(mirror, 0.00005), routine: 'mirror',
+    // 0.007% (the game had 0.005%): the reference is then at 0.45 of what is allowed, not 0.64. A mirror
+    // that only just passes still serves TRIANGLE BY MIRRORS and TRIDIAGONAL (test/frames-text-ch04.test.js).
+    ...gameMirror, tol: 0.00007, tests: mirrorTests, measure: mirrorMeasure, routine: 'mirror',
     params: [V('x'), V('v', 'out'), N('alpha', 'out'), N('beta', 'out')],
-    task: 'Reflect x onto the first axis. Find v, alpha and beta so H·y = y − beta·v·(vᵀy) sends x to (alpha, 0, …, 0) and beta·(vᵀv) = 2.',
-    does: 'Writes a reflection vector into v and returns the first entry of the reflected x and the coefficient beta.',
-    fresh: 'first(v) lets you read or change the first entry of v. sign gives −1 for a negative number and +1 otherwise, including at zero.',
-    accept: 'beta·(vᵀv) is within 0.005% of 2 and H·x misses its target by at most 0.005% of the length of x. The magnitude of first(v) must be at least 10⁻¹⁰⁰ times the length of v.',
+    task: 'Find the reflection that sends the column x to (alpha, 0, …, 0). It replaces any column y by y − beta·v·(vᵀy), where vᵀy is the dot product of v and y. Write the column v and return alpha and beta, with beta·(vᵀv) = 2 and first(v) not zero. When every entry of x is 0, alpha and beta must be 0, and first(v) still not zero.',
+    does: 'Writes v and returns alpha and beta: y − beta·v·(vᵀy) sends x to (alpha, 0, …, 0). For x all zero, alpha = beta = 0. first(v) is never 0.',
+    fresh: 'first(v) is the first entry of v, to read or to change. sign gives −1 for a negative number and +1 otherwise, also for zero.',
+    accept: 'beta·(vᵀv) is within 0.007% of 2, and x is sent to within 0.007% of its length from (alpha, 0, …, 0). first(v) is at least 10⁻¹⁰⁰ times the length of v. For x all zero, alpha and beta are exactly 0.',
+    earns: 'mirror is now a tile in later jobs.',
+    par: { cycles: 1127, size: 7, error: 0.455 }, views: ['tape', 'drift'],
+    hints: [
+      'A reflection keeps lengths, so alpha is norm(x) or −norm(x). For x = (3, 4) that is 5 or −5. The reflection vector v is x − (alpha, 0, …, 0), here (−2, 4) or (8, 4). Then beta is 2 divided by the dot product of v with itself.',
+      'Step through "near the axis, first(x) > 0", where x is (2, 0.003, 0.004). With alpha = norm(x) the first entry of v is 2 − 2.00001. That subtraction leaves no correct digit. With the other alpha the two numbers have the same sign and add up. The function sign can choose alpha for you.',
+      'This is the Householder reflection, with alpha = -sign(first(x)) * norm(x). Use one once block. A column of zeros would divide by zero, so first give first(v) and beta the values it needs (1 and 0), then write stop if alpha = 0. The steps after that find first(v) and beta for every other column.',
+    ],
     words: { off: 'the larger relative error is', of: '' },
     loops: ['once'], signs: ['-='], funcs: ['first', 'sign', 'sqrt'], parts: [],
-    // beta = 0 for a zero column (the owner's interface): one comparison, and no 0/0
-    reference: [once('alpha = -sign(first(x)) * norm(x)', 'v = x', 'first(v) -= alpha', 'beta = 0', 'stop if alpha = 0', "beta = 2 / (v' * v)")],
+    reference: MIRROR,
     solutions: {
-      naive: { sheet: [once('alpha = norm(x)', 'v = x', 'first(v) -= alpha', "beta = 2 / (v' * v)")], expect: 'fail', failsOn: 'near the axis, x[0] > 0' },
-      'always the far end the other way': { sheet: [once('alpha = -norm(x)', 'v = x', 'first(v) -= alpha', "beta = 2 / (v' * v)")], expect: 'fail', failsOn: 'near the axis, x[0] < 0' },
-      'sign by division': { sheet: [once('alpha = -first(x) / abs(first(x)) * norm(x)', 'v = x', 'first(v) -= alpha', "beta = 2 / (v' * v)")], expect: 'fail', failsOn: 'x[0] = 0' },
-      'no guard for a zero column': { sheet: [once('alpha = -sign(first(x)) * norm(x)', 'v = x', 'first(v) -= alpha', "beta = 2 / (v' * v)")], expect: 'pass' },
-      'length by hand': { sheet: [once("alpha = -sign(first(x)) * sqrt(x' * x)", 'v = x', 'first(v) -= alpha', "beta = 2 / (v' * v)")], expect: 'pass' },
+      naive: { sheet: [once('alpha = norm(x)', 'v = x', 'first(v) -= alpha', "beta = 2 / (v' * v)")], expect: 'fail', failsOn: 'near the axis, first(x) > 0' },
+      'always the far end the other way': { sheet: [once('alpha = -norm(x)', 'v = x', 'first(v) -= alpha', "beta = 2 / (v' * v)")], expect: 'fail', failsOn: 'near the axis, first(x) < 0' },
+      'sign by division': { sheet: [once('alpha = -first(x) / abs(first(x)) * norm(x)', 'v = x', 'first(v) -= alpha', "beta = 2 / (v' * v)")], expect: 'fail', failsOn: 'first(x) = 0' },
+      'no guard for a zero column': { sheet: [once('alpha = -sign(first(x)) * norm(x)', 'v = x', 'first(v) -= alpha', "beta = 2 / (v' * v)")], expect: 'fail', failsOn: 'x all zero' },
+      // beta = 0 and no fault here, but v is left all zero and TRIANGLE BY MIRRORS would divide by its first entry
+      'zero column, v left at zero': { sheet: [once('alpha = -sign(first(x)) * norm(x)', 'v = x', 'first(v) -= alpha', 'beta = 0', 'stop if alpha = 0', "beta = 2 / (v' * v)")], expect: 'fail', failsOn: 'x all zero' },
+      'length by hand': { sheet: [once("alpha = -sign(first(x)) * sqrt(x' * x)", ...MIRROR_START.slice(1), 'first(v) = first(x) - alpha', "beta = 2 / (v' * v)")], expect: 'pass' },
     },
   },
   {
-    ...fromGame(mirrors, 0.0004), routine: 'householderQR',
+    ...fromGame(mirrors, 0.0004), tests: mirrorsTests, routine: 'householderQR',
     params: [M('A', 'inout', ['m', 'n']), V('beta', 'out'), V('b', 'inout', ['m']), V('v', 'scratch', ['m'])],
-    task: 'Use reflections to make A upper triangular and apply the same reflections to b. Store R on and above the diagonal of A. Scale each reflection vector to start with 1, store the rest below the diagonal and put the adjusted coefficient in beta.',
-    does: 'Stores the QR factors in A and beta and replaces b with Qᵀb.',
-    fresh: 'mirror writes into part of v and returns two numbers. A.rightDown includes the columns to the right from the current row down.',
-    accept: 'With Q built from the stored reflections, QᵀQ differs from the identity by at most 0.0004 (square root of the sum of the squared entries of the difference). Q·R must match the original A, and the new b must match Qᵀb, to within 0.04%. A zero b must stay zero.',
+    task: 'Make A (m rows, n columns, m ≥ n) upper triangular with one reflection per column, and apply the same reflections to b. At the end A holds R on and above its diagonal. Below the diagonal, each column holds its reflection vector v divided by the first entry of v; that first entry is then 1 and is not stored. beta holds the coefficient for each divided vector. v is working space.',
+    does: 'Factors A = Q·R by reflections. R is on and above the diagonal of A, the reflections are below it and in beta, and b becomes Qᵀb.',
+    fresh: 'A tile can work on part of an array: A.hereDown is the current column from the diagonal down. A.rightDown is all the later columns, from the current row down. A call of mirror starts with two names, as in alpha, t = mirror(…), because it returns two numbers.',
+    accept: 'with Q the product of the stored reflections, QᵀQ differs from the identity by at most 0.0004 (the square root of the sum of the squared differences). Q·R matches the original A, and the new b matches Qᵀb, to within 0.04%. A zero b must stay zero.',
+    earns: 'householderQR is now a tile in later jobs.',
+    par: { cycles: 4529, size: 7, error: 0.085 }, views: [],
+    hints: [
+      'Step through "by hand, two columns": A has the columns (3, 4, 0) and (1, 2, 5). The first reflection sends column 1 to (−5, 0, 0), and column 2 and b go through it too. The second reflection works on rows 2 and 3 only, so the zeros in column 1 stay.',
+      'Use one loop along the diagonal of A. mirror takes A.hereDown, writes v.hereDown and returns alpha and a coefficient t. Apply y − t·v·(vᵀy) to A.rightDown and to b.hereDown, then put alpha in A.here. The formula works on all the later columns at once.',
+      "This is Householder QR. The first update subtracts t * v.hereDown * (v.hereDown' * A.rightDown) from A.rightDown; b.hereDown gets the same. For storing, dividing v by v.here and multiplying t by v.here twice gives the same reflection. The divided vector goes in A.below and the new t in beta.here.",
+    ],
     words: { off: 'the largest of the three errors is', of: '' },
     loops: ['diag'], signs: ['-='], funcs: [], parts: ['A.hereDown', 'A.rightDown', 'v.hereDown', 'b.hereDown'],
     reference: [loop('A', 'diag', [...REFLECT, 'A.below = v.below / v.here', 'beta.here = t * v.here * v.here'])],
@@ -231,10 +288,17 @@ export const jobs = [
     params: [V('t', 'in', ['m']), V('y', 'in', ['m']), V('c', 'out'), M('A', 'scratch', ['m', 'n']), M('Q', 'scratch', ['m', 'n']),
       M('R', 'scratch', ['n', 'n'], 'upper'), V('w', 'scratch', ['m']), V('z', 'scratch')],
     natives: { powers },
-    task: 'Find the coefficients c of the polynomial c₁ + c₂·t + c₃·t² + … that passes closest to the readings y at the times t.',
-    does: 'Fits a polynomial to readings by least squares.',
-    fresh: 'powers(t, A) fills A with the columns 1, t, t², …',
-    accept: 'c is within 0.1% of the best coefficients.',
+    task: 'The readings y were taken at the times t. Find the n coefficients c of the polynomial c₁ + c₂·t + c₃·t² + … that fits them best: the sum of the squared differences from y is as small as possible. A, Q, R, w and z are working space.',
+    does: 'Finds the n coefficients c of the polynomial that best fits the readings y at the times t (least squares).',
+    fresh: 'powers(t, A) fills the columns of A with 1, t, t², … so that A·c is the polynomial at every time.',
+    accept: 'the difference between c and the best coefficients is at most 0.1% of the length of the best c.',
+    earns: 'polyfit is now a tile in later jobs.',
+    par: { cycles: 22536, size: 5, error: 0.364 }, views: ['drift'],
+    hints: [
+      'After powers(t, A), the best c is the least squares solution of A·c = y. The tile leastSquares finds it well enough on the short tests. On "degree 7, 12 readings" (8 coefficients) its c is off by more than 0.1%.',
+      'With many powers of t the columns of A are nearly parallel. leastSquares solves with AᵀA, which magnifies rounding errors by the square of what A does. Work with a QR factorization of A instead. When A = Q·R, the best c solves R·c = the first n entries of Qᵀy.',
+      'householderQR(A, z, w), with w a copy of y, leaves R on and above the diagonal of A and Qᵀy in w. What remains is a triangular system. Solve it as in TRIANGLE: loop along the diagonal of A, last to first, and find c.here from w.here, A.right, c.below and A.here.',
+    ],
     words: { off: 'c is off by', of: 'of the length of the best c' },
     loops: ['once', 'diag', 'rows', 'cols'], signs: ['-='], funcs: [], parts: [],
     reference: [
@@ -261,6 +325,7 @@ export const jobs = [
     // The game's job, judged its way: its tests, checker and limit, and its driver with the call of turn
     // split in the two halves the notation can say. The driver runs c, s = givens(x[k], y[k]) (the test
     // loads a = x[k] and b = y[k]), then rotate(x, y, c, s) and rotate(u, w, c, s), all on one memory.
+    // It also stands for the former job ROTATE, whose program and tests were the second half of this one.
     ...fromGame(turn, 0.0001, { full: true }), routine: 'givens', tiles: EARLIER, tests: turnTests,
     *driver(ctx) {
       yield* ctx.call('givens');
@@ -272,38 +337,28 @@ export const jobs = [
       { name: 'givens', params: [N('a'), N('b'), N('c', 'out'), N('s', 'out')], returns: ['c', 's'] },
       { name: 'rotate', params: [V('x', 'inout'), V('y', 'inout'), N('c'), N('s')] },
     ],
-    task: 'Write givens(a, b): find c and s with c² + s² = 1 and c·b − s·a = 0, and c = 1, s = 0 when b = 0. Write rotate(x, y, c, s): replace x by c·x + s·y and y by c·y − s·x, both worked out from the old x and y. Each test runs c, s = givens(x[k], y[k]), then rotate(x, y, c, s) and rotate(u, w, c, s).',
-    does: 'Returns the c and s of the rotation that turns (a, b) into (r, 0); c = 1, s = 0 when b = 0.',
-    fresh: 'Two programs. Numbers beyond 10³⁰⁰ stop the machine, and numbers below 10⁻³⁰⁰ become zero.',
-    accept: 'c² + s² is within 0.01% of 1, the new y[k] within 0.01% of the length of (x[k], y[k]), and every rotated entry within 0.01% of the sizes of the two entries it is made from.',
+    task: 'Write two programs. givens(a, b) returns c and s with c² + s² = 1 and c·b − s·a = 0; when b = 0 it returns c = 1 and s = 0. rotate(x, y, c, s) replaces x by c·x + s·y and y by c·y − s·x, both worked out from the old x and y. Each test takes a and b from one row of x and y, runs givens, and rotates x, y and then u, w with that c and s.',
+    does: 'Returns the c and s of the rotation that turns (a, b) into (r, 0), where r is the length of (a, b). When b = 0, c = 1 and s = 0.',
+    fresh: 'This job has two programs, each with its own blocks. Numbers beyond 10³⁰⁰ stop the machine, and numbers below 10⁻³⁰⁰ become zero.',
+    accept: 'c² + s² is within 0.01% of 1. The entry of y that b came from becomes 0, to within 0.01% of the length of (a, b). Every rotated entry is within 0.01% of the sizes of the two entries it is made from.',
+    earns: 'givens is now a tile in later jobs. The functions rotaterows and rotatecols do what rotate does, to two rows or two columns of a matrix.',
+    par: { cycles: 998, size: 12, error: 0.073 }, views: ['tape'],
+    hints: [
+      'For a = 3 and b = 4 the length of (a, b) is 5, so c = 0.6 and s = 0.8: a and b, each divided by the length. In rotate, the new y needs the old x. Copy x to another name before you change it.',
+      'Step through "entries near 10¹⁹⁹": a * a is too large for the machine. On "entries near 10⁻¹⁹⁹" the squares become 0, and so does the length. Dividing a and b by the same positive number does not change c and s. Divide by a number of about their own size before squaring.',
+      'This is a Givens rotation. In givens, use one once block: set c = 1 and s = 0, then stop if b = 0. After that, divide a and b by abs(a) + abs(b), call the results c and s, and divide both by the length of (c, s), found with sqrt. rotate needs one once block with three steps, the first a copy of x.',
+    ],
     words: { off: 'the larger relative error is', of: '' },
     loops: ['once', 'entries'], signs: ['/=', 'stop if'], funcs: ['abs', 'sqrt'], parts: [],
     reference: { givens: GIVENS, rotate: ROTATE },
     solutions: {
       intended: { sheet: { givens: GIVENS, rotate: ROTATE }, expect: 'pass' },
       naive: { sheet: { givens: [once('r = sqrt(a * a + b * b)', 'c = a / r', 's = b / r')], rotate: ROTATE }, expect: 'fail', failsOn: 'entries near 10¹⁹⁹' },
-      'turned in place': { sheet: { givens: GIVENS, rotate: [once('x = c * x + s * y', 'y = c * y - s * x')] }, expect: 'fail', failsOn: 'x[0] = 3, y[0] = 4' },
+      'turned in place': { sheet: { givens: GIVENS, rotate: [once('x = c * x + s * y', 'y = c * y - s * x')] }, expect: 'fail', failsOn: 'a = 3, b = 4' },
       'guarded for nothing to turn': { sheet: { givens: [once('c = 1', 's = 0', 'r = sqrt(a * a + b * b)', 'stop if r = 0', 'c = a / r', 's = b / r')], rotate: ROTATE }, expect: 'fail', failsOn: 'entries near 10⁻¹⁹⁹' },
-      'scaled, unguarded': { sheet: { givens: [once(...GIVENS[0].orders.slice(3))], rotate: ROTATE }, expect: 'fail', failsOn: 'x[k] = y[k] = 0' },
+      'scaled, unguarded': { sheet: { givens: [once(...GIVENS[0].orders.slice(3))], rotate: ROTATE }, expect: 'fail', failsOn: 'a = b = 0' },
       'no stop: c = |a|/r': { sheet: { givens: GIVENS_NO_STOP, rotate: ROTATE }, expect: 'pass' },
       'one pair at a time': { sheet: { givens: GIVENS, rotate: ROTATE_ENTRIES }, expect: 'pass' },
-    },
-  },
-  {
-    // The other half of TURN. No game job has this id. It earns the signs rotaterows and rotatecols.
-    id: 'rotate', chapter: 4, title: 'ROTATE', P: turn.precision, routine: null, tiles: [], tests: rotateTests, measure: rotateMeasure, tol: 0.0001,
-    earns: 'The signs rotaterows and rotatecols are now yours: they do this to two rows or two columns of a matrix.',
-    params: [V('x', 'inout'), V('y', 'inout'), N('c'), N('s'), V('w', 'scratch')],
-    task: 'Replace x by c·x + s·y and y by c·y − s·x, both worked out from the old x and y.',
-    does: 'Rotates two columns.',
-    fresh: 'Nothing new.',
-    accept: 'each entry is within 0.01% of the sizes of the two entries it is made from.',
-    words: { off: 'the worst entry is off by', of: 'of the sizes of the two entries it is made from' },
-    loops: ['once', 'entries'], signs: [], funcs: [], parts: [],
-    reference: [once('w = x', 'x = c * x + s * y', 'y = c * y - s * w')],
-    solutions: {
-      naive: { sheet: [once('x = c * x + s * y', 'y = c * y - s * x')], expect: 'fail', failsOn: 'x[0] = 3, y[0] = 4' },
-      'one pair at a time': { sheet: [loop('x', 'rows', ['p = x.here', 'x.here = c * p + s * y.here', 'y.here = c * y.here - s * p'])], expect: 'pass' },
     },
   },
   {
@@ -312,17 +367,24 @@ export const jobs = [
     ...fromGame(staircase, 0.0001, { full: true }), check: undefined, routine: 'hessenbergQR', tiles: [...EARLIER, 'gramSchmidt', 'mirror', 'householderQR', 'givens'],
     tests: stairTests, measure: stairMeasure,
     params: [M('H', 'inout', ['k+1', 'k']), V('g', 'inout', ['k+1'])],
-    task: 'H has one row more than columns, and nothing below the entry under its diagonal. Make it upper triangular by rotations and apply the same rotations to g.',
-    does: 'Makes H upper triangular by rotations and applies them to g. H has one row more than columns and zeros below the entry under its diagonal.',
-    fresh: 'next is the row after the current one. first(H.below) is the entry just under the diagonal.',
-    accept: 'some orthogonal Q takes the new H and g back to the old ones, to within 0.01% of their size.',
+    task: 'H has k + 1 rows and k columns. Below its diagonal, only the entry directly under each diagonal entry can be nonzero (such a matrix is called Hessenberg). Make H upper triangular by rotating pairs of rows, and apply the same rotations to g.',
+    does: 'Makes H upper triangular by rotations and applies them to g. H has one row more than columns and is zero below the entries directly under its diagonal.',
+    fresh: 'rotaterows(H, g, here, next, c, s) does to two rows of H and of g what rotate did to x and y in TURN. here is the current row and next is the row after it. first(H.below) is the entry just under the diagonal.',
+    accept: 'some matrix Q with orthonormal columns takes the new H and g back to the old ones, to within 0.01% of their size. Entries below the diagonal of the new H are not read. A test allows 20·(k + 1)² + 60 cycles.',
+    earns: 'hessenbergQR is now a tile in later jobs.',
+    par: { cycles: 3995, size: 3, error: 0.021 }, views: [],
+    hints: [
+      'Each column of H has one entry to remove, the one just under the diagonal. One rotation of the current row and the next row does it. householderQR works on whole columns instead, and on "random 1, 12 by 11" it goes over the cycle limit.',
+      'Use one loop along the diagonal of H, first to last. The tile givens finds the c and s that turn a pair (a, b) into (r, 0). In each column that pair is H.here and first(H.below). Then rotate the two rows, in H and in g.',
+      'These are Givens rotations on a Hessenberg matrix. The loop needs two steps. The first is a call of givens that starts with c, s = and takes the two entries. The second is rotaterows on the rows here and next with that c and s. Name both H and g in it.',
+    ],
     words: { off: 'the new H and g are off by', of: 'of the size of the old ones' },
     loops: ['once', 'diag', 'rows', 'cols'], ranges: true, signs: [], funcs: ['first', 'rotaterows'], parts: ['H.hereDown'],
     reference: [loop('H', 'diag', ['c, s = givens(H.here, first(H.below))', 'rotaterows(H, g, here, next, c, s)'])],
     solutions: {
       // beta, householderQR's column of coefficients, made as a temporary of k entries
       naive: { sheet: [once("beta = H' * g", 'householderQR(H, beta, g)')], expect: 'fail', failsOn: 'random 1, 12 by 11' },
-      'g left alone': { sheet: [loop('H', 'diag', ['c, s = givens(H.here, first(H.below))', 'rotaterows(H, here, next, c, s)'])], expect: 'fail', failsOn: 'three by three' },
+      'g left alone': { sheet: [loop('H', 'diag', ['c, s = givens(H.here, first(H.below))', 'rotaterows(H, here, next, c, s)'])], expect: 'fail', failsOn: 'three by two' },
     },
   },
 ];

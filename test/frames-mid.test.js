@@ -72,7 +72,7 @@ test('mirror: a column of zeros gives alpha = 0 and beta = 0, and no fault', () 
   assert.equal(r.error, null);
   assert.equal(N(st.scal.alpha), 0);
   assert.equal(N(st.scal.beta), 0);
-  assert.deepEqual(st.arrays.v.d.map(([x]) => N(x)), [0, 0, 0]);
+  assert.deepEqual(st.arrays.v.d.map(([x]) => N(x)), [1, 0, 0]); // first(v) not zero: TRIANGLE BY MIRRORS divides by it
 });
 
 test('mirror: the guard does not change a nonzero column', () => {
@@ -120,9 +120,10 @@ test('NEAREST calls STANDING ORDER’s lufactor and lusolve, p a column of row m
   assert.equal(routines.lusolve.job, routines.lufactor.job);
 });
 
-test('SPECTRUM, LARGER: qrstep calls TURN’s givens, the tile, not a stand-in', () => {
-  const job = byId('spectrum-larger');
+test('LAST ROW: qrstep calls TURN’s givens, the tile, not a stand-in', () => {
+  const job = byId('last-row');
   assert.equal('givens' in job.natives, false);
   assert.equal(tilesFor(job, {}, JOBS).routines.givens.job, byId('turn'));
-  assert.deepEqual(job.params.map((q) => q.name), ['A', 'lam']);
+  assert.deepEqual(job.params.map((q) => q.name), ['T']);
+  assert.deepEqual(byId('spectrum-larger').params.map((q) => q.name), ['A', 'lam']);
 });
