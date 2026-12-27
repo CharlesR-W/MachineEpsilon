@@ -170,7 +170,7 @@ export const jobs = [
     loops: ['diag', 'cols', 'once'], ranges: true, signs: ['-='], funcs: ['first', 'identity'], parts: [],
     // l and u hold the entries beside the diagonal; r remembers the row of X found just before.
     reference: [
-      once('X = identity'),
+      once('X = identity', 'l = 0', 'u = 0', 'r = 0'), // l, u and r: the first and last entries are read as 0 before anything else is stored
       loop('A', 'diag', ['first(l.below) = first(A.below) / A.here', 'u.here = first(A.right)', 'first(A.belowRight) -= first(l.below) * u.here'], 'fwd', 'butLast'),
       loop('A', 'diag', ["X.here -= l.here * r'", "r = X.here'"]),
       loop('A', 'diag', ["X.here = (X.here - u.here * r') / A.here", "r = X.here'"], 'back'),

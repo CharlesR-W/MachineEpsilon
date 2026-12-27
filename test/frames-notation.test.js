@@ -203,27 +203,37 @@ test('a call solves dimension names from the arrays handed over, and says plainl
 });
 
 // ---------- registers ----------
-test('registers: a run of a routine may make so many names; results and memory are free', () => {
+test('registers: a run holds so many numbers; a temporary counts its entries, results and memory are free', () => {
   const sheet = [O('a = 1', 't = x * a', 'p = argmax(x)', 'a = 2', 't = x', 'q = 3')];
   let r = runSheet(sheet, state(vec('x', [1, 2])), { P, registers: 3 });
   assert.equal(r.error.kind, 'registers');
-  assert.equal(r.error.message, "Step 6 of block 1: too many names: the machine has 3 registers for this program's own numbers and temporaries, and q would be one more (a, t, p). Reuse a name, or keep numbers in an array");
+  assert.equal(r.error.message, "Step 3 of block 1: not enough registers: p would be one more number, and this job's machine has 3 registers beyond its memory, all in use (a, t: 2). Reuse a name, or keep numbers in the job's memory");
   r = runSheet(sheet, state(vec('x', [1, 2])), { P, registers: 4 });
+  assert.equal(r.error.message, "Step 6 of block 1: not enough registers: q would be one more number, and this job's machine has 4 registers beyond its memory, all in use (a, p, t: 2). Reuse a name, or keep numbers in the job's memory");
+  r = runSheet(sheet, state(vec('x', [1, 2])), { P, registers: 5 });
   assert.equal(r.error, null);
-  r = runSheet(sheet, state(vec('x', [1, 2])), { P, registers: 3, returns: ['q'] });
+  r = runSheet(sheet, state(vec('x', [1, 2])), { P, registers: 4, returns: ['q'] });
   assert.equal(r.error, null);
-  // a routine's results are free, each run counts afresh, and a tile is not limited
+  // a routine's results are free and each run counts afresh; a tile's names count too, with its caller's
   const tile = { params: [num('a')], returns: ['b'], sheet: [O('u = a', 'v = u', 'w = v', 'b = w')] };
   const program = { main: [O('s = f(1)', 's = f(s)', 'r = tile(s)')], f: [O('c = a + 1', 'm = c')] };
-  const env = makeEnv({ P, program, signatures: { f: { params: [num('a')], returns: ['m'] } }, routines: { tile }, registers: 2 });
-  const st = state();
-  drain(execSheet(program, st, env));
-  assert.equal(N(st.scal.s), 3);
-  assert.equal(N(st.scal.r), 3);
+  const go2 = (registers) => {
+    const env = makeEnv({ P, program, signatures: { f: { params: [num('a')], returns: ['m'] } }, routines: { tile }, registers });
+    const st = state();
+    try { drain(execSheet(program, st, env)); } catch (err) { return { err, st }; }
+    return { err: null, st };
+  };
+  const ok = go2(4);
+  assert.equal(ok.err, null);
+  assert.equal(N(ok.st.scal.s), 3);
+  assert.equal(N(ok.st.scal.r), 3);
+  const { err } = go2(3); // s in main, u and v in the tile
+  assert.equal(err.kind, 'registers');
+  assert.equal(err.message, "Step 3 of block 1: inside tile (step 3 of block 1): not enough registers: w would be one more number, and this job's machine has 3 registers beyond its memory, all in use (u, v, 1 in main). Reuse a name, or keep numbers in the job's memory");
   const env2 = makeEnv({ P, program: { main: [O('s = f(1)')], f: [O('c = a + 1', 'd = c', 'm = d')] }, signatures: { f: { params: [num('a')], returns: ['m'] } }, registers: 1 });
   const e = (() => { try { drain(execSheet(env2.program, state(), env2)); } catch (err) { return err; } return null; })();
   assert.equal(e.kind, 'registers');
-  assert.match(e.message, /^In f, step 2 of block 1: too many names: the machine has 1 register for this program's own numbers and temporaries, and d would be one more \(c\)/);
+  assert.match(e.message, /^In f, step 2 of block 1: not enough registers: d would be one more number, and this job's machine has 1 register beyond its memory, all in use \(c\)/);
 });
 
 test("registers: a called routine's free names are its own results, not its caller's", () => {
@@ -236,7 +246,7 @@ test("registers: a called routine's free names are its own results, not its call
   // the main routine's result s is not free inside helper, which returns nothing
   const { err } = run({ main: [O('helper()', 's = 1')], helper: [O('s = 1')] }, { helper: { params: [], returns: [] } });
   assert.equal(err && err.kind, 'registers');
-  assert.match(err.message, /^In helper, step 1 of block 1: too many names: the machine has 0 registers .* and s would be one more\. Reuse/);
+  assert.match(err.message, /^In helper, step 1 of block 1: not enough registers: s would be one more number, and this job's machine has 0 registers beyond its memory\. Reuse/);
   // helper's own results are free in it: an `out` number (not set to 0 beforehand), and a declared result
   let r = run({ main: [O('s = helper()')], helper: [O('h = 2')] }, { helper: { params: [num('h', 'out')] } });
   assert.equal(r.err, null);
@@ -477,15 +487,15 @@ test('§9: the shadow of every number FLOW computes is the same computation in f
   assert.ok(drift.u.worst > 0 && drift.u.rel < 0.05, JSON.stringify(drift.u));
 });
 
-test('§9: arnoldi within a register limit of 4; with 3 the fourth name is a plain fault', () => {
-  let { st, env, sheet } = flow(A6, f6, 3, 8, { own: true, registers: 4 });
+test('§9: arnoldi within a register limit of 11 (w is 6 numbers, d grows to 3); with 10 d cannot grow', () => {
+  let { st, env, sheet } = flow(A6, f6, 3, 8, { own: true, registers: 11 });
   let run = new Run(execSheet(sheet, st, env), { state: st, env });
-  assert.equal(run.finish(), 'done');
-  ({ st, env, sheet } = flow(A6, f6, 3, 8, { own: true, registers: 3 }));
+  assert.equal(run.finish(), 'done', run.fault && run.fault.message);
+  ({ st, env, sheet } = flow(A6, f6, 3, 8, { own: true, registers: 10 }));
   run = new Run(execSheet(sheet, st, env), { state: st, env });
   assert.equal(run.finish(), 'fault');
   assert.equal(run.fault.kind, 'registers');
-  assert.match(run.fault.message, /^In arnoldi, step 5 of the loop over the columns of Q, at column 1: too many names: the machine has 3 registers .* and d would be one more \(w, a, s\)/);
+  assert.equal(run.fault.message, "In arnoldi, step 5 of the loop over the columns of Q, at column 3: not enough registers: d would grow to a column of 3, 1 more number, and this job's machine has 10 registers beyond its memory, all in use (a, s, w: 6, d: 2). Keep the numbers in the job's memory");
 });
 
 test('§9: with H one column wider than arnoldi fills, the last diagonal entry is 0 and the backward loop leaves it out', () => {

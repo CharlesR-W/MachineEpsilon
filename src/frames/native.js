@@ -16,7 +16,7 @@
 //
 // kit.js and judge.js import this; it must not import either. No DOM and no Node-only API here.
 import * as fp from '../engine/fp.js';
-import { FrameError } from './lang.js';
+import { FrameError, ownArray } from './lang.js';
 
 /** The old engine's fault kinds a supplied program may raise, and the Frames kind each becomes. */
 const KINDS = {
@@ -73,8 +73,10 @@ function nativeFault(name, msg, kind) {
 const valueText = (v) => (typeof v === 'number' && Number.isFinite(v) ? String(v) : 'a value that is not a number');
 const notHeld = (name, label, value) => nativeFault(name, `${label} was given ${valueText(value)}, which the machine cannot hold`, 'native');
 
+// An entry with nothing stored yet (a.unset, lang.js) reads as 0; a set stores it. An `in` array shared
+// with the caller (a.cow) gets its own copy before the first set.
 function arrayHandle(name, q, a, P) {
-  const isMat = q.kind === 'mat', R = a.r, C = a.c, d = a.d;
+  const isMat = q.kind === 'mat', R = a.r, C = a.c;
   const at = (i, j) => {
     if (!isMat) j = 0;
     if (!(Number.isInteger(i) && i >= 0 && i < R && Number.isInteger(j) && j >= 0 && j < C)) {
@@ -82,7 +84,7 @@ function arrayHandle(name, q, a, P) {
         : isMat ? `Row ${i + 1}, column ${j + 1}` : `Entry ${i + 1}`;
       throw nativeFault(name, `${pos} is outside ${q.name}, which has ${isMat ? `${R} × ${C} entries` : `${R} ${R === 1 ? 'entry' : 'entries'}`}`, 'index');
     }
-    return d[i];
+    return a.d[i];
   };
   const isInt = q.type === 'int';
   return {
@@ -92,7 +94,10 @@ function arrayHandle(name, q, a, P) {
     set(i, b, c, e) {
       let j = 0, value, shadow;
       if (isMat) { j = b; value = c; shadow = e === undefined ? c : e; } else { value = b; shadow = c === undefined ? b : c; }
-      const row = at(i, j);
+      at(i, j);
+      if (a.cow) ownArray(a);
+      const row = a.d[i], u = a.unset;
+      if (u && u.n && u.m[i * C + j]) { u.m[i * C + j] = 0; u.n--; }
       if (isInt) {
         if (!Number.isInteger(value) || Math.abs(value) > INT_LIMIT) throw nativeFault(name, `${q.name} holds whole numbers, and was given ${valueText(value)}`, 'type');
         row[j] = fp.fromValue(value, P);
