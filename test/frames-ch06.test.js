@@ -91,7 +91,7 @@ test('RELAX: arithmetic on A whole is refused, and the message says what A can d
   const job = jobById('relax');
   const v = runOne(job, [once('u = 0', 'r = f - 0.25 * A * u')], 'one hot cell');
   assert.equal(v.fault.kind, 'notation');
-  assert.equal(v.message, 'Step 2 of block 1: A is kept sparse: it can multiply a column or a block (as in A * u or A\' * u), be handed whole to a program, or be copied whole (as in F = A). Other arithmetic needs a copy');
+  assert.equal(v.message, 'Step 2 of block 1: A is kept sparse: it can multiply a column or a matrix (as in A * u or A\' * u), be handed whole to a program, or be copied whole (as in F = A). Other arithmetic needs a copy');
 });
 
 test('MIXED UNITS offers a loop inside the repeat; CONJUGATE does not', () => {

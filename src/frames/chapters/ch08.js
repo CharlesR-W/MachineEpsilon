@@ -119,7 +119,7 @@ const spanJob = {
   tests: () => spanBase.tests().map((t) => ({ ...t, name: SPAN_NAMES[t.name] ?? t.name, calls: { apply: t.dims.k }, ...(t.inputs.Q ? { inputs: { ...t.inputs, H: block(t.dims.k + 1, t.dims.k, 9) } } : {}) })),
 };
 // What the texts below repeat. The screen shows them as plain text.
-const hidden = (x) => `A is hidden: the only thing you can do with it is multiply it by a column, as in A * ${x}.`;
+const hidden = (x) => `A is hidden: the only thing you can do with it is multiply it by a column, as in A × ${x}.`;
 const RESIDUAL_WORDS = { off: 'the residual f − A·u is', of: 'of the length of f' };
 const EIGEN_WORDS = { off: 'the eigenvalue is off by', of: 'of the largest eigenvalue of A' };
 const fails = (failsOn, ...sheet) => ({ sheet, expect: 'fail', failsOn });
@@ -193,19 +193,19 @@ export const jobs = [
   {
     ...spanJob, routine: 'arnoldi',
     params: [M('A', 'in', ['n', 'n'], null, { hidden: true }), V('b'), M('Q', 'out', ['n', 'k']), M('H', 'out', ['k+1', 'k']), N('m', 'out')],
-    task: 'Fill Q with an orthonormal basis of the Krylov subspace of A and b, and fill H so that A·Q = Q·H. The Krylov subspace holds every combination of b, A·b, A²·b and so on. Orthonormal columns have length 1 and are perpendicular to each other. Put the number of columns you made in m. Stop after a column when at most 0.1% of the length of A times that column is perpendicular to the columns made; otherwise go on to all k columns.',
-    does: 'm = arnoldi(A, b, Q, H) fills Q with an orthonormal basis of the span of b, A·b, A²·b and so on, and H so that A·Q = Q·H. m counts the columns.',
-    fresh: 'A is hidden: the only thing you can do with it is multiply it by a column, as in A * Q.here. Each product is one call of apply, and a test allows k calls. '
-      + 'The first column of Q must be b / |b|, with a plus sign. H has k + 1 rows and k columns. Each column of H says how to make A times that column of Q out of the columns of Q. '
-      + 'H.hereUp, down to the diagonal, holds the amounts of the columns so far. first(H.below), just under the diagonal, holds the amount of the next column, with the sign that makes A·Q = Q·H hold. '
-      + 'For the last column made, it holds the length of what is left over. Every entry further down is 0. Q.hereLeft is the columns of Q up to and including this one.',
-    accept: 'the columns of Q are orthonormal to within 0.001, the first is b / |b|, m is where the task says to stop, and each column of Q·H is within 0.01% of A times that column of Q, on every test.',
+    task: 'Fill Q with an orthonormal basis of the Krylov subspace of A and b: all combinations of b, A·b, A²·b and so on. Orthonormal columns have length 1 and are perpendicular to each other. A times a column of Q is a combination of the columns up to that one, plus a remainder perpendicular to them. Put the amounts of the combination in the same column of H, down to the diagonal, and the length of the remainder just below the diagonal. The next column of Q is the remainder divided by its length. Stop after a column whose remainder is at most 0.1% as long as A times that column; otherwise go on to all k columns. Put the number of columns you made in m.',
+    does: 'm = arnoldi(A, b, Q, H) fills Q with an orthonormal basis of the span of b, A·b, A²·b and so on. Column j of H says how to make A times column j of Q from the columns of Q. m counts the columns.',
+    fresh: 'A is hidden: the only thing you can do with it is multiply it by a column, as in A × Q.here. Each product is one call of apply, and a test allows k calls. '
+      + 'The first column of Q must be b / |b|, with a plus sign. H has k + 1 rows and k columns. '
+      + 'H.hereUp is a column of H from the top down to the diagonal. first(H.below) is the entry just under the diagonal: a length, so never negative. Every entry further down must be 0. '
+      + 'Q.hereLeft is the columns of Q up to and including this one.',
+    accept: 'the columns of Q are orthonormal to within 0.001, the first is b / |b|, m is where the task says to stop, and each column of H gives back A times that column of Q to within 0.01%, on every test.',
     earns: 'arnoldi is now a tile in later jobs: m = arnoldi(A, b, Q, H).',
     words: { off: 'the worst check is at', of: 'of what is allowed' },
     hints: [
       'On the test "n = 40, k = 10", only 0.004% of the length of A⁸·b is perpendicular to b, A·b and the other lower powers. Rounding has already changed that part by a few percent. So make each product perpendicular to the columns so far before you multiply by A again.',
-      'Clear H and start with w = b. Loop over the columns of Q: Q.here is w divided by its length, and then w = A * Q.here. The column Q.hereLeft\' * w holds the amount of each column so far in w. Subtract Q.hereLeft times those amounts from w, and add them to H.hereUp.',
-      'One subtraction leaves too much rounding error on the test "one large eigenvalue". Do it twice, and add both sets of amounts to H.hereUp. Keep a = norm(w) from before the subtractions. Afterwards s = norm(w) goes in first(H.below) and m goes up by 1. Stop if s <= 0.001 * a. This is the Arnoldi process.',
+      'Clear H and start with w = b. Loop over the columns of Q: Q.here is w divided by its length, and then w = A × Q.here. The column Q.hereLeftᵀ × w holds the amount of each column so far in w. Subtract Q.hereLeft times those amounts from w, and add them to H.hereUp.',
+      'One subtraction leaves too much rounding error on the test "one large eigenvalue". Do it twice, and add both sets of amounts to H.hereUp. Keep a = norm(w) from before the subtractions. Afterwards s = norm(w) goes in first(H.below) and m goes up by 1. Stop if s ≤ 0.001 × a. This is the Arnoldi process.',
     ],
     par: { cycles: 249854, size: 18, error: 0.0173 }, views: ['drift'],
     loops: ['once', 'cols'], signs: ['-=', '+=', '/=', 'stop if'], parts: ['Q.hereLeft', 'H.hereUp'],
@@ -237,13 +237,13 @@ export const jobs = [
       V('y', 'scratch', ['k']), V('z', 'scratch', ['k']), N('lam', 'out')],
     task: 'Put the largest eigenvalue of A in lam, with at most k products of A and a column. k is the number of columns of Q: 2 on the test "n = 3, k = 2" and 10 on the others. A is symmetric and none of its eigenvalues is negative. The other arrays are working space.',
     does: 'Finds the largest eigenvalue of a symmetric A from k products with A.',
-    fresh: 'A * column is counted wherever it is made, also inside a tile: dominant(A, y) would use up the k products. S.hereUp is a column of S from the top down to the diagonal.',
+    fresh: 'A × column is counted wherever it is made, also inside a tile: dominant(A, y) would use up the k products. S.hereUp is a column of S from the top down to the diagonal.',
     accept: 'lam is within 0.001% of the largest eigenvalue of A, on every test.',
     earns: 'No tile is earned: call arnoldi and dominant when you need this.', words: EIGEN_WORDS,
     hints: [
       'Multiplying b by A again and again uses only the last column and ignores the earlier ones. On "n = 3, k = 2", b = (1, 0, 0) and A·b = (2, 1, 0). The eigenvector you need is (1, 1, 0), a combination of the two. Look for the best combination of all the columns you make.',
-      'Let Q be the orthonormal columns from arnoldi. For a column x = Q·y, x\'·A·x = y\'·S·y, where S = Q\'·A·Q has k rows and k columns. The largest eigenvalue of S is the best estimate these columns allow. S costs no more products with A: since A·Q = Q·H, S is H without its last row.',
-      'Call arnoldi(A, b, Q, H) first. Then loop over the columns of Q: copy H.hereUp into S.hereUp, and copy S.above\' into S.left so that S is exactly symmetric. After the loop, start from y = 1 and use dominant on S. S is not hidden, so its products are not counted. This is the Rayleigh–Ritz method.',
+      'Let Q be the orthonormal columns from arnoldi. For a column x = Q·y, xᵀ·A·x = yᵀ·S·y, where S = Qᵀ·A·Q has k rows and k columns. The largest eigenvalue of S is the best estimate these columns allow. S costs no more products with A: H already holds how much of each column of Q is in A·Q, and the remainders are perpendicular to Q. So S is H without its last row.',
+      'Call arnoldi(A, b, Q, H) first. Then loop over the columns of Q: copy H.hereUp into S.hereUp, and copy S.aboveᵀ into S.left so that S is exactly symmetric. After the loop, start from y = 1 and use dominant on S. S is not hidden, so its products are not counted. This is the Rayleigh–Ritz method.',
     ],
     par: { cycles: 542914, size: 6, error: 0.167 }, views: [],
     loops: ['once', 'cols', 'diag', 'repeat'], signs: ['-=', '+=', '/=', 'stop if'], parts: ['Q.hereLeft', 'H.hereUp', 'S.hereUp', 'y.hereUp'],
@@ -284,8 +284,8 @@ export const jobs = [
     earns: 'lanczos is now a tile in later jobs: lanczos(A, b, d, e).', words: EIGEN_WORDS,
     hints: [
       'In BEST IN SPAN, S is tridiagonal except for rounding, because A is symmetric. A times a column of Q is then a combination of three columns only: the column before, the column itself and the next one. So each new column needs only the last two, and Q need not be stored.',
-      'Loop over the entries of d. v is the current column and u is the one before. In each step, w = A * v. Subtract from w its part along u and its part along v. The amount along v is d.here. The length of what is left is e.here, and w divided by that length is the next column.',
-      'Start with v = b / norm(b), u = 0 and s = 0. The amount of u in w is the length s from the step before, so subtract s * u first. Then d.here is v\' * w. After the second subtraction, keep the new length in s and in e.here. Last, move v to u and w / s to v. This is the Lanczos process.',
+      'Loop over the entries of d. v is the current column and u is the one before. In each step, w = A × v. Subtract from w its part along u and its part along v. The amount along v is d.here. The length of what is left is e.here, and w divided by that length is the next column.',
+      'Start with v = b / norm(b), u = 0 and s = 0. The amount of u in w is the length s from the step before, so subtract s × u first. Then d.here is vᵀ × w. After the second subtraction, keep the new length in s and in e.here. Last, move v to u and w / s to v. This is the Lanczos process.',
     ],
     par: { cycles: 962276, size: 12, error: 0.252 }, views: [],
     loops: ['once', 'rows', 'entries'], signs: ['-=', '+=', '/='],
@@ -317,7 +317,7 @@ export const jobs = [
     hints: [
       'On the test "n = 100 (1)", lanczos(A, b, d, e) gives a T that has the largest eigenvalue of A four times. The second largest eigenvalue of A is 0.66 times the largest. In exact arithmetic the columns v are perpendicular. With 7 digits, the late ones are far from perpendicular to the early ones.',
       'Once T has the largest eigenvalue, rounding puts a little of its eigenvector back into w. Each product with A makes that part larger, and the run finds the same eigenvalue again. Keep every column in Q, and make w perpendicular to all of them.',
-      'Loop over the entries of d with u, v and w, as THREE VECTORS does, and begin each step with Q.here = v. After subtracting s * u and d.here * v from w, subtract Q.left * (Q.left\' * w) as well. Only then take s = norm(w). This is the Lanczos process with full reorthogonalization.',
+      'Loop over the entries of d with u, v and w, as THREE VECTORS does, and begin each step with Q.here = v. After subtracting s × u and d.here × v from w, subtract Q.left × (Q.leftᵀ × w) as well. Only then take s = norm(w). This is the Lanczos process with full reorthogonalization.',
     ],
     par: { cycles: 2598648, size: 14, error: 0.0497 }, views: ['drift'],
     loops: ['once', 'rows', 'cols', 'entries'], signs: ['-=', '+=', '/='], ranges: true, parts: ['Q.hereLeft'],
@@ -342,8 +342,8 @@ export const jobs = [
     earns: 'No tile is earned.', words: RESIDUAL_WORDS,
     hints: [
       'On the test "strips 1/10000, rivet" (heat put into one cell), conjugateGradient stops when its own r is 0.0004% of the length of f. The residual f − A·u is then 0.0039%. The tile updates u and r in separate steps with separate rounding, so its r drifts away from f − A·u.',
-      'A smaller goal does not help, because the tile looks only at its own r. When the tile stops, work out r = f - A * u yourself. If r is still too long, solve A·d = r for a correction d, and add d to u. REFINE does the same with lusolve.',
-      'Start from u = 0. In a repeat: set r = f - A * u, stop if r\' * r is at most 0.000000000016 * (f\' * f), set d = 0, call conjugateGradient with r and d in place of f and u, and add d to u. A goal near 0.000000000005 * (f\' * f) is a little below the limit. This is residual replacement.',
+      'A smaller goal does not help, because the tile looks only at its own r. When the tile stops, work out r = f − A × u yourself. If r is still too long, solve A·d = r for a correction d, and add d to u. REFINE does the same with lusolve.',
+      'Start from u = 0. In a repeat: set r = f − A × u, stop if rᵀ × r is at most 0.000000000016 × (fᵀ × f), set d = 0, call conjugateGradient with r and d in place of f and u, and add d to u. A goal near 0.000000000005 × (fᵀ × f) is a little below the limit. This is residual replacement.',
     ],
     par: { cycles: 2139263, size: 7, error: 0.268 }, views: ['drift'],
     loops: ['once', 'repeat'], signs: ['-=', '+=', 'stop if'],
@@ -378,14 +378,14 @@ export const jobs = [
     params: [hiddenA, V('f'), V('u', 'out'), M('Q', 'scratch', ['n', 'k']), M('H', 'scratch', ['k+1', 'k']), V('g', 'scratch', ['k+1']),
       V('y', 'scratch', ['k']), M('W', 'scratch', ['n', 'k']), V('r', 'scratch')],
     limits: { ...oneWayFlow.limits, cyclesPerTest: 3300000 }, maxCost: 3300000,
-    task: 'Solve A·u = f for u, where A is not symmetric. A is the matrix of a 12 by 12 plate (n = 144) with a stream carrying heat across it. f is the heat put into each cell. x\' * A * x is positive for every column x except 0. At most 100 products with A are allowed.',
+    task: 'Solve A·u = f for u, where A is not symmetric. A is the matrix of a 12 by 12 plate (n = 144) with a stream carrying heat across it. f is the heat put into each cell. xᵀ × A × x is positive for every column x except 0. At most 100 products with A are allowed.',
     does: 'gmres(A, f, u) solves A·u = f for an A that need not be symmetric, from one run of arnoldi with 64 columns.',
-    fresh: 'The working arrays have k = 64 columns, and H and g have k + 1 rows. A program need not use all of them. ' + hidden('f'),
+    fresh: 'Q, H and W have k = 64 columns, and H and g have k + 1 rows. A program need not use all of them. ' + hidden('f'),
     accept: 'the residual f − A·u is at most 0.01% of the length of f, on every test.',
     earns: 'gmres is now a tile in later jobs: gmres(A, f, u).', words: RESIDUAL_WORDS,
     hints: [
       'conjugateGradient chooses its steps for a symmetric A. Here it uses up the 100 products on every test. arnoldi works for any A. Look for u as a combination of the columns it makes: u = Q·y, with the y that makes f − A·u as short as possible.',
-      'Start arnoldi from f. Its first column is f / |f|, so f is Q·g with g = (|f|, 0, …, 0). Since A·Q = Q·H, the length of f − A·u is the length of g − H·y. So y solves a small least squares problem, and H is zero below the entries just under its diagonal.',
+      'Start arnoldi from f. Its first column is f / |f|, so f is Q·g with g = (|f|, 0, …, 0). H says how to make A·Q from the columns of Q, so the length of f − A·u is the length of g − H·y. So y solves a small least squares problem, and H is zero below the entries just under its diagonal.',
       'No loop is needed. After m = arnoldi(A, f, Q, H), set g = 0 and first(g) = norm(f). hessenbergQR(H, g) makes H upper triangular and applies the same rotations to g. Then backsolve with H and g gives y, and u is Q times y. This is GMRES, the generalized minimal residual method.',
     ],
     par: { cycles: 8317539, size: 6, error: 0.456 }, views: [],
@@ -440,13 +440,13 @@ export const jobs = [
     task: 'Solve (A + s·I)·u = f for each of the six numbers in s, and put each u in its own column of U. I is the identity matrix, so s·I adds s to every diagonal entry of A. A is the matrix of a 12 by 12 plate (n = 144) and is symmetric positive definite. The first number in s is 0 and the others are positive. At most 65 products with A are allowed in all.',
     does: 'Solves (A + s·I)·u = f for six numbers s from one set of 65 products with A.',
     fresh: 'Two tiles are supplied for this job, and you need not write them. tridiagonalSolve(d, e, b, x) solves T·x = b, where T is tridiagonal with d on its diagonal and e beside it. It overwrites d and b. '
-      + 'shiftedCg(A, f, s, u, goal) solves (A + s·I)·u = f by conjugate gradients, until its r has r\'·r at most goal. In a loop over the columns of U, s.here is the number for this column. ' + hidden('v'),
+      + 'shiftedCg(A, f, s, u, goal) solves (A + s·I)·u = f by conjugate gradients, until its r has rᵀ·r at most goal. In a loop over the columns of U, s.here is the number for this column. ' + hidden('v'),
     accept: 'for each of the six numbers, the residual f − (A + s·I)·u is at most 0.01% of the length of f, on every test.',
     earns: 'No tile is earned.', words: { off: 'the worst residual f − (A + s·I)·u is', of: 'of the length of f' },
     hints: [
       'Six runs of shiftedCg use up the 65 products before U is full, even when each run starts from the u before it. But f, A·f, A²·f and so on span the same subspace as f, (A + s·I)·f, (A + s·I)²·f and so on. So one orthonormal Q, made with A alone, serves all six numbers.',
-      'Use the 65 products in one loop over the columns of Q. A is symmetric, so Q\'·A·Q is tridiagonal, with d on its diagonal and e beside it. Q\'·(A + s·I)·Q is the same matrix with s added to every entry of d. Each s then needs one call of tridiagonalSolve and no product with A.',
-      'Loop 1: Q.here = v, w = A * v, then subtract the parts of w along u and v and fill d.here and e.here. Loop 2, over the columns of U: p = 1 and then p = d + s.here * p adds s.here to all of d. Set g = 0 and first(g) = norm(f), solve for y with p, e and g, and take Q * y. This is the multi-shift Lanczos method.',
+      'Use the 65 products in one loop over the columns of Q. A is symmetric, so Qᵀ·A·Q is tridiagonal, with d on its diagonal and e beside it. Qᵀ·(A + s·I)·Q is the same matrix with s added to every entry of d. Each s then needs one call of tridiagonalSolve and no product with A.',
+      'Loop 1: Q.here = v, w = A × v, then subtract the parts of w along u and v and fill d.here and e.here. Loop 2, over the columns of U: p = 1 and then p = d + s.here × p adds s.here to all of d. Set g = 0 and first(g) = norm(f), solve for y with p, e and g, and take Q × y. This is the multi-shift Lanczos method.',
     ],
     par: { cycles: 1207785, size: 21, error: 0.0966 }, views: [],
     reference: [

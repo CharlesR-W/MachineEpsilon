@@ -74,6 +74,6 @@ test('chapter 8: a method is named only once a main-line job has taught it, or i
 
 test('SPAN says that A is hidden, and what Q and H must satisfy; MANY SHIFTS says what is supplied', () => {
   const text = (id) => shown.find((j) => j.id === id).fresh;
-  for (const re of [/A is hidden/, /k calls/, /b \/ \|b\|, with a plus sign/, /sign that makes A·Q = Q·H hold/]) assert.match(text('span'), re);
+  for (const re of [/A is hidden/, /k calls/, /b \/ \|b\|, with a plus sign/, /just under the diagonal: a length/]) assert.match(text('span'), re);
   assert.match(text('many-shifts'), /supplied.*tridiagonalSolve/);
 });

@@ -167,15 +167,15 @@ named `n` (or `n+1`, `n-1`) is cut; others are not, and have no parts there.
 | `right` | the current row, right of the diagonal (row) |
 | `above` | the current column, above the diagonal (column) |
 | `below` | the current column, below the diagonal (column) |
-| `aboveLeft` | the block above and to the left (block) |
-| `aboveRight` | the block above and to the right (block) |
-| `belowLeft` | the block below and to the left (block) |
-| `belowRight` | the block below and to the right (block) |
+| `aboveLeft` | the part above and to the left (matrix) |
+| `aboveRight` | the part above and to the right (matrix) |
+| `belowLeft` | the part below and to the left (matrix) |
+| `belowRight` | the part below and to the right (matrix) |
 | `hereDown` | the current column, from the diagonal entry down (column) |
 | `hereUp` | the current column, from the top to the diagonal entry (column) |
 | `hereLeft` | the current row, from its start to the diagonal entry (row) |
 | `hereRight` | the current row, from the diagonal entry to its end (row) |
-| `rightDown` | every column right of the current one, from the current row down (block) |
+| `rightDown` | every column right of the current one, from the current row down (matrix) |
 | `row` | the whole current row (row) |
 | `col` | the whole current column (column) |
 
@@ -185,14 +185,14 @@ named `n` (or `n+1`, `n-1`) is cut; others are not, and have no parts there.
 | part | cut by rows | cut by columns | a column, by entries |
 |---|---|---|---|
 | `here` | the current row (row) | the current column (column) | the current entry (number) |
-| `above` | the rows above the current row (block) | — | the entries above the current entry (column) |
-| `below` | the rows below the current row (block) | — | the entries below the current entry (column) |
-| `hereDown` | the rows from the current row down (block) | — | the entries from the current one down (column) |
-| `hereUp` | the rows from the top to the current row (block) | — | the entries from the top to the current one (column) |
-| `left` | — | the columns left of the current column (block) | — |
-| `right` | — | the columns right of the current column (block) | — |
-| `hereLeft` | — | the columns from the first to the current one (block) | — |
-| `hereRight` | — | the columns from the current one to the last (block) | — |
+| `above` | the rows above the current row (matrix) | — | the entries above the current entry (column) |
+| `below` | the rows below the current row (matrix) | — | the entries below the current entry (column) |
+| `hereDown` | the rows from the current row down (matrix) | — | the entries from the current one down (column) |
+| `hereUp` | the rows from the top to the current row (matrix) | — | the entries from the top to the current one (column) |
+| `left` | — | the columns left of the current column (matrix) | — |
+| `right` | — | the columns right of the current column (matrix) | — |
+| `hereLeft` | — | the columns from the first to the current one (matrix) | — |
+| `hereRight` | — | the columns from the current one to the last (matrix) | — |
 
 **Over pairs** (i is the first row of the pair, j the second):
 
@@ -262,7 +262,7 @@ Every formula has a **shape**: a number, a column of n, a row of n, an m × n bl
 | a number | `2.5`, a name holding a number, a part that is one entry, `x' * y` | number |
 | a column | a column array (`x`), a column part (`A.below`), `A * x` | column |
 | a row | a row part (`A.right`), a turned column (`x'`), `x' * A` | row |
-| a block | a matrix (`A`), a block part (`A.belowRight`), `x * y'` | block |
+| a matrix | a matrix (`A`), a matrix part (`A.belowRight`), `x * y'` | matrix |
 | a row marker | `argmax(...)`; `here`, `next`, `there` (in swaprows, the rotations, and stored into a marker entry: `p.here = here`); a name or entry holding one (§6) | marker |
 | the identity matrix | `identity`, also `s * identity`, `-identity` | takes its size from where it goes |
 
@@ -270,15 +270,15 @@ What arithmetic accepts (anything else faults, saying which shapes met):
 
 | formula | gives | cycles | example |
 |---|---|---|---|
-| number ± number, column ± column, row ± row, block ± block (same sizes) | same shape | 1 per entry | `x += x` |
+| number ± number, column ± column, row ± row, matrix ± matrix (same sizes) | same shape | 1 per entry | `x += x` |
 | number × anything, anything × number | that shape | 1 per entry | `x = 3 * x` |
 | anything / number | that shape | 4 per entry | `y = y / 2` |
 | row × column (n entries each) | number | 2n − 1 | `s = x' * y` |
-| column × row | block | one per entry of the block | `B = x * y'` |
-| m × n block × column of n | column of m | m(2n − 1) | `y = A * x` |
-| row × block | row | per entry of the result, 2n − 1 | `x = (x' * A)'` |
-| block × block | block | per entry of the result, 2n − 1 | `C = A * B` |
-| block ± s × `identity` (square) | block | n (only the diagonal changes) | `A -= 0.5 * identity` |
+| column × row | matrix | one per entry of the matrix | `B = x * y'` |
+| m × n matrix × column of n | column of m | m(2n − 1) | `y = A * x` |
+| row × matrix | row | per entry of the result, 2n − 1 | `x = (x' * A)'` |
+| matrix × matrix | matrix | per entry of the result, 2n − 1 | `C = A * B` |
+| matrix ± s × `identity` (square) | matrix | n (only the diagonal changes) | `A -= 0.5 * identity` |
 | `Q = identity` | the identity matrix, stored | 0 | `Q = identity` |
 | turning `'`, `-x`, copying | — | 0 | `B = A'` |
 
@@ -386,7 +386,7 @@ gives:  { r: [0.000436, -0.00749], q: [0, -0.01] }, cycles: 16,
 - A name that holds a number cannot become a temporary ("s already holds a number, so it cannot become a
   column of 2"); a temporary's name may later hold a number, and a number's name a marker. A number stored
   into an array or a part fills every entry of it. A row cannot be a temporary: turn it first, `t = (x' * A)'`.
-- Reading a name nothing has stored faults ("nothing is called t yet").
+- Reading a name nothing has stored faults ("t holds no number yet. Give it one first, for example t = 0").
 - These words are the language's and cannot be names: `abs sign sqrt max argmax first swaprows rotaterows
   rotatecols wide here next there identity stop if`.
 - **Unset entries.** A working array (a `scratch` parameter) starts with nothing stored. Reading an entry
@@ -438,7 +438,7 @@ A job's memory and each routine's parameters are declared with `M` (matrix), `V`
 | sparse | `M('A', 'in', ['n','n'], null, { sparse: true })` | keeps where the entries that arrived were not zero; products skip the rest | `M('A', 'in', ['n', 'n'], null, { sparse: true })` |
 | hidden | `M('A', 'in', ['n','n'], null, { hidden: true })` | no entries in memory: `A * u` runs the job's supplied program `apply` | `M('A', 'in', ['n', 'n'], null, { hidden: true })` |
 
-- A sparse matrix can multiply a column or a block, be handed whole to a program, or be copied whole;
+- A sparse matrix can multiply a column or a matrix, be handed whole to a program, or be copied whole;
   storing a number other than zero outside its pattern faults. A hidden one can only multiply a column
   or be handed whole to a program; each product is one call of the job's `apply` (counted against any
   quota on `apply`), and `apply` cannot be called by name (§11). Neither can be both, nor have a mask.
@@ -572,7 +572,7 @@ The whole price list (a job may change it with `costs`, §10):
 | row × column, n entries: n multiplications and n − 1 additions | 2n − 1 |
 | m × n block × column; row × block; block × block | 2n − 1 per entry of the result |
 | column × row | 1 per entry of the result |
-| block ± s × `identity`, n × n | n |
+| matrix ± s × `identity`, n × n | n |
 | `rotaterows`, `rotatecols`: 4 ×, 1 +, 1 − per pair of entries | 6 per pair |
 | `wide(f)` | what f costs; the final rounding is free |
 | a product with a sparse matrix whose fullest row (or column, turned or on the right) has w entries | w × and w − 1 + per entry of the result; only with the matrix whole: a part of it, or a copy `F = A`, costs as an ordinary block, zeros included |
@@ -648,7 +648,7 @@ fault:  'Step 1 of block 1: division is switched off in this job',
 products: ['row col'],
 memory: { A: [[1, 2], [3, 4]], x: [1, 1] },
 sheet:  [once('x = A * x')],
-fault:  'Step 1 of block 1: a block × a column is not a sign of this job yet. Write it with a loop, one entry at a time',
+fault:  'Step 1 of block 1: this job does not offer a matrix × a column. Write it with a loop, one entry at a time',
 ```
 
 ```js example
@@ -726,7 +726,7 @@ fault:  'Step 1 of block 1: a column of 2 cannot be added to a number',
 ```js example
 memory: { x: [1, 2], y: [3, 4] },
 sheet:  [once('z = x * y')],
-fault:  "Step 1 of block 1: a column of 2 times a column of 2 is not defined. Turn one of them with ' : a row × a column is a number, a column × a row is a block",
+fault:  "Step 1 of block 1: a column of 2 times a column of 2 is not defined. Transpose one of them with ᵀ (type '): a row × a column is a number, a column × a row is a whole matrix",
 ```
 
 ```js example
@@ -756,7 +756,7 @@ fault:  'Step 1 of the repeat block: this repeat has no steps. Give it a step, o
 ```js example
 memory: { x: [1, 2], y: [3, 4] },
 sheet:  [loop('x', 'rows', [loop('y', 'rows', ['s = 1'])])],
-fault:  'The loop over the entries of y, inside the loop over the entries of x, at entry 1: the outer loop already runs over the entries of x (n), so a loop inside it cannot run over n again: loop over an array with a different dimension, or use a loop over pairs',
+fault:  'The loop over the entries of y, inside the loop over the entries of x, at entry 1: the outer loop already runs over the entries of x (n), so a loop inside it cannot run over n again: loop over an array with a different dimension',
 ```
 
 ```js example

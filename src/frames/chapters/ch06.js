@@ -140,12 +140,12 @@ export const jobs = [
     params: [sparseA, V('f'), V('u', 'inout'), ...work('r')], tiles: [],
     task: 'A metal plate is cut into 12 × 12 cells, numbered row by row. Find the temperature u of every cell from A·u = f, where f is the heat put into each cell. Every diagonal entry of A is 4. u may hold old numbers when the program starts.',
     does: 'Solves A·u = f when every diagonal entry of A is 4.',
-    fresh: 'A is sparse: most of its entries are zero, and no row has more than 5 that are not. A × u, with A whole, multiplies only the nonzero entries. It is priced by the fullest row: 9 cycles a row, 1,296 in all. A part of A, or a copy of A, is priced as if no entry were zero: a product with it costs 287 cycles a row. stop if ends the block it is in as soon as its comparison holds.',
+    fresh: 'A is sparse: most of its entries are zero, and no row has more than 5 that are not. A × u, with A whole, multiplies only the nonzero entries. It is priced by the fullest row: 9 cycles a row, 1,296 in all. A part of A, or a copy of A, is priced as if no entry were zero: a product with it costs 287 cycles a row.',
     accept: within('1%'),
     par: { cycles: 1468369, size: 6, error: 0.396 },
     hints: [
       'The residual r = f − A·u shows how far each cell’s equation is from holding. Raising one entry of u by 1 lowers the same entry of r by 4, the diagonal entry. Correct every entry of u at once by a fixed fraction of its residual, and repeat.',
-      'Before the repeat, set u to 0 and work out fᵀ × f. Inside the repeat: the residual, then stop if, then the correction of u. rᵀ × r is the square of the length of r, so 1% of the length of f means 0.0001 × fᵀ × f. Give the repeat a large count, such as 1000: stop if ends it sooner.',
+      'Before the repeat, set u to 0 and work out fᵀ × f. Inside the repeat: the residual, then stop if, then the correction of u. rᵀ × r is the square of the length of r, so 1% of the length of f means 0.0001 × fᵀ × f. Give the repeat a large count, such as 500: stop if ends it sooner.',
       'Each pass is r = f − A × u, then stop if rᵀ × r ≤ 0.00005 × fᵀ × f, then u += a number × r. Choose the number that would make one cell’s equation hold if its neighbours kept their temperatures. This is Jacobi’s method.',
     ],
     reference: jacobi('u += 0.25 * r'),
@@ -323,7 +323,7 @@ export const jobs = [
     //   conjugateGradient(M, g, v, 9e-10 * (g' * g))
     //   Loop over the entries of u:  u.here = v.here / c.here
     params: [sparseA, V('f'), V('d'), V('u', 'inout'), ...work('r', 'p', 'w', 'z')], tiles: ['conjugateGradient'], nesting: true,
-    task: 'Find u from A·u = f when every cell has its own unit: row k and column k of A are both multiplied by the unit of cell k, a number from 0.001 to 1000. A is symmetric positive definite, and d is its diagonal. u may hold old numbers.',
+    task: 'Find u from A·u = f when every cell has its own unit: row k and column k of A are both multiplied by the unit of cell k, a number from 0.001 to 1,000. A is symmetric positive definite, and d is its diagonal. u may hold old numbers.',
     does: 'Solves A·u = f for a symmetric positive definite A with diagonal d, whatever the units of the cells.',
     fresh: 'A repeat may hold a loop here. One step cannot divide a column by another entry by entry, but a loop over the entries can.',
     accept: 'the residual f − A·u has a length of at most 0.01% of the length of f, after entry k of both is divided by the square root of entry k of d.',

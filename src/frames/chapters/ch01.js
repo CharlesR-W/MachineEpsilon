@@ -20,6 +20,8 @@ const smallPivotTests = () => {
 /** STANDING ORDER's tests, with the one name that counts rows from 0 said as the screen counts them. */
 const standingOrderTests = () => gameTests(ch1.standingOrder)().map((t) => (t.name === 'zero pivot at k = 1' ? { ...t, name: 'zero pivot in row 2' } : t));
 
+const ACCEPT = 'on every test each equation is off by at most 3% of the sizes of its terms added up.';
+
 export const jobs = [
   {
     id: 'triangle', chapter: 1, title: 'TRIANGLE', P: 3, routine: 'backsolve',
@@ -29,12 +31,13 @@ export const jobs = [
     task: 'Solve U·x = b for the column x. U is a square matrix and b is a column; both are given. U is upper triangular: every entry below its diagonal is 0 and is not stored. No diagonal entry is 0. x may hold old numbers when the program starts.',
     does: 'Solves U·x = b, reading only the upper triangle of U.',
     fresh: 'A loop over the diagonal of U visits its diagonal entries one after another. U.here is the diagonal entry itself, one number. U.right is the rest of its row, to the right of it, and U.above is the rest of its column, above it. b and x are cut at the same row: x.here is one number, and x.below is the part of x under it. The button with ⇄ on the loop reverses its direction.',
+    accept: ACCEPT,
     earns: 'backsolve(U, b, x) is now a tile in later jobs.',
     views: [], par: { cycles: 281, size: 2, error: 0.0821 },
     hints: [
-      'On the test "two rows", U = [[2, 3], [0, 4]] and b = [8, 8]. The last equation has one unknown: 4·x₂ = 8, so x₂ = 2. With that, the first equation is 2·x₁ + 3·2 = 8, so x₁ = 1.',
+      'On the test "two rows", the equations are 2·x₁ + 3·x₂ = 8 and 4·x₂ = 8. The first has two unknowns, the second only one. A step can use an entry of x only when an earlier pass of the loop has found it; until then x holds old numbers. So the order of the rows matters. Check which order your loop takes them in.',
       'Use one loop over the diagonal of U, from the bottom-right corner up, with one step that sets x.here. When the loop reaches a row, x.below already holds the numbers found so far. The equation of that row is U.here·x.here + U.right·x.below = b.here.',
-      'This is back substitution. A row × a column is one number, so U.right * x.below is the part of the equation you already know. Subtract it from b.here, then divide the result by U.here. In the last row U.right is empty and the product is 0, so that row needs no step of its own.',
+      'This is back substitution. A row × a column is one number, so U.right × x.below is the known part of the equation. Subtract it from b.here, then divide the result by U.here. In the last row U.right is empty and the product is 0, so that row needs no step of its own.',
     ],
     loops: ['diag', 'once'], signs: [], funcs: [], parts: [],
     tests: gameTests(ch1.triangle), measure: solveMeasure((inp) => upperOf(inp.U)), maxCost: ch1.triangle.limits.cyclesPerTest,
@@ -50,14 +53,15 @@ export const jobs = [
   {
     id: 'lower', chapter: 1, title: 'LOWER', P: 3, routine: 'lowersolve',
     params: [M('L', 'in', ['n', 'n'], 'lower'), V('b'), V('x', 'out')],
-    task: 'Solve L·x = b for the column x. L is a square matrix and b is a column; both are given. L is unit lower triangular: every entry above its diagonal is 0 and is not stored, and every diagonal entry counts as 1. The numbers stored on the diagonal belong to something else, so do not use them. x may hold old numbers when the program starts.',
+    task: 'Solve L·x = b for the column x. L is a square matrix and b is a column; both are given. L is unit lower triangular: every entry above its diagonal is 0 and is not stored, and every diagonal entry is 1. Ignore the numbers that L stores on its diagonal: treat them all as 1. x may hold old numbers when the program starts.',
     does: 'Solves L·x = b, reading only below the diagonal of L and taking the diagonal as 1.',
+    accept: ACCEPT,
     earns: 'lowersolve(L, b, x) is now a tile in later jobs.',
     views: [], par: { cycles: 119, size: 2, error: 0.0991 },
     hints: [
       'On the test "two rows", L = [[0, 0], [3, 0]] and b = [2, 7]. Each diagonal entry counts as 1, so the equations are x₁ = 2 and 3·x₁ + x₂ = 7. That gives x₂ = 7 − 3·2 = 1.',
       'Use one loop over the diagonal of L, from the top-left corner down, with one step that sets x.here. When the loop reaches a row, x.above already holds the numbers found so far. The equation of that row is L.left·x.above + x.here = b.here.',
-      'This is forward substitution. L.left * x.above is the part of the equation you already know, so subtract it from b.here. There is no division, because the diagonal entry counts as 1.',
+      'This is forward substitution. L.left × x.above is the part of the equation you already know, so subtract it from b.here. There is no division, because the diagonal entry counts as 1.',
     ],
     loops: ['diag', 'once'], signs: [], funcs: [], parts: [],
     tests: gameTests(ch1.lower), measure: solveMeasure((inp) => unitLowerOf(inp.L)), maxCost: ch1.lower.limits.cyclesPerTest,
@@ -74,13 +78,14 @@ export const jobs = [
     params: [M('A', 'inout'), V('b', 'inout'), V('x', 'out')],
     task: 'Solve A·x = b for the column x. A is a square matrix and b is a column; both are given, and you may overwrite them. A has numbers below its diagonal as well as above it. In each row the diagonal entry is larger in size than all the other entries of the row added together, so it is safe to divide by.',
     does: 'Solves A·x = b by elimination without exchanging rows. Overwrites A and b.',
-    fresh: 'The program you finished in TRIANGLE is now a tile. backsolve(A, b, x) reads only the diagonal of A and the entries above it. A column × a row is a new product, a block: A.below * A.right has one row for each entry of A.below and one column for each entry of A.right. The sign −= subtracts the right side from what is there.',
+    fresh: 'backsolve(A, b, x) is now a tile. It reads only the diagonal of A and the entries above it. The tile runs your program from TRIANGLE. Until that is accepted, it runs the Bureau\'s stand-in, a program lent to you. A column × a row is a new product, a whole matrix: A.below × A.right has one row for each entry of A.below and one column for each entry of A.right. The sign −= subtracts its right side from what is on its left.',
+    accept: ACCEPT,
     earns: 'eliminate(A, b, x) is now a tile in later jobs.',
     views: [], par: { cycles: 574, size: 5, error: 0.0987 },
     hints: [
       'On the test "two equations", 2·x₁ + x₂ = 3 and x₁ + 3·x₂ = 4. Subtract ½ × the first equation from the second. That leaves 2.5·x₂ = 2.5, which has one unknown. Subtracting a multiple of one equation from another does not change x.',
       'Use one loop over the diagonal of A, from the top-left corner down. Each row below has its own multiplier: its entry of A.below divided by A.here. Subtract that multiple of the current row from A.belowRight, and the same multiple of b.here from b.below. After the loop, backsolve(A, b, x) can finish.',
-      'This is Gaussian elimination. The loop has three steps. The first divides A.below by A.here, so that A.below holds the multipliers. The second subtracts the block A.below * A.right from A.belowRight. The third subtracts A.below * b.here from b.below. Then call backsolve(A, b, x) outside the loop.',
+      'This is Gaussian elimination. The loop has three steps. The first divides A.below by A.here, so that A.below holds the multipliers. The second subtracts the matrix A.below × A.right from A.belowRight. The third subtracts A.below × b.here from b.below. Then call backsolve(A, b, x) outside the loop.',
     ],
     loops: ['diag', 'once'], signs: ['-='], funcs: [], parts: [],
     tests: gameTests(ch1.eliminate), measure: solveMeasure((inp) => inp.A), maxCost: ch1.eliminate.limits.cyclesPerTest,
@@ -98,13 +103,14 @@ export const jobs = [
   {
     id: 'small-pivot', chapter: 1, title: 'SMALL PIVOT', P: 3, routine: 'solve',
     params: [M('A', 'inout'), V('b', 'inout'), V('x', 'out')],
-    task: 'Solve A·x = b for the column x. A is a square matrix and b is a column; both are given, and you may overwrite them. The pivot is the diagonal entry that a step of ELIMINATE divides by. Here a pivot can be 0 or tiny, in the first step or a later one. The machine keeps three digits, and a tiny pivot makes multipliers so large that the other numbers are rounded away.',
+    task: 'Solve A·x = b for the column x. A is a square matrix and b is a column; both are given, and you may overwrite them. The pivot is the diagonal entry that a step of ELIMINATE divides by. Here a pivot can be 0 or tiny, in the first step or a later one. With only 3 digits kept, a tiny pivot makes multipliers so large that the other numbers are rounded away.',
     does: 'Solves A·x = b by elimination, exchanging rows so that it never divides by a tiny number. Overwrites A and b.',
-    fresh: 'argmax(column) tells which row holds the largest entry of a column, and abs(…) drops the signs. A name can keep that row for later steps: p = argmax(…). swaprows(A, b, here, p) exchanges the current row and row p, in A and in b, and costs no cycles. A.hereDown is a joined part: A.here and A.below together, as one column. Drag across both on the arrays to pick it.',
+    fresh: 'argmax(…) finds the largest entry of a column and gives the number of its row, counted from the top of A even when the column is only a part of A. abs(…) drops the signs. A name can keep the row number for later steps: p = argmax(…). swaprows(A, b, here, p) exchanges the current row and row p, in A and in b, and costs no cycles. A.hereDown is a joined part: A.here and A.below together, as one column. Drag across both on the arrays to pick it.',
+    accept: ACCEPT,
     earns: 'solve(A, b, x) is now a tile in later jobs.',
     views: ['tape', 'drift'], par: { cycles: 1510, size: 7, error: 0.143 },
     hints: [
-      'On the test "tiny corner", A = [[0.0001, 1], [1, 1]] and b = [1, 2]. The multiplier is 1 / 0.0001 = 10000. Then 1 − 10000 and 2 − 10000 both round to −10000, so the second equation is lost and x comes out as [0, 1]. The answer is close to [1, 1].',
+      'On the test "tiny corner", A = [[0.0001, 1], [1, 1]] and b = [1, 2]. The multiplier is 1 / 0.0001 = 10,000. Then 1 − 10,000 and 2 − 10,000 both round to −10,000, so the second equation is lost and x comes out as [0, 1]. The answer is close to [1, 1].',
       'The order of the equations does not change x. Before each division, bring up the row whose entry in the current column is the largest in size, from the current row down. Compare sizes without signs: −1 is a better pivot than 0.0001. A row of A and its entry of b must move together.',
       'This is partial pivoting. Take the loop of your ELIMINATE program and put two steps before the division. The first sets p with argmax, from the sizes of the entries in A.hereDown. The second exchanges rows here and p in A and b. No multiplier is then larger than 1 in size, and backsolve(A, b, x) finishes as before.',
     ],
@@ -131,7 +137,7 @@ export const jobs = [
     ...fromGame(ch1.standingOrder, 0.03, { full: true, calls: { factor: 'lufactor', solve: 'lusolve' } }),
     routine: 'lufactor', earnsTiles: ['lufactor', 'lusolve'],
     earns: 'lufactor(A, p) and lusolve(A, p, b, x) are now tiles in later jobs.',
-    accept: 'on every test each equation is off by at most 3% of the size of its terms, for all 8 columns b, and lufactor and the 8 runs of lusolve take at most 1,800 cycles together.',
+    accept: 'on every test each equation is off by at most 3% of the sizes of its terms added up, for all 8 columns b, and lufactor and the 8 runs of lusolve take at most 1,800 cycles together.',
     tests: standingOrderTests,
     params: [M('A', 'inout'), V('p', 'out', ['n'], { marks: true }), V('b'), V('x', 'out')],
     routines: [
@@ -140,7 +146,7 @@ export const jobs = [
     ],
     task: 'Solve A·x = b for one matrix A and 8 columns b that arrive one at a time. Write two programs. lufactor(A, p) runs once. It is given A, and must leave in A and p whatever lusolve will need. lusolve(A, p, b, x) then runs once for each b. It is given A and p as lufactor left them and one b, and must leave the solution in x. A pivot can be 0 or tiny, as in SMALL PIVOT.',
     does: 'lufactor(A, p) factors A once, keeping its row exchanges in p; lusolve(A, p, b, x) then solves A·x = b for one b.',
-    fresh: 'One job with two programs. p is a column of row markers: each entry of p names a row. p.here = argmax(…) keeps a row in p, and swaprows(x, here, p.here) uses it later to exchange two entries of x. A loop can run over the entries of p. In lusolve, w = x makes a working column w, which is dropped when lusolve ends.',
+    fresh: 'This job has two programs. p is a column of row markers: each entry of p names a row. p.here = argmax(…) keeps a row number in p, and swaprows(x, here, p.here) uses it later to exchange two entries of x. A loop can run over the entries of p. In lusolve, w = x makes a working column w, which is dropped when lusolve ends.',
     views: [], par: { cycles: 3212, size: 11, error: 0.234 },
     hints: [
       'Calling solve for each b repeats the same work on A 8 times. On the test "random, n = 7" that takes 3,200 cycles, and the limit is 1,800. The multipliers and the row exchanges depend only on A, so they can be found once and kept.',
@@ -177,13 +183,14 @@ export const jobs = [
   {
     ...fromGame(ch1.scale, 0.03), routine: 'scaledsolve',
     params: [M('A', 'inout'), V('b', 'inout'), V('x', 'out')],
-    task: 'Solve A·x = b for the column x. A is a square matrix and b is a column; both are given, and you may overwrite them. The equations can be written in different units, so one row of A may hold numbers 10,000 times those of another, or more. On the test "different units", the rows of A are [2, 20000] and [1, 1].',
+    task: 'Solve A·x = b for the column x. A is a square matrix and b is a column; both are given, and you may overwrite them. The equations can be written in different units, so one row of A may hold numbers 10,000 times those of another, or more. On the test "different units", the first row of A holds 2 and 20,000, and the second holds 1 and 1.',
     does: 'Solves A·x = b after dividing each row by its largest entry. Overwrites A and b.',
     fresh: 'max(…) gives the largest entry of a row or a column. In a loop over the rows of A, A.here is one whole row and b.here is the entry of b beside it. A name keeps a number for later steps: s = max(…).',
+    accept: ACCEPT,
     earns: 'scaledsolve(A, b, x) is now a tile in later jobs.',
     views: ['tape', 'drift'], par: { cycles: 1251, size: 5, error: 0.199 },
     hints: [
-      'On the test "different units", the equations are 2·x₁ + 20000·x₂ = 20000 and x₁ + x₂ = 2. solve picks the 2 as pivot, because 2 is larger than 1, and x comes out as [0, 1]. The answer is close to [1, 1]. Beside the 20000 in its own row, that 2 is tiny.',
+      'On the test "different units", the equations are 2·x₁ + 20,000·x₂ = 20,000 and x₁ + x₂ = 2. solve picks the 2 as pivot, because 2 is larger than 1, and x comes out as [0, 1]. The answer is close to [1, 1]. Beside the 20,000 in its own row, that 2 is tiny.',
       'Dividing both sides of an equation by the same number does not change x. Use that to bring every row of A to a similar size before any pivot is chosen: a loop over the rows of A, then solve(A, b, x).',
       'This is row scaling. In the loop, set s to the largest size in the row, from A.here without its signs. Divide A.here by s and b.here by the same s. Take s from A and not from b, because an entry of b can be 0. After the loop, solve(A, b, x) finishes.',
     ],

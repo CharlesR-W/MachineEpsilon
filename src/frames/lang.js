@@ -30,7 +30,7 @@ export class FrameError extends Error {
   }
   compose() { this.message = faultMessage(this); return this; }
 }
-// "A" is the article unless a verb follows: then it is an array called A ("A is a 2 × 2 block").
+// "A" is the article unless a verb follows: then it is an array called A ("A is a 2 × 2 matrix").
 const lowerFirst = (s) => (/^(?:A(?! (?:is|has|was|holds|keeps|cannot|does|wants|must)\b)(?!\.\w)|[A-Z][a-z]+)(?=[\s:,.]|$)/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 function placeText(w) {
@@ -99,8 +99,8 @@ const WORDS = {
   both: {
     here: 'the current diagonal entry', left: 'the current row, left of the diagonal', right: 'the current row, right of the diagonal',
     above: 'the current column, above the diagonal', below: 'the current column, below the diagonal',
-    aboveLeft: 'the block above and to the left', aboveRight: 'the block above and to the right',
-    belowLeft: 'the block below and to the left', belowRight: 'the block below and to the right',
+    aboveLeft: 'the part above and to the left', aboveRight: 'the part above and to the right',
+    belowLeft: 'the part below and to the left', belowRight: 'the part below and to the right',
     hereDown: 'the current column, from the diagonal entry down', hereUp: 'the current column, from the top to the diagonal entry',
     hereLeft: 'the current row, from its start to the diagonal entry', hereRight: 'the current row, from the diagonal entry to its end',
     rightDown: 'every column right of the current one, from the current row down',
@@ -130,7 +130,7 @@ export const JOINS = {
   vec: { hereDown: ['here', 'below'], hereUp: ['above', 'here'] },
   pairs: {}, pairRows: {}, pairCols: {}, pairVec: {},
 };
-export const SHAPE_WORD = { num: 'number', col: 'column', row: 'row', blk: 'block' };
+export const SHAPE_WORD = { num: 'number', col: 'column', row: 'row', blk: 'matrix' };
 export const FUNCS = ['abs', 'sign', 'sqrt', 'max', 'argmax', 'first', 'swaprows', 'rotaterows', 'rotatecols', 'wide'];
 const RESERVED = [...FUNCS, 'here', 'next', 'there', 'identity', 'stop', 'if'];
 
@@ -676,7 +676,7 @@ class Val {
   constructor(t, r, c, e, x, p) { this.t = t; this.r = r; this.c = c; this.e = e; this.x = x; this.p = p; this.origin = -1; this.row = -1; this.why = ''; this.dr = null; this.dc = null; }
 }
 const NO_E = Object.freeze([]);
-export const describe = (v) => (v.t === 'num' ? 'a number' : v.t === 'mark' ? 'a row marker' : v.t === 'ident' ? 'the identity matrix' : v.t === 'blk' ? `a ${v.r} × ${v.c} block` : `a ${SHAPE_WORD[v.t]} of ${v.t === 'col' ? v.r : v.c}`);
+export const describe = (v) => (v.t === 'num' ? 'a number' : v.t === 'mark' ? 'a row marker' : v.t === 'ident' ? 'the identity matrix' : v.t === 'blk' ? `a ${v.r} × ${v.c} matrix` : `a ${SHAPE_WORD[v.t]} of ${v.t === 'col' ? v.r : v.c}`);
 const refText = (nd) => (nd.first ? `first(${nd.name}${nd.part ? '.' + nd.part : ''})` : `${nd.name}${nd.part ? '.' + nd.part : ''}`);
 const wrap = (x, p, min) => (p < min ? `(${x})` : x);
 const prec = (v) => (v.m < 0 ? 0 : 3);
@@ -745,6 +745,7 @@ function makeCx(st, env) {
     products: env.own ? env.products || null : null, c: constOf(P),
     k: null, modes: null, info: null, res: null, tr: false, text: '', results: null, stop: false, half: null,
     k2: null, up: null, blk: null, // the second position of a loop over pairs; the loop around this one; this loop's block
+    within: null, // the kind of the outermost block the step stands in (runBlocks sets it)
     left: TEXT_BUDGET, sp: 3, // characters of explanation the traced step may still make; say()'s precedence
     // registers: this routine run's frame of env.held, when the job limits them
     reg: env.held ? env.frame : null,
@@ -884,7 +885,7 @@ function halfStoredFault(arr, label, verb, pos, nd, cx) {
   if (verb === 'read') return new FrameError(`${half}, and ${label} reaches across its diagonal. Such a part can be read only by a step that stores into a part of ${arr.name} of the same size, which then works out the kept half alone, as in ${halfExample(arr)}`, pos);
   if (verb === 'handed to a program') {
     const lh = `the ${arr.mask === 'upper' ? 'upper' : 'lower'} half`;
-    return new FrameError(`${half}, so ${label} cannot be handed to a program that wants a whole block. Only a program that keeps ${lh}${label === arr.name ? '' : ' of a symmetric array'} can take it`, pos);
+    return new FrameError(`${half}, so ${label} cannot be handed to a program that wants a whole matrix. Only a program that keeps ${lh}${label === arr.name ? '' : ' of a symmetric array'} can take it`, pos);
   }
   return new FrameError(`${half}, so ${label} cannot be ${verb}`, pos);
 }
@@ -985,7 +986,7 @@ export function patternOf(d, r, c) {
   return { rows: { rp, ci: Int32Array.from(ci), w }, cols: { rp: tp, ci: ti, w: cw }, inP };
 }
 export const sparseStoreText = (name, i, j) => `${name} is kept sparse: only the entries that were not zero when it arrived can be stored into, and row ${i + 1}, column ${j + 1} is not one of them`;
-const sparseUse = (name) => `${name} is kept sparse: it can multiply a column or a block (as in ${name} * u or ${name}' * u), be handed whole to a program, or be copied whole (as in F = ${name}). Other arithmetic needs a copy`;
+const sparseUse = (name) => `${name} is kept sparse: it can multiply a column or a matrix (as in ${name} * u or ${name}' * u), be handed whole to a program, or be copied whole (as in F = ${name}). Other arithmetic needs a copy`;
 const hiddenFault = (name, why, pos) => new FrameError(`${name} is hidden: ${why}. It can only multiply a column, as in ${name} * u, or be handed whole to a program`, pos);
 /** A store of x into entry (i, j) of a sparse array: zero anywhere, other numbers inside the pattern. */
 function patternCheck(arr, i, j, x, pos) {
@@ -1009,7 +1010,7 @@ function sparseProduct(cx, nd, s, o, left) {
   const a = left ? f : o, b = left ? o : f, pair = `${a.t} ${b.t}`;
   const out = { 'blk col': 'col', 'row blk': 'row', 'blk blk': 'blk' }[pair];
   if (!out) throw new FrameError(`${cap(describe(a))} times ${describe(b)} is not defined`, nd.pos);
-  if (cx.products !== null && !cx.products.includes(pair)) throw new FrameError(`A ${SHAPE_WORD[a.t]} × a ${SHAPE_WORD[b.t]} is not a sign of this job yet. Write it with a loop, one entry at a time`, nd.pos);
+  if (cx.products !== null && !cx.products.includes(pair)) throw productFault(cx, a, b, nd.pos);
   if (a.c !== b.r) throw new FrameError(`${cap(describe(a))} cannot multiply ${describe(b)}: ${a.c} against ${b.r} entries`, nd.pos);
   if (o.holes) throw holeFault(cx, o.holes, cx.half ? cx.half.pos : null);
   if (halfShaped(cx, out, a.r, b.c)) throw new FrameError(`${sparseUse(name)}, and a product with it cannot be stored into half of a matrix`, nd.pos);
@@ -1087,6 +1088,56 @@ function hiddenProduct(cx, nd, s, b) {
   return cx.tr ? atoms(v) : v;
 }
 
+// ---------- advice a message may give ----------
+/**
+ * What the job behind a set of tiles offers: tiles.js tilesFor files `() => offeredOf(job, jobs)` under
+ * the routines it hands out, so a message can keep to it. Worked out only when a message asks.
+ */
+export const OFFERS = new WeakMap();
+/** What the player's own program may use here; null when not known (then nothing is held back). */
+const offersOf = (cx) => (cx.env.own && OFFERS.get(cx.env.routines)?.()) || null;
+const offersLoop = (cx, ...kinds) => { const o = offersOf(cx); return !o || kinds.some((x) => o.loops.kinds.includes(x)); };
+const offersFunc = (cx, name) => { const o = offersOf(cx); return !o || o.funcs.includes(name); };
+const byEntries = (cx) => offersLoop(cx, 'entries', 'rows', 'cols', 'diag');
+/** After a column × a column or a row × a row: the products this job allows, else the way without one. */
+function turnAdvice(cx) {
+  const has = (pair) => cx.products === null || cx.products.includes(pair);
+  const ways = [has('row col') && 'a row × a column is a number', has('col row') && 'a column × a row is a whole matrix'].filter(Boolean);
+  if (ways.length) return `. Transpose one of them with ᵀ (type '): ${ways.join(', ')}`;
+  return byEntries(cx) ? '. In this job, multiply them one entry at a time, in a loop' : '. In this job, multiply numbers only';
+}
+const productFault = (cx, a, b, pos) => new FrameError(`This job does not offer a ${SHAPE_WORD[a.t]} × a ${SHAPE_WORD[b.t]}${byEntries(cx) ? '. Write it with a loop, one entry at a time' : ''}`, pos);
+/** A name read before anything is stored in it: "s holds no number yet. Give it one before the loop, for example s = 0". */
+function noNumberFault(cx, name, pos) {
+  const inside = cx.within === 'once' ? null : cx.within || (cx.k !== null ? 'loop' : null); // null: steps outside a loop
+  const when = !inside ? 'first' : offersLoop(cx, 'once') ? `before the ${inside}` : 'in an earlier step';
+  return new FrameError(`${name} holds no number yet. Give it one ${when}, for example ${name} = 0`, pos);
+}
+
+/** "here", "next" or "there" in arithmetic; the programs that take it are named only where the job offers them. */
+function loneMarkFault(cx, name, pos) {
+  const moves = ['swaprows', 'rotaterows'].filter((f) => offersFunc(cx, f));
+  const of = (cx.blk && cx.blk.of) || Object.keys(cx.st.arrays)[0] || 'A';
+  return new FrameError(`"${name}" alone ${moves.length ? `names a row or column for ${moves.join(' and ')}` : 'is not a number'}. A part is written with its array, as in ${of}.here`, pos);
+}
+/** An argument that is not an array or a part of one, where the program `fn` wants the array q. */
+function argFault(cx, fn, q, a) {
+  let t = false, n = a;
+  for (;;) { if (n.k === 'paren') n = n.a; else if (n.k === 'tr') { t = !t; n = n.a; } else break; }
+  const vec = q.kind === 'vec', arr = n.k === 'ref' && !n.first ? getArr(cx.st, n.name) : undefined;
+  if (!arr) {
+    const what = a.k === 'ref' && !a.first ? (Object.hasOwn(cx.st.scal, a.name) ? `, and ${a.name} is a number` : `, and no array is called ${a.name}`) : a.k === 'num' ? ', not a number' : ', not a formula';
+    return new FrameError(`${fn} wants a ${vec ? 'column' : 'matrix'} for ${q.name}: an array or a part of one${what}`, a.pos);
+  }
+  const label = refText(n);
+  if (!t) return new FrameError(`${fn} takes ${label} without brackets`, a.pos);
+  // the transpose of a plain matrix can be stored under a new name first, where the job does not count registers
+  const plain = !vec && q.role === 'in' && cx.reg === null && !arr.hidden && !arr.sparse && !arr.marks;
+  const T = ['T', 'T2', 'T3'].find((x) => !getArr(cx.st, x)) || 'T4';
+  if (arr.mask) return new FrameError(`${fn} cannot take a transposed array${byEntries(cx) ? `. Work with ${label}' in a loop instead` : ''}`, a.pos);
+  return new FrameError(`${fn} cannot take a transposed array. Pass ${label} itself${plain ? `, or store its transpose first, as in ${T} = ${label}', and pass ${T}` : ''}`, a.pos);
+}
+
 function readRef(cx, nd) {
   const st = cx.st, arr = getArr(st, nd.name);
   if (!arr) {
@@ -1098,8 +1149,8 @@ function readRef(cx, nd) {
       return o;
     }
     if (nd.name === 'identity') return identVal(cx, cx.c.one, cx.tr ? '1' : null, 3);
-    if (nd.name === 'here' || nd.name === 'next' || nd.name === 'there') throw new FrameError(`"${nd.name}" alone names a row or column for swaprows and rotaterows. A part is written with its array, as in A.here`, nd.pos);
-    throw new FrameError(`Nothing is called ${nd.name} yet`, nd.pos);
+    if (nd.name === 'here' || nd.name === 'next' || nd.name === 'there') throw loneMarkFault(cx, nd.name, nd.pos);
+    throw noNumberFault(cx, nd.name, nd.pos);
   }
   if (nd.first && cx.dis !== null && cx.dis.has('first')) throw disabledFault('first', nd.pos);
   const rect = rectOf(cx, arr, nd);
@@ -1133,7 +1184,7 @@ function needArith(v, nd) {
 // identity (REQUESTS N17): a value { t: 'ident', r: 0, c: 0, e: [s] } stands for s·I, sized by what it meets.
 // It may be scaled by a number (free: s is 1 or −1 times that number), stored whole, or added to or taken
 // from a square block, which touches only the diagonal. Anything else is the one fault IDENT_USE.
-const IDENT_USE = 'identity can be stored whole into a square matrix, as in Q = identity, or a multiple of it added to or taken from a square block, as in F = A - mu * identity';
+const IDENT_USE = 'identity can be stored whole into a square matrix, as in Q = identity, or a multiple of it added to or taken from a square matrix, as in F = A - mu * identity';
 function identVal(cx, s, x, p) {
   const v = new Val('ident', 0, 0, [s], null, null);
   if (cx.tr) { v.x = [x]; v.p = [p]; }
@@ -1150,7 +1201,7 @@ function identArith(cx, nd, a, b) {
     return identVal(cx, r, cx.tr ? (neg ? `−${wrap(other.x[0], other.p[0], 3)}` : other.x[0]) : null, cx.tr ? (neg ? 0 : other.p[0]) : 3);
   }
   if ((op !== '+' && op !== '-') || other.t === 'ident') throw new FrameError(IDENT_USE, (other.t === 'ident' ? nd : I === a ? nd.a : nd.b).pos);
-  if (other.t !== 'blk' || other.r !== other.c) throw new FrameError(`identity is added to or taken from a square block, and this is ${describe(other)}`, (other === a ? nd.a : nd.b).pos);
+  if (other.t !== 'blk' || other.r !== other.c) throw new FrameError(`identity is added to or taken from a square matrix, and this is ${describe(other)}`, (other === a ? nd.a : nd.b).pos);
   const n = other.r, s = I.e[0], left = I === a, flip = left && op === '-'; // s·I − M: the other entries change sign
   // a half-stored target (as in arith): only its kept entries are worked out; the half not stored stays null
   const keep = halfShaped(cx, 'blk', n, n) ? cx.half.keep : null;
@@ -1380,10 +1431,9 @@ function binary(cx, nd, a, b) {
   const pair = `${a.t} ${b.t}`;
   const out = { 'row col': 'num', 'col row': 'blk', 'blk col': 'col', 'row blk': 'row', 'blk blk': 'blk' }[pair];
   if (!out) {
-    const hint = a.t === b.t ? `. Turn one of them with ' : a row × a column is a number, a column × a row is a block` : '';
-    throw new FrameError(`${cap(describe(a))} times ${describe(b)} is not defined${hint}`, nd.pos);
+    throw new FrameError(`${cap(describe(a))} times ${describe(b)} is not defined${a.t === b.t ? turnAdvice(cx) : ''}`, nd.pos);
   }
-  if (cx.products !== null && !cx.products.includes(pair)) throw new FrameError(`A ${SHAPE_WORD[a.t]} × a ${SHAPE_WORD[b.t]} is not a sign of this job yet. Write it with a loop, one entry at a time`, nd.pos);
+  if (cx.products !== null && !cx.products.includes(pair)) throw productFault(cx, a, b, nd.pos);
   if (a.c !== b.r) throw new FrameError(`${cap(describe(a))} cannot multiply ${describe(b)}: ${a.c} against ${b.r} entries`, nd.pos);
   if (a.c > 1 && cx.dis !== null && cx.dis.has('+')) throw disabledFault('+', nd.pos);
   return product(cx, a, b, out);
@@ -1856,7 +1906,7 @@ function resolve(env, name, pos) {
 }
 function checkWant(c, sig) {
   const n = sig.rets.length, w = c.want, names = sig.rets.join(', ');
-  if (w === 1 && n !== 1) throw new FrameError(n ? `${c.fn} gives ${n} numbers: store them with "${names} = ${c.fn}(…)"` : `${c.fn} gives no number: write it as a step of its own`, c.pos);
+  if (w === 1 && n !== 1) throw new FrameError(n ? `${c.fn} gives ${n} numbers: store them with "${names} = ${c.fn}(…)"` : `${c.fn} gives no number: write it as a step of its own, for example ${c.fn}(${sig.ins.map((q) => q.name).join(', ')})`, c.pos);
   if (w === 0 && n) throw new FrameError(`${c.fn} gives ${n} number${n === 1 ? '' : 's'}: store ${n === 1 ? 'it' : 'them'} with "${names} = ${c.fn}(…)"`, c.pos);
   if (w > 1 && n !== w) throw new FrameError(`${c.fn} gives ${n} number${n === 1 ? '' : 's'}${n ? ` (${names})` : ''}, and ${w} names are on the left`, c.pos);
 }
@@ -2165,7 +2215,7 @@ function* callPhase(cx, node) {
         continue;
       }
       const arr = a.k === 'ref' && !a.first ? getArr(st, a.name) : undefined;
-      if (!arr) throw new FrameError(`${c.fn} wants a ${q.kind === 'vec' ? 'column' : 'matrix'} (an array or a part of one) for ${q.name}`, a.pos);
+      if (!arr) throw argFault(cx, c.fn, q, a);
       bindArray(c.fn, q, arr, rectOf(cx, arr, a), shapeOf(cx, arr, a), !a.part, refText(a), a.part, a.pos, sub, binds, lens);
     }
     if (!sig.legacy) for (const r of sig.rets) sub.scal[r] = cx.c.zero;
@@ -2212,7 +2262,7 @@ function coords(up, b, o, k, k2, pass) {
  * A fault about shapes in a step that uses a part of a matrix cut in a way the player may not expect gets
  * the reason added ("…, because the loop over the diagonal of A cuts M along both its dimensions …").
  */
-const SHAPE_FAULT = /\b(?:a number|an? (?:row|column) of \d+|a \d+ × \d+ block|is a (?:number|row|column|block))\b/;
+const SHAPE_FAULT = /\b(?:a number|an? (?:row|column) of \d+|a \d+ × \d+ matrix|is a (?:number|row|column|matrix))\b/;
 function cutHint(e, cx, text) {
   if (!(e instanceof FrameError) || e.where || e.hinted || e.kind !== 'notation' || cx.k === null || !SHAPE_FAULT.test(e.detail)) return e;
   let node;
@@ -2223,12 +2273,13 @@ function cutHint(e, cx, text) {
     const cut = cutOf(cx, arr), mode = cut && cut.mode, M = r.name;
     if (mode !== 'both' && mode !== 'rows' && mode !== 'cols') continue;
     const byUp = cx.up !== null && !modeOf(cx, arr), L = byUp ? cx.up : cx;
-    const about = aboutBlock(L.blk, L.info, cx.st), [d0, d1] = arr.dims.map((d) => (d === null ? null : normDim(d)));
+    const about = aboutBlock(L.blk, L.info, cx.st);
     const nested = mode === 'both' && cx.up !== null && !byUp && modeOf(cx, arr) !== 'both';
-    e.detail += nested ? `, because the two loops cut ${M} both ways, the rows by one and the columns by the other: ${M}.here is the single entry where they meet`
-      : mode === 'both' ? `, because ${about} cuts ${M} along both its dimensions (${d0 === d1 ? `both are ${d0}` : `${d0} and ${d1}`}): ${M}.row is its whole current row, ${M}.col its whole current column`
-      : mode === 'rows' ? `, because ${about} cuts ${M} by rows (its rows are ${d0}): ${M}.here is its current row`
-      : `, because ${about} cuts ${M} by columns (its columns are ${d1}): ${M}.here is its current column`;
+    const why = nested ? `the two loops cut ${M} both ways, the rows by one and the columns by the other: ${M}.here is the single entry where they meet`
+      : mode === 'both' ? `${about} cuts ${M} by rows and by columns: ${M}.row is its whole current row, ${M}.col its whole current column`
+      : mode === 'rows' ? `${about} cuts ${M} by rows: ${M}.here is its current row`
+      : `${about} cuts ${M} by columns: ${M}.here is its current column`;
+    e.detail += /\. [A-Z]/.test(e.detail) ? `. ${cap(why)}` : `, because ${why}`; // after a piece of advice, a sentence of its own
     e.hinted = true;
     break;
   }
@@ -2304,11 +2355,11 @@ function refuse([detail, b, o], env, st, sheet) {
   return f.compose();
 }
 /** A loop inside a loop runs over dimensions the outer one does not: else the two would cut the same arrays. */
-function nestFault(outer, info, st) {
+function nestFault(outer, info, st, pairs) {
   const shared = [...info.bases].filter((d) => outer.info.bases.has(d));
   if (!shared.length) return;
   const over = aboutBlock(outer.blk, outer.info, st).replace(/^the loop /, '');
-  throw new FrameError(`The outer loop already runs ${over} (${shared.join(', ')}), so a loop inside it cannot run over ${shared.join(' and ')} again: loop over an array with a different dimension${outer.info.how === 'pairs' ? '' : ', or use a loop over pairs'}`);
+  throw new FrameError(`The outer loop already runs ${over} (${shared.join(', ')}), so a loop inside it cannot run over ${shared.join(' and ')} again: loop over an array with a different dimension${outer.info.how === 'pairs' || !pairs ? '' : ', or use a loop over pairs'}`);
 }
 /**
  * A kind of block the job switches off (job.disabled: 'nesting', 'pairs', 'until'), faulting where it is
@@ -2345,7 +2396,7 @@ function* runBlocks(sheet, st, env, up = null) {
     try {
       blk = normBlock(sheet[b], st.arrays);
       if (blk.kind === 'loop') info = loopInfo(blk, st.arrays);
-      if (info && outer) nestFault(outer, info, st);
+      if (info && outer) nestFault(outer, info, st, offersLoop(cx, 'pairs'));
       if (cx.dis !== null) blockOff(cx.dis, blk.kind === 'loop' && blk.how === 'pairs' ? 'pairs' : blk.kind === 'repeat' && (blk.times === null || blk.times === undefined) ? 'until' : null);
     } catch (e) { throw placeError(e, env, st, b, null, null, 0, sheet[b], null, up); }
     const orders = blk.orders || [];
@@ -2368,7 +2419,7 @@ function* runBlocks(sheet, st, env, up = null) {
         }
         const traced = own && !!hooks.stop && (!hooks.tracing || hooks.tracing(meter.stops));
         const c0 = meter.cycles;
-        setCut(cx, L);
+        setCut(cx, L); cx.within = (up ? up.blk : blk).kind;
         cx.res = traced ? newRes() : null; cx.tr = traced; cx.stop = false; cx.results = null; cx.left = TEXT_BUDGET;
         try {
           const node = parseStep(orders[o]);

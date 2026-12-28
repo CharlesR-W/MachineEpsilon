@@ -63,8 +63,8 @@ test('a diagonal block of a half-stored array goes to a program that keeps the s
   assert.equal(go([once('takesHalf(A)')]).error, null);
   assert.equal(go([loop('A', 'diag', ['takesHalf(A.belowRight)'])]).error, null);
   const whole = go([once('takesBlock(A)')]).error, part = go([loop('A', 'diag', ['takesBlock(A.belowRight)'])]).error;
-  assert.deepEqual([whole.kind, whole.detail], ['notation', 'A keeps only its lower half (it is symmetric), so A cannot be handed to a program that wants a whole block. Only a program that keeps the lower half can take it']);
-  assert.deepEqual([part.kind, part.detail], ['notation', 'A keeps only its lower half (it is symmetric), so A.belowRight cannot be handed to a program that wants a whole block. Only a program that keeps the lower half of a symmetric array can take it']);
+  assert.deepEqual([whole.kind, whole.detail], ['notation', 'A keeps only its lower half (it is symmetric), so A cannot be handed to a program that wants a whole matrix. Only a program that keeps the lower half can take it']);
+  assert.deepEqual([part.kind, part.detail], ['notation', 'A keeps only its lower half (it is symmetric), so A.belowRight cannot be handed to a program that wants a whole matrix. Only a program that keeps the lower half of a symmetric array can take it']);
 });
 
 // ---------- one test for each misuse ----------

@@ -94,9 +94,9 @@ test('what cannot become a temporary is a plain fault', () => {
   e = fault(['t = identity']);
   assert.match(e.message, /identity has no size of its own/);
   e = fault(['t += x']);
-  assert.match(e.message, /nothing is called t yet/);
+  assert.match(e.message, /t holds no number yet. Give it one first, for example t = 0/);
   e = fault(['A = x']); // memory keeps its size: only a temporary is replaced
-  assert.match(e.message, /A is a 2 × 2 block, and the right side is a column of 2/);
+  assert.match(e.message, /A is a 2 × 2 matrix, and the right side is a column of 2/);
   e = fault(['t = x', 't.here = 1']);
   assert.match(e.message, /exists only inside a loop/);
 });
