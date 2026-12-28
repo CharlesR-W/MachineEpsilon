@@ -12,6 +12,7 @@
   --rule: #D3C4A5; --rule-strong: #8E7A5B;
   --ink: #2A2118; --ink-2: #4E4234; --ink-3: #62564A;
   --teal: #3B5A44; --teal-deep: #27402F; --teal-tint: #DCE4D2; --teal-line: #4F7D5A; --on-teal: #FBF6EA;
+  --teal-ink: #27402F;                   /* green text (names, Accepted): the deep green on paper */
   --brass: #A07F45; --plate: #3A2C20; --on-plate: #F1E4C8;
   --note: #E5EAD8;
   --rd: #2F66B0; --wr: #8A3FA6;           /* what the next statement reads and writes */
@@ -27,8 +28,9 @@
 html[data-theme="dark"] {
   --paper-0: #16120E; --paper-1: #1E1914; --paper-2: #27201A; --paper-3: #1A1511;
   --rule: #3D3329; --rule-strong: #7C6B55;
-  --ink: #EFE4CF; --ink-2: #C9BBA4; --ink-3: #A49681;
+  --ink: #EFE4CF; --ink-2: #C9BBA4; --ink-3: #B2A48E;   /* ink-3 6.6:1 on the card (was #A49681, 5.5:1) */
   --teal: #9EC2A1; --teal-deep: #6F9C76; --teal-tint: #2A3A2D; --teal-line: #ADD5B0; --on-teal: #16120E;
+  --teal-ink: #A8CCAB;                   /* the deep green is too dark for text on the dark card (3.8:1 on the Accepted banner) */
   --brass: #B8975A; --plate: #0F0C09; --on-plate: #E9DAB8;
   --note: #222F24;
   --rd: #86B4F0; --wr: #D49DEB;
@@ -472,6 +474,16 @@ html[data-theme="dark"] .title-screen::after { background: linear-gradient(180de
 .title-card .links { margin-top: 14px; display: flex; justify-content: center; gap: 22px; font-size: 14.5px; flex-wrap: wrap; }
 .title-card .links .textlink { color: var(--ink-2); font-weight: 400; }
 .title-card .start { margin-top: 4px; }
+.title-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* a window narrower than 5:4 would crop the picture's title: cut the picture below its title and show the plate */
+@media (max-aspect-ratio: 5/4) {
+  .title-screen { background-size: auto 120%; background-position: 72% 100%; }
+  .title-head { z-index: 2; left: 50%; top: max(16px, 4vh); transform: translateX(-50%); width: min(430px, calc(100% - 32px)); height: auto; overflow: visible; clip-path: none;
+    padding: 14px 16px 12px; text-align: center; border: 1px solid var(--brass); outline: 1px solid color-mix(in srgb, var(--brass) 45%, transparent); outline-offset: -6px; box-shadow: 0 18px 40px -12px rgba(30,20,10,.6); }
+  .title-head h1 { font: 400 clamp(30px, 10.5vw, 44px)/1.08 var(--serif); letter-spacing: .08em; margin: 0 auto; padding-bottom: 8px; border-bottom: 2px solid var(--fail); width: fit-content; max-width: 100%; }
+  .title-head h1 span { display: inline-block; }
+  .title-sub { font: 400 clamp(11px, 3.5vw, 14px)/1.45 var(--serif); letter-spacing: .16em; color: var(--ink-2); margin: 8px 0 0; }
+}
 
 /* ---- the manual: one sheet in three parts */
 .sheet.manual { width: min(960px, 100%); height: 100%; }

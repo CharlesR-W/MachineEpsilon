@@ -190,7 +190,7 @@ test('tilesOf: with and without a saved program', () => {
   assert.equal(mine.find((t) => t.name === 'backsolve').from, 'yours');
   assert.equal(mine.find((t) => t.name === 'lowersolve').from, 'bureau');
   assert.equal(mine.find((t) => t.name === 'backsolve').jobId, 'triangle');
-  assert.equal(mine.find((t) => t.name === 'backsolve').call, 'backsolve(A, b, x)');
+  assert.equal(mine.find((t) => t.name === 'backsolve').call, 'backsolve(A, ‹b›, ‹x›)', 'b and x both fit two of eliminate\'s columns: slots (test/frames-prefill.test.js)');
   assert.deepEqual(A.tilesOf(job('dot')), []);
   assert.deepEqual(A.savedFrom(), {});
   for (const j of JOBS) { const ts = A.tilesOf(j); assert.ok(Array.isArray(ts), j.id); for (const t of ts) assert.ok(['bureau', 'yours', 'supplied'].includes(t.from)); }
@@ -1153,4 +1153,41 @@ test('openCall: the call is kept as it was handed, so the stops inside it are th
   await cold.ready;
   assert.equal(cold.count, cv.count);
   assert.deepEqual((await cold.frame(cv.count - 1)).rec, want.get(cv.count - 1).rec);
+});
+
+// ------------------------------------------------------------------ a fresh or half-written program (screen.js, tests.js)
+test('IdleView: every published job opens on its start without running; resultNeed says what a begun program lacks', async () => {
+  for (const { id } of PUBLISHED) {
+    const j = job(id), v = new A.IdleView(j, A.programOf(j, null), A.defaultTest(j));
+    await v.ready;
+    assert.equal(v.status, 'idle', id);
+    assert.ok(v.start, `${id}: the test's start is shown`);
+    assert.equal(v.fault, null, `${id}: no fault`);
+  }
+  const turn = job('turn'), root = job('root');
+  assert.equal(A.resultNeed(turn, A.programOf(turn, null)), null, 'nothing written: nothing to say');
+  const half = { givens: [{ kind: 'once', orders: ['c = a / b'] }], rotate: [] };
+  assert.equal(A.resultNeed(turn, half)?.routine, 'rotate');
+  assert.equal(A.resultNeed(turn, half)?.name, null);
+  const r = A.resultNeed(root, { root: [{ kind: 'once', orders: ['t = a'] }] });
+  assert.equal(r?.routine, 'root'); assert.equal(r?.name, 'r');
+  assert.equal(A.resultNeed(root, A.referenceOf(root)), null, 'the reference lacks nothing');
+  assert.equal(A.resultNeed(job('dot'), { dot: [{ kind: 'once', orders: ['s = 0'] }] }), null, 'not a driver job: the run itself judges');
+});
+
+test('a repeat with no count yet: needs a count, runs 0 times in the draft, and the engine takes it as stored', async () => {
+  const blk = { kind: 'repeat', times: 0, unset: true, orders: ['s = s + 1'] };
+  assert.ok(A.countUnset(blk));
+  assert.ok(!A.countUnset({ ...blk, unset: undefined }), 'a given count');
+  assert.ok(!A.countUnset({ ...blk, times: null }), 'an until has no count to give');
+  assert.equal(A.needOf(blk)?.[1], null, 'a note only: the engine has nothing against it');
+  const program = { dot: [{ kind: 'once', orders: ['s = 0'] }, { kind: 'loop', of: 'x', how: 'each', dir: 'fwd', range: 'all', orders: [{ ...blk }] }] };
+  assert.deepEqual(A.unsetCount(program), { routine: 'dot', path: [1, 0] });
+  assert.deepEqual(A.draftNeed(program)?.path, [1, 0]);
+  assert.equal(A.unsetCount({ dot: [{ kind: 'once', orders: ['s = 0'] }] }), null);
+  const j = job('dot'), p = { dot: [{ kind: 'once', orders: ['s = 0'] }, { kind: 'repeat', times: 0, unset: true, orders: ['s = s + 1'] }] };
+  const v = new A.TestView(j, A.draftOf(p), 0);
+  await v.ready;
+  assert.notEqual(v.status, 'error', 'the stored form runs');
+  assert.ok(!v.fault || !/times|count/i.test(v.fault.message || ''), 'times 0 is a count the engine takes');
 });

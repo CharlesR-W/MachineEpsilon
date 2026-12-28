@@ -11,7 +11,7 @@
 .fr-tdetail[hidden] { display: none; }
 .fr-tdetail p { margin: 0; }
 .fr-words { font-size: 13.5px; line-height: 19px; color: var(--ink-2); }
-.fr-words.live, .fr-table.live { opacity: .8; }
+.fr-words.live, .fr-table.live { opacity: .9; }   /* so far, before a run: a little faded, still 4.5:1 (at .8 the red rows fell to 4.2:1) */
 .fr-limits { font-size: 12.5px; line-height: 18px; color: var(--ink-3); }
 .fr-limits .fr-lab { margin-right: 2px; }
 .fr-limits .broken { color: var(--fail); font-weight: 600; }
@@ -19,15 +19,23 @@
 .fr-table { min-width: 0; overflow-x: auto; scrollbar-width: thin; }
 .fr-tabhead { font-size: 13.5px; line-height: 19px; color: var(--ink-2); margin: 0 0 2px; }
 .fr-tabhead b { color: var(--ink); font-weight: 600; }
-.fr-table table { border-collapse: collapse; font: 400 13px/18px var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); }
-.fr-table th { font: 500 11.5px/15px var(--ui); color: var(--ink-3); text-align: right; padding: 2px 8px 3px; border-bottom: 1px solid var(--rule); vertical-align: bottom; }
-.fr-table td { text-align: right; padding: 1px 8px; white-space: nowrap; }
+/* the table spans the card: the number columns keep their width, the bar of each row's error against the tolerance takes the rest */
+.fr-table table { width: 100%; border-collapse: collapse; font: 400 13px/20px var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); }
+.fr-table th { font: 500 12.5px/16px var(--ui); color: var(--ink-3); text-align: right; padding: 2px 16px 4px; border-bottom: 1px solid var(--rule); vertical-align: bottom; white-space: nowrap; }
+.fr-table td { text-align: right; padding: 1px 16px; white-space: nowrap; }
 .fr-table th:first-child, .fr-table td:first-child { padding-left: 0; }
 .fr-table tr.over td { color: var(--fail); }
-.fr-tolcell { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
-.fr-tolbar { display: inline-block; width: 48px; height: 6px; border-radius: 3px; background: var(--paper-0); box-shadow: inset 0 0 0 1px var(--rule); overflow: hidden; }
-.fr-tolbar i { display: block; height: 100%; background: var(--teal); }
+.fr-table th.fr-tolhead, .fr-table td.fr-tolcell { width: 100%; text-align: left; padding-right: 0; }
+.fr-tolrow { display: flex; align-items: center; gap: 8px; }
+.fr-tolbar { position: relative; flex: 1 1 auto; min-width: 48px; height: 8px; border-radius: 4px; background: var(--paper-0); box-shadow: inset 0 0 0 1px var(--rule); }
+.fr-tolbar i { display: block; height: 100%; border-radius: 4px; background: var(--teal); }
+.fr-tolbar.past i { border-radius: 4px 0 0 4px; }   /* past the bar's end (5×): it runs off square */
 .fr-table tr.over .fr-tolbar i { background: var(--fail); }
+/* 1× of the tolerance: a line through every bar, labelled above the column */
+.fr-tolbar b { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); }
+.fr-tolx { flex: none; width: 56px; text-align: right; }
+.fr-tolaxis { display: block; position: relative; height: 16px; margin: 2px 64px 0 0; }
+.fr-tolaxis em { position: absolute; bottom: 0; transform: translateX(-50%); font: 600 12.5px/16px var(--mono); font-style: normal; color: var(--ink-2); }
 
 /* ---- the acceptance banner: what the job earns */
 .fr-earns { color: var(--ink); }
@@ -38,6 +46,8 @@
 
 @media (max-width: 520px) {
   .fr-table table { font-size: 12px; }
-  .fr-table th, .fr-table td { padding-left: 5px; padding-right: 5px; }
-  .fr-tolbar { width: 28px; }
+  .fr-table th, .fr-table td { padding-left: 6px; padding-right: 6px; }
+  .fr-tolbar { min-width: 32px; }
+  .fr-tolx { width: 48px; }
+  .fr-tolaxis { margin-right: 56px; }
 }

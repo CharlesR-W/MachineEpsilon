@@ -75,30 +75,33 @@ function cutPicture() {
     chips, say);
 }
 
-/** DOT's program as the program card draws it: a once block, then a loop over the entries of x. */
-const DOT = `<div class="fm-prog" aria-label="An example program">
+/** An example as the program card draws it: steps outside a loop, then a loop over the entries of x. It is no
+ *  job's answer (a running sum of x into y); its SIZE, 4, is quoted under "Time, size and error". */
+const EXAMPLE = `<div class="fm-prog" aria-label="An example program">
 <div class="fr-block k-once"><div class="fr-bhead"><b class="fr-glyph" aria-hidden="true">·</b><span class="fr-bwords">steps outside a loop</span></div>
 <div class="fr-bbody"><div class="fr-step"><span class="fr-no">1</span><span class="fr-tx">${code('s = 0')}</span></div></div></div>
 <div class="fr-block k-loop"><div class="fr-bhead"><b class="fr-glyph" aria-hidden="true">↓</b><span class="fr-bwords">loop over the entries of x</span></div>
-<div class="fr-bbody"><div class="fr-step"><span class="fr-no">1</span><span class="fr-tx">${code('s += x.here * y.here')}</span></div></div></div></div>`;
+<div class="fr-bbody"><div class="fr-step"><span class="fr-no">1</span><span class="fr-tx">${code('s += x.here')}</span></div>
+<div class="fr-step"><span class="fr-no">2</span><span class="fr-tx">${code('y.here = s')}</span></div></div></div></div>`;
 
 // The words. Each section is one topic, in the order the brief gives; the live picture goes after "parts".
 const TEXT = {
-  loops: `<p>Your program is a list of <b>blocks</b>. Each block holds steps, which run in order. A block of steps outside a loop runs once. A <b>loop</b> runs its steps once for each position in an array: each row of a matrix A, each column, each diagonal entry, or each entry of a column x. The ${code('⇄')} button on a loop makes it run from the last position to the first.</p>`,
+  loops: `<p>Your program is a list of <b>blocks</b>, run from top to bottom. Each block holds steps, which run in order. A block of steps outside a loop runs once. A <b>loop</b> runs its steps once for each position in an array: each row of a matrix A, each column, each diagonal entry, or each entry of a column x. The ${code('⇄')} button on a loop makes it run from the last position to the first. "+ block here" puts a new block before the next one, and the ↑ and ↓ buttons on a block move it.</p>`,
   parts: `<p>Inside a loop, each array that shares a size with the looped array is <b>cut</b> at the loop's position into <b>parts</b>. You write a part as the array's name, a dot and the part's name: ${code('A.here')}, ${code('A.below')}, ${code('x.above')}. ${code('here')} is the piece at the position itself. At an edge a part can be empty: at the last row, ${code('A.below')} holds nothing, and storing into it does nothing.</p>`,
   partsAfter: `<p>While you write a step, clicking a cell of an array on the job screen puts its part into the step.</p>`,
-  steps: `<p>A <b>step</b> is one line: a name or a part, a sign, and a formula. ${code("s = x' * y")} works out the formula and stores it in s. ${code('s += f')} is short for ${code('s = s + (f)')}, and ${code('-=')}, ${code('*=')} and ${code('/=')} work the same way. ${code("'")} turns a column into a row, so ${code("x' * y")} is the dot product of x and y. This program adds x[i] × y[i] over every entry:</p>`,
-  stepsAfter: `<p>Type a step, or build it from the palette. The step bar says what is wrong with a step as you type it, and Enter adds it.</p>`,
-  tiles: `<p>Many jobs earn a <b>tile</b> when they are accepted: your program for that job, which later jobs call by name, as in ${code('backsolve(A, b, x)')}. The call itself costs nothing, and the tile's steps count in the time of the job that calls it. On the job that earns a tile, "Use this program for the tile" picks which of your programs is called.</p>`,
+  steps: `<p>A <b>step</b> is one line: a name or a part, a sign, and a formula. ${code('t = 2 * s')} works out 2 × s and stores it in t. ${code('s += f')} is short for ${code('s = s + (f)')}, and ${code('-=')}, ${code('*=')} and ${code('/=')} work the same way. Which products × may take grows job by job. From DOT on, a row × a column is one number, and ${code("'")} (drawn ᵀ) turns a column into a row, so ${code("x' * y")} is the dot product of x and y. The × tile's help says what the job allows. This program stores the running sums of x in y:</p>`,
+  stepsAfter: `<p>Type a step, or build it from the palette. The step bar says what is wrong with a step as you type it, and Enter adds it. A selected step has buttons to change it, move it up or down, or delete it.</p>`,
+  tiles: `<p>Many jobs earn a <b>tile</b> when they are accepted: your program for that job, which later jobs call by name, as in ${code('backsolve(A, b, x)')}. Until yours is accepted, the tile runs the Bureau's stand-in, a program it lends you. The call itself costs nothing, and the tile's steps count in the time of the job that calls it. On the job that earns a tile, "Use this program for the tile" picks which of your programs is called.</p>
+<p>Point at a tile in the palette to read what it does. On a touch screen, press ${code('?')} and then the tile: while ${code('?')} is on, a tile shows its help and puts nothing in.</p>`,
   figures: `<p>Run all tests runs your program on every test and shows three figures:</p>
 <table><tbody>
 <tr><th>TIME</th><td>cycles over all tests: 1 for an addition, subtraction or multiplication, 4 for a division, 8 for a square root</td></tr>
-<tr><th>SIZE</th><td>the number of steps in the program</td></tr>
-<tr><th>ERROR</th><td>the largest error on any test, as a multiple of what the job allows; a test passes at 1 or less</td></tr>
+<tr><th>SIZE</th><td>the steps in the program, plus one for each loop or repeat. The program above has SIZE 4: three steps and one loop</td></tr>
+<tr><th>ERROR</th><td>the largest error on any test, as a multiple of what the job allows, such as 0.4×; a test passes at 1× or less</td></tr>
 </tbody></table>
-<p>A job may set a limit on TIME or SIZE, and its card says so.</p>`,
-  rounding: `<p>The machine keeps P significant digits and rounds the result of every operation to P digits. With P = 3, ${code('2 / 3')} gives 0.667, and ${code('1 + 0.0004')} gives 1.00. The Drift button on the arrays colours each entry by how far it is from the number it would hold without rounding. Some jobs offer ${code('wide(f)')}, which works out f with 2P digits and rounds to P digits once, at the end.</p>`,
-  look: `<p>The arrays card replays a test step by step with its arrow buttons and slider, and shows what each step read and wrote. Pick a test on the Tests card to replay it.</p>`,
+<p>Each test's line starts with Passed or Failed. Large numbers have commas: 1,510 cycles. A job may set a limit on TIME or SIZE, and its card says so.</p>`,
+  rounding: `<p>The machine keeps P significant digits and rounds the result of every operation to P digits. Each job shows its P beside its title, as "3 significant digits" ("3 digits" on a phone). With P = 3, ${code('2 / 3')} gives 0.667, and ${code('1 + 0.0004')} gives 1.00. In jobs where rounding matters, a Drift button on the arrays colours each entry by how far it is from the number it would hold without rounding. Some jobs offer ${code('wide(f)')}, which works out f with 2P digits and rounds to P digits once, at the end.</p>`,
+  look: `<p>The arrays card replays a test step by step with its arrow buttons and slider, and shows what each step read and wrote. Point at or tap an entry that a step wrote to see the arithmetic that gave it. Where a job has a Machine operations button, it lists every operation of the step and how its result was rounded. Pick a test on the Tests card to replay it.</p>`,
 };
 
 /** The keys that work on the Frames job screen (the typed game's F10, Alt+V and others do nothing here). */
@@ -123,7 +126,7 @@ export function showFramesManual(app) {
   const doc = h('div', { class: 'fm-doc' },
     sec('loops', 'Loops', html(TEXT.loops)),
     sec('parts', 'Parts', html(TEXT.parts), cutPicture(), html(TEXT.partsAfter)),
-    sec('steps', 'Steps', html(TEXT.steps), html(DOT), html(TEXT.stepsAfter)),
+    sec('steps', 'Steps', html(TEXT.steps), html(EXAMPLE), html(TEXT.stepsAfter)),
     sec('tiles', 'Tiles', html(TEXT.tiles)),
     sec('figures', 'Time, size and error', html(TEXT.figures)),
     sec('rounding', 'Rounding', html(TEXT.rounding)),

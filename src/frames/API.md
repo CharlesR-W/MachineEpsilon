@@ -15,7 +15,7 @@ first prototype are listed in §13. Terms used throughout:
 
 | file | import from it |
 |---|---|
-| `kit.js` | `M`, `V`, `N` (parameters), `loop`, `once`, `repeat`, `until`, `pairs` (blocks), `fromGame`, `tableDriver`, `written`, `runWritten`, `gameTests`, `smallTests`, `solveMeasure`, `colOf`, `vecOf`, `matOf` |
+| `kit.js` | `M`, `V`, `N` (parameters), `loop`, `once`, `repeat`, `until`, `pairs` (blocks), `fromGame`, `tableDriver`, `written`, `runWritten`, `gameTests`, `smallTests`, `solveMeasure`, `colOf`, `vecOf`, `matOf`, `withParts`, `figureParts`, `orthoWhere` (a check's named parts, §4) |
 | `jobs.js` | `JOBS`, `MAIN_LINE`, `PUBLISHED`, `jobById`, `versionOf`, `tileOf`, `earnerOf`, `dependsOn`, `arraysOf`, `decksOf`, `loadDeck`, `routinesFor`, `envFor`, `measure`, `judge(job, program, saved)` (§11, "What the screen and the saves read") |
 | `judge.js` | `testRun`, `judgeJob`, `judgeJobAsync`, `testsOf`, `memOf` |
 | `run.js` | `Run`, `Trace`, `Tape`, `tapeText`, `driftOf`, `replayTo`, `openCall` |
@@ -47,6 +47,7 @@ Fields added this round (all optional):
 | `routines: [{ name, params, returns: ['c','s'] }]` | Several routines. `params` stays the memory; each routine sees only its own parameters, its named numbers and its temporaries. |
 | `driver: function*(ctx, test)` | Runs the test as the old game does (§4). Without it, the job's main routine runs once on memory. |
 | `check(test, mem, info)` | Judges a finished test as the old game does (§4). Without it, `measure` judges. |
+| `explain(test, state)` → parts | With `measure` only: on a failing test, the requirements the measure stands for, as a check's `parts` (§4). Never changes the verdict; if it throws, `partsError` says so. `fromGame(src, tol, { parts })` sets it (with `full`, it wraps the game's check instead: `withParts`). |
 | `limits: { size, cycles, cyclesPerTest, registers, stepsPerTest, stepsStated, calls: { name: n } }` | Limits as in `src/engine/runner.js` (§5). |
 | `allowance(dims, test)` → cycles | A test's allowance (§5). |
 | `disabled: ['/', 'sqrt', 'max', tileName, …]` | Signs, functions and tiles that fault when used, also inside tiles called from this job; also `'wide'`, `'nesting'`, `'pairs'`, `'until'`. `offeredOf` leaves them out of the palette. |
@@ -132,6 +133,8 @@ testRun(job, program, test, { saved, jobs, trace, tape, drift, ceiling })   // �
 
 **Check** (`job.check(test, mem, info)`). `mem` is memory as plain numbers (temporaries left out). `info = { loaded, result, p, dims, cycles, steps, finished, calls, returns, state, table, published }`: `loaded` is memory before the run; `result` is the driver's return value, or, without a driver, the main routine's results as JS numbers (null where unset); `calls` counts every call by name; `returns` counts the driver's `ctx.call`s by name; `table` and `published` are frozen. It returns `true`, `false` or an object with at least one of: a boolean `ok`; a number `error` ≥ 0 (Infinity allowed); `quantity` and `tolerance`, both finite and ≥ 0; `label` and `message` may go beside them. The error is `error`, else `quantity / tolerance`, else 0 or Infinity by `ok`; errors up to 1 + 8ε count as 1. A test passes when `ok !== false` and the error is at most 1. A check that throws or returns anything else (nothing, `{}`, an array, a Promise, only misspelt fields, `ok` that is not a boolean, a negative or NaN number, `quantity` without `tolerance`) does not pass: the player reads "This test could not be judged: the job's check went wrong." and `checkError` says why (`invalid check verdict: …` or `check failed: …`).
 
+**Parts** (optional, with a check of several requirements): `parts: [{ name, error, where? }]`, one per requirement, `name` the requirement in plain words ("the columns of Q must be orthonormal"), `error` its own error ÷ its allowance (≥ 0, Infinity allowed), `where` a string or `{ rows | columns | entries: [i, …] (from 0), of? }`. They only *explain* the verdict: the error and pass/fail come from `ok`/`error`/`quantity` as above and never from the parts. A malformed part (no name, an error that is negative, NaN or not a number, an empty or non-integer `where` list) or a `parts` that is not an array is dropped and named in the test's `partsError` (`parts[2]: …`, `parts is not an array`); a passing test stays passing. The screen names the worst part over 1: "Failed: the columns of Q must be orthonormal; in columns 2 and 10 the error is 110× the allowance." (counted from 1). kit `figureParts(names)` turns a game check's `figures` (its own measures over their tolerances, in order) into parts; `withParts(check, parts)` adds them to a check; `orthoWhere(Q, m)` is the pair of columns of Q furthest from orthonormal.
+
 ## 5. Constraints
 
 Precedence follows `src/engine/runner.js`: strict is checked before the run; during the run the first limit met
@@ -166,6 +169,7 @@ TestVerdict = {
   message,     // one sentence, always present
   result, table: null | { total, rows, worst, over }, published,   // worst: the 8 rows with the largest |error| (by job.table.by), largest first, from every row; over: rows with |error| > job.tol (null without a numeric tol); both counted before thinning
   quantity, tolerance, label, checkError?, overAllowance?, driverFailure?,
+  parts?, partsError?,   // a check's (or explain's) named requirements and what was wrong with malformed ones (§4)
 }
 JobVerdict = { ok, tests, decks /* = tests */, time, size, error, broken: [], message,
                limits: { size, cycles, cyclesPerTest }, cancelled }
@@ -173,7 +177,7 @@ JobVerdict = { ok, tests, decks /* = tests */, time, size, error, broken: [], me
 
 `broken` per test: a fault of kind `cycle-cap`, `call-quota`, `disabled`, `registers`, `step-cap`, `not-offered` or `cancelled` gives that kind; any other fault gives `'fault'`; `ctx.fail` or a failed check gives `'error'`; over the allowance gives `'allowance'`. The job's `broken` lists the tests' values once each, then `'size'`, `'time'`, `'cancelled'`.
 
-Messages: a test that passes says "Passed in 36 cycles."; a failed check says "The answer is off by 2.5 times what is allowed.", or, when the error is not finite, "The answer does not pass this test." (with `check`) or "The answer could not be measured: a result is missing or is not a finite number." (with `measure`); over the allowance, "130 cycles, over this test's allowance of 120." comes first. A job says "Passed every test: 3212 cycles in all, 9 steps.", else its parts joined by spaces: `On the test "n = 7": <test message>`, "The program has 9 steps, and this job allows at most 5.", "The tests took 6630 cycles in all, and this job allows at most 1000.", or "The run was stopped.".
+Messages: a test that passes says "Passed in 36 cycles."; a failed check says "The answer is off by 2.5 times what is allowed.", or, when the error is not finite, "The answer does not pass this test." (with `check`) or "The answer could not be measured: a result is missing or is not a finite number." (with `measure`); over the allowance, "130 cycles, over this test's allowance of 120." comes first. A job says "Passed every test: 3212 cycles in all, 9 steps.", else its parts joined by spaces: `On the test "n = 7": <test message>`, "The program has 9 steps, and this job allows at most 5.", "The tests took 6630 cycles in all, and this job allows at most 1000.", or "The run was stopped.". The screen does not show these test messages as they are: the adapter's `resultText(v)` words each test once, starting "Passed" or "Failed: ", with the error as "N× the allowance" (error ÷ allowance, `fmtTimes` in `src/ui/format.js`): "Passed in 4,704 cycles; the error is 0.0093× the allowance.", "Failed: this test used up its limit of 1,000 cycles.", a fault's sentence, a named part (§4), else "Failed: the error is 88× the allowance." with the check's own message after it, its old "× the tolerance" clause left out.
 
 ## 7. Faults
 
@@ -366,6 +370,7 @@ Changes of the engine rounds since (blocks, wide, marks, calls, ops, low, mid, t
   - An inner block that runs no step (a `repeat(0, …)`, a loop over nothing) is still free in cycles and is not a step, but it is metered: `meter.idle` counts it, the step cap compares `steps + idle` (same `step-cap` fault), and the generator yields `IDLE` (−2, `lang.js`) after it, which `Run.advance` does not count as a step or a stop but does count for its clock. `repeat(1000000, repeat(0, …))` under a cap of 100 now faults in milliseconds (it ran 0.2 s unseen; 100 empty repeats a pass, 15 s), and without a cap a slice of `advance({ ms })` ends on time and `cancel()` works. A driver or test that drains a generator itself sees the extra −2 yields.
   - A half-stored array read across its diagonal (as in `W = identity - W`, `W = wide(W + W)`, `W -= W`, `W = W'`) checks its kept entries for unset ones, with the usual fault ("nothing has been stored in W yet", or "W has nothing stored yet at row 2, column 1; …", naming kept entries only). A tile's private half-stored scratch used to read its zeros.
 - **finish** (Frames job screen; additions only): the fault stop (`Trace` record with `fault`, `run.faultStop`) and the `unset` change kind (§8); `run.call` of an opened call has `sheet`, `params`, `returns`, `own` (§8); `judgeJobAsync(…, { between })` (§4); `top.routine` on a placed FrameError. The adapter (`src/ui/frames-adapter.js`) no longer takes turns between runs: no chapter keeps module state now (`withApply` is gone).
+- **Named parts** (§2, §4, §6; additions only, no verdict changes): a check may return `parts`, a measure-judged job may have `explain`; the verdict gains `parts?`/`partsError?`. kit `withParts`, `figureParts`, `orthoWhere`, `fromGame(…, { parts })`. The game's checks in `src/jobs` (ch04 `worstOf`, ch05 `eigenVerdict`/`noShear`, ch08 `spanCheck`) add a `figures` field the game ignores. Named in TURN, SQUARE UP, NEARLY PARALLEL, MIRRORS, DOMINANT, QUOTIENT, NEAREST, FAST, NO SHEAR, RANK ONE, RANK K, SPAN.
 
 ## 14. Where later notation attaches
 

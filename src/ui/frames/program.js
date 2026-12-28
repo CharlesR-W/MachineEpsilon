@@ -4,8 +4,9 @@
 import { h, toast } from '../format.js';
 import {
   tokenize, PARTS, partRect, partShape, partsOf, loopWords, paletteOf, isBlock, checkStep, cutOf, previewAt,
-  faultOf, routinesOf, problemsOf, initialState, testsFor, pathOf, cutsAt, isUntil, nestProblem, draftOf, needOf, sentence, MAX_PASSES,
+  faultOf, routinesOf, problemsOf, initialState, testsFor, pathOf, cutsAt, isUntil, nestProblem, draftOf, needOf, countUnset, sentence, MAX_PASSES,
 } from '../frames-adapter.js';
+import { fillSlot, slotNear } from '../frames-adapter.js';
 
 // ------------------------------------------------------------------ chips (ported from docs/frames/play.js)
 const SIGN = { '-': '−', '*': '×', '-=': '−=', '*=': '×=', '<=': '≤', '>=': '≥', "'": 'ᵀ' };
@@ -85,6 +86,18 @@ function tokenIndexAt(text, caret) {
 // ------------------------------------------------------------------ program helpers
 const same = (a, b) => !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]);
 const startsWith = (path, prefix) => path.length > prefix.length && prefix.every((x, i) => x === path[i]);
+/**
+ * The focused element of the program list, as marks to find it again after a redraw: its tag and data-*
+ * attributes (sel) and the block or step it sits in (at). null outside the list, in the step bar, or for
+ * an element with no marks of its own.
+ */
+function focusKey(el, root) {
+  if (!el || el === document.body || !root.contains(el) || el.closest('.fr-composer')) return null;
+  const own = [...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join('');
+  if (!own) return null;
+  const o = el.parentElement?.closest('.fr-block, .fr-step');
+  return { sel: el.tagName.toLowerCase() + own, at: o ? `[data-routine="${CSS.escape(o.dataset.routine)}"][data-path="${o.dataset.path}"]` : null };
+}
 /** The block at `bpath` ([top index, inner index, …]) of a routine's sheet. */
 export function blockAt(program, routine, bpath) {
   let blk = program[routine]?.[bpath[0]];
@@ -172,10 +185,13 @@ export class ProgramView {
   // ---------------------------------------------------------------- drawing
   render() {
     const had = document.activeElement === this.input, caret = [this.input.selectionStart, this.input.selectionEnd];
+    const fk = focusKey(document.activeElement, this.el);
     this.calls = new Set(this.s.tiles().map((t) => t.name));
     this.problems = this.pal.strict ? problemsOf(this.job, this.program) : [];
     this.el.replaceChildren(...this.routines.map((r, i) => this.routineCard(r, i)));
     if (had && this.comp) { this.input.focus({ preventScroll: true }); this.input.setSelectionRange(caret[0], caret[1]); }
+    // a redraw (a run's fault arriving, say) keeps focus on the same button or step, found again by its marks
+    else if (fk) [...this.el.querySelectorAll(fk.sel)].find((x) => { const o = x.parentElement?.closest('.fr-block, .fr-step'); return fk.at ? !!o?.matches(fk.at) : !o; })?.focus({ preventScroll: true });
   }
   routineCard(r, index) {
     const sheet = this.program[r.name] || [];
@@ -184,7 +200,7 @@ export class ProgramView {
     if (index === 0 && this.notice) card.append(this.notice);
     // a fault with no place in the program (a step limit met between steps) is the sheet's as a whole
     if (this.fault && !this.fault.path.length && (this.fault.routine ?? this.routines[0].name) === r.name) card.append(h('div', { class: 'fr-stepmsg fr-sheetmsg', 'data-fault': '' }, this.fault.text));
-    sheet.forEach((blk, b) => card.append(this.blockEl(r.name, blk, [b])));
+    sheet.forEach((blk, b) => card.append(this.insertEl(r.name, b), this.blockEl(r.name, blk, [b])));
     const tiles = this.blockTiles(r.name, null);
     if (!sheet.length) card.append(h('div', { class: 'fr-empty' }, h('p', {}, 'Start with a block.'), tiles));
     else card.append(h('div', { class: 'fr-addblock' }, h('span', { class: 'fr-lab' }, 'Add a block'), tiles));
@@ -195,7 +211,7 @@ export class ProgramView {
    * what the engine takes there: one level deep, in a loop or a repeat, and no loop over a dimension the
    * outer loop already runs over (nestProblem). null when nothing fits.
    */
-  blockTiles(routine, parent) {
+  blockTiles(routine, parent, at = null) {
     const list = this.tilesOf(routine);
     let fits = list.map((b, i) => [b, i]);
     if (parent) {
@@ -205,7 +221,7 @@ export class ProgramView {
     }
     if (!fits.length) return null;
     return h('div', { class: `fr-btiles${parent ? ' inner' : ''}` }, parent ? h('span', { class: 'fr-lab' }, 'or a block inside') : null, fits.map(([b, i]) => h('button', {
-      class: `fr-btile k-${b.block.kind}`, 'data-add-block': i, 'data-routine': routine, 'data-parent': parent ? parent.join(',') : '', title: b.tip,
+      class: `fr-btile k-${b.block.kind}`, 'data-add-block': i, 'data-routine': routine, 'data-parent': parent ? parent.join(',') : '', 'data-at': at ?? null, title: b.tip,
     }, h('b', { 'aria-hidden': 'true' }, b.glyph), b.label)));
   }
   blockEl(routine, blk, bpath) {
@@ -215,11 +231,11 @@ export class ProgramView {
     const c = this.comp && this.comp.routine === routine && same(this.comp.block, bpath) ? this.comp : null;
     const need = needOf(blk);
     // what the block still needs, quietly (not while the step bar is open in it: that is the answer)
-    if (need && !c) box.append(h('div', { class: 'fr-need', 'data-need': '' }, need[0]));
+    if (need && (!c || !need[1])) box.append(h('div', { class: 'fr-need', 'data-need': '' }, need[0]));   // a missing count is not answered by the bar
     const prob = this.problemAt(routine, bpath);
     if (prob) box.append(h('div', { class: 'fr-stepmsg' }, prob));
     const flt = this.fault && this.fault.routine === routine && same(this.fault.path, bpath) ? this.fault : null;
-    if (flt && !(need && flt.reason.startsWith(need[1]))) box.append(h('div', { class: 'fr-stepmsg', 'data-fault': '' }, flt.text));
+    if (flt && !(need?.[1] && flt.reason.startsWith(need[1]))) box.append(h('div', { class: 'fr-stepmsg', 'data-fault': '' }, flt.text));
     const body = h('div', { class: 'fr-bbody' });
     const ctx = this.ctx(routine, bpath), orders = blk.orders || [];
     orders.forEach((t, i) => {
@@ -255,7 +271,7 @@ export class ProgramView {
       // "times" or "until" where the routine offers a repeat until (or this block already is one)
       const both = until || this.tilesOf(routine).some((b) => isUntil(b.block));
       head.append(h('b', { class: 'fr-glyph', 'aria-hidden': 'true' }, until ? '⟳' : '↻'), h('span', { class: 'fr-bwords' }, 'repeat'));
-      if (!until) head.append(h('input', { class: 'fr-times', type: 'number', min: 0, max: MAX_PASSES, step: 1, value: blk.times, 'data-times': '', 'aria-label': 'How many times', title: `How many times these steps run: a whole number from 0 to ${MAX_PASSES}` }));
+      if (!until) head.append(h('input', { class: 'fr-times', type: 'number', min: 0, max: MAX_PASSES, step: 1, value: countUnset(blk) ? '' : blk.times, placeholder: countUnset(blk) ? 'count' : null, 'data-times': '', 'aria-label': 'How many times', title: `How many times these steps run: a whole number from 0 to ${MAX_PASSES}` }));
       if (both) {
         head.append(h('select', { class: 'fr-rmode', 'data-until': '', 'aria-label': 'Repeat a number of times, or until a stop if holds', title: 'A number of times, or until one of its stop if steps holds' },
           h('option', { value: 'times', selected: !until }, 'times'), h('option', { value: 'until', selected: until }, 'until stop if')));
@@ -264,7 +280,21 @@ export class ProgramView {
       head.append(h('b', { class: 'fr-glyph', 'aria-hidden': 'true' }, '·'), h('span', { class: 'fr-bwords' }, 'steps outside a loop'), h('span', { class: 'fr-bwords dim' }, 'whole arrays'));
     }
     head.append(h('span', { class: 'sp' }), rm);
+    // up and down among the entries of its list (the routine's blocks, or the steps of the block it is in)
+    const parent = bpath.slice(0, -1), n = (parent.length ? blockAt(this.program, routine, parent)?.orders : this.program[routine])?.length ?? 1, i = bpath.at(-1);
+    if (n > 1) {
+      const mv = (dir, glyph, off) => h('button', { class: 'fr-ic', 'data-move-block': dir, disabled: off, title: `Move this block ${dir}`, 'aria-label': `Move this block ${dir}` }, glyph);
+      head.classList.add('mv');
+      head.append(h('span', { class: 'fr-mvs' }, mv('up', '↑', i === 0), mv('down', '↓', i >= n - 1)));
+    }
     return head;
+  }
+  /** The place for a new block before block `at` of a routine: a small button, or the block tiles once it is pressed. */
+  insertEl(routine, at) {
+    const open = this.ins && this.ins.routine === routine && this.ins.at === at;
+    if (!open) return h('button', { class: 'fr-ins', 'data-insert-block': at, 'data-routine': routine, title: 'Put a new block here, before the next one' }, '+ block here');
+    return h('div', { class: 'fr-insopen' }, h('span', { class: 'fr-lab' }, 'New block here'), this.blockTiles(routine, null, at),
+      h('button', { class: 'fr-x', 'data-insert-cancel': '', title: 'Put no block here', 'aria-label': 'Put no block here' }, '×'));
   }
   /** The strict check's word on the block or step at `path` ([b], [b, o] or [b, o, inner step]). */
   problemAt(routine, path) {
@@ -283,11 +313,12 @@ export class ProgramView {
     }, h('span', { class: 'fr-no' }, path[path.length - 1] + 1), h('span', { class: 'fr-tx' }, stepChips(text, ctx)));
     if (sel) {
       // small icon buttons, so the selected step's chips keep the width they had
-      const tool = (hook, glyph, label, key) => h('button', { class: 'fr-ic', [hook[0]]: hook[1], title: `${label}${key ? ` (${key})` : ''}`, 'aria-label': label }, glyph);
+      const tool = (hook, glyph, label, key, off = false) => h('button', { class: 'fr-ic', [hook[0]]: hook[1], disabled: off, title: `${label}${key ? ` (${key})` : ''}`, 'aria-label': label }, glyph);
+      const at = path.at(-1), n = blockAt(this.program, routine, path.slice(0, -1))?.orders.length ?? 1;   // a step moves within its block
       row.append(h('span', { class: 'fr-tools' },
         tool(['data-edit', ''], '✎', 'Change this step', 'Enter'),
-        tool(['data-move', 'up'], '↑', 'Move up', 'Alt+↑'),
-        tool(['data-move', 'down'], '↓', 'Move down', 'Alt+↓'),
+        tool(['data-move', 'up'], '↑', 'Move up', 'Alt+↑', at === 0),
+        tool(['data-move', 'down'], '↓', 'Move down', 'Alt+↓', at >= n - 1),
         tool(['data-delete', ''], '✕', 'Delete this step', 'Delete')));
     }
     const out = [row];
@@ -332,6 +363,8 @@ export class ProgramView {
     const p = structuredClone(this.program);
     if (fn(p) === false) return;
     this.s.setProgram(p);
+    // the step bar's block changed under it (a head, a move): the arrays read it again at once, not at the next run
+    if (this.comp) this.s.arrays.updateCompose({ program: this.program, routine: this.comp.routine, path: this.comp.block });
   }
   pathFrom(el) { return el.dataset.path ? el.dataset.path.split(',').map(Number) : []; }
   onClick(e) {
@@ -342,9 +375,14 @@ export class ProgramView {
     const add = t.closest('[data-add-block]');
     if (add) {
       const r = add.dataset.routine, parent = add.dataset.parent ? add.dataset.parent.split(',').map(Number) : null;
-      this.addBlock(r, parent, +add.dataset.addBlock);
+      this.addBlock(r, parent, +add.dataset.addBlock, add.dataset.at === undefined ? null : +add.dataset.at);
       return;
     }
+    const ins = t.closest('[data-insert-block]');
+    if (ins) { this.ins = { routine: ins.dataset.routine, at: +ins.dataset.insertBlock }; this.render(); this.el.querySelector('.fr-insopen .fr-btile')?.focus(); return; }
+    if (t.closest('[data-insert-cancel]')) { const at = this.ins; this.ins = null; this.render(); if (at) this.el.querySelector(`.fr-ins[data-routine="${CSS.escape(at.routine)}"][data-insert-block="${at.at}"]`)?.focus(); return; }
+    const mb = t.closest('[data-move-block]');
+    if (mb && block) { this.moveBlock(routine, bpath, mb.dataset.moveBlock === 'up' ? -1 : 1); return; }
     if (t.closest('[data-take-copy], [data-keep-mine]')) return;   // the screen's notice handles these
     if (t.closest('[data-edit]') && step) { this.openEdit(step.dataset.routine, this.pathFrom(step)); return; }
     if (t.closest('[data-delete]') && step) { this.removeStep(step.dataset.routine, this.pathFrom(step)); return; }
@@ -362,11 +400,13 @@ export class ProgramView {
     if (t.dataset.range !== undefined) this.edit((p) => { blockAt(p, routine, bpath).range = t.value; });
     else if (t.dataset.times !== undefined) {
       // a whole number from 0 to MAX_PASSES (the engine's rule); a cleared box keeps the count it had
-      const v = Math.round(+t.value), b0 = blockAt(this.program, routine, bpath);
+      // (a count not yet given stays empty until one is)
+      const v = Math.round(+t.value), b0 = blockAt(this.program, routine, bpath), unset = countUnset(b0);
+      if ((t.value === '' || !Number.isFinite(v)) && unset) { t.value = ''; return; }
       const n = t.value === '' || !Number.isFinite(v) ? b0.times : Math.max(0, Math.min(MAX_PASSES, v));
       if (String(n) !== t.value) t.value = n;
-      if (n !== b0.times) this.edit((p) => { blockAt(p, routine, bpath).times = n; });
-    } else if (t.dataset.until !== undefined) this.edit((p) => { blockAt(p, routine, bpath).times = t.value === 'until' ? null : 2; });
+      if (n !== b0.times || unset) this.edit((p) => { const b = blockAt(p, routine, bpath); b.times = n; delete b.unset; });
+    } else if (t.dataset.until !== undefined) this.edit((p) => { const b = blockAt(p, routine, bpath); if (t.value === 'until') { b.times = null; delete b.unset; } else Object.assign(b, { times: 0, unset: true }); });
   }
   onKey(e) {
     const step = e.target.closest?.('.fr-step');
@@ -416,7 +456,10 @@ export class ProgramView {
     this.follow(routine, bpath, i);
     this.edit((p) => { blockAt(p, routine, bpath).orders.splice(i, 1); });
     if (this.comp) this.onText();
+    // focus stays where typing or the next key does something: the next step, else the open bar, else the block's "+ step"
     if (this.sel) this.focusStep(routine, this.sel.path);
+    else if (this.comp) this.input.focus({ preventScroll: true });
+    else this.el.querySelector(`.fr-block[data-routine="${CSS.escape(routine)}"][data-path="${bpath.join(',')}"] [data-add-step]`)?.focus();
   }
   removeBlock(routine, bpath) {
     const blk = blockAt(this.program, routine, bpath);
@@ -432,13 +475,38 @@ export class ProgramView {
     if (blk && blk.orders.length) this.s.app.confirm('Remove this block?', `<p>Its ${blk.orders.length === 1 ? 'step goes' : `${blk.orders.length} steps go`} with it.</p>`, 'Remove the block', go);
     else go();
   }
-  addBlock(routine, parent, index) {
+  /** Run all met a repeat with no count yet ({ routine, path }, adapter unsetCount): point at its count. */
+  askCount({ routine, path }) {
+    const box = this.el.querySelector(`.fr-block[data-routine="${CSS.escape(routine)}"][data-path="${path.join(',')}"] > .fr-bhead [data-times]`);
+    box?.focus(); box?.scrollIntoView({ block: 'nearest' });
+    toast('Say how many times the repeat runs first.');
+  }
+  /** Move the block at `bpath` one place up (by −1) or down (+1) in its list; the bar, the selection and focus go with it. */
+  moveBlock(routine, bpath, by) {
+    const parent = bpath.slice(0, -1), i = bpath.at(-1), j = i + by;
+    const list = parent.length ? blockAt(this.program, routine, parent)?.orders : this.program[routine];
+    if (!list || j < 0 || j >= list.length) return;
+    if (this.sel?.routine === routine) { const sp = shift(this.sel.path, parent, i, j); this.sel = sp && { routine, path: sp }; }
+    this.follow(routine, parent, i, j);
+    this.edit((p) => { const o = parent.length ? blockAt(p, routine, parent).orders : p[routine]; [o[i], o[j]] = [o[j], o[i]]; });
+    if (this.comp) this.onText();
+    const head = this.el.querySelector(`.fr-block[data-routine="${CSS.escape(routine)}"][data-path="${[...parent, j].join(',')}"] > .fr-bhead`);
+    const btn = head?.querySelector(`[data-move-block="${by < 0 ? 'up' : 'down'}"]`);
+    (btn && !btn.disabled ? btn : head?.querySelector('[data-move-block]:not([disabled])'))?.focus();
+  }
+  addBlock(routine, parent, index, at = null) {
     const tpl = this.tilesOf(routine)[index];
     if (!tpl) return;
     let bpath;
+    this.ins = null;
+    // a block put before others: what is selected keeps to its own step
+    if (at !== null && !parent && this.sel?.routine === routine && this.sel.path[0] >= at) this.sel = { routine, path: [this.sel.path[0] + 1, ...this.sel.path.slice(1)] };
     this.edit((p) => {
       const blk = structuredClone(tpl.block);
+      // a repeat says how many times only once the player does (adapter countUnset): it opens with an empty count
+      if (blk.kind === 'repeat' && Number.isInteger(blk.times)) Object.assign(blk, { times: 0, unset: true });
       if (parent) { const o = blockAt(p, routine, parent).orders; o.push(blk); bpath = [...parent, o.length - 1]; }
+      else if (at !== null && at < p[routine].length) { p[routine].splice(at, 0, blk); bpath = [at]; }
       else { p[routine].push(blk); bpath = [p[routine].length - 1]; }
     });
     this.open(routine, bpath, 0, false, '');
@@ -549,7 +617,7 @@ export class ProgramView {
     this.input.setSelectionRange(text.length, text.length);
     this.compEl.scrollIntoView({ block: 'nearest' });
     const blk = blockAt(this.program, routine, bpath);
-    this.s.arrays.setCompose({ block: blk, pos: this.posIn(routine, bpath), routine, path: bpath });
+    this.s.arrays.setCompose({ block: blk, program: this.program, pos: this.posIn(routine, bpath), routine, path: bpath });
     this.s.palette.render();
     this.onText();
   }
@@ -600,10 +668,11 @@ export class ProgramView {
     }
     const inp = this.input;
     const a = inp.selectionStart ?? inp.value.length, b = inp.selectionEnd ?? a;
-    const [value, caret] = insertAt(inp.value, a, b, text);
+    // a call's empty argument ‹x› is filled by the next name or part clicked (adapter fillSlot); a call put in has its first slot selected
+    const filled = fillSlot(inp.value, a, b, text), [value, caret] = filled || insertAt(inp.value, a, b, text);
     inp.value = value;
     inp.focus({ preventScroll: true });
-    inp.setSelectionRange(caret, caret);
+    inp.setSelectionRange(...((!filled && text.includes('‹') && slotNear(value, Math.max(0, caret - text.length - 2))) || [caret, caret]));
     this.onText();
     return true;
   }

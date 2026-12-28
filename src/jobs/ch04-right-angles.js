@@ -26,13 +26,16 @@ const colOf = (M, j) => M.map((row) => row[j]);
  * A verdict from several measures, each with its own tolerance: reports the one nearest to
  * (or furthest over) its limit, so the scoreboard shows the measure that matters.
  */
+// The answer also carries figures: [{ label, error }], every measure as a multiple of its own tolerance, in
+// the order given (Infinity where it is not a finite number). The game ignores it; Frames names each one.
 export function worstOf(parts, message = '') {
+  const figures = parts.map(([q, tol, label]) => ({ label, error: q >= 0 && Number.isFinite(q) ? (tol > 0 ? q / tol : (q === 0 ? 0 : Infinity)) : Infinity }));
   let best = null;
   for (const [q, tol, label, opts] of parts) {
-    if (!(q >= 0) || !Number.isFinite(q)) return verdict(q, tol, label, message, opts);
+    if (!(q >= 0) || !Number.isFinite(q)) return { ...verdict(q, tol, label, message, opts), figures };
     if (!best || q / tol > best[0] / best[1]) best = [q, tol, label, opts];
   }
-  return verdict(best[0], best[1], best[2], message, best[3]);
+  return { ...verdict(best[0], best[1], best[2], message, best[3]), figures };
 }
 /** verdict() option: the card states this limit in %. */
 const PCT = { percent: true };

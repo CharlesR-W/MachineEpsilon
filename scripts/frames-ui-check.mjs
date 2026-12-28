@@ -8,6 +8,8 @@
 // 8 links to a hidden or unknown job land on the board with a notice;
 // 9 ONE-WAY FLOW: scrub, step, run, stop, run: no long task (> 100 ms) once the page is loaded;
 // 10 keyboard only, 390 px wide, light and dark.
+// 11 a test's result in one sentence: which requirement failed and where (SPAN), Passed / Failed, "N× the allowance",
+//    failures said once with a count, par ✓ only when accepted, which version a tile uses, commas.
 //   CHROMIUM=/usr/bin/google-chrome node scripts/frames-ui-check.mjs
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -314,6 +316,104 @@ for (const [hash, name] of [['#job/dot', 'the job screen'], ['#board', 'the boar
     colours.push(await bg());
   }
   ok(t.errors.length === errs && colours[0] !== colours[1], `${name} renders in light and dark (${colours.join(' / ')})`);
+}
+
+// ---- 11. a test's result in one sentence (D): "Passed …" or "Failed: …", the error as "N× the allowance";
+//      a check job names the requirement that failed and where (SPAN, one pass); failures said once with a
+//      count, the list folded (DOT without s = 0); par ✓ only on an accepted run; which version a tile uses
+//      (ELIMINATE improved); commas in numbers.  SHOTS=dir also saves d-<what>-<width>-<theme>.png there.
+{
+  const SHOTS = process.env.SHOTS || '';
+  const wipe = async (hash = '#board') => { await leave(); await S(() => { localStorage.clear(); sessionStorage.clear(); }); await t.open(hash, { frames: true }); await settle(300); };
+  const toBoard = async () => { await S(() => { location.hash = '#board'; }); await settle(300); };
+  const card = 'section.fr-tests';
+  const outcome = () => text(`${card} .fr-shownline .fr-outcome`);
+  const cardText = () => S((c) => document.querySelector(c)?.textContent || '', card);
+  const listOpen = () => S((c) => [...document.querySelectorAll(`${c} .fr-tlist:not(.fr-tgroups)`)].some((e) => e.getClientRects().length > 0), card);
+  const listLines = () => S((c) => [...document.querySelectorAll(`${c} .fr-tlist:not(.fr-tgroups) .fr-titem`)].map((e) => e.querySelector('span')?.textContent || ''), card);
+  const OLD = /worst check|% of what is allowed|the tolerance|times what is allowed/;
+  const BARE = /(?<![\d.,⁰-⁹])\d{4,}(?![\d⁰-⁹])/;   // a number of 4+ digits with no comma (1974, not 1,974 or 0.0093)
+  const setTheme = (th) => S((x) => { document.documentElement.dataset.theme = x; window.__app.screen?.retheme?.(); }, th);
+  async function shots(what) {
+    if (!SHOTS) return;
+    for (const [w, hgt] of [[1366, 768], [390, 844]]) for (const th of ['light', 'dark']) {
+      await page.setViewportSize({ width: w, height: hgt }); await setTheme(th); await settle(250);
+      await page.locator(card).screenshot({ path: join(SHOTS, `d-${what}-${w}-${th}.png`) });
+    }
+    await page.setViewportSize({ width: 1366, height: 768 }); await setTheme('light'); await settle(150);
+  }
+  const noTick = async (where) => {
+    const ticks = await S(() => ({ res: document.querySelectorAll('.fr-resline [data-met]').length, top: document.querySelectorAll('.fr-topfigs [data-met]').length, text: document.querySelector('.fr-resline')?.textContent + ' / ' + document.querySelector('.fr-topfigs')?.textContent }));
+    ok(ticks.res === 0 && ticks.top === 0 && !/✓/.test(ticks.text), `${where}: a failed run shows no par ✓ (${ticks.text.replace(/\s+/g, ' ')})`);
+  };
+  await page.setViewportSize({ width: 1366, height: 768 });
+
+  // SPAN with one pass of Gram–Schmidt (the player's screenshot): the requirement and the columns, from 1
+  const span = frameJob('span'), spanTests = testsFor(span);
+  await wipe();
+  await setStored('span', 0, { [span.routine]: span.solutions.onePass.sheet });
+  await t.job('span');
+  ok(!(await runAll(120000)).accepted, 'SPAN, one pass: not accepted');
+  await page.click(`${card} .fr-dot[data-test="${spanTests.findIndex((x) => x.name === 'one large eigenvalue')}"]`); await settle(200);
+  const spanSaid = await outcome();
+  eq(spanSaid, 'Failed: the columns of Q must be orthonormal; in columns 2 and 10 the error is 110× the allowance.', 'SPAN, one pass, "one large eigenvalue": the requirement that failed and where');
+  ok(!OLD.test(await cardText()), `SPAN: no "worst check", "% of what is allowed" or "tolerance" on the tests card`);
+  await noTick('SPAN');
+  eq([await text('.fr-topfigs [data-fig="error"] b'), await text(`${card} [data-result="error"] b`)], ['110×', '110×'], 'SPAN: ERROR is the worst error ÷ allowance in the same words, at the top and on the card');
+  await page.click(`${card} [data-test-list]`); await settle(200);
+  const spanLines = await listLines();
+  ok(spanLines.length === spanTests.length && spanLines.every((l) => /^(Passed in [\d,]+ cycles(; the error is [\d.,]+× the allowance)?\.|Failed: .+)$/.test(l)), `All tests: every line starts Passed or Failed (${spanLines.length} lines; "${spanLines[0]}")`);
+  ok(!BARE.test(await cardText()), 'SPAN: every number of 4 digits or more on the tests card has its comma');
+  await shots('span');
+
+  // SPAN naive: different failures, the shown one first, each other way once with its count
+  await toBoard(); await setStored('span', 0, { [span.routine]: span.solutions.naive.sheet }); await t.job('span');
+  await runAll(120000);
+  const groups = await S((c) => { const g = document.querySelector(`${c} [data-fail-groups]`); return g && !g.hidden ? [...g.querySelectorAll('.fr-titem')].map((e) => e.textContent) : []; }, card);
+  ok(groups.length >= 1 && groups.every((g) => /^In [\d,]+ of 12 tests/.test(g) || /^and [\d,]+ more failed test/.test(g)), `SPAN naive: the other ways tests failed, once each with a count: ${JSON.stringify(groups).slice(0, 220)}`);
+  await shots('span-naive');
+
+  // DOT without s = 0: one sentence for all 6 tests, the list folded, every dot failed, no par ✓, TIME 0 a dash
+  const dot = referenceOf(frameJob('dot'));
+  await toBoard(); await setStored('dot', 0, { main: dot.main.slice(1) }); await t.job('dot');
+  await runAll();
+  const dotSaid = await outcome();
+  ok(/^Failed: .+ The same in all 6 tests\.$/.test(dotSaid || ''), `DOT without s = 0: said once for all 6 tests: "${dotSaid}"`);
+  ok(!(await listOpen()), 'DOT: the list of every test stays folded behind All tests');
+  eq(await S((c) => [...document.querySelectorAll(`${c} .fr-dots .fr-dot`)].map((d) => d.dataset.state).join(), card), Array(6).fill('failed').join(), 'DOT: the dots still show each test, all failed');
+  eq(await S((c) => document.querySelector(`${c} [data-fail-groups]`)?.hidden, card), true, 'DOT: one way of failing, no second row');
+  await noTick('DOT');
+  const time0 = await M(({ store }) => store.framesJob('dot').slots[0].result?.time);
+  if (time0 === 0) eq([await text('.fr-topfigs [data-fig="time"] b'), await text(`${card} [data-result="time"] b`)], ['–', '–'], 'DOT: TIME 0 on a failed run is a dash, at the top and on the card');
+  await shots('dot-noinit');
+
+  // DOT, s = 0 then a wrong product: Failed with the error in the one phrase
+  await toBoard(); await setStored('dot', 0, { main: [dot.main[0], { ...dot.main[1], orders: ['s += x.here * x.here'] }] }); await t.job('dot');
+  await runAll();
+  ok(/^Failed: the error is [\d.,]+× the allowance\./.test((await outcome()) || ''), `DOT, x·x: the error as "N× the allowance": "${await outcome()}"`);
+
+  // ELIMINATE accepted, then changed and accepted again: the tile names the version it uses, one button
+  const elimRef = referenceOf(frameJob('eliminate'));
+  const tilesLine = () => text('[data-accepted] [data-tiles]');
+  await toBoard(); await setStored('eliminate', 0, elimRef); await t.job('eliminate');
+  ok((await runAll()).accepted, 'ELIMINATE (reference) is accepted');
+  const first = await tilesLine();
+  ok(/ uses this program\.$/.test(first || '') && await count('[data-accepted] [data-pin]') === 0 && await count('[data-accepted] [data-unpin]') === 1,
+    `ELIMINATE: "${first}", with only "Use the Bureau’s stand-in"`);
+  const changed = structuredClone(elimRef); changed.eliminate[1].orders.push('x = x * 1');
+  await toBoard(); await setStored('eliminate', 0, changed); await t.job('eliminate');
+  ok((await runAll()).accepted, 'ELIMINATE with one step more is accepted');
+  const second = await tilesLine();
+  ok(/ uses your earlier accepted program \(slot A, [\d,]+ cycles\)\.$/.test(second || '') && await count('[data-accepted] [data-pin]') === 1 && await count('[data-accepted] [data-unpin]') === 1,
+    `ELIMINATE changed: "${second}", with "Use this program for the tile"`);
+  await shots('elim-changed');
+  await page.click('[data-accepted] [data-pin]'); await settle(300);
+  ok(/ uses this program\.$/.test((await tilesLine()) || '') && await count('[data-accepted] [data-pin]') === 0, `after pinning: "${await tilesLine()}"`);
+
+  // REFINE: the par in the top bar has its comma
+  await t.job('refine'); await settle(200);
+  const top = (await text('.fr-topfigs')) || '';
+  ok(/par [\d,]+/.test(top) && !BARE.test(top), `REFINE: the top bar's figures have commas: "${top.replace(/\s+/g, ' ')}"`);
 }
 
 await t.done();

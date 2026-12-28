@@ -298,7 +298,39 @@ function normalizeCheck(c) {
     else error = c.ok === false ? Infinity : 0;
   }
   error = settleError(error);
-  return { ok: c.ok !== false && error <= 1, error, quantity: c.quantity ?? null, tolerance: c.tolerance ?? null, label: c.label ?? null, message: c.message ?? '' };
+  const out = { ok: c.ok !== false && error <= 1, error, quantity: c.quantity ?? null, tolerance: c.tolerance ?? null, label: c.label ?? null, message: c.message ?? '' };
+  if (c.parts !== undefined && c.parts !== null) Object.assign(out, partsOf(c.parts));
+  return out;
+}
+/**
+ * A check's `parts` (§4): [{ name, error, where? }], each requirement by a plain name, its error as a multiple
+ * of its own allowance, and where it is worst (a phrase, or { rows | columns | entries: [indices from 0], of? }).
+ * Only ever passed on: the verdict's ok and error stay the check's. Malformed entries are left out, and
+ * partsError says which for the author; a test never fails because of them.
+ */
+const INDEX_KEYS = ['rows', 'columns', 'entries'];
+function partOf(p) {
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return 'not an object';
+  if (typeof p.name !== 'string' || !p.name.trim()) return 'name is not a nonempty string';
+  if (typeof p.error !== 'number' || Number.isNaN(p.error) || p.error < 0) return `error is ${String(p.error)}`;
+  const part = { name: p.name.trim(), error: p.error };
+  const w = p.where;
+  if (typeof w === 'string' && w.trim()) part.where = w.trim();
+  else if (w && typeof w === 'object' && !Array.isArray(w)) {
+    const keys = INDEX_KEYS.filter((k) => w[k] !== undefined);
+    if (keys.length !== 1) return 'where needs exactly one of rows, columns or entries';
+    const at = w[keys[0]];
+    if (!Array.isArray(at) || !at.length || !at.every((i) => Number.isInteger(i) && i >= 0)) return `where.${keys[0]} is not a list of indices from 0`;
+    if (w.of !== undefined && (typeof w.of !== 'string' || !w.of)) return 'where.of is not a name';
+    part.where = { [keys[0]]: at.slice(), ...(w.of ? { of: w.of } : {}) };
+  } else if (w !== undefined && w !== null) return `where is ${String(w)}`;
+  return part;
+}
+function partsOf(raw) {
+  if (!Array.isArray(raw)) return { partsError: 'parts is not an array' };
+  const parts = [], bad = [];
+  raw.forEach((p, i) => { const r = partOf(p); if (typeof r === 'string') bad.push(`parts[${i}]: ${r}`); else parts.push(r); });
+  return { ...(parts.length ? { parts } : {}), ...(bad.length ? { partsError: bad.join('; ') } : {}) };
 }
 // A check that throws or answers nonsense is the job's fault: checkError says what for the author, and
 // the player is told only that the test could not be judged.
@@ -329,7 +361,12 @@ function checkOf(T) {
   if (typeof value !== 'number' || Number.isNaN(value)) value = Infinity;
   const tol = job.tol ?? 0.03;
   const error = settleError(tol > 0 ? value / tol : value === 0 ? 0 : Infinity);
-  return { ok: value <= tol, error, value, quantity: value, tolerance: tol, label: null, message: '' };
+  const out = { ok: value <= tol, error, value, quantity: value, tolerance: tol, label: null, message: '' };
+  // A measure-judged job may name what failed: job.explain(test, state) → parts, asked only of a failed test.
+  if (!out.ok && typeof job.explain === 'function') {
+    try { Object.assign(out, partsOf(job.explain(test, T.state))); } catch (e) { out.partsError = `explain failed: ${String((e && e.message) || e)}`; }
+  }
+  return out;
 }
 
 const fmt = (x) => (Number.isFinite(x) ? Number(x.toPrecision(3)).toString() : String(x));
@@ -401,6 +438,8 @@ function verdictOf(T, run) {
   const c = checkOf(T);
   const v = { ...base, ok: c.ok, error: c.error, value: c.value, quantity: c.quantity, tolerance: c.tolerance, label: c.label, message: c.message };
   if (c.checkError) v.checkError = c.checkError;
+  if (c.parts) v.parts = c.parts;
+  if (c.partsError) v.partsError = c.partsError;
   if (!c.ok) {
     v.broken = 'error';
     if (!v.message) {

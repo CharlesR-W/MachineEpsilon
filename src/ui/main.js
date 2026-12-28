@@ -9,7 +9,7 @@ import { FramesBoard } from './frames-board.js';
 import { JobScreen } from './jobscreen.js';
 import * as game from './frames-game.js';
 import { FramesScreen } from './frames/screen.js';
-import { frameJob, graphInfo } from './frames-adapter.js';
+import { frameJob, graphInfo, textOf } from './frames-adapter.js';
 import { showManual } from './manual.js';
 import { showFramesManual } from './frames/manual.js';
 import { sound } from './audio.js';
@@ -105,6 +105,12 @@ class App {
   }
 
   // --------------------------------------------------------------- top bar
+  /** The machine's precision in this job (its P), beside the title: "4 significant digits", "4 digits" on a phone. */
+  digitsEl(job) {
+    const d = textOf(job).digits;
+    return h('span', { class: 'fr-digits', 'data-digits': d, title: `In this job the machine keeps every number to ${d} significant digits` },
+      h('span', { class: 'long' }, `${d} significant digits`), h('span', { class: 'short', 'aria-hidden': 'true' }, `${d} digits`));
+  }
   renderTop() {
     const t = this.top, sc = this.screen;
     t.hidden = sc instanceof TitleScreen;
@@ -117,7 +123,7 @@ class App {
         h('span', { class: 'sp' }), sc.figsEl, this.slotsEl(sc));
     } else if (sc instanceof FramesScreen) {
       t.append(h('button', { class: 'btn sm quiet line', 'data-nav': 'jobs', title: 'The job board', onclick: () => this.openBoard() }, '‹ Jobs'),
-        h('div', { class: 'crumb' }, h('span', { class: 'no' }, game.no(sc.job.id)), h('span', { class: 'job' }, sc.job.title)),
+        h('div', { class: 'crumb' }, h('span', { class: 'no' }, game.no(sc.job.id)), h('span', { class: 'job' }, sc.job.title), this.digitsEl(sc.job)),
         h('span', { class: 'sp' }), ...sc.topEls());
     } else {
       t.append(h('span', { class: 'brand' }, h('i', {}, 'ε'), h('span', { class: 'bn' }, 'MACHINE EPSILON')), h('span', { class: 'sp' }));

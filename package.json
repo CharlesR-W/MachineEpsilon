@@ -6,7 +6,7 @@
   "scripts": {
     "test": "node --test \"test/*.test.js\"",
     "frames-check": "node scripts/frames-check.mjs",
-    "frames-ui-check": "node scripts/frames-ui-check.mjs && node scripts/frames-ui-check-manual.mjs && node scripts/frames-ui-check-blocks.mjs && node scripts/frames-ui-check-arrays.mjs && node scripts/frames-ui-check-fields.mjs",
+    "frames-ui-check": "node scripts/frames-ui-check.mjs && node scripts/frames-ui-check-manual.mjs && node scripts/frames-ui-check-blocks.mjs && node scripts/frames-ui-check-arrays.mjs && node scripts/frames-ui-check-fields.mjs && node scripts/frames-ui-check-layout.mjs && node scripts/frames-ui-check-prefill.mjs",
     "ui-check": "node scripts/ui-check.mjs && node scripts/ui-fixture-check.mjs && node scripts/ui-campaign-check.mjs && node scripts/ui-layout-check.mjs"
   },
   "devDependencies": {

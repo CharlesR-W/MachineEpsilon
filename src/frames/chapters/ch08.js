@@ -4,7 +4,7 @@ import {
   span, bestInSpan, threeVectors, copies, claimedAndTrue, oneWayFlow, shortMemory, manyShifts, operatorOf,
 } from '../../jobs/ch08-subspaces.js';
 import { verdict } from '../../jobs/util.js';
-import { M, V, N, loop, once, repeat, fromGame, written } from '../kit.js';
+import { M, V, N, loop, once, repeat, fromGame, written, orthoWhere } from '../kit.js';
 
 // ---------- the operator ----------
 // Every job here hides its matrix: A is a parameter declared hidden, and A * x (a column) is all it allows,
@@ -58,6 +58,19 @@ const H_RULES = {
   last: 'The entry just below the diagonal must be the length of what is left of A times this column of Q',
   low: 'The entries further below the diagonal must be 0',
 };
+// What each part of SPAN's check is called when a test fails (API.md §4 "Check": parts): the game's three
+// measures (its figures), then the rules for H, each with the column where it is worst.
+const SPAN_PARTS = {
+  orth: 'the columns of Q must be orthonormal',
+  start: 'the first column of Q must point along b',
+  rec: 'A times each column of Q must be a combination of that column, the columns before it and the next one',
+};
+const H_PARTS = {
+  up: "each column of H, down to the diagonal, must hold Q' * w, where w = A * (that column of Q)",
+  sub: 'the entry just below the diagonal of H must be s, where the next column of Q is w / s',
+  last: 'the last entry below the diagonal of H must be the length of what is left of w = A * (the last column of Q)',
+  low: 'the entries of H further below the diagonal must be 0',
+};
 function spanCheck(test, mem, info) {
   const c = span.check(test, mem, info);
   if (c.ok === false || !(c.error >= 0)) return c;
@@ -65,6 +78,11 @@ function spanCheck(test, mem, info) {
   if (!(Q.reduce((s, row, l) => s + row[0] * b[l], 0) > 0)) {
     return { ok: false, label: 'Q', message: 'The first column of Q points against b: it must be b / |b|, not −b / |b|, so that A·Q = Q·H starts from b itself' };
   }
+  const parts = (c.figures || []).map((f) => ({
+    name: SPAN_PARTS[f.label], error: f.error,
+    where: f.label === 'orth' ? orthoWhere(Q, m) : f.label === 'rec' ? { columns: [f.at] } : undefined,
+  }));
+  const worstOf = {}; // H's rules: { rule: [error, column] }, the worst column of each
   let worst = 0, at = 0, why = 'up';
   for (let j = 0; j < m; j++) {
     const q = Q.map((row) => row[j]), y = A.map((row) => row.reduce((s, a, i) => s + a * q[i], 0)), size = Math.hypot(...y);
@@ -77,10 +95,12 @@ function spanCheck(test, mem, info) {
     for (const [w, off] of Object.entries(offs)) {
       const e = off === 0 ? 0 : off / size;
       if (!(e <= worst)) { worst = e; at = j; why = w; }
+      if (!worstOf[w] || !(e <= worstOf[w][0])) worstOf[w] = [e, j];
     }
   }
+  for (const [w, [e, j]] of Object.entries(worstOf)) parts.push({ name: H_PARTS[w], error: e >= 0 ? e / 1e-4 : Infinity, where: { columns: [j] } });
   const h = verdict(worst, 1e-4, 'H', `H against A·Q, worst at column ${at + 1}${worst > 1e-4 ? `. ${H_RULES[why]}` : ''}`);
-  return h.error === undefined || h.error > c.error ? h : c;
+  return { ...(h.error === undefined || h.error > c.error ? h : c), parts };
 }
 
 const ones = (n, x) => new Array(n).fill(x);

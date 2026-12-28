@@ -1,6 +1,14 @@
 // Chapter 7: compression. The job format is described in ../kit.js.
 import { rankOne, rankK } from '../../jobs/ch07-compression.js';
-import { M, V, N, loop, once, repeat, fromGame } from '../kit.js';
+import { M, V, N, loop, once, repeat, fromGame, figureParts, orthoWhere } from '../kit.js';
+
+// ---------- what each check names when a test fails (API.md §4 "Check": parts) ----------
+const RANK_ONE_PARTS = figureParts(['u must have length 1', 'v must have length 1', 'sigma × u × vᵀ must be a best rank-one approximation of A']);
+const RANK_K_PARTS = figureParts([
+  { name: 'the columns of U must be orthonormal', where: (mem) => orthoWhere(mem.U) },
+  { name: 'the columns of V must be orthonormal', where: (mem) => orthoWhere(mem.V) },
+  'for every j, the first j terms must add up to a best rank-j approximation of A',
+]);
 
 // ---------- RANK ONE's programs ----------
 // The longest column of A, left in u by the loop that stops on it. One step with "at" (R3 in the report).
@@ -39,7 +47,7 @@ const MIDDLE_ROW = { name: 'only the middle row is right', dims: { m: 3, n: 3 },
 
 export const jobs = [
   {
-    ...fromGame(rankOne, 1e-4), routine: 'rankOne', tiles: ['norm', 'dominant'], views: [],
+    ...fromGame(rankOne, 1e-4, { parts: RANK_ONE_PARTS }), routine: 'rankOne', tiles: ['norm', 'dominant'], views: [],
     tests: () => [...renamed(fromGame(rankOne, 1e-4).tests()), MIDDLE_ROW],
     params: [M('A', 'in', ['m', 'n']), V('u', 'out', ['m']), V('v', 'out', ['n']), N('sigma', 'out'), V('w', 'scratch', ['n']), V('d', 'scratch', ['n']), M('B', 'scratch', ['n', 'n'])],
     task: 'Find the rank-one matrix nearest to A: sigma × u × vᵀ, a number times a column times a row. Make u and v of length 1 and sigma positive. Then sigma is the largest singular value of A, and u and v are its singular vectors. A is m × n and stays as it is. B, w and d are working space. Each test may use at most 300,000 cycles.',
@@ -73,7 +81,7 @@ export const jobs = [
     },
   },
   {
-    ...fromGame(rankK, 1e-4), routine: 'svd', tiles: ['rankOne', 'norm'], views: ['drift'],
+    ...fromGame(rankK, 1e-4, { parts: RANK_K_PARTS }), routine: 'svd', tiles: ['rankOne', 'norm'], views: ['drift'],
     tests: () => renamed(fromGame(rankK, 1e-4).tests()),
     params: [M('A', 'inout', ['m', 'n']), M('U', 'out', ['m', 'k']), V('S', 'out', ['k']), M('V', 'out', ['n', 'k'])],
     task: 'Find the best rank-k approximation of A, as a sum of k rank-one terms S₁·u₁·v₁ᵀ + S₂·u₂·v₂ᵀ + …, largest first. Put the singular values into S, and the columns u and v into U and V. The columns of U must be orthonormal: length 1, and perpendicular to each other. So must those of V. You may overwrite A. Each test may use at most 1,000,000 cycles.',

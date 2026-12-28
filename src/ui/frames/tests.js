@@ -3,10 +3,10 @@
 // works in slices and can be stopped), the slot's figures beside the job's par and, once accepted, what is next.
 // The controls are built once per screen; a run repaints them at most every PAINT_MS, in place, so the Run/Stop
 // button keeps its focus and stays under the pointer.
-import { h, fmtInt, fmtErr, fmtNum } from '../format.js';
+import { h, fmtCount as fmtInt, fmtQty as fmtNum, fmtTimes } from '../format.js';
 import * as store from '../store.js';
 import * as game from '../frames-game.js';
-import { judgeAll, testsFor, targetsOf, sizeOf, savedFrom, textOf, programOf, limitsOf, brokenText, tableOf, routinesOf, sentence, faultOf, draftNeed } from '../frames-adapter.js';
+import { judgeAll, testsFor, targetsOf, sizeOf, savedFrom, textOf, programOf, limitsOf, brokenText, tableOf, routinesOf, sentence, faultOf, draftNeed, resultNeed, unsetCount, resultText, failReason, reasonKey, partsSentence } from '../frames-adapter.js';
 
 import { sound } from '../audio.js';
 
@@ -19,6 +19,7 @@ const DOTS_MAX = 24;     // more tests than this: a meter and a picker instead o
 const LIST_MAX = 40;     // rows in the list of a large set
 const PAINT_MS = 50;     // a run repaints at most this often
 const TABLE_ROWS = 8;    // rows of a table job's values, worst first
+const GROUPS_MAX = 4;    // other ways tests failed, said once each under the shown test's line
 
 const setAttr = (el, k, v) => {
   if (v === null || v === undefined || v === false) { if (el.hasAttribute(k)) el.removeAttribute(k); }
@@ -27,12 +28,12 @@ const setAttr = (el, k, v) => {
 const setText = (el, s) => { if (el.textContent !== s) el.textContent = s; };
 const blank = () => ({ state: 'not-run', message: '', verdict: null });
 const has = (x) => x !== null && x !== undefined;
-/** A failed test in a plain sentence: the limit it broke, else the engine's message. Never empty or "undefined". */
-export const failText = (v) => {
-  const t = String(brokenText(v).text || v?.message || '').trim();
-  if (!t || /undefined|\[object /.test(t)) return 'This test failed.';
-  return sentence(t);   // the same wording as the program and the arrays (adapter sentence)
-};
+/**
+ * A judged test in one line, the same in the shown test's line and the list (adapter resultText): "Passed in 36
+ * cycles; the error is 0.079× the allowance." or "Failed: " and why (a limit, a fault, the requirement a check
+ * names, else the error ÷ the allowance). Never empty or "undefined".
+ */
+export const failText = (v) => resultText(v) || 'Failed: this test failed.';
 /** A percentage for the player: "0.47 %". */
 const pct = (x) => `${fmtNum(100 * x, 2)} %`;
 
@@ -45,7 +46,8 @@ const pct = (x) => `${fmtNum(100 * x, 2)} %`;
 export function wordsSentence(words, tol, v) {
   if (!words?.off || !v || v.fault || !Number.isFinite(v.value) || !Number.isFinite(tol) || !Number.isFinite(v.error)) return null;
   const of = words.of || '';
-  if (/allowance|what is allowed/.test(of)) return `${words.off} ${pct(v.error)} ${of}.`;
+  // the error as a share of the allowance: the test's own line already says it (error ÷ allowance), so no second figure
+  if (/allowance|what is allowed/.test(of)) return null;
   if (!of) return `${words.off} ${fmtNum(v.value, 2)}; at most ${fmtNum(tol, 2)} passes.`;
   if (/^units\b/.test(of)) return `${words.off} ${fmtNum(v.value, 2)} ${of}; at most ${fmtNum(tol, 2)} passes.`;
   return `${words.off} ${pct(v.value)} ${of}; at most ${pct(tol)} passes.`;
@@ -123,7 +125,8 @@ export class TestsBar {
     this.detail = h('div', { class: 'fr-tdetail' });   // the shown test's words, values and limits
     this.list = h('ol', { class: 'fr-tlist', hidden: true });
     this.tail = h('div', { class: 'fr-tail' });
-    this.el.append(row, this.line, this.detail, this.list, this.tail);
+    this.groups = h('ol', { class: 'fr-tlist fr-tgroups', 'data-fail-groups': '', hidden: true });   // other ways tests failed, once each
+    this.el.append(row, this.line, this.groups, this.detail, this.list, this.tail);
   }
 
   /** The program changed (an edit, another slot, another tab): every test is unknown again. */
@@ -150,7 +153,7 @@ export class TestsBar {
       saved: savedFrom(store.tilesFor(this.job.id).programs), signal,
       onTest: (tv, i) => {
         if (this.quiet !== quiet || this.dead) return;
-        this.states[i] = { state: tv.ok ? 'passed' : 'failed', message: tv.ok ? tv.message || '' : failText(tv), verdict: tv };
+        this.states[i] = { state: tv.ok ? 'passed' : 'failed', message: failText(tv), verdict: tv };
         this.schedulePaint();
       },
     }))).catch((e) => console.warn('Frames: the quiet run failed', e)).finally(() => {
@@ -166,11 +169,11 @@ export class TestsBar {
    */
   setLive(view) {
     if (view.cancelled || this.dead) return;
-    const need = isEmpty(view.program) ? null : draftNeed(this.s.program);
+    const need = isEmpty(view.program) ? null : draftNeed(this.s.program) || resultNeed(this.job, this.s.program);
     this.live = isEmpty(view.program) ? null   // an empty program has nothing to say yet
       : need ? { index: view.index, ok: false, need: true, message: need.note, verdict: null }
-      : view.fault ? { index: view.index, ok: false, message: view.verdict && !view.verdict.ok ? failText(view.verdict) : sentence(faultOf(view.fault)?.message || view.fault.message), verdict: view.verdict }
-      : view.verdict ? { index: view.index, ok: view.verdict.ok, message: view.verdict.ok ? view.verdict.message : failText(view.verdict), verdict: view.verdict }
+      : view.fault ? { index: view.index, ok: false, message: view.verdict && !view.verdict.ok ? failReason(view.verdict) : sentence(faultOf(view.fault)?.message || view.fault.message), verdict: view.verdict }
+      : view.verdict ? { index: view.index, ok: view.verdict.ok, message: view.verdict.ok ? resultText(view.verdict) : failReason(view.verdict), verdict: view.verdict }
       : view.error ? { index: view.index, ok: false, message: 'This test could not be run.', verdict: null } : null;
     this.paint();
   }
@@ -246,6 +249,8 @@ export class TestsBar {
     const id = this.job.id, slot = this.s.slot, key = JSON.stringify(this.s.program);
     const program = JSON.parse(key);   // judged and recorded as it is now, whatever happens to the screen's copy
     if (isEmpty(program)) return;
+    const unset = unsetCount(program);   // a repeat with no count yet runs nothing to judge: say where the count goes
+    if (unset) { this.s.prog.askCount(unset); return; }
     this.cancelRun();                  // a quiet run of the stored result gives way
     const signal = { aborted: false }, run = { signal, done: 0 };
     this.run = run;                    // from here on a reload or a destroy invalidates this run
@@ -260,7 +265,7 @@ export class TestsBar {
         onTest: (tv, i) => {
           if (this.run !== run) return;
           run.done++;
-          this.states[i] = { state: tv.ok ? 'passed' : 'failed', message: tv.ok ? tv.message || '' : failText(tv), verdict: tv };
+          this.states[i] = { state: tv.ok ? 'passed' : 'failed', message: failText(tv), verdict: tv };
           this.schedulePaint();
         },
       });
@@ -294,8 +299,8 @@ export class TestsBar {
     if (v.ok) sound('accept');
     else {
       sound('reject');
+      // the list stays as the player left it: the shown test's line and the groups under it say each failure once
       const bad = this.states.findIndex((s) => s.state === 'failed');
-      this.listOpen = true;
       if (bad >= 0 && bad !== this.s.testIndex) this.s.setTest(bad);
     }
     this.s.app.renderTop();
@@ -362,12 +367,46 @@ export class TestsBar {
     setAttr(this.line, 'data-state', st.state);
     setAttr(this.line, 'data-live', this.liveAt(shown));
     setText(this.name, this.tests[shown]?.name || `Test ${shown + 1}`);
-    setText(this.outcome, st.state === 'passed' ? (st.message || 'passed') : st.state === 'failed' ? (st.message || 'failed') : st.state === 'running' ? 'running…'
+    // tests that failed alike are said once: the shown test's line counts them, the others are listed once each
+    const groups = running ? [] : this.failGroups(), mine = st.state === 'failed' ? groups.find((g) => g.tests.includes(shown)) : null;
+    const same = mine && mine.tests.length > 1 ? ` The same ${this.inCount(mine.tests.length)}${mine.reasons.size > 1 ? ', with their own numbers' : ''}.` : '';
+    setText(this.outcome, st.state === 'passed' ? (st.message || 'passed') : st.state === 'failed' ? (st.message || 'failed') + same : st.state === 'running' ? 'running…'
       : live ? (live.need ? live.message : `so far: ${live.ok ? 'passes' : lc(live.message || 'not yet')}`) : '');
     setText(this.listBtn, this.listOpen ? 'Hide the list' : 'All tests');
     setAttr(this.listBtn, 'aria-expanded', String(this.listOpen));
     this.paintDetail(shown);
     this.paintList(shown);
+    this.paintGroups(groups.filter((g) => g !== mine));
+  }
+  /**
+   * The failed tests of Run all tests grouped by why they failed (the reason with its numbers left out, adapter
+   * reasonKey): [{ tests: [i, …], reasons: Set of the reasons word for word }], the largest group first.
+   */
+  failGroups() {
+    const m = new Map();
+    this.states.forEach((st, i) => {
+      if (st.state !== 'failed' || !st.verdict) return;
+      st.reason ??= failReason(st.verdict);
+      const k = reasonKey(st.reason), g = m.get(k) || { tests: [], reasons: new Set() };
+      g.tests.push(i); g.reasons.add(st.reason); m.set(k, g);
+    });
+    return [...m.values()].sort((a, b) => b.tests.length - a.tests.length);
+  }
+  /** "in all 8 tests", "in 5 of 8 tests". */
+  inCount(n) { return n === this.n ? `in all ${fmtInt(n)} tests` : `in ${fmtInt(n)} of ${fmtInt(this.n)} tests`; }
+  /** Under the shown test's line: each other way tests failed, once, with how many (a click shows the first of them). */
+  paintGroups(others) {
+    const rows = others.slice(0, GROUPS_MAX), rest = others.slice(GROUPS_MAX).reduce((s, g) => s + g.tests.length, 0);
+    const key = JSON.stringify([rows.map((g) => [g.tests, [...g.reasons]]), rest, this.s.testIndex]);
+    if (key === this.groupsKey) return;
+    this.groupsKey = key;
+    this.groups.hidden = !rows.length;
+    this.groups.replaceChildren(...rows.map((g) => {
+      const i = g.tests[0], count = this.inCount(g.tests.length);
+      return h('li', {}, h('button', { class: 'fr-titem', 'data-test': i, 'data-state': 'failed', 'data-group': g.tests.length, title: `Show the test “${this.tests[i].name}”` },
+        h('i', { class: 'fr-dot', 'data-state': 'failed' }), h('b', {}, count[0].toUpperCase() + count.slice(1)),
+        h('span', {}, `${this.states[i].reason}${g.reasons.size > 1 ? ' The numbers differ from test to test.' : ''}`)));
+    }), ...(rest ? [h('li', { class: 'fr-tmore' }, `and ${fmtInt(rest)} more failed tests: see All tests`)] : []));
   }
   paintDots() {
     const shown = this.s.testIndex, stop = this.rove ?? shown;
@@ -393,8 +432,10 @@ export class TestsBar {
     if (key === this.detailKey) return;
     this.detailKey = key;
     const kids = [];
-    const said = !running && v ? wordsSentence(this.text.words, this.text.tol, v) : null;
-    if (said) kids.push(h('p', { class: `fr-words${at.live ? ' live' : ''}`, 'data-words': '' }, said[0].toUpperCase() + said.slice(1)));
+    // Secondary to the test's line: what was measured, against what passes, in the job's own terms. Not beside a
+    // failed check that named its part (that line says it all). sentence() keeps a name's case ("s is off by…").
+    const said = !running && v && !partsSentence(v) ? wordsSentence(this.text.words, this.text.tol, v) : null;
+    if (said) kids.push(h('p', { class: `fr-words${at.live ? ' live' : ''}`, 'data-words': '' }, sentence(said)));
     const table = !running && v ? tableOf(v) : null;
     if (table && table.total > 1 && table.rows.length) kids.push(this.tableEl(table, at.live));
     const lim = limitsOf(this.job, this.tests[shown]), keys = limitKeys(lim);
@@ -417,19 +458,27 @@ export class TestsBar {
     const of = this.text.words?.of ? ` ${this.text.words.of}` : '';
     const all = t.over !== null || t.shown >= t.total, over = t.over ?? t.rows.filter(isOver).length;
     const n = (x) => x.toLocaleString('en-GB');   // as the total beside it (and every sentence: adapter sentence)
-    const overText = all ? (!over ? 'every one within the tolerance' : `${n(over)} over the tolerance`)
-      : `${n(over)} of the ${n(t.shown)} values kept over the tolerance`;
+    const overText = all ? (!over ? 'every one within the allowance' : `${n(over)} over the allowance`)
+      : `${n(over)} of the ${n(t.shown)} values kept over the allowance`;
     const head = h('p', { class: 'fr-tabhead' }, h('b', {}, `${t.total.toLocaleString('en-GB')} values`), `: ${overText}. The worst ${rows.length}:`);
     const tr = (cells, tag = 'td') => h('tr', {}, cells.map((c) => h(tag, {}, c)));
+    // The bars run from 0 to `top` tolerances (the worst row's, kept between 1.5 and 5); 1× is marked on every bar and above them.
+    const top = Math.min(5, Math.max(1.5, ...rows.map((r) => Math.abs(r.error) / tol).filter(Number.isFinite)));
+    const x = (m) => (Number.isFinite(m) ? `${(100 * Math.min(m, top) / top).toFixed(1)}%` : '100%');
     const body = rows.map((r) => {
       const m = Math.abs(r.error) / tol;
       return h('tr', { class: m > 1 ? 'over' : '' },
         h('td', {}, fmtNum(r.at, 4)), h('td', {}, fmtNum(r.value, 4)), h('td', {}, pct(r.error)),
-        h('td', { class: 'fr-tolcell' }, h('span', { class: 'fr-tolbar', 'aria-hidden': 'true' }, h('i', { style: `width:${Math.min(100, 100 * m).toFixed(1)}%` })), `${fmtNum(m, 2)}×`));
+        h('td', { class: 'fr-tolcell' }, h('div', { class: 'fr-tolrow' },
+          h('span', { class: `fr-tolbar${m <= top ? '' : ' past'}`, 'aria-hidden': 'true' }, h('i', { style: `width:${x(m)}` }), h('b', { style: `left:${x(1)}` })),
+          h('span', { class: 'fr-tolx' }, fmtTimes(m)))));
     });
+    const heads = tr([this.io.at, this.io.out, `error, %${of}`, '× the allowance'], 'th');
+    heads.lastChild.className = 'fr-tolhead';
+    heads.lastChild.append(h('span', { class: 'fr-tolaxis', 'aria-hidden': 'true' }, h('em', { style: `left:${x(1)}` }, '1×')));
     return h('div', { class: `fr-table${live ? ' live' : ''}`, 'data-table': t.total },
       head,
-      h('table', {}, h('thead', {}, tr([this.io.at, this.io.out, `error, %${of}`, 'of the tolerance'], 'th')), h('tbody', {}, body)));
+      h('table', {}, h('thead', {}, heads), h('tbody', {}, body)));
   }
   /** The list: every test for a few; for many, the failed ones first, then the rest, LIST_MAX rows in all. */
   paintList(shown) {
@@ -456,14 +505,16 @@ export class TestsBar {
 
   /**
    * TIME, SIZE and ERROR of a run, each with the job's par beneath (the Bureau's own figure, marked ✓ when
-   * met) and, only when a figure went over it, the job's hard limit.
+   * met, and only on an accepted run: every test passed, to the end) and, only when a figure went over it, the
+   * job's hard limit. A failed run's TIME of 0 (it faulted at once) means nothing: a dash.
    */
   figures(res) {
-    const tg = this.targets, par = this.text.par || {};
+    const tg = this.targets, par = this.text.par || {}, accepted = !!res.passed && res.complete !== false;
     const fig = (key, label, value, parV, limit, title) => {
-      const fmt = (x) => (key === 'error' ? fmtErr(x) : fmtInt(x));
+      const fmt = (x) => (key === 'error' ? fmtTimes(x) : fmtInt(x));   // ERROR: the worst test's error ÷ its allowance, "110×"
+      if (key === 'time' && !accepted && value === 0) value = null;
       const over = has(limit) && has(value) && value > limit;
-      const met = has(parV) && has(value) && value <= parV;
+      const met = accepted && has(parV) && has(value) && value <= parV;
       return h('span', { class: 'fr-fig', 'data-result': key, title },
         h('small', {}, label), h('b', { class: over ? 'over' : '' }, has(value) ? fmt(value) : '–'),
         has(parV) ? h('small', { class: `par${met ? ' met' : ''}`, 'data-par': key, 'data-met': met ? '' : null,
@@ -472,8 +523,8 @@ export class TestsBar {
     };
     return h('div', { class: 'fr-figs' },
       fig('time', 'TIME', res.time, par.cycles, tg.time, 'Cycles over every test'),
-      fig('size', 'SIZE', res.size, par.size, tg.size, 'Steps in the program'),
-      fig('error', 'ERROR', res.error, par.error, null, 'The largest error on any test, as a multiple of what is allowed'));
+      fig('size', 'SIZE', res.size, par.size, tg.size, 'Steps in the program, plus one for each loop or repeat'),
+      fig('error', 'ERROR', res.error, par.error, null, 'The largest error on any test ÷ its allowance; 1× or less passes'));
   }
   /** Below the controls: the slot's figures, then the banner or the re-check line. Not while a run goes on. */
   renderTail() {
@@ -498,27 +549,35 @@ export class TestsBar {
   /** "Accepted.", what the job earns (always its sentence; every tile it earns by name), the pin, what is next. */
   banner() {
     const id = this.job.id, next = game.next(id), { tiles } = this.text, earned = this.text.earned || { sentence: this.text.earns };
-    const box = h('div', { class: 'fr-accept', 'data-accepted': '' }, h('p', { class: 'fr-acc-head' }, h('b', {}, 'Accepted.')));
-    if (earned.sentence) box.append(h('p', { class: 'fr-earns', 'data-earns': '' }, earned.sentence));
+    // compact, so that the arrays below stay on a 768 px screen: "Accepted." and the earns sentence share a line,
+    // and the pin buttons and Next share one row
+    const head = h('p', { class: 'fr-acc-head' }, h('b', {}, 'Accepted.'));
+    if (earned.sentence) head.append(' ', h('span', { class: 'fr-earns', 'data-earns': '' }, earned.sentence));
+    const box = h('div', { class: 'fr-accept', 'data-accepted': '' }, head), acts = h('div', { class: 'fr-acts' });
     if (tiles.length) {
       const ts = store.tileState(id), names = tiles.map((t) => h('code', { 'data-earned-tile': t }, t));
       const list = names.length === 1 ? names : [...names.slice(0, -1).flatMap((n, i) => (i ? [', ', n] : [n])), ' and ', names[names.length - 1]];
       const use = tiles.length > 1 ? 'use' : 'uses';
-      const who = ts.from === 'player' ? (ts.pin && ts.pin.slot === this.s.slot ? 'this program' : `your program from slot ${store.SLOT_NAMES[ts.pin?.slot ?? 0]}`) : 'the Bureau’s stand-in';
+      // which version the tile uses, plainly: this very program, an accepted one kept from before (in this slot,
+      // since changed, or in another), or the Bureau's; the buttons below offer only what would change that
+      const thisOne = ts.from === 'player' && ts.pin?.slot === this.s.slot && !ts.edited;
+      const slotName = `slot ${store.SLOT_NAMES[ts.pin?.slot ?? 0]}`, cyc = Number.isFinite(ts.pin?.time) ? `${fmtInt(ts.pin.time)} cycles` : '';
+      const who = thisOne ? 'this program' : ts.from !== 'player' ? 'the Bureau’s stand-in, a program the Bureau lends for this job'
+        : ts.pin.slot === this.s.slot ? `your earlier accepted program (${slotName}${cyc ? `, ${cyc}` : ''})`
+          : `your accepted program in ${slotName}${cyc ? ` (${cyc})` : ''}`;
       box.append(h('p', { 'data-tiles': tiles.join(' ') }, `The tile${tiles.length > 1 ? 's' : ''} `, ...list, ` ${use} ${who}.`));
-      const acts = h('div', { class: 'fr-acts' });
       const it = tiles.length > 1 ? 'the tiles' : 'the tile';
-      if (!(ts.from === 'player' && ts.pin?.slot === this.s.slot && !ts.edited)) acts.append(h('button', { class: 'btn sm', 'data-pin': '' }, `Use this program for ${it}`));
-      if (ts.from === 'player') acts.append(h('button', { class: 'btn sm quiet line', 'data-unpin': '' }, 'Use the Bureau’s stand-in'));
-      if (acts.childNodes.length) box.append(acts);
+      if (!thisOne) acts.append(h('button', { class: 'btn sm', 'data-pin': '' }, `Use this program for ${it}`));
+      if (ts.from === 'player') acts.append(h('button', { class: 'btn sm quiet line', 'data-unpin': '', title: `Let ${it} run the program the Bureau lends for this job instead of yours` }, 'Use the Bureau’s stand-in'));
     }
     const re = this.after?.recheck || [];
     if (re.length) {
       box.append(h('p', { class: 'fr-recheck' }, 'Run again: ', re.flatMap((r, i) => [i ? ', ' : '', h('a', { href: `#job/${encodeURIComponent(r)}` }, game.label(r))])));
     }
-    box.append(next
-      ? h('button', { class: 'btn primary', 'data-next': '' }, `Next: ${game.label(next.id)} →`)
-      : h('p', {}, 'All jobs accepted. ', h('a', { href: '#board' }, 'Back to the board')));
+    acts.append(next
+      ? h('button', { class: 'btn primary fr-next', 'data-next': '' }, `Next: ${game.label(next.id)} →`)
+      : h('p', { class: 'fr-next' }, 'All jobs accepted. ', h('a', { href: '#board' }, 'Back to the board')));
+    box.append(acts);
     return box;
   }
 }

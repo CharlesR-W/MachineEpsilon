@@ -6,7 +6,7 @@ import * as store from './store.js';
 import * as P from './progress.js';
 import * as game from './frames-game.js';
 import { mainLine, frameJob, textOf } from './frames-adapter.js';
-import { h, fmtErr, fmtInt } from './format.js';
+import { h, fmtTimes, fmtCount as fmtInt } from './format.js';
 
 /** What the board remembers in store.boardChapter() for "Main line" (the save keeps an integer; chapter 0 exists). */
 export const MAIN = -1;
@@ -42,6 +42,13 @@ export class FramesBoard {
     const nums = game.progress().map((p) => p.chapter);
     const track = (n) => P.isTrack(P.campaign.chapters.find((c) => c.number === n));
     return nums.sort((a, b) => track(a) - track(b) || a - b);
+  }
+
+  /** The number a chapter shows: chapters count up from the first with no gaps, a track has its name only. */
+  shownNo(n) {
+    const track = P.isTrack(P.campaign.chapters.find((c) => c.number === n));
+    const core = this.chapters().filter((c) => !P.isTrack(P.campaign.chapters.find((x) => x.number === c)));
+    return track || !core.includes(n) ? null : core[0] + core.indexOf(n);
   }
 
   select(n) {
@@ -87,8 +94,8 @@ export class FramesBoard {
     nav.append(item(MAIN, [h('span', { class: 'fb-nm' }, 'Main line')], { done: main.filter((j) => done.has(j.id)).length, total: main.length }));
     const byChapter = new Map(game.progress().map((p) => [p.chapter, p]));
     for (const n of this.chapters()) {
-      const p = byChapter.get(n), { title } = chapterTitle(n);
-      nav.append(item(n, [h('span', { class: 'fb-no' }, String(n)), h('span', { class: 'fb-nm' }, title || `Chapter ${n}`)],
+      const p = byChapter.get(n), { title } = chapterTitle(n), no = this.shownNo(n);
+      nav.append(item(n, [h('span', { class: 'fb-no' }, no === null ? '' : String(no)), h('span', { class: 'fb-nm', title: title || null }, title || (no === null ? 'Track' : `Chapter ${no}`))],
         { done: p.main.done + p.side.done, total: p.main.total + p.side.total }));
     }
     return nav;
@@ -98,6 +105,7 @@ export class FramesBoard {
     const next = game.resume();
     const pane = h('section', { class: 'fb-pane', 'data-board': String(MAIN) },
       h('header', { class: 'fb-head' }, h('h1', {}, 'Main line')),
+      h('p', { class: 'fb-lede', 'data-board': 'main-what' }, this.mainWhat()),
       next
         ? h('button', { class: 'btn primary fb-continue', 'data-board': 'continue', onclick: () => this.app.openJob(next.id) }, `Continue: ${game.label(next.id)}`)
         : h('p', { class: 'fb-all', 'data-board': 'all-accepted' }, 'Every job is accepted.'),
@@ -108,10 +116,17 @@ export class FramesBoard {
     return pane;
   }
 
+  /** One line under the Main line heading: what it is, counted from the jobs themselves. */
+  mainWhat() {
+    const jobs = mainLine(), earn = jobs.filter((j) => { const t = textOf(j); return t.tiles?.length || t.earned?.signs?.length; }).length;
+    const each = earn === jobs.length ? 'each earning' : `${fmtInt(earn)} of them earning`;
+    return `The shortest path through the game: ${fmtInt(jobs.length)} jobs, ${each} a tile or a sign that later jobs use. The chapters hold these jobs and optional ones besides.`;
+  }
+
   chapterPane(n) {
-    const next = game.resume(), { kind, title } = chapterTitle(n);
+    const next = game.resume(), { kind, title } = chapterTitle(n), no = this.shownNo(n);
     const pane = h('section', { class: 'fb-pane', 'data-board': String(n) },
-      h('header', { class: 'fb-head' }, h('span', { class: 'fb-kicker' }, `${kind} ${n}`), title ? h('h1', {}, title) : null));
+      h('header', { class: 'fb-head' }, h('span', { class: 'fb-kicker' }, no === null ? kind : `${kind} ${no}`), title ? h('h1', {}, title) : null));
     const ol = h('ol', { class: 'fb-jobs' });
     for (const e of game.list) if (e.chapter === n && !e.hidden) ol.append(this.row(e, next?.id === e.id));
     pane.append(ol);
@@ -127,7 +142,7 @@ export class FramesBoard {
       const run = entry.frames ? store.framesJob(id).accepted : store.hasRec(id) ? store.jobRec(id).accepted : null;
       state.append(h('i', { class: 'fb-tick', 'aria-label': 'accepted' }, '✓'));
       if (run) {
-        // always labelled, at every width: "TIME 36 ✓ par 44 · SIZE 3 par 2 · ERROR 0.17 ✓ par 0.2"
+        // always labelled, at every width: "TIME 36 ✓ par 44 · SIZE 3 par 2 · ERROR 0.17× ✓ par 0.2×"
         const par = t?.par || {}, has = (x) => x !== null && x !== undefined;
         const fig = (key, label, value, parV, fmt) => {
           const met = has(value) && has(parV) && value <= parV;
@@ -137,7 +152,7 @@ export class FramesBoard {
         state.append(h('span', { class: 'fb-figs' },
           fig('time', 'TIME', run.time, par.cycles, fmtInt), h('span', { class: 'fb-sep', 'aria-hidden': 'true' }, ' · '),
           fig('size', 'SIZE', run.size, par.size, fmtInt), h('span', { class: 'fb-sep', 'aria-hidden': 'true' }, ' · '),
-          fig('error', 'ERROR', run.error, par.error, fmtErr)));
+          fig('error', 'ERROR', run.error, par.error, fmtTimes)));
       }
       if (acc.recheck) state.append(h('span', { class: 'fb-tag fb-again', 'data-recheck': '', title: recheckWhy(acc.recheck) }, 'run again'));
     } else if (isNext) state.append(h('span', { class: 'fb-tag fb-next-tag' }, 'next'));
