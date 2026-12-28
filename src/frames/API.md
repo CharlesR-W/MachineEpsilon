@@ -200,7 +200,7 @@ Messages from the tests (`message`), or, in italics, the form:
 | `notation` (call listing working arrays) | Step 1 of block 1: dbl takes 2 things here: x, y. Its working array w is its own and is not passed ("Its working arrays w, r are …" for several) |
 | `notation` (hidden matrix) | Step 1 of block 1: A is hidden, so apply cannot be called by name: it is how the job works out A * x. Write A * x instead, as in w = A * x |
 | `notation` (tall) | backsolve wants U to have at least as many rows as columns: H has 3 rows and 5 columns; backsolve wants b to have at least 3 entries; U makes n 3, and g has 2 |
-| `call-quota` | Step 3 of block 1: inside twice (step 2 of block 1): apply may be called 3 times in one test, and this is call 4 |
+| `call-quota` | Step 3 of block 1: inside twice (step 2 of block 1): at most 3 products with A (calls of apply) are allowed in one test, and this is number 4 |
 | `cycle-cap` | In near, step 1 of the repeat block, on pass 20: over the limit of 20 cycles for one test |
 | `cycle-cap` (cap from allowance) | *place: over the limit of 5A cycles for one test, five times this test's allowance of A* |
 | `step-cap` | Over the step limit for this job: at most 1 step on this test (with `stepsStated`; else "Over the limit of N steps for one test"; no place) |

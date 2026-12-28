@@ -617,6 +617,8 @@ export function makeMeter({ ceiling = Infinity, quotas = null } = {}) {
     },
     count(name) {
       const n = (Object.hasOwn(this.calls, name) ? this.calls[name] : 0) + 1, q = this.quotas;
+      // the matrix is A in every job that limits apply, and most of them write the product A * x, never apply
+      if (q && name === 'apply' && Object.hasOwn(q, name) && n > q[name]) throw fault(`At most ${q[name]} product${q[name] === 1 ? '' : 's'} with A (${q[name] === 1 ? 'a call' : 'calls'} of apply) ${q[name] === 1 ? 'is' : 'are'} allowed in one test, and this is number ${n}`, 'call-quota');
       if (q && Object.hasOwn(q, name) && n > q[name]) throw fault(`${name} may be called ${q[name]} time${q[name] === 1 ? '' : 's'} in one test, and this is call ${n}`, 'call-quota');
       this.calls[name] = n;
     },

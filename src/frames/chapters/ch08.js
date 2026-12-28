@@ -1,9 +1,9 @@
 // Chapter 8: Krylov methods. The job format is described in ../kit.js.
 import * as fp from '../../engine/fp.js';
 import {
-  span, bestInSpan, threeVectors, copies, claimedAndTrue, oneWayFlow, shortMemory, manyShifts, operatorOf,
+  span, bestInSpan, threeVectors, copies, claimedAndTrue, oneWayFlow, shortMemory, manyShifts, operatorOf, spanMeasures,
 } from '../../jobs/ch08-subspaces.js';
-import { verdict } from '../../jobs/util.js';
+import { verdict, fmtMeasure } from '../../jobs/util.js';
 import { M, V, N, loop, once, repeat, fromGame, written, orthoWhere } from '../kit.js';
 
 // ---------- the operator ----------
@@ -71,8 +71,35 @@ const H_PARTS = {
   last: 'the last entry below the diagonal of H must be the length of what is left of w = A * (the last column of Q)',
   low: 'the entries of H further below the diagonal must be 0',
 };
-function spanCheck(test, mem, info) {
+/** The game's label and message for SPAN's three measures, with the columns of Q counted from 1 and no slices. */
+const SPAN_LABELS = {
+  orth: '‖QᵀQ − I‖ over the first m columns of Q',
+  start: 'the sine of the angle between column 1 of Q and b',
+  rec: 'the largest part of A × (a column of Q) outside that column, the columns before it and the next one, as a fraction of its length,',
+};
+const SPAN_NEW = 1e-3; // the game's: less than this of A × (column) outside the columns so far is nothing new
+/** What is wrong with m, the number of columns made (the game's rules, in Frames words); '' when m is right. */
+function spanCount({ problem, stop, fresh }, m, k) {
+  if (problem) return `m is ${m}; it must be a whole number from 1 to ${k}`;
+  if (!stop) return '';
+  const cols = (j) => (j === 1 ? 'column 1' : `columns 1 to ${j}`);
+  const early = fresh.slice(0, m - 1).findIndex((x) => !(x >= SPAN_NEW)) + 1; // the first column that leads nowhere new
+  if (early) return `Only ${fmtMeasure(fresh[early - 1])} of the length of A × (column ${early} of Q) is perpendicular to ${cols(early)}, under 10⁻³, so m should be ${early}, not ${m}`;
+  return `${fmtMeasure(fresh[m - 1])} of the length of A × (column ${m} of Q) is perpendicular to ${cols(m)}, over 10⁻³, so m = ${m} stops too early`;
+}
+/** The game's own check of SPAN, its sentences said in Frames words. */
+function spanGame(test, mem, info) {
   const c = span.check(test, mem, info);
+  if (c.ok === false) {
+    const why = spanCount(spanMeasures(operatorOf(test).A, info.loaded.b, mem.Q, mem.m, test.dims.k), mem.m, test.dims.k);
+    return why ? { ...c, message: why } : c;
+  }
+  const worst = (c.figures || []).reduce((a, f) => (a && !(f.error > a.error) ? a : f), null);
+  if (!worst) return c;
+  return { ...c, label: SPAN_LABELS[worst.label], message: (c.message ?? '').replace(/^Worst at j = \d+/, `Worst at column ${worst.at + 1} of Q`) };
+}
+function spanCheck(test, mem, info) {
+  const c = spanGame(test, mem, info);
   if (c.ok === false || !(c.error >= 0)) return c;
   const { A } = operatorOf(test), Q = mem.Q, H = mem.H, m = mem.m, b = info.loaded.b;
   if (!(Q.reduce((s, row, l) => s + row[0] * b[l], 0) > 0)) {
@@ -101,6 +128,12 @@ function spanCheck(test, mem, info) {
   for (const [w, [e, j]] of Object.entries(worstOf)) parts.push({ name: H_PARTS[w], error: e >= 0 ? e / 1e-4 : Infinity, where: { columns: [j] } });
   const h = verdict(worst, 1e-4, 'H', `H against A·Q, worst at column ${at + 1}${worst > 1e-4 ? `. ${H_RULES[why]}` : ''}`);
   return { ...(h.error === undefined || h.error > c.error ? h : c), parts };
+}
+
+/** MANY SHIFTS' check: the game's, with the columns of U counted from 1 and no slices in its words. */
+function shiftsCheck(test, mem, info) {
+  const c = manyShifts.check(test, mem, info), at = /^Worst at k = (\d+), s = (.*)$/.exec(c.message ?? '');
+  return { ...c, label: 'the largest |f − (A + s·I)·u| as a fraction of |f|', ...(at && { message: `Worst in column ${Number(at[1]) + 1} of U, where s = ${at[2]}` }) };
 }
 
 const ones = (n, x) => new Array(n).fill(x);
@@ -433,7 +466,7 @@ export const jobs = [
   // ---------- 8.8 ----------
   {
     ...game(manyShifts, 1e-4, ({ dims: { n } }) => ({ dims: { k: 65, j: 6 }, inputs: old({ Q: [n, 65], d: [65], e: [65], g: [65], p: [65], y: [65], u: [n], v: [n], w: [n] }) })),
-    routine: null, natives: { ...fromGame(manyShifts, 1e-4, { full: true }).natives, tridiagonalSolve, shiftedCg },
+    check: shiftsCheck, routine: null, natives: { ...fromGame(manyShifts, 1e-4, { full: true }).natives, tridiagonalSolve, shiftedCg },
     params: [hiddenA, V('f'), V('s', 'in', ['j']), M('U', 'out', ['n', 'j']), M('Q', 'scratch', ['n', 'k']),
       ...['d', 'e', 'g', 'p', 'y'].map((x) => V(x, 'scratch', ['k'])), V('u', 'scratch'), V('v', 'scratch'), V('w', 'scratch')],
     loops: ['once', 'cols', 'rows', 'repeat'], signs: ['-=', '+=', '/=', 'stop if'],

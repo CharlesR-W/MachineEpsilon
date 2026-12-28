@@ -17,6 +17,11 @@ const smallPivotTests = () => {
   const minus = { name: 'tiny corner above a minus', dims: { n: 2 }, inputs: { A: [[0.0001, 1], [-1, 1]], b: [1, 0] } };
   return [first, ...zeros, minus, ...rest];
 };
+/**
+ * ELIMINATE's tests: the game's, with other numbers in the first. The game's own ([[2, 1], [1, 3]], [3, 4]) is so
+ * forgiving that a program with no update of A.belowRight can pass it (off by 2.4%, where 3% is allowed).
+ */
+const eliminateTests = () => gameTests(ch1.eliminate)().map((t) => (t.name === 'two equations' ? { ...t, inputs: { A: [[4, 2], [2, 3]], b: [6, 5] } } : t));
 /** STANDING ORDER's tests, with the one name that counts rows from 0 said as the screen counts them. */
 const standingOrderTests = () => gameTests(ch1.standingOrder)().map((t) => (t.name === 'zero pivot at k = 1' ? { ...t, name: 'zero pivot in row 2' } : t));
 
@@ -83,16 +88,18 @@ export const jobs = [
     earns: 'eliminate(A, b, x) is now a tile in later jobs.',
     views: [], par: { cycles: 574, size: 5, error: 0.0987 },
     hints: [
-      'On the test "two equations", 2·x₁ + x₂ = 3 and x₁ + 3·x₂ = 4. Subtract ½ × the first equation from the second. That leaves 2.5·x₂ = 2.5, which has one unknown. Subtracting a multiple of one equation from another does not change x.',
+      'On the test "two equations", 4·x₁ + 2·x₂ = 6 and 2·x₁ + 3·x₂ = 5. Subtract ½ × the first equation from the second. That leaves 2·x₂ = 2, which has one unknown. Subtracting a multiple of one equation from another does not change x.',
       'Use one loop over the diagonal of A, from the top-left corner down. Each row below has its own multiplier: its entry of A.below divided by A.here. Subtract that multiple of the current row from A.belowRight, and the same multiple of b.here from b.below. After the loop, backsolve(A, b, x) can finish.',
       'This is Gaussian elimination. The loop has three steps. The first divides A.below by A.here, so that A.below holds the multipliers. The second subtracts the matrix A.below × A.right from A.belowRight. The third subtracts A.below × b.here from b.below. Then call backsolve(A, b, x) outside the loop.',
     ],
     loops: ['diag', 'once'], signs: ['-='], funcs: [], parts: [],
-    tests: gameTests(ch1.eliminate), measure: solveMeasure((inp) => inp.A), maxCost: ch1.eliminate.limits.cyclesPerTest,
+    tests: eliminateTests, measure: solveMeasure((inp) => inp.A), maxCost: ch1.eliminate.limits.cyclesPerTest,
     reference: [loop('A', 'diag', ['A.below = A.below / A.here', 'A.belowRight -= A.below * A.right', 'b.below -= A.below * b.here']), once('backsolve(A, b, x)')],
     solutions: {
       naive: failsOn('two equations', once('backsolve(A, b, x)')),
       'forgets b': failsOn('two equations', loop('A', 'diag', ['A.below = A.below / A.here', 'A.belowRight -= A.below * A.right']), once('backsolve(A, b, x)')),
+      'forgets belowRight': failsOn('two equations', loop('A', 'diag', ['A.below = A.below / A.here', 'b.below -= A.below * b.here']), once('backsolve(A, b, x)')),
+      'forgets belowRight, divides twice': failsOn('two equations', loop('A', 'diag', ['A.below = A.below / A.here', 'b.below -= A.below / A.here * b.here']), once('backsolve(A, b, x)')),
       'forgets to divide': failsOn('two equations', loop('A', 'diag', ['A.belowRight -= A.below * A.right', 'b.below -= A.below * b.here']), once('backsolve(A, b, x)')),
       'clears above as well': passes(
         loop('A', 'diag', ['A.below = A.below / A.here', 'A.above = A.above / A.here', 'A.belowRight -= A.below * A.right', 'A.aboveRight -= A.above * A.right', 'b.below -= A.below * b.here', 'b.above -= A.above * b.here']),

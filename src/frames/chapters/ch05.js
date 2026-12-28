@@ -196,9 +196,9 @@ export const jobs = [
     ...fromGame(quotient, 0.00001, { parts: eigenParts('the eigenvalue of A largest in absolute value') }), routine: 'quotient',
     tests: () => [...renamed(quotient, { 'old numbers in v': 'eigenvalues 3, 6 and 9' }), easy14()],
     params: [M('A'), V('v', 'scratch'), N('lam', 'out'), V('w', 'scratch')],
-    task: 'Find lam, the eigenvalue of A that is largest in absolute value, in at most 23,000 cycles on each test. Only lam is checked: no eigenvector is asked for. A is symmetric, and the eigenvalue wanted is at least 1.1 times every other in absolute value. Its eigenvector is within 80° of the column 1, 2, …, n. v and w are working space, and v starts unset.',
+    task: 'Find lam, the eigenvalue of A that is largest in absolute value, in at most 23,000 cycles on each test. v must end as a rough eigenvector for it, of length 1: A·v and lam·v may differ by 1% of ‖A‖, a thousand times what lam is allowed. A is symmetric, and the eigenvalue wanted is at least 1.1 times every other in absolute value. Its eigenvector is within 80° of the column 1, 2, …, n. v and w are working space, and v starts unset.',
     does: 'Returns the eigenvalue of a symmetric A that is largest in absolute value, without its eigenvector.',
-    accept: `lam is within 0.00001 times ${NORM_A} of the right eigenvalue.`,
+    accept: `on every test lam is within 0.00001 × ‖A‖ of the right eigenvalue, the length of v is within 0.00001 of 1, and A·v − lam·v is at most 0.01 × ‖A‖ long. ‖A‖ is ${NORM_A}.`,
     words: { off: 'lam is off by', of: 'of ‖A‖' }, views: [],
     par: { cycles: 52286, size: 12, error: 0.42 },
     hints: [

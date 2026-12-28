@@ -48,6 +48,10 @@
   /* the digits go under the title, short */
   .crumb:has(.fr-digits) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 7px; align-items: baseline; }
   .crumb .job { line-height: 21px; }
+  /* a long title takes a second line, and the bar grows with it; it is never cut */
+  .topbar:has(.fr-digits) { height: auto; min-height: 48px; }
+  .crumb:has(.fr-digits) { padding: 2px 0; }
+  .crumb:has(.fr-digits) .job { white-space: normal; overflow: visible; text-overflow: clip; font-size: 16px; line-height: 18px; letter-spacing: .05em; }
   .crumb .fr-digits { grid-column: 2; justify-self: start; border: 0; padding: 0; font-size: 11.5px; line-height: 14px; }
   .crumb .fr-digits .long { display: none; } .crumb .fr-digits .short { display: inline; }
 }
