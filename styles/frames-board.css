@@ -15,7 +15,8 @@
 .fb-nav-item:hover { background: var(--paper-3); }
 .fb-nav-item.on { background: var(--paper-2); box-shadow: inset 3px 0 0 var(--teal), 0 0 0 1px var(--rule); font-weight: 600; }
 .fb-nav-item .fb-no { font: 600 14px var(--mono); color: var(--teal); }
-.fb-nav-item .fb-nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a long chapter name wraps to a second line rather than losing its end; a third line is cut */
+.fb-nav-item .fb-nm { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
 .fb-nav-item[data-board-nav="main"] .fb-nm { grid-column: 1 / 3; font-family: var(--serif); letter-spacing: .04em; }
 .fb-nav-item[data-board-nav="main"] { margin-bottom: 8px; }
 .fb-count { font: 400 13px var(--mono); color: var(--ink-3); }
@@ -28,6 +29,7 @@
 .fb-kicker { font: 600 13px var(--ui); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
 .fb-continue { margin: 0 0 10px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fb-all { margin: 0 0 10px; font: 400 16px/24px var(--serif); color: var(--teal); }
+.fb-lede { margin: -6px 0 14px; max-width: 76ch; font-size: 15px; line-height: 22px; color: var(--ink-2); }
 
 /* ---- rows */
 .fb-rule { margin: 0 0 20px; max-width: 76ch; font-size: 14px; line-height: 20px; color: var(--ink-3); }
@@ -80,7 +82,7 @@
   .fb-nav { flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 8px 10px; gap: 4px; border-right: 0; border-bottom: 1px solid var(--rule); }
   .fb-nav-item { display: flex; gap: 6px; white-space: nowrap; padding: 6px 10px; }
   .fb-nav-item.on { box-shadow: inset 0 -3px 0 var(--teal), 0 0 0 1px var(--rule); }
-  .fb-nav-item .fb-nm { overflow: visible; }
+  .fb-nav-item .fb-nm { overflow: visible; display: inline; white-space: nowrap; }
   .fb-nav-item[data-board-nav="main"] { margin-bottom: 0; }
   .fb-pane { padding: 14px 12px 24px; }
   .fb-head h1 { font-size: 24px; line-height: 30px; }

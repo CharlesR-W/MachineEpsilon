@@ -30,12 +30,15 @@ function eigenFigures(A, v, lam, target) {
 }
 
 /** One verdict from the three figures, each against its own limit. */
+// figures (ignored by the game; Frames names them): each of the three errors as a multiple of its own limit.
 function eigenVerdict(f, tol, tolValue = tol, tolResid = tol) {
   const msg = `| |v| − 1 | = ${fmt(f.norm)}, |A·v − lam·v| = ${fmt(f.resid)}·‖A‖, |lam − λ| = ${fmt(f.value)}·‖A‖`;
+  const figures = [['norm', f.norm, tol], ['resid', f.resid, tolResid], ['value', f.value, tolValue]]
+    .map(([label, q, t]) => ({ label, error: q >= 0 && Number.isFinite(q) ? q / t : Infinity }));
   if (tol === tolValue && tol === tolResid) {
-    return verdict(Math.max(f.norm, f.resid, f.value), tol, 'the largest of the three errors', msg);
+    return { ...verdict(Math.max(f.norm, f.resid, f.value), tol, 'the largest of the three errors', msg), figures };
   }
-  return verdict(Math.max(f.norm / tol, f.resid / tolResid, f.value / tolValue), 1, 'the largest error ÷ its own limit', msg);
+  return { ...verdict(Math.max(f.norm / tol, f.resid / tolResid, f.value / tolValue), 1, 'the largest error ÷ its own limit', msg), figures };
 }
 
 /** Eigenvalue of largest size of a symmetric matrix. */
@@ -959,8 +962,9 @@ c = 1/&radic;(1 + t<sup>2</sup>) and s = t&middot;c: this is the Jacobi rotation
     const { a, b, d } = info.loaded;
     if (mem.c === undefined || mem.s === undefined) return { ok: false, message: 'c and s were not returned' };
     const f = axesFigure(a, b, d, mem.c, mem.s);
-    return verdict(Math.max(f.norm / AXES_NORM_TOL, f.shear / AXES_TOL, f.wide / AXES_TOL), 1, 'the largest error ÷ its own limit',
-      `|c² + s² − 1| = ${fmt(f.norm)}, off-diagonal = ${fmt(f.shear)}·‖A‖, |s| − c = ${fmt(f.wide)}`);
+    const figures = [['norm', f.norm / AXES_NORM_TOL], ['shear', f.shear / AXES_TOL], ['wide', f.wide / AXES_TOL]].map(([label, e]) => ({ label, error: e >= 0 ? e : Infinity }));
+    return { ...verdict(Math.max(f.norm / AXES_NORM_TOL, f.shear / AXES_TOL, f.wide / AXES_TOL), 1, 'the largest error ÷ its own limit',
+      `|c² + s² − 1| = ${fmt(f.norm)}, off-diagonal = ${fmt(f.shear)}·‖A‖, |s| − c = ${fmt(f.wide)}`), figures };
   },
   limits: { cyclesPerTest: 500 },
   par: { cycles: 593, size: 8, error: 0.329 },

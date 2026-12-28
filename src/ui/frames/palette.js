@@ -30,10 +30,17 @@ const TIPS = {
 const FACE = { '-': '−', '*': '×', '-=': '−=', '*=': '×=', '<=': '≤', '>=': '≥', "'": 'ᵀ' };
 const WORD_TILES = ['identity', 'stop if'];
 const SHOWN_PROGRAMS = 5;
+// the help line when no tile is pointed at: true with a mouse, a finger or the keyboard (focus shows a tile's help)
+const REST = {
+  explain: 'Tap or click a tile to read what it does; it is not put in. Press ? again to use the tiles.',
+  building: 'Pick tiles, or parts on the arrays, or type. To read what a tile does, press ? and then the tile.',
+  idle: 'To read what a tile does, press ? and then the tile. With a mouse, pointing at it is enough.',
+};
+const TRAY_SHARE = 0.4;   // a wide screen: the most of the left column the tray takes (the program keeps the rest)
 
 function timesTip(products) {
   const has = (x) => !products || products.includes(x);
-  const known = [['row col', 'a row × a column is one number'], ['col row', 'a column × a row is a block'], ['blk col', 'a matrix × a column is a column'], ['row blk', 'a row × a matrix is a row']]
+  const known = [['row col', 'a row × a column is one number'], ['col row', 'a column × a row is a whole matrix'], ['blk col', 'a matrix × a column is a column'], ['row blk', 'a row × a matrix is a row']]
     .filter(([x]) => has(x)).map(([, w]) => w);
   return `times. A number × anything scales it${known.length ? ' · ' + known.join(' · ') : ''}${products && known.length < 4 ? ' · other products come in later jobs' : ''}`;
 }
@@ -42,34 +49,57 @@ export class Palette {
   constructor(screen) {
     this.s = screen;
     this.job = screen.job;
-    this.gloss = h('p', { class: 'fr-gloss', 'aria-live': 'polite' });
+    // the help line has a line of its own, as tall as the longest help this tray can show (fitGloss), so
+    // showing a tile's help never moves a tile; `measure` is an invisible twin it is measured in
+    this.gloss = h('p', { class: 'fr-gloss', 'data-gloss': '', 'aria-live': 'polite' });
+    this.measure = h('p', { class: 'fr-gloss fr-gmeasure', 'aria-hidden': 'true' });
+    this.help = h('div', { class: 'fr-help' }, this.gloss, this.measure);
     this.body = h('div', { class: 'fr-groups' });
     // the tray can fold to its heading, giving a long program the column; the screen remembers it this visit
     this.toggle = h('button', { class: 'btn sm quiet fr-traytoggle', 'data-tray-toggle': '', type: 'button' });
-    this.toggle.addEventListener('click', () => { this.s.trayOpen = !this.s.trayOpen; this.fold(); });
+    this.toggle.addEventListener('click', () => { this.s.trayOpen = !this.s.trayOpen; this.fold(); this.fit(); });
+    // "?": while it is on, pressing a tile (a tap, a click, Enter) shows its help and puts nothing in
+    this.explain = false;
+    this.ask = h('button', { class: 'btn sm quiet line fr-ask', 'data-explain': '', type: 'button', 'aria-pressed': 'false', 'aria-label': 'Explain tiles: a tile pressed says what it does, and is not put in', title: 'Explain tiles: a tile pressed says what it does, and is not put in' }, '?');
+    this.ask.addEventListener('click', () => this.setExplain(!this.explain));
     this.el = h('section', { class: 'card fr-palette', 'aria-label': 'Tiles' },
-      h('header', { class: 'fr-phead' }, h('span', { class: 'fr-lab' }, 'Tiles'), this.gloss, h('span', { class: 'sp' }), this.toggle), this.body);
+      h('header', { class: 'fr-phead' }, h('span', { class: 'fr-lab' }, 'Tiles'), this.ask, h('span', { class: 'sp' }), this.toggle), this.help, this.body);
     this.fold();
     // keep the caret in the step bar: a tile press must not take focus from it
     this.el.addEventListener('mousedown', (e) => { if (e.target.closest('[data-tile]') && this.s.prog.comp) e.preventDefault(); });
     this.el.addEventListener('click', (e) => {
       const t = e.target.closest('[data-tile]');
-      if (t) this.s.insert(t.dataset.tile);
+      if (!t) return;
+      if (this.explain) { this.pinned = t; this.point(t); return; }
+      this.s.insert(t.dataset.tile);
     });
     for (const [ev, on] of [['mouseover', true], ['focusin', true], ['mouseout', false], ['focusout', false]]) {
       this.el.addEventListener(ev, (e) => {
         const t = e.target.closest('[data-tile]');
         if (!t) return;
         if (!on && e.relatedTarget && t.contains(e.relatedTarget)) return;
-        this.point(on ? t : null);
+        this.point(on ? t : (this.explain && this.pinned?.isConnected ? this.pinned : null));
       });
     }
+    // sizes follow the window: the help line's height, and on a wide screen the tray's height in whole rows
+    this.ro = new ResizeObserver(() => { cancelAnimationFrame(this.fitFrame); this.fitFrame = requestAnimationFrame(() => this.fit()); });
+    this.ro.observe(this.help);
+    document.fonts?.ready.then(() => { this.glossKey = null; this.fit(); });
+  }
+  setExplain(on) {
+    this.explain = on;
+    this.pinned = null;
+    this.ask.setAttribute('aria-pressed', String(on));
+    this.el.classList.toggle('explain', on);
+    this.point(null);
   }
   /** Draw the tray open or folded (screen.trayOpen; opening the step bar leaves it as the player set it). */
   fold() {
     const open = this.s.trayOpen !== false;
     this.el.classList.toggle('folded', !open);
     this.body.hidden = !open;
+    this.help.hidden = !open;
+    this.ask.hidden = !open;
     this.toggle.textContent = open ? 'Hide' : 'Show';
     this.toggle.setAttribute('aria-expanded', String(open));
     this.toggle.title = open ? 'Fold the tiles away' : 'Show the tiles';
@@ -82,7 +112,55 @@ export class Palette {
     else this.s.arrays.highlight(null);
   }
   restGloss() {
-    return this.s.prog.comp ? 'Pick tiles, or parts on the arrays, or type.' : 'Point at a tile to see what it does.';
+    return this.explain ? REST.explain : this.s.prog.comp ? REST.building : REST.idle;
+  }
+  fit() { this.fitGloss(); this.fitTray(); this.keepStepInView(); }
+  /** The help line's height: the tallest of every help this tray can show, at its present width. */
+  fitGloss() {
+    const w = this.help.clientWidth;
+    if (!w || this.help.hidden) return;
+    const tips = new Set([...Object.values(REST), ...[...this.body.querySelectorAll('[data-tip]')].map((b) => b.dataset.tip)]);
+    const key = `${w}|${[...tips].join('\n')}`;
+    if (key === this.glossKey) return;
+    this.glossKey = key;
+    let most = 0;
+    for (const tip of tips) { this.measure.textContent = tip; most = Math.max(most, this.measure.offsetHeight); }
+    this.measure.textContent = '';
+    this.gloss.style.minHeight = `${most}px`;
+  }
+  /**
+   * A wide screen: the tray takes at most TRAY_SHARE of the column, and its tiles scroll inside it; the
+   * height stops at the foot of a whole row of tiles, so no row is cut in two. Narrow: the tray is in the
+   * page's one column and is not bounded.
+   */
+  fitTray() {
+    const g = this.body, col = this.el.parentElement, top = g.scrollTop;
+    g.style.maxHeight = 'none';   // measured unbounded (the style sheet's bound is only a fallback)
+    this.el.classList.remove('clipped');
+    if (g.hidden || !col || !matchMedia('(min-width: 1000px)').matches) return;
+    const room = col.clientHeight * TRAY_SHARE - (this.el.offsetHeight - g.offsetHeight);
+    if (g.scrollHeight <= room) return;
+    const y0 = g.getBoundingClientRect().top;
+    let fits = 0, first = Infinity;
+    for (const b of g.querySelectorAll('.fr-tile, .fr-more > summary')) {
+      if (!b.offsetParent) continue;
+      const y = b.getBoundingClientRect().bottom - y0;
+      first = Math.min(first, y);
+      if (y <= room) fits = Math.max(fits, y);
+    }
+    g.style.maxHeight = `${Math.ceil(fits || first) + 2}px`;
+    g.scrollTop = top;
+    this.el.classList.add('clipped');
+  }
+  /** A wide screen: the open step box stays whole in view above the tray, also when the tray has just grown. */
+  keepStepInView() {
+    const box = this.s.prog.comp && this.s.prog.compEl, sc = this.s.leftScroll;
+    if (!box?.isConnected || !sc) return;
+    // narrow: one scrolling column; the browser brings the box whole into view
+    if (!matchMedia('(min-width: 1000px)').matches) { const r = box.getBoundingClientRect(); if (r.bottom > innerHeight || r.top < 0) box.scrollIntoView({ block: 'nearest' }); return; }
+    const r = box.getBoundingClientRect(), v = sc.getBoundingClientRect();
+    if (r.bottom > v.bottom) sc.scrollTop += Math.min(r.bottom - v.bottom + 8, r.top - v.top);
+    else if (r.top < v.top) sc.scrollTop -= v.top - r.top + 8;
   }
   tile(text, face, tip, { ref = null, wide = false, ghost = false } = {}) {
     return h('button', {
@@ -153,7 +231,9 @@ export class Palette {
     if (tiles.length) {
       const items = tiles.map((t) => {
         const tag = t.from === 'yours' ? 'your program' : t.from === 'bureau' ? 'the Bureau’s stand-in' : '';
-        const tip = `${t.label}: ${t.does || 'a program'}${tag ? ` (${tag})` : ''}`;
+        // the stand-in, said once in the help (by pointing, focus, or ? then a tap): a program the Bureau lends
+        const tip = t.from === 'bureau' ? `${t.label}: ${(t.does || 'a program').replace(/[.\s]+$/, '')}. The Bureau’s stand-in: a program it lends you until yours for its job is accepted.`
+          : `${t.label}: ${t.does || 'a program'}${tag ? ` (${tag})` : ''}`;
         return h('button', { class: 'fr-tile fr-prog', 'data-tile': t.call, 'data-tip': tip, title: tip, 'aria-label': `${t.label}: ${tip}` },
           h('code', {}, t.call), tag ? h('small', { class: `fr-tag ${t.from}` }, tag) : null);
       });
@@ -164,7 +244,10 @@ export class Palette {
       groups.push(this.group('Programs', kids));
     }
     this.body.replaceChildren(...groups);
+    this.pinned = null;
     this.gloss.textContent = this.restGloss();
     this.gloss.classList.remove('on');
+    if (!this.colSeen && this.el.parentElement) { this.colSeen = true; this.ro.observe(this.el.parentElement); }
+    this.fit();
   }
 }

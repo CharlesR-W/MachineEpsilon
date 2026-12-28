@@ -7,10 +7,10 @@
 // While the step bar is open (setCompose) every part is a target: a click picks it, a drag across two
 // neighbouring parts picks their join. A stop that calls a program can be stepped into: the call is shown
 // with the same stepping (a CallView), and calls inside it open the same way.
-import { h, fmtNum, fmtInt, esc } from '../format.js';
+import { h, fmtQty as fmtNum, fmtCount as fmtInt, fmtTimes, esc } from '../format.js';
 import {
   cutOf, cutsFor, callsIn, partRect, partAt, partShape, partWords, JOINS, numText, numValue, pathOf, loopWords, isUntil,
-  cellKind, markText, faultOf, sentence,
+  cellKind, markText, faultOf, sentence, driftAllowance,
 } from '../frames-adapter.js';
 import {
   ArrayMap, readTheme, valueColour, driftColour, hatchColour, offColour, markColour, scaleSwatches, css, lum, splitsOf, PAIR_MODES,
@@ -56,6 +56,8 @@ const shortNum = (t, max) => {
   return t;
 };
 /** A fault met between steps, in the words every part of the screen uses (adapter sentence). */
+/** How far (px) outside its array a drag on the arrays may be let go and still pick the array's nearest entry. */
+const SNAP = 24;
 const lateText = (f) => sentence(faultOf(f)?.message || String(f));
 const hasStop = (blk) => (blk.orders || []).some((x) => typeof x === 'string' && /^\s*stop\s+if\b/i.test(x));
 /** A cell's text where the array keeps numbers or row markers (an old value of a change, say). */
@@ -166,7 +168,9 @@ export class ArraysView {
 
   // ---------------------------------------------------------------- the public interface
   /** Show another run (an adapter TestView). keep: stay at the same stop number where the new run has it. */
-  setView(view, { keep = true } = {}) {
+  setView(view, { keep = true, need = null } = {}) {
+    // need: what the program still lacks (adapter resultNeed); a fault with no place in the program is then said as that, quietly
+    this.need = need;
     const had = this.view, oldI = this.stack.length ? this.stack[0].i : this.drawnI ?? this.target;
     if (this.stack.length) { this.#dropCalls(); this.frame = null; }
     this.view = view; this.gen++; this.ready = false; this.drawnI = null; this.tapeKey = null; this.callsKey = null;
@@ -202,6 +206,7 @@ export class ArraysView {
   /** Go to stop i of the program's run (-1: memory before the first step). */
   async show(i) {
     this.#leaveCalls();
+    this.#leaveAside();
     this.navGen = this.gen;
     await this.view?.ready;
     return this.#want(i);
@@ -216,6 +221,7 @@ export class ArraysView {
     let i = await view.find(place, Math.max(0, this.target));
     if (i < 0 && this.target > 0 && view === this.view) i = await view.find(place, 0);
     if (i < 0 || view !== this.view) return false;
+    this.#leaveAside();
     await this.#want(i);
     return true;
   }
@@ -226,8 +232,41 @@ export class ArraysView {
    */
   setCompose(compose) {
     if (compose && compose.block) this.#leaveCalls();
-    this.compose = compose && compose.block ? { block: compose.block, pos: compose.pos ?? null, routine: compose.routine ?? null, path: compose.path ?? null, innerPos: null } : null;
+    // aside: the arrays show where a step here would run (cut as this block cuts them) instead of the shown
+    // stop, until the player moves the replay; the block is always read from `program`, the program as it now is
+    this.compose = compose && compose.block ? { block: compose.block, program: compose.program ?? null, pos: compose.pos ?? null, routine: compose.routine ?? null, path: compose.path ?? null, innerPos: null, aside: true } : null;
     this.drag = null; this.#pause(); this.#render();
+  }
+  /**
+   * The program changed while a step is composed (a block's head, a step added, a block moved): the block is
+   * read again from it, at its path now, and everything drawn from it is redrawn at once.
+   */
+  updateCompose({ program, routine, path, block = null }) {
+    const c = this.compose;
+    if (!c) return;
+    if (routine !== c.routine || path?.join(',') !== c.path?.join(',')) { c.pos = null; c.innerPos = null; }
+    Object.assign(c, { program, routine, path, block: block || c.block });
+    this.#render();
+  }
+  /** The block being composed, as the program now has it. */
+  #composeBlock() {
+    const c = this.compose;
+    return (c && c.program && c.path ? blockIn(c.program, c.routine, c.path) : null) || c?.block || null;
+  }
+  /**
+   * Do the arrays show where the composed step would run, rather than the shown stop? Only until the player
+   * moves the replay, never over a preview, and never when the shown stop is in that block (it is drawn as it is).
+   */
+  #asideOn(rec = this.frame?.rec ?? null) {
+    const c = this.compose;
+    return !!c && c.aside && !this.preview && !(rec && this.#inCompose(rec));
+  }
+  /** The player moved the replay: from now on it is shown as it is, whatever the step bar holds. */
+  #leaveAside() {
+    const c = this.compose;
+    if (!c || !c.aside) return;
+    c.aside = false; c.pos = null; c.innerPos = null;
+    this.#render();
   }
   /**
    * While a step is composed: the positions the arrays show its block at, { pos, innerPos } (the outer
@@ -253,7 +292,7 @@ export class ArraysView {
   destroy() {
     this.destroyed = true; this.#pause(); clearTimeout(this.dimT); clearTimeout(this.callsT);
     removeEventListener('pointerup', this.onUp); removeEventListener('pointercancel', this.onUp);
-    this.themeObs?.disconnect();
+    this.themeObs?.disconnect(); this.sizeObs?.disconnect();
     this.#dropCalls();
     this.view = null; this.frame = null; this.preview = null; this.start = null;
   }
@@ -288,6 +327,8 @@ export class ArraysView {
     this.$tag = h('span', { class: 'fa-tag', hidden: true }, 'preview');
     this.$arrs = h('div', { class: 'fa-arrs' });
     this.$stage = h('div', { class: 'fa-stage', 'data-fa': 'stage' }, this.$tag, this.$arrs);
+    // a fade on each clipped side and a › on the right while the row of arrays goes on past the card's edge
+    this.$stageBox = h('div', { class: 'fa-stagebox', 'data-fa': 'stagebox' }, this.$stage, h('span', { class: 'fa-more', 'data-fa': 'more', 'aria-hidden': 'true' }, '›'));
     this.$legend = h('div', { class: 'fa-legend', 'data-fa': 'legend', hidden: true });
     this.$mapKey = h('div', { class: 'fa-legend fa-mapkey', 'data-fa': 'mapkey', hidden: true });
     this.$nums = h('div', { class: 'fa-nums', 'data-fa': 'numbers' });
@@ -297,15 +338,19 @@ export class ArraysView {
     this.$tape = h('div', { class: 'fa-tape', 'data-fa': 'tape', hidden: true });
     this.el = h('section', { class: 'card fr-arrays', tabindex: '0', 'aria-label': 'The arrays, step by step' },
       this.$inside, h('div', { class: 'fa-head' }, transport, this.$where),
-      this.$stage, this.$mapKey, this.$nums, this.$legend, h('div', { class: 'fa-say' }, this.$gloss, this.$calls, this.$hover), this.$tape);
+      this.$stageBox, this.$mapKey, this.$nums, this.$legend, h('div', { class: 'fa-say' }, this.$gloss, this.$calls, this.$hover), this.$tape);
 
     this.el.addEventListener('click', (e) => this.#onClick(e));
     this.el.addEventListener('keydown', (e) => this.#onKey(e));
     this.el.addEventListener('pointerdown', (e) => { if (!e.target.closest('[data-fa="play"]')) this.#pause(); }, true);
-    this.$scrub.addEventListener('input', () => { this.navGen = this.gen; this.#want(+this.$scrub.value); });
+    this.$scrub.addEventListener('input', () => { this.#leaveAside(); this.navGen = this.gen; this.#want(+this.$scrub.value); });
     this.$stage.addEventListener('pointermove', (e) => this.#onMove(e));
-    this.$stage.addEventListener('pointerleave', () => { if (!this.drag) this.#setHover(null); });
+    // a finger leaves as it lifts: what a tap showed stays until the next tap
+    this.$stage.addEventListener('pointerleave', (e) => { if (!this.drag && e.pointerType !== 'touch') this.#setHover(null); });
     this.$stage.addEventListener('pointerdown', (e) => this.#onDown(e));
+    this.$stage.addEventListener('scroll', () => this.#edges(), { passive: true });
+    this.sizeObs = new ResizeObserver(() => this.#edges());
+    this.sizeObs.observe(this.$stage); this.sizeObs.observe(this.$arrs);
     this.onUp = (e) => this.#onUp(e);
     addEventListener('pointerup', this.onUp); addEventListener('pointercancel', this.onUp);
     this.themeObs = new MutationObserver(() => this.retheme());
@@ -355,6 +400,7 @@ export class ArraysView {
     if (this.playing) { this.#pause(); return; }
     const n = this.view && this.ready ? this.view.count : 0;
     if (!n || this.preview) return;
+    this.#leaveAside();
     this.playing = true; this.#renderTransport();
     const step = async () => {
       if (!this.playing || !this.view) return;
@@ -375,7 +421,7 @@ export class ArraysView {
   /** Go to position (or pass) p of level lv of the "where" strip: 0 the outer block, 1 a block inside it. */
   async #goPos(lv, p) {
     const rec = this.frame?.rec, view = this.view, c = this.compose;
-    if (c && !(rec && this.#inCompose(rec))) {
+    if (this.#asideOn(rec)) {
       if (c.path && c.path.length > 1) { if (lv === 0) c.pos = p; else c.innerPos = p; } else c.pos = p;
       this.#render(); this.onMove(); return;
     }
@@ -395,6 +441,7 @@ export class ArraysView {
     if (i < 0 && view === this.view) i = await view.find(place, rec.i);
     if (view !== this.view) return;
     if (i < 0) { this.#say('That position is not reached on this test.'); return; }
+    this.#leaveAside();
     this.navGen = this.gen;
     this.#want(i);
   }
@@ -475,8 +522,8 @@ export class ArraysView {
    */
   #cutFor(scene) {
     if (!scene.state) return null;
-    const prog = this.view?.program, c = this.compose;
-    if (c && !scene.preview) {
+    const prog = this.view?.program;
+    if (!scene.preview && this.#asideOn(scene.rec)) {
       const levels = this.#composeLevels(scene.rec);
       return { at: cutsFor(levels.map((L) => ({ blk: L.blk, pos: L.pos })), scene.state), levels: levels.filter((L) => L.blk), compose: true };
     }
@@ -496,11 +543,13 @@ export class ArraysView {
   }
   /** The blocks of the step being composed and the positions shown: [{ blk, pos }], the outer block first. */
   #composeLevels(rec) {
-    const c = this.compose, prog = this.view?.program, inner = c.path && c.path.length > 1;
-    const outer = inner ? blockIn(prog, c.routine, [c.path[0]]) : c.block;
+    // the blocks as the program now is (a head changed with the bar open counts at once); the positions the
+    // player picked here count only while the arrays are aside, else the shown stop's
+    const c = this.compose, prog = c.program || this.view?.program, inner = c.path && c.path.length > 1, own = this.#asideOn(rec);
+    const outer = inner ? blockIn(prog, c.routine, [c.path[0]]) : this.#composeBlock();
     const here = rec && (!c.routine || rec.routine === c.routine) && c.path && pathOf(rec)[0] === c.path[0];
-    const levels = [{ blk: outer, pos: c.pos ?? (here ? rec.pos : null) }];
-    if (inner) levels.push({ blk: c.block, pos: c.innerPos ?? (here && this.#inCompose(rec) && rec.inner ? rec.inner.pass : null) });
+    const levels = [{ blk: outer, pos: (own ? c.pos : null) ?? (here ? rec.pos : null) }];
+    if (inner) levels.push({ blk: this.#composeBlock(), pos: (own ? c.innerPos : null) ?? (here && this.#inCompose(rec) && rec.inner ? rec.inner.pass : null) });
     for (const L of levels) if (L.blk?.kind === 'loop') L.pos ??= 0;
     return levels;
   }
@@ -514,7 +563,7 @@ export class ArraysView {
     this.T ||= readTheme();
     const scene = this.#scene(), cut = this.#cutFor(scene);
     // While composing, the shown step's marks would compete with the part targets; a preview brings its own.
-    const rec = this.compose && !scene.preview ? null : scene.rec, changes = new Map(), wholes = new Set(), nums = new Set();
+    const rec = cut?.compose ? null : scene.rec, changes = new Map(), wholes = new Set(), nums = new Set();
     for (const ch of rec?.changes || []) {
       if (ch.kind === 'cell') changes.set(`${ch.name}:${ch.i}:${ch.j}`, ch);
       else if (ch.kind === 'array') wholes.add(ch.name);
@@ -537,11 +586,19 @@ export class ArraysView {
     this.#setHover(this.hover, true);
     this.#loadTape();
     this.#loadCalls();
+    this.#edges();
+  }
+  /** Mark the sides where the row of arrays is clipped (the cue goes at either end of the scroll). */
+  #edges() {
+    const s = this.$stage, max = s.scrollWidth - s.clientWidth;
+    this.$stageBox.classList.toggle('fa-more-l', max > 1 && s.scrollLeft > 1);
+    this.$stageBox.classList.toggle('fa-more-r', max > 1 && s.scrollLeft < max - 1);
   }
 
   #renderTransport() {
     const v = this.view, ready = !!v && this.ready, n = ready ? v.count : 0, t = this.target ?? -1, off = !ready || !n || !!this.preview;
-    this.$scrub.max = Math.max(0, n - 1); this.$scrub.value = Math.max(0, t);
+    // one step: the (disabled) handle sits at the left at the start and at the right on "step 1 of 1"
+    this.$scrub.max = n === 1 ? 1 : Math.max(0, n - 1); this.$scrub.value = n === 1 ? (t >= 0 ? 1 : 0) : Math.max(0, t);
     this.$scrub.disabled = off || n < 2;
     this.$first.disabled = this.$back.disabled = off || t <= -1;
     this.$fwd.disabled = this.$last.disabled = off || t >= n - 1;
@@ -551,9 +608,9 @@ export class ArraysView {
     this.$play.classList.toggle('on', this.playing);
     const words = !v ? '' : !ready ? 'running the test…' : !n ? 'no steps yet' : t < 0 ? `start · ${fmtInt(n)} step${n === 1 ? '' : 's'}` : `step ${fmtInt(t + 1)} of ${fmtInt(n)}`;
     // While a step is composed without a preview, the cells show where it would run, not the stop: the counter steps back.
-    const aside = !!this.compose && !this.preview;
+    const aside = this.#asideOn();
     this.$count.classList.toggle('fa-aside', aside);
-    this.$count.classList.toggle('fa-faulted', ready && t >= 0 && t === v.faultAt);
+    this.$count.classList.toggle('fa-faulted', ready && t >= 0 && t === v.faultAt && !this.#unfinished(this.frame?.fault));
     this.$count.innerHTML = (ready && n && t >= 0 && !this.preview && !aside && !this.stack.length ? POINTER : '') + esc(words);
   }
 
@@ -601,12 +658,13 @@ export class ArraysView {
         else words = w.count(n);
       } else words = 'no positions on this test';
     } else if (blk.kind === 'repeat') {
-      cur = this.compose && !this.sc.scene.preview ? -1 : L.pos ?? -1;
+      cur = this.sc.cut?.compose ? -1 : L.pos ?? -1;
       if (isUntil(blk)) { label = 'Repeat until ⟳'; words = cur >= 0 ? `pass ${fmtInt(cur + 1)}` : 'until a stop holds'; }
       else {
         const times = Math.max(0, blk.times | 0), most = hasStop(blk) ? 'at most ' : '';
         label = 'Repeat ↻'; n = times;
         words = cur >= 0 ? `pass ${fmtInt(cur + 1)} of ${most}${fmtInt(times)}` : `${most}${fmtInt(times)} pass${times === 1 ? '' : 'es'}`;
+        if (blk.unset) words = 'no count yet';   // a repeat whose count the player has not given (adapter countUnset)
       }
     } else label = 'Runs once';
     const el = h('span', { class: 'fa-lv', 'data-lv': lv }, h('span', { class: 'fa-loop' }, label));
@@ -644,12 +702,31 @@ export class ArraysView {
     if (!s) { s = statsOf(arr); this.sc.stats.set(name, s); }
     return s;
   }
+  /**
+   * The Drift view's scale at the shown stop: { ans, other }. ans: the answer's allowances once the run is
+   * judged (adapter driftAllowance; null inside a call, before the verdict, or when the job's check gives
+   * none); other: the largest drift shown outside the answer, the darkest colour for everything else.
+   */
+  #driftScale() {
+    if (this.sc.drift) return this.sc.drift;
+    const st = this.sc.scene.state, ans = !this.stack.length && this.ready ? driftAllowance(this.view) : null;
+    let other = 0;
+    for (const [name, arr] of Object.entries(st?.arrays || {})) if (name !== ans?.name) { const w = this.#stats(name, arr).worst; if (w > other && Number.isFinite(w)) other = w; }
+    for (const [name, v] of Object.entries(st?.scal || {})) if (name !== ans?.name && v && Number.isFinite(v.s)) other = Math.max(other, Math.abs(numValue(v) - v.s));
+    return (this.sc.drift = { ans, other });
+  }
+  /** An entry's drift ÷ what the darkest colour stands for: its allowance in the answer, else the largest drift shown (k: row by row from 0). */
+  #driftRel(name, k, off) {
+    if (!(off > 0)) return off === 0 ? 0 : NaN;
+    const { ans, other } = this.#driftScale();
+    return off / ((ans?.name === name && ans.at(k)) || other || off);
+  }
   /** Fill colour of an entry in the present colouring, or null for plain paper. */
-  #colour(arr, s, v) {
+  #colour(arr, s, v, name, i, j) {
     if (!v) return null;
     if (this.mode === 'drift') {
       const x = numValue(v), off = Number.isFinite(v.s) ? Math.abs(x - v.s) : NaN;
-      return driftColour(this.T, off === 0 ? 0 : off / (s.vmax || Math.abs(v.s) || 1), this.P);
+      return driftColour(this.T, this.#driftRel(name, i * arr.c + j, off), this.P);
     }
     return null;
   }
@@ -780,7 +857,7 @@ export class ArraysView {
       if (wr) { cls += ' wr'; f.wr = f.cells = true; } else if (kept && reads.some((r) => inRect(r, i, j) && inHalf(r, i, j))) { cls += ' rd'; f.rd = true; }
       let style = `grid-row:${R.at[i]};grid-column:${C.at[j]}`;
       if (s && kd === 'number') {
-        const c = this.#colour(arr, s, v);
+        const c = this.#colour(arr, s, v, name, i, j);
         if (c) { style += `;--fa-fill:${css(c)};--fa-on:${lum(c) > 0.5 ? '#1E2B2B' : '#FBF6EA'}`; cls += ' tint'; }
       }
       html += `<div class="${cls}" style="${style}" data-a="${esc(name)}" data-i="${i}" data-j="${j}"${part ? ` data-part="${part}"` : ''}><span>${esc(text)}</span></div>`;
@@ -799,7 +876,7 @@ export class ArraysView {
       const v = scal[name];
       let style = '';
       if (this.mode === 'drift' && v && Number.isFinite(v.s)) {
-        const x = numValue(v), off = Math.abs(x - v.s), c = driftColour(this.T, off === 0 ? 0 : off / (Math.abs(v.s) || 1), this.P);
+        const x = numValue(v), off = Math.abs(x - v.s), c = driftColour(this.T, this.#driftRel(name, 0, off), this.P);
         if (c) style = `background:${css(c)};color:${lum(c) > 0.5 ? '#1E2B2B' : '#FBF6EA'}`;
       }
       items.push(h('button', { type: 'button', class: `fa-num${changed(name) ? ' wr' : ''}${extra}`, 'data-num': name, title, style: style || null },
@@ -817,20 +894,33 @@ export class ArraysView {
     const on = this.mode === 'drift' && !!this.sc.scene.state;
     this.$legend.hidden = !on;
     if (!on) return;
-    let best = null;
-    for (const [name, arr] of Object.entries(this.sc.scene.state.arrays)) {
-      const s = this.#stats(name, arr), rel = s.worst / (s.vmax || 1);
-      if (s.worst > 0 && (!best || rel > best.rel)) best = { rel, where: cellName(arr, s.wi, s.wj), off: s.worst };
+    // The scale in words and numbers: the answer by each entry's allowance where the check gives one, the rest by the largest drift shown.
+    const st = this.sc.scene.state, { ans, other } = this.#driftScale(), drift = (v) => (v && Number.isFinite(v.s) ? Math.abs(numValue(v) - v.s) : 0);
+    let big = null, worst = null, least = null;
+    for (const [name, arr] of Object.entries(st.arrays)) {
+      if (name === ans?.name) {
+        arr.d.forEach((row, i) => row.forEach((v, j) => {
+          const k = i * arr.c + j, u = ans.at(k), off = drift(v), where = cellName(arr, i, j);
+          if (u && (!least || u < least.u)) least = { u, where };
+          if (u && off > 0 && (!worst || off / u > worst.rel)) worst = { rel: off / u, u, off, where };
+        }));
+        continue;
+      }
+      const s = this.#stats(name, arr);
+      if (s.worst > 0 && Number.isFinite(s.worst) && (!big || s.worst > big.off)) big = { off: s.worst, where: cellName(arr, s.wi, s.wj) };
     }
-    for (const [name, v] of Object.entries(this.sc.scene.state.scal || {})) {
-      if (!v || !Number.isFinite(v.s)) continue;
-      const off = Math.abs(numValue(v) - v.s), rel = off / (Math.abs(v.s) || 1);
-      if (off > 0 && (!best || rel > best.rel)) best = { rel, where: name, off };
+    for (const [name, v] of Object.entries(st.scal || {})) {
+      const off = drift(v), u = name === ans?.name ? ans.at(0) : null;
+      if (u) { least = { u, where: name }; if (off > 0) worst = { rel: off / u, u, off, where: name }; } else if (off > 0 && (!big || off > big.off)) big = { off, where: name };
     }
+    const at = worst || least, n = (x) => esc(fmtNum(x, 2));
+    const words = ['no drift: plain', `faintest colour: 1/${fmtInt(10 ** this.P)} of the strongest`];
+    if (ans && at) words.push(`strongest colour in ${esc(ans.name)}: at or past ${ans.uniform ? `the allowance, ${n(at.u)}` : `each entry’s own allowance (${esc(at.where)}: ${n(at.u)})`}`);
+    if (other > 0) words.push(`strongest colour${ans && at ? ' elsewhere' : ''}: the largest drift shown, ${n(other)}`);
     const ramp = this.T.drift.map((c) => `<i style="background:${css(c)}"></i>`).join('');
-    this.$legend.innerHTML = `<span class="fa-ramp" title="from one rounding (left) to no digit right (right)"><i class="exact"></i>${ramp}</span>`
-      + '<span>distance from the value without rounding, against the array’s largest entry</span>'
-      + `<b>${best ? `worst: ${esc(best.where)}, off by ${esc(fmtNum(best.off, 2))}` : 'every entry is exact'}</b>`;
+    this.$legend.innerHTML = `<span class="fa-ramp" title="drift: how far each entry is from its value without rounding"><i class="exact"></i>${ramp}</span>`
+      + `<span data-fa="drift-scale">${words.join(' · ')}</span>`
+      + `<b>${worst ? `${esc(worst.where)} is off by ${n(worst.off)}, ${esc(fmtTimes(worst.rel))} its allowance` : big ? `largest drift: ${esc(big.where)}, off by ${n(big.off)}` : 'every entry is exact'}</b>`;
   }
 
   // ---------------------------------------------------------------- words under the arrays
@@ -839,11 +929,13 @@ export class ArraysView {
     let html = '', cls = '';
     // a fault met between steps (no stop of its own): said after the last step
     const late = v && this.ready && v.status === 'fault' && v.fault && v.faultAt < 0 ? v.fault : null;
+    const unfinished = this.#unfinished(F) || (late && this.#unfinished(late)), quiet = `<span class="dim" data-fa="need">${esc(this.need?.note || '')}</span>`;
     if (!v) html = '';
     else if (v.error) { cls = 'fault'; html = `This test could not be run: ${esc(v.error.message || String(v.error))}`; }
     else if (scene.preview) html = rec?.note ? esc(rec.note) : 'What this step would do here.';
-    else if (this.compose) html = `<span class="dim">${esc(this.#composeWords())}</span>`;
+    else if (this.#asideOn(rec)) html = `<span class="dim">${esc(this.#composeWords())}</span>`;
     else if (!this.ready && !this.frame) html = `<span class="dim">${this.stack.length ? 'Running the call…' : 'Running the test…'}</span>`;
+    else if (unfinished && (F || v.count === 0 || this.drawnI === v.count - 1)) html = quiet;
     else if (F) {
       // the place is on screen (the program marks the step, the strip its position): the reason alone
       // (a step that faults before it runs is placed by its fault: the strip and the program show it too)
@@ -857,9 +949,15 @@ export class ArraysView {
     this.$gloss.className = `fa-gloss${cls ? ' ' + cls : ''}`;
     this.$gloss.innerHTML = html;
   }
+  /** Is this fault only the program being unfinished (setView need): one with no place in the program, in the run itself (not an opened call)? */
+  #unfinished(f) {
+    if (!this.need || !f || this.stack.length) return false;
+    const F = f.place !== undefined ? f : faultOf(f);
+    return !F?.place;
+  }
   /** Where a step being composed would run, in the position line's own words. */
   #composeWords() {
-    const blk = this.compose?.block, pos = this.sc.whereWords;
+    const blk = this.#composeBlock(), pos = this.sc.whereWords;
     const inner = this.compose?.path?.length > 1, lv = this.sc.cut?.levels || [];
     const cuts = lv.some((L) => L.blk?.kind === 'loop');
     if (!blk || (blk.kind === 'once' && !inner)) return 'A new step here runs once, on whole arrays.';
@@ -918,6 +1016,19 @@ export class ArraysView {
     if (m) { const b = this.blocks.get(m.dataset.a); const at = b && b.map.cellAt({ clientX: x, clientY: y }, b.arr); return at ? { name: b.name, ...at } : null; }
     return null;
   }
+  /**
+   * A drag let go between cells (the gaps between them) or a little outside its array: the entry of the
+   * array it began on nearest the pointer, within SNAP px of the array's edge; null when further away.
+   */
+  #nearest(from, x, y) {
+    if (!from?.name || from.box) return from?.box ? { name: from.name, i: -1, j: -1, box: true } : null;
+    let best = null, bd = Infinity;
+    for (const c of this.$stage.querySelectorAll(`.fa-c[data-a="${CSS.escape(from.name)}"]`)) {
+      const r = c.getBoundingClientRect(), dx = Math.max(r.left - x, 0, x - r.right), dy = Math.max(r.top - y, 0, y - r.bottom), d = dx * dx + dy * dy;
+      if (d < bd) { bd = d; best = c; }
+    }
+    return best && bd <= SNAP * SNAP ? { name: from.name, i: +best.dataset.i, j: +best.dataset.j } : null;
+  }
   /** The part an entry belongs to under the present cut: { name, arr, mode, k, k2, part, rect }. */
   #regionOf(hit) {
     const { scene } = this.sc, arr = hit && scene.state?.arrays[hit.name];
@@ -933,6 +1044,8 @@ export class ArraysView {
     this.#setHover(hit);
   }
   #onDown(e) {
+    // a tap (no pointer to rest on a cell) shows what pointing shows: the entry's arithmetic; a tap off the cells clears it
+    if (!this.compose && e.pointerType === 'touch') { this.#setHover(this.#hitAt(e.clientX, e.clientY)); return; }
     if (!this.compose || e.button > 0) return;
     const hit = this.#hitAt(e.clientX, e.clientY);
     if (!hit) return;
@@ -943,7 +1056,7 @@ export class ArraysView {
   #onUp(e) {
     const d = this.drag; if (!d) return;
     this.drag = null;
-    const hit = e.type === 'pointerup' ? this.#hitAt(e.clientX, e.clientY) : null;
+    const hit = e.type === 'pointerup' ? this.#hitAt(e.clientX, e.clientY) ?? this.#nearest(d.from, e.clientX, e.clientY) : null;
     const to = hit && this.#regionOf(hit);
     if (to && this.compose) this.#pick(d.from, to);
     this.#setHover(this.$stage.matches(':hover') ? hit : null, true);
@@ -1026,7 +1139,7 @@ export class ArraysView {
   /** Keys for the marks on the arrays: only those that appear at the shown step. */
   #keys() {
     const sc = this.sc;
-    if (!sc || this.compose || !sc.scene.state) return '';
+    if (!sc || sc.cut?.compose || !sc.scene.state) return '';
     const f = sc.flags, pv = sc.scene.preview, out = [];
     if (f.here || f.cross || f.line) {
       const sw = f.here ? 'here' : f.cross ? 'cross' : 'line';
@@ -1038,7 +1151,7 @@ export class ArraysView {
       if (f.unset) out.push('<span class="fa-key unst"></span>not written yet');
       if (f.off || f.mirror) out.push('<span class="fa-key off"></span>not stored');
     }
-    if (f.cells) out.push(`<span class="dim">· point at a${pv ? ' marked' : ' written'} entry for its arithmetic</span>`);
+    if (f.cells) out.push(`<span class="dim" data-fa="point-hint">· point at or tap a${pv ? ' marked' : ' written'} entry to see its arithmetic</span>`);
     return out.join(' ');
   }
   /** Lit regions: the part under the pointer and the parts a palette tile names. Cheap: no re-render. */
@@ -1078,7 +1191,7 @@ export class ArraysView {
       if (kd === 'zero' || kd === 'mirror') return off;
       if (kd === 'marker') { const v = arr.d[i]?.[0]; return v === null || v === undefined ? off : mk; }
       const v = arr.d[i][j];
-      return (drift ? this.#colour(arr, s, v) : valueColour(T, v ? numValue(v) : 0, s.vmax)) || plain;
+      return (drift ? this.#colour(arr, s, v, name, i, j) : valueColour(T, v ? numValue(v) : 0, s.vmax)) || plain;
     };
     const changed = [];
     if (!wholes.has(name)) for (const ch of changes.values()) if (ch.name === name) changed.push([ch.i, ch.j]);
@@ -1149,7 +1262,7 @@ export class ArraysView {
     } else if (t.dataset.pos !== undefined) this.#goPos(+t.dataset.lv || 0, +t.dataset.pos);
     else if (t.dataset.num !== undefined && this.compose) this.onPick(t.dataset.num);
   }
-  #nav(i) { this.#pause(); this.navGen = this.gen; this.#want(i); }
+  #nav(i) { this.#pause(); this.#leaveAside(); this.navGen = this.gen; this.#want(i); }
   /** Keys act only while focus is inside this card (the listener is on it): arrows, Home, End, Space. */
   #onKey(e) {
     if (e.altKey || e.ctrlKey || e.metaKey || this.preview) return;

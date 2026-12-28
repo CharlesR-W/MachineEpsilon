@@ -2,8 +2,13 @@
 import * as fp from '../../engine/fp.js';
 import { ref } from '../../engine/index.js';
 import { dominant, quotient, nearest, fast, noShear, spectrum, threeDiagonals, fullSpectrum } from '../../jobs/ch05-resonance.js';
-import { M, V, N, loop, once, repeat, pairs, fromGame, written } from '../kit.js';
+import { M, V, N, loop, once, repeat, pairs, fromGame, written, figureParts } from '../kit.js';
 import { makeRng } from '../../engine/ref.js';
+
+// ---------- what each check names when a test fails (API.md §4 "Check": parts) ----------
+// The game's eigen checks measure | |v| − 1 |, |A·v − lam·v| / ‖A‖ and |lam − λ| / ‖A‖, each against its limit.
+const eigenParts = (which) => figureParts(['v must have length 1', 'A·v must equal lam·v', `lam must be ${which}`]);
+const AXES_PARTS = figureParts(['c² + s² must be 1', 'the rotation must make the entry off the diagonal 0', '|s| must be at most c']);
 
 // ---------- supplied programs ----------
 const num = (x, P) => fp.fromValue(x, P);
@@ -161,7 +166,7 @@ const eigenvaluesWords = { off: 'the worst eigenvalue is off by', of: 'of ‖A�
 
 export const jobs = [
   {
-    ...fromGame(dominant, 0.00002), routine: 'dominant',
+    ...fromGame(dominant, 0.00002, { parts: eigenParts('the eigenvalue of A largest in absolute value') }), routine: 'dominant',
     tests: () => renamed(dominant, { 'row 0 is (1, 0, 0)': 'first row is (1, 0, 0)', 'old numbers in v': 'eigenvalues 3, 6 and 9' }).map((t) => ({ ...t, inputs: { ...t.inputs, v: ramp(t.dims.n) } })),
     params: [M('A'), V('v', 'inout'), N('lam', 'out'), ...scratch('w', 'r')],
     task: 'Find lam, the eigenvalue of A that is largest in absolute value, and leave its eigenvector, of length 1, in v. An eigenvector is a column that A only rescales: A·v = lam·v, and the number lam is its eigenvalue. A is symmetric. The eigenvalue wanted may be negative, and it is at least 1.25 times every other in absolute value. v arrives holding 1, 2, …, n, which is within 80° of the eigenvector. w and r are working space.',
@@ -188,7 +193,7 @@ export const jobs = [
     },
   },
   {
-    ...fromGame(quotient, 0.00001), routine: 'quotient',
+    ...fromGame(quotient, 0.00001, { parts: eigenParts('the eigenvalue of A largest in absolute value') }), routine: 'quotient',
     tests: () => [...renamed(quotient, { 'old numbers in v': 'eigenvalues 3, 6 and 9' }), easy14()],
     params: [M('A'), V('v', 'scratch'), N('lam', 'out'), V('w', 'scratch')],
     task: 'Find lam, the eigenvalue of A that is largest in absolute value, in at most 23,000 cycles on each test. Only lam is checked: no eigenvector is asked for. A is symmetric, and the eigenvalue wanted is at least 1.1 times every other in absolute value. Its eigenvector is within 80° of the column 1, 2, …, n. v and w are working space, and v starts unset.',
@@ -212,7 +217,7 @@ export const jobs = [
     },
   },
   {
-    ...fromGame(nearest, 0.00002), routine: 'nearest',
+    ...fromGame(nearest, 0.00002, { parts: eigenParts('the eigenvalue of A nearest mu') }), routine: 'nearest',
     maxCost: 10700, // 6900 in the game, where 12 rounds of eliminating again pass. With TEN they do not, and the reference has 13% room.
     tests: () => [...renamed(nearest, { 'old numbers in v and F': 'old numbers in v' }), ten()],
     params: [M('A'), N('mu'), V('v', 'out'), N('lam', 'out'), M('F', 'scratch'), M('G', 'scratch'), V('p', 'scratch', ['n'], { marks: true }), ...scratch('w', 'r')],
@@ -242,7 +247,7 @@ export const jobs = [
     },
   },
   {
-    ...fromGame(fast, 0.00002), routine: 'polish',
+    ...fromGame(fast, 0.00002, { parts: eigenParts('the eigenvalue of A whose eigenvector is nearest the direction of s') }), routine: 'polish',
     params: [M('A'), V('s'), V('v', 'out'), N('lam', 'out'), ...scratch('w', 'r')],
     natives: { shifted },
     task: 'Sharpen s, a rough eigenvector of A, into an eigenvector v of length 1, and find its eigenvalue lam. A is symmetric, and s is within 25° of the eigenvector wanted. The program shifted(A, sigma, b, x) is supplied: it solves (A − sigma·I)·x = b for x and always costs 300 cycles. sigma may be as close to an eigenvalue as you like. The limit is 2,900 cycles on each test. w and r are working space.',
@@ -266,7 +271,7 @@ export const jobs = [
     },
   },
   {
-    ...fromGame(noShear, 0.000001), routine: 'jacobiRotation',
+    ...fromGame(noShear, 0.000001, { parts: AXES_PARTS }), routine: 'jacobiRotation',
     params: [N('a'), N('b'), N('d'), N('c', 'out'), N('s', 'out')],
     task: 'Find the rotation c, s that makes the symmetric matrix [a b; b d] diagonal. c and s are the cosine and sine of an angle of at most 45°, so c² + s² = 1 and |s| is at most c. After the rotation the entry off the diagonal is (c² − s²)·b + c·s·(d − a), and it must be 0. b is 0, or between 10⁻³⁰ and 10³⁰ in size. a and d are at most 10³⁰ in size.',
     does: 'Returns the c and s of the rotation, of at most 45°, that makes [a b; b d] diagonal.',

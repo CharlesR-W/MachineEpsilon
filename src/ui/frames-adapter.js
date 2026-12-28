@@ -164,9 +164,14 @@ export function limitsOf(job, test) {
     if (out.steps != null) L.push(`At most ${plural(out.steps, 'step')} on this test.`);
   }
   if (out.allowance != null) L.push(`To pass, this test may take at most ${plural(out.allowance, 'cycle')}.`);
-  for (const [name, n] of Object.entries(out.calls || {})) L.push(`${name} may be called at most ${n === 1 ? 'once' : `${n} times`} on this test.`);
+  // a hidden matrix's sealed apply is never called by name: each A * column is one, so the line counts products
+  const hiddenA = (job.params || []).find((p) => p.hidden)?.name;
+  for (const [name, n] of Object.entries(out.calls || {})) {
+    L.push(name === 'apply' && hiddenA ? `At most ${plural(n, `product with ${hiddenA}`, `products with ${hiddenA}`)} on this test (each ${hiddenA} * column is one).`
+      : `${name} may be called at most ${n === 1 ? 'once' : `${n} times`} on this test.`);
+  }
   if (out.registers != null) L.push(`The machine has ${plural(out.registers, 'register')} beyond the job's memory.`);
-  if (out.size != null) L.push(`The program may have at most ${plural(out.size, 'step')}.`);
+  if (out.size != null) L.push(`SIZE may be at most ${out.size.toLocaleString('en-GB')}: the program's steps, plus one for each loop or repeat.`);
   if (out.time != null) L.push(`All the tests together may take at most ${plural(out.time, 'cycle')}.`);
   return out;
 }
@@ -184,6 +189,7 @@ export function brokenText(v) {
     const quota = k === 'call-quota' ? Object.entries(v.quotas || {}).find(([name]) => d.includes(name)) : null;
     const text = k === 'cancelled' ? 'The run was stopped.'
       : k === 'cycle-cap' && v.cap != null ? `This test used up its limit of ${plural(num(v.cap), 'cycle')}.`
+        : quota && quota[0] === 'apply' ? `This test allows at most ${quota[1] === 1 ? 'one product' : `${num(quota[1])} products`} with the hidden matrix, and the program asked for more.`
         : quota ? `${quota[0]} may be called at most ${quota[1] === 1 ? 'once' : `${quota[1]} times`} on this test, and the program called it more.`
           : `${d.replace(/[.\s]+$/, '')}.`;
     return { limit: LIMIT_OF[k], text };
@@ -320,6 +326,8 @@ export const isUntil = (blk) => !!blk && blk.kind === 'repeat' && (blk.times ===
  * unfinished: the text is right so far and only stops early.
  */
 export function checkStep(text) {
+  const slot = slotProblem(text);   // an argument a program tile left for the player, ‹x›
+  if (slot) return { ok: false, message: slot, unfinished: false, slot: true };
   try { return { ok: true, refs: refsOf(parseOrder(text)) }; }
   catch (e) {
     if (!(e instanceof FrameError)) throw e;
@@ -454,7 +462,7 @@ export function nestProblem(job, outer, inner, routine = null) {
     if (!shared.length) return null;
     const over = `over the ${a.how === 'pairs' ? 'pairs of rows' : a.how === 'diag' ? 'diagonal' : a.A.kind === 'vec' ? 'entries' : a.how === 'rows' ? 'rows' : 'columns'} of ${outer.of}`;
     const pairs = a.how !== 'pairs' && a.A.kind === 'mat' && offeredOf(job, JOBS).loops.kinds.includes('pairs'); // only then is there one to offer
-    return `The outer loop already runs ${over} (${shared.join(', ')}), so a loop inside it cannot run over ${shared.join(' and ')} again: loop over an array with a different dimension${pairs ? ', or use a loop over pairs' : ''}`;
+    return `The outer loop already runs ${over}, so a loop inside it cannot run over the same number of positions again: loop over an array of a different size${pairs ? ', or use a loop over pairs' : ''}`;
   } catch (e) { return e instanceof FrameError ? e.detail : null; }
 }
 
@@ -465,14 +473,16 @@ export const savedFrom = (programs = {}) => Object.fromEntries(Object.entries(pr
  * jobTitle, params, opens }]. `call` is the text a tile puts in a step, with this job's arrays guessed for
  * its parameters; opens: false for a supplied program (it has no steps to show when a call is opened).
  */
-export function tilesOf(job, saved = {}) {
+export function tilesOf(job, saved = {}, routine = null) {
+  // the arguments: only what is certain (prefillArgs) for the routine the step bar is in, else the first; a slot ‹name› elsewhere
+  const rts = routinesOf(job), have = (rts.find((x) => x.name === routine) || rts[0]).params;
   let routines = {};
   try { routines = engineTiles(job, saved, JOBS).routines; } catch (e) { console.warn(`Frames: the tiles of ${job.id} could not be worked out`, e); }
   return Object.entries(routines).map(([name, r]) => {
     const outs = (r.returns?.length ? r.returns : r.params.filter((p) => p.kind === 'num' && p.role === 'out').map((p) => p.name));
     const ins = r.params.filter((p) => !outs.includes(p.name) && !(p.role === 'scratch' && p.kind !== 'num'));
-    const pool = { mat: job.params.filter((p) => p.kind === 'mat'), vec: job.params.filter((p) => p.kind === 'vec'), num: [] }, n = { mat: 0, vec: 0, num: 0 };
-    const body = `${name}(${ins.map((p) => (pool[p.kind][n[p.kind]++] || p).name).join(', ')})`;
+    const args = prefillArgs(ins, have);
+    const body = `${name}(${ins.map((p, i) => args[i] ?? slotText(p.name)).join(', ')})`;
     return {
       name, label: signatureOf(name, r.params, r.returns || []), call: outs.length ? `${outs.join(', ')} = ${body}` : body, does: r.does || '',
       from: r.supplied ? 'supplied' : r.mine ? 'yours' : 'bureau', jobId: r.job?.id ?? null, jobTitle: r.job?.title ?? null,
@@ -841,6 +851,8 @@ const blockNoun = (blk) => (blk.kind === 'repeat' ? 'repeat' : blk.kind === 'loo
  */
 export function needOf(blk) {
   const orders = blk?.orders || [];
+  // a repeat added from its tile has no count until the player gives one (countUnset); it runs 0 times meanwhile
+  if (countUnset(blk)) return ['Say how many times.', null];
   if (!orders.length) return [`This ${blockNoun(blk)} has no steps yet. The program runs once it has one.`, `This ${blockNoun(blk)} has no steps. Give it a step, or take it out`];
   if (isUntil(blk) && !ownStop(orders)) return ['It runs until one of its own “stop if” steps holds, and it has none yet. Give it one.', 'This repeat has no count and no stop if, so it would never end'];
   return null;
@@ -896,3 +908,301 @@ export function cutsFor(levels, state) {
   return out;
 }
 import { prep as prepStep } from '../frames/lang.js';
+
+// ------------------------------------------------------------------ what a check found
+/** "in column 3", "in columns 3 and 4 of Q", "at entry 2": a part's where (indices from 0) counted from 1. */
+function wherePhrase(w) {
+  if (typeof w === 'string') return w.trim();
+  if (!w || typeof w !== 'object') return '';
+  const [key, one, many, prep] = Array.isArray(w.columns) ? ['columns', 'column', 'columns', 'in']
+    : Array.isArray(w.rows) ? ['rows', 'row', 'rows', 'in'] : Array.isArray(w.entries) ? ['entries', 'entry', 'entries', 'at'] : [];
+  const at = key ? w[key].filter((i) => Number.isInteger(i) && i >= 0).map((i) => (i + 1).toLocaleString('en-GB')) : [];
+  if (!at.length) return '';
+  const list = at.length === 1 ? at[0] : `${at.slice(0, -1).join(', ')} and ${at[at.length - 1]}`;
+  return `${prep} ${at.length === 1 ? one : many} ${list}${typeof w.of === 'string' && w.of ? ` of ${w.of}` : ''}`;
+}
+/** "the error is 33× the allowance": the one phrase for a test's error ÷ its allowance (format.js fmtTimes). */
+export const errorPhrase = (e) => `the error is ${fmtTimes(e)} the allowance`;
+/**
+ * The part of a failed check that is furthest over its allowance (the verdict's parts: [{ name, error, where? }],
+ * API.md §4), as a clause: "the columns of Q must be orthonormal; in columns 3 and 4 of Q the error is 110× the
+ * allowance". Rows, columns and entries are counted from 1. null when the test passed, stopped on a fault, a
+ * limit or the driver, or no part is over its allowance.
+ */
+export function partsSentence(v) {
+  if (!v || v.ok || v.fault || v.overAllowance || v.driverFailure != null || !Array.isArray(v.parts)) return null;
+  let worst = null;
+  for (const p of v.parts) {
+    if (!p || typeof p.name !== 'string' || !p.name.trim() || typeof p.error !== 'number' || !(p.error > 1)) continue;
+    if (!worst || p.error > worst.error) worst = p;
+  }
+  if (!worst) return null;
+  const name = worst.name.trim().replace(/[.;:\s]+$/, ''), at = wherePhrase(worst.where), lead = at ? `${at} ` : '';
+  return Number.isFinite(worst.error) ? `${name}; ${lead}${errorPhrase(worst.error)}` : `${name}; ${lead}a result is not a finite number`;
+}
+// The game's own clause tying a check to the old ERROR wording ("2.7× the tolerance", "just over the tolerance"),
+// last in a check's message: the screen says the error its own way instead.
+const TOL_CLAUSE = /(?:^|\.\s+)(?:just over the tolerance|(?:[^.]|\.(?=\d))*?\s?(?:×|times) the tolerance)\.?\s*$/;
+// The engine's own sentence for a measured error (judge.js), said by the screen in its own words instead.
+const ENGINE_OFF = /^The answer (?:is off by|does not pass this test)/;
+// A first word that is plain English, lowered after "Failed: " (a name or formula keeps its case: "A is…", "s has…").
+const ENGLISH_START = /^(The|This|These|Step|At|In|Inside|Each|Every|For|All|No|One|Both|It|Its|Over|Under|Value|Worst|Division|Overflow|Nothing|Only|Some|When|After|Before)\b/;
+const lowerStart = (t) => (ENGLISH_START.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
+/**
+ * Why a test failed, without "Failed: ": a broken limit, a fault, the check's named part, else the error ÷ the
+ * allowance with what the check said beside it (its worst value, expected and computed); '' when it passed.
+ */
+export function failReason(v) {
+  if (!v || v.ok) return '';
+  const strip = (t) => String(t || '').replace(/[.\s]+$/, '').trim();
+  const e = v.error, over = Number.isFinite(e) && e > 1;
+  const b = brokenText(v);
+  if (b.limit || v.driverFailure != null) {
+    const also = v.overAllowance && over ? `. The answer fails too: ${errorPhrase(e)}` : '';
+    return lowerStart(sentence(strip(b.text) + also));
+  }
+  if (v.fault) return lowerStart(sentence(strip(b.text || v.message || v.fault.message)));
+  const named = partsSentence(v);
+  if (named) return `${named}.`;
+  const said = ENGINE_OFF.test(String(v.message || '')) ? '' : strip(String(v.message || '').replace(TOL_CLAUSE, ''));
+  if (over) return `${errorPhrase(e)}.${said ? ` ${sentence(said)}` : ''}`;
+  return said && !/undefined|\[object /.test(said) ? lowerStart(sentence(said)) : 'the answer does not pass this test.';
+}
+/**
+ * A test's result in one line, the same in the shown test's line and the list: "Passed in 36 cycles; the error
+ * is 0.079× the allowance." or "Failed: " and failReason. '' with no verdict.
+ */
+export function resultText(v) {
+  if (!v) return '';
+  if (!v.ok) return `Failed: ${failReason(v)}`;
+  const t = Number.isFinite(v.time) ? ` in ${plural(v.time, 'cycle')}` : '';
+  return Number.isFinite(v.error) && v.error > 0 ? `Passed${t}; ${errorPhrase(v.error)}.` : `Passed${t}.`;
+}
+/** The key two failed tests share when they failed alike: their reason with its numbers left out. */
+export const reasonKey = (reason) => String(reason).replace(/[−-]?\d[\d.,]*(?:\s?×\s?10[⁰-⁹⁻]+)?/g, '#');
+import { fmtTimes } from './format.js';
+
+// ------------------------------------------------------------------ a program tile's call: the arguments that are certain
+/** An argument left for the player to fill: ‹x›, the parameter's name. A step holding one is refused (checkStep). */
+export const slotText = (name) => `‹${name}›`;
+const SLOT_RE = /‹[^‹›]*›/g;
+/** The slots in a step's text, in order: [{ start, end, name }] (end one past the closing mark). */
+export function slotsIn(text) {
+  return [...String(text ?? '').matchAll(SLOT_RE)].map((m) => ({ start: m.index, end: m.index + m[0].length, name: m[0].slice(1, -1) }));
+}
+/** The sentence a step with a slot left is refused with (null when it has none): "Fill in ‹b›: pick a part or a name for it." */
+export function slotProblem(text) {
+  const s = slotsIn(text)[0] || (/[‹›]/.test(String(text ?? '')) ? { name: (/‹([^‹›\s,()]*)/.exec(text) || [])[1] || '' } : null);
+  return s ? `Fill in ${s.name ? slotText(s.name) : 'the empty place'}: pick a part or a name for it.` : null;
+}
+/**
+ * A tile or a picked part clicked while the step's text holds a slot fills a slot rather than landing at
+ * the caret: the slot the selection [a, b] touches, else the first one, unless the caret just follows a
+ * sign that wants a value (after "b + " the click goes at the caret). Only a name, a part, a number or a
+ * call fills a slot (a sign or "t =" goes in at the caret as before). → [new text, caret] or null.
+ */
+export function fillSlot(value, a, b, text) {
+  const slots = slotsIn(value);
+  const t = String(text ?? '').trim();
+  if (!slots.length || !/^[A-Za-z0-9_.]/.test(t) || /^stop if\b/i.test(t) || /=/.test(t.replace(/\([^()]*\)/g, ''))) return null;
+  // the slot the selection touches; else, unless the caret follows a sign that wants a value ("b + |"), the first
+  const s = slots.find((x) => Math.min(a, b) <= x.end && Math.max(a, b) >= x.start)
+    || (/[(,=+\-*/<>]\s*$/.test(value.slice(0, Math.min(a, b))) ? null : slots[0]);
+  if (!s) return null;
+  const call = /\( ?\)$/.test(t), ins = call ? t.replace(/\( ?\)$/, '()') : t;
+  return [value.slice(0, s.start) + ins + value.slice(s.end), s.start + ins.length - (call ? 1 : 0)];
+}
+/** The slot to select after an insertion: the first at or after `from`, else the first; [start, end] or null. */
+export function slotNear(value, from = 0) {
+  const slots = slotsIn(value), s = slots.find((x) => x.start >= from) || slots[0];
+  return s ? [s.start, s.end] : null;
+}
+const dimParts = (d) => {
+  const m = /^(?:(\d+)|([A-Za-z_]\w*)(?:([+-])(\d+))?)$/.exec(String(d ?? '').replace(/\s+/g, ''));
+  return !m ? null : m[1] !== undefined ? { base: null, off: Number(m[1]) } : { base: m[2], off: m[3] ? (m[3] === '-' ? -1 : 1) * Number(m[4]) : 0 };
+};
+/** Does the routine's q fit the tile's parameter p, given the dimension names settled so far? The names q settles, or null. */
+function argFits(p, q, bind) {
+  if (!q || p.kind !== q.kind) return null;
+  const writes = p.role !== 'in';
+  if (writes && q.role === 'in') return null;   // the routine's own input is never handed to a parameter that is written
+  if (p.kind === 'num') return (writes ? q.role !== 'in' : q.role !== 'out') ? {} : null;
+  if (!!p.marks !== !!q.marks) return null;
+  // a hidden matrix goes only where the callee declares its parameter hidden (it only multiplies it by columns);
+  // any other routine may read its entries, and that faults at once
+  if (q.hidden && (writes || !p.hidden)) return null;
+  if (q.mask && (p.mask || null) !== q.mask) return null;
+  const pd = p.dims || [], qd = q.dims || [];
+  if (pd.length !== qd.length || pd.length !== (p.kind === 'vec' ? 1 : 2)) return null;
+  const got = {};
+  for (let x = 0; x < pd.length; x++) {
+    const a = dimParts(pd[x]), b = dimParts(qd[x]);
+    if (!a || !b) return null;
+    if (a.base === null) { if (b.base !== null || b.off !== a.off) return null; continue; }
+    const v = `${b.base ?? ''}#${b.off - a.off}`, was = got[a.base] ?? bind[a.base];
+    if (b.base === null && b.off - a.off < 0) return null;
+    if (was !== undefined && was !== v) return null;
+    got[a.base] = v;
+  }
+  return got;
+}
+/**
+ * The arguments a program tile's call is given before the player picks any: for each parameter the call
+ * lists (params, in order), the name of the one array or number of the routine the step is in (have: its
+ * params) that fits it, or null (a slot) when none or more than one does. Fits: the same kind (matrix,
+ * column of numbers, column of row markers, number), the same triangle or half, sizes that agree with the
+ * arguments already given, and a role that fits (the routine's input that must be kept never goes to a
+ * parameter the program writes; a hidden matrix only to a parameter declared hidden). One name that
+ * would go to two parameters is left to the player at both.
+ */
+export function prefillArgs(params, have) {
+  const out = params.map(() => null), bind = {}, pool = (have || []).filter((q) => q && q.name);
+  for (let open = params.map((_, i) => i), found = true; found;) {
+    found = false;
+    for (const i of open) {
+      const fits = pool.map((q) => [q, argFits(params[i], q, bind)]).filter(([, b]) => b);
+      if (fits.length !== 1) continue;
+      out[i] = fits[0][0].name; Object.assign(bind, fits[0][1]);
+      open = open.filter((j) => j !== i); found = true;
+      break;
+    }
+  }
+  const twice = new Set(out.filter((n, i) => n && out.indexOf(n) !== i));
+  return out.map((n) => (twice.has(n) ? null : n));
+}
+
+// ------------------------------------------------------------------ a job opened with nothing to run yet
+/**
+ * The view of a program with no steps anywhere: the shown test's start and nothing else (no run, so no
+ * fault: a job whose tests call the player's routine would otherwise open with "never sets"). Same
+ * interface as TestView: count 0, status 'idle', frame(-1) null (the arrays draw view.start).
+ */
+export class IdleView extends TestView {
+  async base() { if (!this.cancelled) this.status = 'idle'; return this; }
+}
+/**
+ * A repeat with no count yet: added from its tile, the player has not said how many times. Stored as
+ * times 0 (a count the engine takes, so old code and the engine load it) with unset: true; giving a count
+ * drops the mark. Run all does not run a program that holds one (tests.js).
+ */
+export function countUnset(blk) { return !!blk && blk.kind === 'repeat' && blk.unset === true && !isUntil(blk); }
+/** The first repeat of a program with no count yet: { routine, path } or null. */
+export function unsetCount(program) {
+  for (const [routine, sheet] of Object.entries(program || {})) {
+    const walk = (x, path) => {
+      if (countUnset(x)) return { routine, path };
+      for (const [o, y] of (x.orders || []).entries()) if (isBlock(y)) { const r = walk(y, [...path, o]); if (r) return r; }
+      return null;
+    };
+    for (const [b, blk] of (sheet || []).entries()) { const r = walk(blk, [b]); if (r) return r; }
+  }
+  return null;
+}
+/**
+ * What a begun program still lacks before its run can say anything, where the run itself would only
+ * stop: a routine with no steps (TURN's rotate while givens is written), or, in a job whose tests call
+ * the routine (a driver), a result no step sets yet. { routine, name, note } (name: the result, or null
+ * for an empty routine) or null. null too for a program with no steps at all (IdleView covers it).
+ */
+export function resultNeed(job, program) {
+  const routines = routinesOf(job);
+  const steps = (sheet) => (sheet || []).some((b) => (b.orders || []).some((x) => typeof x === 'string' || steps([x])));
+  if (!routines.some((r) => steps(program?.[r.name]))) return null;
+  const many = routines.length > 1;
+  for (const r of routines) if (!steps(program?.[r.name])) return { routine: r.name, name: null, note: `Not finished yet: ${r.name} has no steps.` };
+  if (!job.driver) return null;
+  for (const r of routines) {
+    const set = new Set();
+    const walk = (orders) => { for (const x of orders || []) { if (typeof x === 'string') { const c = checkStep(x); for (const f of (c.ok ? c.refs : [])) if (f.write) set.add(f.name); } else walk(x.orders); } };
+    for (const blk of program?.[r.name] || []) walk(blk.orders);
+    const outs = [...new Set([...(r.returns || []), ...r.params.filter((p) => p.kind === 'num' && p.role === 'out').map((p) => p.name)])];
+    const miss = outs.find((n) => !set.has(n));
+    if (miss) return { routine: r.name, name: miss, note: `Not finished yet: no step${many ? ` of ${r.name}` : ''} sets ${miss}.` };
+  }
+  return null;
+}
+
+// ------------------------------------------------------------------ the Drift view's scale
+/** The largest drift, |machine value − value without rounding|, of an array or number of a memory state (0 when none). */
+export function worstDrift(state, name) {
+  const one = (v) => (v && Number.isFinite(v.s) ? Math.abs(fp.toNumber(v) - v.s) : 0);
+  const a = state?.arrays?.[name];
+  if (!a) return one(state?.scal?.[name]);
+  if (a.marks || a.hidden) return 0;
+  let w = 0;
+  for (const row of a.d) for (const v of row) { const d = one(v); if (d > w) w = d; }
+  return w;
+}
+/** The error ÷ allowance a job's own judging gives a finished test's memory `state` with `name` holding `vals` (row by row; one value for a number). */
+function errorWith(view, state, name, vals) {
+  const job = view.job, a = state.arrays[name];
+  const rows = (f) => (!a ? f(vals[0]) : a.kind === 'vec' ? vals.map(f) : a.d.map((row, i) => row.map((_, j) => f(vals[i * a.c + j]))));
+  if (typeof job.check === 'function') {
+    const mem = memOfStateD(state);
+    mem[name] = rows((x) => x);
+    const info = { loaded: memOfStateD(view.start), result: [], p: job.P, dims: view.test.dims, cycles: view.cycles, steps: 0, finished: true,
+      calls: {}, returns: {}, state: {}, table: [], published: {} };
+    let c = job.check(view.test, mem, info);
+    if (c === true || c === false) c = { ok: c };
+    const e = typeof c?.error === 'number' ? c.error : typeof c?.quantity === 'number' && c.tolerance > 0 ? c.quantity / c.tolerance : c?.ok === false ? Infinity : NaN;
+    return e;
+  }
+  if (!a) return job.measure(view.test, { ...state, scal: { ...state.scal, [name]: fp.fromValue(vals[0], 15) } }) / (job.tol ?? 0.03);
+  const d = a.kind === 'vec' ? vals.map((x) => [fp.fromValue(x, 15)]) : rows((x) => fp.fromValue(x, 15));
+  const value = job.measure(view.test, { ...state, arrays: { ...state.arrays, [name]: { ...a, d } } });
+  return value / (job.tol ?? 0.03);
+}
+const ALLOWANCES = new WeakMap();
+/**
+ * How much drift each entry of a test's answer may have, for the Drift view's scale: { name, at(k), uniform }
+ * or null. name: the main routine's one answer that can drift (its only `out` array or number, row markers
+ * aside); at(k): the allowance of its entry k (row by row, from 0), a drift in the same units as the entry,
+ * or null where it could not be found; uniform: true when every entry has the same allowance.
+ * Found from the job's own check on the finished test: with every entry of the answer at its value without
+ * rounding (the exact answer, for a right method), entry k alone is moved by δ and the check's error e (in
+ * multiples of the allowance) gives at(k) = δ ÷ e; a single number is an answer of one entry. null while
+ * the run goes on, inside an opened call, for a job with a driver or a table, with no answer or several,
+ * when the run faulted or could not be judged, when the answer without rounding would itself fail
+ * (error ≥ 0.5: a wrong method), for answers of over 400 entries, and when the check takes too long.
+ */
+export function driftAllowance(view) {
+  if (!view || typeof view !== 'object') return null;
+  if (ALLOWANCES.has(view)) return ALLOWANCES.get(view);
+  let out = null;
+  try { out = allowancesOf(view); } catch { out = null; }
+  if (view.verdict) ALLOWANCES.set(view, out);
+  return out;
+}
+function allowancesOf(view) {
+  const job = view.job, v = view.verdict;
+  if (!job || view.opened || job.driver || job.table || !v || v.fault || v.checkError || v.driverFailure != null || !view.start || !view.test) return null;
+  const outs = (job.params || []).filter((p) => p.role === 'out' && !p.marks);
+  const state = view.windows?.[0]?.run?.state;
+  if (outs.length !== 1 || !state) return null;
+  const name = outs[0].name, a = state.arrays[name];
+  // a single number goes the arrays' way as one entry, so a wrong method (its value without rounding fails) gets no allowance
+  if (a ? a.marks || a.hidden : !state.scal?.[name]) return null;
+  const cells = a ? a.d.flat() : [state.scal[name]];
+  if (!cells.length || cells.length > 400) return null;
+  const exact = cells.map((x) => (x && Number.isFinite(x.s) ? x.s : x ? fp.toNumber(x) : 0));
+  const e0 = errorWith(view, state, name, exact);
+  if (!(e0 < 0.5)) return null;
+  const big = Math.max(...exact.map(Math.abs)), t0 = performance.now();
+  const each = exact.map((s, k) => {
+    const m = cells[k] ? fp.toNumber(cells[k]) : s;
+    let d = Math.abs(m - s) || Math.abs(s) * 10 ** -job.P || big * 10 ** -job.P || 1e-12;
+    for (let t = 0; t < 8 && performance.now() - t0 < 150; t++, d *= 10) {
+      const vals = exact.slice(); vals[k] = s + d;
+      const e = errorWith(view, state, name, vals);
+      if (Number.isNaN(e)) return null;
+      if (e > 4 * e0 && e > 1e-9) return Number.isFinite(e) ? d / e : null;
+    }
+    return null;
+  });
+  if (performance.now() - t0 >= 150) return null;
+  const known = each.filter((x) => x > 0);
+  if (!known.length) return null;
+  const uniform = known.length === each.length && known.every((x) => Math.abs(x - known[0]) <= 1e-6 * known[0]);
+  return { name, at: (k) => (each[k] > 0 ? each[k] : null), uniform };
+}
+import { memOf as memOfStateD } from '../frames/judge.js';

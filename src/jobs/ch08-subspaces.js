@@ -438,7 +438,9 @@ function spanCheck(test, mem, info) {
   for (const p of parts) if (p[1] / p[2] > worst[1] / worst[2]) worst = p;
   let where = '';
   if (worst[0] === 'rec') { const j = r.rec.indexOf(r.recMax); where = `Worst at j = ${j}`; }
-  return verdict(worst[1], worst[2], SPAN_LABELS[worst[0]], where);
+  // figures (ignored by the game; Frames names them): each measure over its tolerance, rec with its worst j
+  const figures = parts.map(([label, q, tol]) => ({ label, error: q >= 0 && Number.isFinite(q) ? q / tol : Infinity, ...(label === 'rec' ? { at: Math.max(0, r.rec.indexOf(r.recMax)) } : {}) }));
+  return { ...verdict(worst[1], worst[2], SPAN_LABELS[worst[0]], where), figures };
 }
 
 const SPAN_SRC = {

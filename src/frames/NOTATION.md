@@ -694,7 +694,7 @@ The language leaves these out on purpose; each faults (kind `notation`).
 | `r = x' * A` | a row cannot be a temporary | `a temporary is a column or a matrix, and this is a row of 2: ...` |
 | three blocks deep | blocks nest one level | `blocks go one inside another, not three deep` |
 | `repeat(10)`, or an inner `repeat(10)` | a block needs a step | `this repeat has no steps. Give it a step, or take it out` |
-| `loop('x', ...)` inside `loop('y', ...)`, both n | an inner loop needs a different dimension | `the outer loop already runs over ... n again: ...` |
+| `loop('x', ...)` inside `loop('y', ...)`, both n | an inner loop needs a different dimension | `the outer loop already runs over ... the same number of positions again: ...` |
 | `once(...)` inside a loop | only a loop or a repeat goes inside a block | `only a loop or a repeat can go inside a block` |
 | `stop if x > 1` with a column x | comparisons are between numbers | `a comparison is between two numbers, and this is a column of 2` |
 | `c, s += givens(a, b)` | several results take `=` | `several results are stored with "=", not "+="` |
@@ -756,7 +756,7 @@ fault:  'Step 1 of the repeat block: this repeat has no steps. Give it a step, o
 ```js example
 memory: { x: [1, 2], y: [3, 4] },
 sheet:  [loop('x', 'rows', [loop('y', 'rows', ['s = 1'])])],
-fault:  'The loop over the entries of y, inside the loop over the entries of x, at entry 1: the outer loop already runs over the entries of x (n), so a loop inside it cannot run over n again: loop over an array with a different dimension',
+fault:  'The loop over the entries of y, inside the loop over the entries of x, at entry 1: the outer loop already runs over the entries of x, so a loop inside it cannot run over the same number of positions again: loop over an array of a different size',
 ```
 
 ```js example

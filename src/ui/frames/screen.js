@@ -1,9 +1,9 @@
 // screen.js — the Frames job screen: the task, the program, the tiles, the tests and the arrays, and the one
 // place that owns the program. Every change goes through setProgram(): it is saved, the tests forget their
 // outcomes, and (a moment later, so typing stays quick) the shown test is run again for the arrays.
-import { h, fmtInt, fmtErr, toast } from '../format.js';
+import { h, fmtCount as fmtInt, fmtTimes, toast } from '../format.js';
 import * as store from '../store.js';
-import { programOf, viewsOf, textOf, savedFrom, tilesOf, TestView, testsFor, defaultTest, draftOf } from '../frames-adapter.js';
+import { programOf, viewsOf, textOf, savedFrom, tilesOf, TestView, testsFor, defaultTest, draftOf, IdleView, resultNeed, faultOf } from '../frames-adapter.js';
 import { ArraysView } from './arrays.js';
 import { ProgramView } from './program.js';
 import { Palette } from './palette.js';
@@ -17,6 +17,11 @@ const testKey = (id) => `fr-test:${id}`;
 const hasSteps = (orders) => orders.some((t) => (typeof t === 'string' ? true : hasSteps(t.orders || [])));
 /** The task's first sentence, for the folded strip. */
 const firstSentence = (t) => (/^.*?[.!?](?=\s|$)/.exec(t || '') || [t || ''])[0];
+// "New in this job" as its writer broke it: one paragraph per line, and a paragraph of more than three
+// sentences as a list, a sentence a line, so a long note reads as steps rather than as one block of text
+const sentences = (p) => p.split(/(?<=[.!?][”"’)]?)\s+(?=\S)/).filter(Boolean);
+const freshParts = (text) => String(text).split(/\n+/).map((p) => p.trim()).filter(Boolean)
+  .map((p) => { const s = sentences(p); return s.length > 3 ? h('ul', { class: 'fr-fresh' }, s.map((x) => h('li', {}, x))) : h('p', {}, p); });
 
 export class FramesScreen {
   /** app: the App of main.js; job: the Frames job (adapter frameJob(id)). Mounts itself with app.mount(). */
@@ -72,8 +77,10 @@ export class FramesScreen {
   /** The programs a step may call: memoised by the save's tile stamp. */
   tiles() {
     // which tiles have a program of the player's is part of the key: a pin or unpin changes the tags
-    const t = store.tilesFor(this.job.id), key = JSON.stringify([t.stamp, Object.keys(t.programs).sort()]);
-    if (key !== this.tilesKey) { this.tilesKey = key; this.tileList = tilesOf(this.job, savedFrom(t.programs)); }
+    // the calls' arguments are the arrays of the routine the step bar (or the palette) is in
+    const routine = (this.prog?.routines && this.prog.contextBlock().routine) || null;
+    const t = store.tilesFor(this.job.id), key = JSON.stringify([t.stamp, Object.keys(t.programs).sort(), routine]);
+    if (key !== this.tilesKey) { this.tilesKey = key; this.tileList = tilesOf(this.job, savedFrom(t.programs), routine); }
     return this.tileList;
   }
 
@@ -101,13 +108,17 @@ export class FramesScreen {
     clearTimeout(this.viewTimer);
     if (this.view) this.view.cancel();
     // draftOf: a block still being filled in (no steps, or an until without its stop) does not stop the run
-    const view = new TestView(this.job, draftOf(this.program), this.testIndex, { saved: this.saved(), drift: this.views.drift, tape: this.views.tape });
+    // with no step anywhere there is nothing to run: the test's start, neutral (a job whose tests call the
+    // routine would only stop at once); a begun program that lacks a routine or a result says so quietly
+    const begun = Object.values(this.program).some((sheet) => hasSteps(sheet));
+    const view = new (begun ? TestView : IdleView)(this.job, draftOf(this.program), this.testIndex, { saved: this.saved(), drift: this.views.drift, tape: this.views.tape });
+    const need = begun ? resultNeed(this.job, this.program) : null;
     this.view = view;
-    this.arrays.setView(view, { keep });
+    this.arrays.setView(view, { keep, need });
     view.ready.then(() => {
       if (this.view !== view || view.cancelled) return;
       this.tests.setLive(view);
-      this.prog.setFault(view.fault);
+      this.prog.setFault(need && view.fault && !faultOf(view.fault)?.place ? null : view.fault);
     }, (e) => console.warn('Frames: the test view failed', e));
   }
   setTest(i) {
@@ -147,7 +158,13 @@ export class FramesScreen {
     if (open) {
       const body = h('div', { class: 'fr-taskbody' });
       if (t.accept) body.append(h('p', {}, h('span', { class: 'fr-lab' }, 'Passes when'), ' ', t.accept));
-      if (t.fresh) body.append(h('p', {}, h('span', { class: 'fr-lab' }, 'New in this job'), ' ', t.fresh));
+      if (t.fresh) {
+        const parts = freshParts(t.fresh);
+        // a short note keeps the label at the start of its line; a list goes under it
+        if (parts.length === 1 && parts[0].tagName === 'P') parts[0].prepend(h('span', { class: 'fr-lab' }, 'New in this job'), ' ');
+        else parts.unshift(h('p', {}, h('span', { class: 'fr-lab' }, 'New in this job')));
+        body.append(h('div', { class: 'fr-freshbox', 'data-fresh': '' }, ...parts));
+      }
       const hints = t.hints || [], shown = Math.min(rec.hints || 0, hints.length);
       if (hints.length) {
         hints.slice(0, shown).forEach((x, i) => body.append(h('p', { class: 'fr-hintline' }, h('span', { class: 'fr-lab' }, `Hint ${i + 1}`), ' ', x)));
@@ -187,14 +204,18 @@ export class FramesScreen {
     // each figure with the job's par beneath it (the Bureau's own figure; ✓ when this slot's run meets it)
     const par = this.text.par || {}, has = (x) => x !== null && x !== undefined;
     const fig = (key, label, value, parV, title) => {
-      const fmt = (x) => (key === 'error' ? fmtErr(x) : fmtInt(x)), met = cur.current && has(value) && has(parV) && value <= parV;
-      return h('span', { class: `tfig${cur.current ? '' : ' stale'}`, 'data-fig': key, title: has(parV) ? `${title}. Par, the Bureau’s own program: ${fmt(parV)}.` : title },
-        label, h('b', {}, has(value) ? fmt(value) : '–'),
+      // ✓ only on an accepted run (every test passed, to the end); a failed run's TIME of 0 (a fault at once) is a dash
+      const accepted = cur.current && !!res?.passed && res.complete !== false;
+      if (key === 'time' && !accepted && value === 0) value = null;
+      const fmt = (x) => (key === 'error' ? fmtTimes(x) : fmtInt(x)), met = accepted && has(value) && has(parV) && value <= parV;
+      // no run yet in this slot: the label and par only, nothing that reads as a figure or as stale
+      return h('span', { class: `tfig${!res || cur.current ? '' : ' stale'}`, 'data-fig': key, title: has(parV) ? `${title}. Par, the Bureau’s own program: ${fmt(parV)}.` : title },
+        label, res ? h('b', {}, has(value) ? fmt(value) : '–') : null,
         h('small', { class: `fr-par${met ? ' met' : ''}`, 'data-par': has(parV) ? key : null, 'data-met': met ? '' : null }, has(parV) ? `${met ? '✓ ' : ''}par ${fmt(parV)}` : ''));
     };
-    const figs = h('div', { class: 'tfigs fr-topfigs', title: cur.current ? 'The last run of this slot' : 'From an earlier version of this program' },
-      fig('time', 'TIME', res?.time, par.cycles, 'Cycles over every test'), fig('size', 'SIZE', res?.size, par.size, 'Steps in the program'),
-      fig('error', 'ERROR', res?.error, par.error, 'The largest error on any test'));
+    const figs = h('div', { class: 'tfigs fr-topfigs', title: !res ? null : cur.current ? 'The last run of this slot' : 'From an earlier version of this program' },
+      fig('time', 'TIME', res?.time, par.cycles, 'Cycles over every test'), fig('size', 'SIZE', res?.size, par.size, 'Steps in the program, plus one for each loop or repeat'),
+      fig('error', 'ERROR', res?.error, par.error, 'The largest error on any test ÷ its allowance; 1× or less passes'));
     const seg = h('div', { class: 'seg slots fr-slots', title: 'Three slots, each with its own version of the program' },
       rec.slots.map((s, k) => h('button', {
         class: k === this.slot ? 'on' : '', 'data-slot': N[k], title: `Slot ${N[k]}${s.current && s.result?.passed ? ': passes every test' : ''}`, 'aria-pressed': k === this.slot ? 'true' : 'false',

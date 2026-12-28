@@ -1,11 +1,40 @@
 // Chapter 4: right angles. The job format is described in ../kit.js.
 import { ref } from '../../engine/index.js';
 import { survey, squareUp, nearlyParallel, curve, mirror, mirrors, turn, staircase } from '../../jobs/ch04-right-angles.js';
-import { colOf, M, V, N, loop, once, fromGame, gameTests } from '../kit.js';
+import { colOf, M, V, N, loop, once, fromGame, gameTests, figureParts, orthoWhere } from '../kit.js';
 import * as fp from '../../engine/fp.js';
 
 // ---------- what the player could already have at each point (jobs of chapters 1, 3 and 12) ----------
 const EARLIER = ['backsolve', 'lowersolve', 'eliminate', 'solve', 'refine', 'norm'];
+
+// ---------- what each check names when a test fails (API.md §4 "Check": parts) ----------
+/** The column j where A and Q·R differ most (by the length of A[:, j] − (Q·R)[:, j]). */
+function factorWhere(mem, test, A = test.inputs.A) {
+  const { Q, R } = mem;
+  let worst = -1, at = 0;
+  for (let j = 0; j < A[0].length; j++) {
+    let ss = 0;
+    for (let i = 0; i < A.length; i++) { const d = A[i][j] - Q[i].reduce((t, q, l) => t + q * R[l][j], 0); ss += d * d; }
+    const e = Number.isNaN(ss) ? Infinity : ss;
+    if (e > worst) { worst = e; at = j; }
+  }
+  return { columns: [at] };
+}
+const QR_PARTS = figureParts([
+  { name: 'the columns of Q must be orthonormal', where: (mem) => orthoWhere(mem.Q) },
+  { name: 'Q·R must equal A', where: factorWhere },
+]);
+const MIRRORS_PARTS = figureParts([
+  'the reflections stored in A and beta must make an orthogonal Q',
+  'Q·R must equal the A you were given, R being what is left on and above the diagonal of A',
+  'b must end as Qᵀ·b, the same reflections applied to b',
+]);
+const TURN_PARTS = figureParts([
+  'c² + s² must be 1',
+  'the entry of y that b came from must become 0',
+  'rotate(x, y, c, s) must make x into c·x + s·y and y into c·y − s·x',
+  'rotate(u, w, c, s) must make u into c·u + s·w and w into c·w − s·u',
+]);
 
 /** The game's tests under the names Frames uses: its x[0] is first(x) here. names: { old: new } or a function. */
 const renamed = (tests, names) => tests.map((t) => ({ ...t, name: typeof names === 'function' ? names(t.name) : names[t.name] ?? t.name }));
@@ -160,7 +189,7 @@ export const jobs = [
     },
   },
   {
-    ...fromGame(squareUp, 1), routine: 'gramSchmidt',
+    ...fromGame(squareUp, 1, { parts: QR_PARTS }), routine: 'gramSchmidt',
     params: qrParams(),
     task: 'Find the QR factorization of A: A = Q·R. The columns of Q must be orthonormal, which means that each has length 1 and any two have dot product 0. R is upper triangular: write its diagonal and the entries above it. Q and R may hold old numbers at the start.',
     does: 'Factors A = Q·R: Q has orthonormal columns (length 1, any two with dot product 0) and R is upper triangular.',
@@ -192,7 +221,7 @@ export const jobs = [
   },
   {
     // earns orthonormalize, the better program; SQUARE UP's gramSchmidt stays offered as it was (tile names are unique)
-    ...fromGame(nearlyParallel, 1), routine: 'orthonormalize', tiles: ['norm', 'gramSchmidt'],
+    ...fromGame(nearlyParallel, 1, { parts: QR_PARTS }), routine: 'orthonormalize', tiles: ['norm', 'gramSchmidt'],
     params: qrParams(),
     task: 'Find the QR factorization A = Q·R, as in SQUARE UP: Q has orthonormal columns (length 1, any two with dot product 0) and R is upper triangular. Here the columns of A are nearly parallel, and the tile gramSchmidt is not accurate enough. Q and R may hold old numbers at the start.',
     does: 'Factors A = Q·R like gramSchmidt, and is more accurate when the columns of A are nearly parallel.',
@@ -248,7 +277,7 @@ export const jobs = [
     },
   },
   {
-    ...fromGame(mirrors, 0.0004), tests: mirrorsTests, routine: 'householderQR',
+    ...fromGame(mirrors, 0.0004, { parts: MIRRORS_PARTS }), tests: mirrorsTests, routine: 'householderQR',
     params: [M('A', 'inout', ['m', 'n']), V('beta', 'out'), V('b', 'inout', ['m']), V('v', 'scratch', ['m'])],
     task: 'Make A (m rows, n columns, m ≥ n) upper triangular with one reflection per column, and apply the same reflections to b. At the end A holds R on and above its diagonal. Below the diagonal, each column holds its reflection vector v divided by the first entry of v; that first entry is then 1 and is not stored. beta holds, for each column, the number beta that goes with the divided vector. v is working space.',
     does: 'Factors A = Q·R by reflections. R is on and above the diagonal of A, the reflections are below it and in beta, and b becomes Qᵀb.',
@@ -326,7 +355,7 @@ export const jobs = [
     // split in the two halves the notation can say. The driver runs c, s = givens(x[k], y[k]) (the test
     // loads a = x[k] and b = y[k]), then rotate(x, y, c, s) and rotate(u, w, c, s), all on one memory.
     // It also stands for the former job ROTATE, whose program and tests were the second half of this one.
-    ...fromGame(turn, 0.0001, { full: true }), routine: 'givens', tiles: EARLIER, tests: turnTests,
+    ...fromGame(turn, 0.0001, { full: true, parts: TURN_PARTS }), routine: 'givens', tiles: EARLIER, tests: turnTests,
     *driver(ctx) {
       yield* ctx.call('givens');
       yield* ctx.call('rotate');

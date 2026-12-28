@@ -11,7 +11,23 @@
 .fr-left { overflow: hidden; padding: 0; gap: 10px; }
 .fr-lscroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 2px 4px 16px; scrollbar-gutter: stable; }
 .fr-lscroll > * { flex: none; }
-.fr-left > .fr-palette { flex: none; max-height: 40%; overflow-y: auto; margin: 0 4px 6px; box-shadow: 0 -6px 14px -10px color-mix(in srgb, var(--ink) 45%, transparent); }
+.fr-left > .fr-palette { flex: none; margin: 0 4px 6px; box-shadow: 0 -6px 14px -10px color-mix(in srgb, var(--ink) 45%, transparent); }
+/* the tray's tiles scroll inside it; palette.js sets the height to whole rows (this bound is the fallback) */
+.fr-left > .fr-palette .fr-groups { max-height: 28vh; overflow-y: auto; overscroll-behavior: contain; }
+/* wide: the task gives way to the program. Open, it is at most the column less room for the program's head
+   and its first block or block buttons, and scrolls inside, with a shadow where there is more to read */
+@media (min-width: 1000px) {
+  .fr-lscroll { container-type: size; }
+  .fr-lscroll > .fr-task.open { max-height: max(150px, calc(100cqh - 200px)); overflow-y: auto; overscroll-behavior: contain; }
+}
+.fr-lscroll > .fr-task.open, .fr-palette.clipped .fr-groups {
+  background:
+    linear-gradient(var(--paper-2) 30%, transparent) center top / 100% 30px no-repeat local,
+    linear-gradient(transparent, var(--paper-2) 70%) center bottom / 100% 30px no-repeat local,
+    linear-gradient(color-mix(in srgb, var(--ink) 20%, transparent), transparent) center top / 100% 9px no-repeat scroll,
+    linear-gradient(transparent, color-mix(in srgb, var(--ink) 20%, transparent)) center bottom / 100% 9px no-repeat scroll,
+    var(--paper-2);
+}
 .fr-screen .card { padding: 12px 14px; }
 .fr-screen .sp { flex: 1; }
 .fr-lab { font: 600 11.5px/1 var(--cond); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); }
@@ -20,6 +36,7 @@
   .fr-screen { display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; padding: 10px; gap: 10px; }
   .fr-col, .fr-lscroll { display: contents; }
   .fr-left > .fr-palette { max-height: none; overflow: visible; margin: 0; box-shadow: none; }
+  .fr-left > .fr-palette .fr-groups { max-height: none; overflow: visible; }
   .fr-task { order: 1; } .fr-arrays { order: 2; } .fr-program { order: 3; } .fr-palette { order: 4; } .fr-tests { order: 5; }
   .fr-screen > *, .fr-col > *, .fr-lscroll > * { min-width: 0; max-width: 100%; }
 }
@@ -28,7 +45,15 @@
   /* room for the job's title in the top bar */
   .fr-slots button { padding: 2px 4px; font-size: 13px; }
   .fr-slots button .dot { margin-left: 1px; width: 5px; height: 5px; vertical-align: 2px; }
+  /* the digits go under the title, short */
+  .crumb:has(.fr-digits) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 7px; align-items: baseline; }
+  .crumb .job { line-height: 21px; }
+  .crumb .fr-digits { grid-column: 2; justify-self: start; border: 0; padding: 0; font-size: 11.5px; line-height: 14px; }
+  .crumb .fr-digits .long { display: none; } .crumb .fr-digits .short { display: inline; }
 }
+/* the machine's precision in this job, beside its title */
+.fr-digits { flex: none; font: 500 12.5px/1.2 var(--mono); color: var(--ink-2); border: 1px solid var(--rule); border-radius: 3px; padding: 2px 7px; align-self: center; }
+.fr-digits .short { display: none; }
 .tfig.stale b { color: var(--ink-3); font-weight: 500; }
 
 /* ============================================================ task strip */
@@ -41,6 +66,10 @@
 .fr-taskbody { padding: 0 14px 12px 34px; display: grid; gap: 6px; color: var(--ink-2); font-size: 14.5px; line-height: 21px; }
 .fr-taskbody p { margin: 0; }
 .fr-taskbody .btn { justify-self: start; }
+/* "New in this job": its paragraphs, a long one as a list with a sentence a line */
+.fr-freshbox { display: grid; gap: 4px; }
+.fr-fresh { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
+.fr-fresh li::marker { color: var(--ink-3); }
 
 /* ============================================================ program */
 .fr-program { display: flex; flex-direction: column; gap: 12px; }
@@ -54,7 +83,7 @@
 .fr-block .fr-block { margin: 6px 0 6px; background: var(--paper-2); }
 .fr-bhead { position: relative; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 5px 38px 5px 10px; border-bottom: 1px solid var(--rule); font-size: 14px; }
 .fr-bhead > .fr-x { position: absolute; top: 5px; right: 6px; }   /* stays on the first line when the words wrap */
-.fr-glyph { font: 600 16px var(--mono); color: var(--teal-deep); width: 16px; text-align: center; }
+.fr-glyph { font: 600 16px var(--mono); color: var(--teal-ink); width: 16px; text-align: center; }
 .k-once > .fr-bhead .fr-glyph { color: var(--brass); }
 .fr-bwords { font-weight: 500; }
 .fr-bwords.dim { color: var(--ink-3); font-weight: 400; }
@@ -90,14 +119,14 @@
 .fr-sheetmsg { margin: 4px 0 0; }   /* a fault with no step of its own (a step limit): under the sheet */
 .fr-addrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 3px; }
 .fr-addstep { height: 28px; padding: 0 10px; border: 1px dashed var(--rule-strong); border-radius: 4px; background: none; color: var(--ink-2); font: 500 13.5px var(--ui); cursor: pointer; }
-.fr-addstep:hover { border-color: var(--teal-line); color: var(--teal-deep); background: var(--teal-tint); }
+.fr-addstep:hover { border-color: var(--teal-line); color: var(--teal-ink); background: var(--teal-tint); }
 
 .fr-addblock { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .fr-empty { border: 1.5px dashed var(--rule-strong); border-radius: var(--r); padding: 14px; display: grid; gap: 10px; justify-items: start; }
 .fr-empty p { margin: 0; color: var(--ink-2); }
 .fr-btiles { display: flex; gap: 6px; flex-wrap: wrap; border-radius: var(--r); }
 .fr-btile { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--rule-strong); border-bottom-width: 2.5px; border-radius: 5px; background: var(--paper-2); color: var(--ink); font: 500 13.5px var(--ui); cursor: pointer; }
-.fr-btile b { font: 600 15px var(--mono); color: var(--teal-deep); }
+.fr-btile b { font: 600 15px var(--mono); color: var(--teal-ink); }
 .fr-btile.k-once b { color: var(--brass); }
 .fr-btile:hover { background: var(--teal-tint); border-color: var(--teal-line); }
 .fr-btiles.inner { align-items: center; }
@@ -129,7 +158,7 @@
 .fr-bar:focus { outline: none; border-color: var(--rule-strong); color: var(--ink); }   /* the build area shows the focus */
 .fr-barmsg { font-size: 13.5px; line-height: 19px; padding-left: 8px; border-left: 3px solid transparent; }
 .fr-barmsg:empty { display: none; }
-.fr-barmsg[data-state="ok"] { color: var(--teal-deep); border-left-color: var(--teal-line); }
+.fr-barmsg[data-state="ok"] { color: var(--teal-ink); border-left-color: var(--teal-line); }
 .fr-barmsg[data-state="unfinished"] { color: var(--ink-3); border-left-color: var(--rule); }
 .fr-barmsg[data-state="bad"] { color: var(--fail); border-left-color: var(--fail); }
 
@@ -146,17 +175,25 @@ html[data-theme="dark"] .fr-pic i.on.pv { background: var(--brass); }
 .fr-sg { font: 600 14px var(--mono); margin: 0 6px; color: var(--ink-2); }
 .fr-sg.tight { margin: 0 1px; }
 .fr-g { margin-left: .55em; }
-.fr-fn { font: 600 14px var(--mono); color: var(--teal-deep); }
+.fr-fn { font: 600 14px var(--mono); color: var(--teal-ink); }
 .fr-nm, .fr-num, .fr-plain { font: 500 14px var(--mono); color: var(--ink); }
 
 /* ============================================================ tiles */
-.fr-phead { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; min-height: 20px; }
+.fr-phead { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; min-height: 26px; }
 .fr-phead .btn.sm { height: 26px; flex: none; align-self: center; }
 .fr-palette.folded { padding-top: 6px; padding-bottom: 6px; }
 .fr-palette.folded .fr-phead { margin-bottom: 0; }
-.fr-palette.folded .fr-gloss, .fr-groups[hidden] { display: none; }
+.fr-groups[hidden], .fr-help[hidden], .fr-ask[hidden] { display: none; }
+/* the help line: a line of its own under the heading, as tall as the tray's longest help (palette.js) */
+.fr-help { position: relative; margin-bottom: 8px; }
 .fr-gloss { margin: 0; font-size: 13.5px; line-height: 19px; color: var(--ink-3); min-width: 0; }
 .fr-gloss.on { color: var(--ink); }
+.fr-gmeasure { position: absolute; top: 0; left: 0; right: 0; visibility: hidden; pointer-events: none; }
+/* "?": while it is pressed, a tile pressed says what it does */
+.fr-phead .fr-ask { position: relative; width: 26px; padding: 0; justify-content: center; font: 700 14px var(--ui); border-radius: 13px; }
+.fr-phead .fr-ask::after { content: ''; position: absolute; inset: -9px; }   /* a finger-sized target */
+.fr-ask[aria-pressed="true"] { background: var(--teal); border-color: var(--teal-deep); color: var(--on-teal); }
+.fr-palette.explain .fr-tile { cursor: help; }
 .fr-groups { display: grid; gap: 8px; }
 .fr-group { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px; align-items: start; }
 .fr-glab { font: 600 11.5px/28px var(--cond); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
@@ -169,7 +206,7 @@ html[data-theme="dark"] .fr-pic i.on.pv { background: var(--brass); }
 .fr-tile.fr-prog { height: auto; min-height: 28px; padding: 3px 8px; gap: 8px; max-width: 100%; white-space: normal; text-align: left; justify-content: flex-start; }
 .fr-tile.fr-prog code { font: 500 13.5px var(--mono); }
 .fr-tag { font: 500 11.5px var(--ui); color: var(--ink-3); padding: 0 5px; border-radius: 3px; background: var(--paper-3); }
-.fr-tag.yours { color: var(--teal-deep); background: var(--teal-tint); }
+.fr-tag.yours { color: var(--teal-ink); background: var(--teal-tint); }
 .fr-more { width: 100%; }
 .fr-more summary { cursor: pointer; font-size: 13.5px; color: var(--ink-2); padding: 3px 0; }
 .fr-more > .fr-tiles { margin-top: 5px; }
@@ -178,7 +215,8 @@ html[data-theme="dark"] .fr-pic i.on.pv { background: var(--brass); }
 /* ============================================================ tests */
 .fr-tests { display: grid; gap: 8px; }
 .fr-trow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.fr-dots { display: flex; gap: 6px; flex-wrap: wrap; }
+/* many dots wrap inside their own box, so Run all tests stays on the first row (it goes below only under 220 px of dots) */
+.fr-dots { display: flex; gap: 6px; flex-wrap: wrap; flex: 100 1 220px; min-width: 0; }
 .fr-dot { width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1.5px solid var(--rule-strong); background: var(--paper-1); cursor: pointer; display: inline-block; flex: none; }
 .fr-dot[data-state="passed"] { background: var(--teal); border-color: var(--teal-deep); }
 .fr-dot[data-state="failed"] { background: var(--fail); border-color: var(--fail); }
@@ -192,7 +230,7 @@ html[data-theme="dark"] .fr-pic i.on.pv { background: var(--brass); }
 .fr-shownline > .sp { display: none; }
 .fr-shownline b { color: var(--ink); font-weight: 600; }
 .fr-shownline[data-state="failed"] > span:not(.sp) { color: var(--fail); }
-.fr-shownline[data-state="passed"] > span:not(.sp) { color: var(--teal-deep); }
+.fr-shownline[data-state="passed"] > span:not(.sp) { color: var(--teal-ink); }
 .fr-shownline .btn.sm { height: 26px; }
 .fr-shownline[data-live] > span:not(.sp) { color: var(--ink-3); font-style: italic; }
 .fr-tlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; border-top: 1px solid var(--rule); padding-top: 6px; }
@@ -216,6 +254,12 @@ html[data-theme="dark"] .fr-pic i.on.pv { background: var(--brass); }
 .fr-pick .btn.sm { height: 26px; padding: 0 8px; }
 .fr-picktext { font-size: 13px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; padding: 0 2px; }
 .fr-tests.big .fr-tlist { max-height: 360px; overflow-y: auto; }
+/* beside the arrays (two columns) the open list scrolls inside after about eight tests, so the figures, the
+   banner and Next stay on a 768 px screen */
+@media (min-width: 1000px) {
+  .fr-tlist { max-height: min(236px, 31vh); overflow-y: auto; overscroll-behavior: contain; }
+  .fr-tests.big .fr-tlist { max-height: min(360px, 40vh); }
+}
 @media (max-width: 520px) {
   .fr-tests.big .fr-shownline { grid-template-columns: auto minmax(0, 1fr) auto; }
   .fr-tests.big .fr-pick { grid-column: 1 / -1; }
@@ -228,9 +272,21 @@ html[data-theme="dark"] .fr-pic i.on.pv { background: var(--brass); }
 .fr-fig b.ok { color: var(--teal); }
 .fr-fig b.over { color: var(--fail); }
 .fr-resnote { font-size: 13px; color: var(--ink-3); }
-.fr-accept { display: grid; gap: 8px; justify-items: start; padding: 10px 12px; border: 1px solid var(--teal-line); border-left: 4px solid var(--teal); border-radius: 4px; background: var(--teal-tint); font-size: 14px; line-height: 20px; }
+.fr-accept { display: grid; gap: 6px; justify-items: start; padding: 8px 12px; border: 1px solid var(--teal-line); border-left: 4px solid var(--teal); border-radius: 4px; background: var(--teal-tint); font-size: 14px; line-height: 20px; }
 .fr-accept p { margin: 0; }
-.fr-acc-head b { font: 600 16px var(--ui); color: var(--teal-deep); }
-.fr-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.fr-acc-head b { font: 600 16px var(--ui); color: var(--teal-ink); }
+/* the pin buttons on the left, Next on the right, one row (the banner stays short on a 768 px screen) */
+.fr-acts { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-self: stretch; }
+.fr-acts .fr-next { margin-left: auto; }
+.fr-acts p.fr-next { margin: 0 0 0 auto; }
 .fr-recheck { margin: 0; font-size: 13.5px; color: var(--ink-2); }
-.fr-recheck a, .fr-accept a { color: var(--teal-deep); }
+.fr-recheck a, .fr-accept a { color: var(--teal-ink); }
+
+/* moving a block (↑ ↓ beside its ×) and a place for a new block between blocks (program.js) */
+.fr-bhead.mv { padding-right: 92px; }
+.fr-bhead > .fr-mvs { position: absolute; top: 6px; right: 36px; display: flex; gap: 2px; }
+.fr-ic[disabled] { opacity: .35; cursor: default; pointer-events: none; }
+.fr-ins { display: block; width: 100%; height: 20px; margin: -6px 0 4px; padding: 0; border: 0; background: none; color: var(--ink-3); font: 500 12px var(--ui); text-align: left; cursor: pointer; opacity: .75; }
+.fr-ins:hover, .fr-ins:focus-visible { color: var(--teal-ink); opacity: 1; text-decoration: underline; }
+.fr-insopen { position: relative; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 36px 6px 10px; margin-bottom: 10px; border: 1px dashed var(--rule-strong); border-radius: 4px; }
+.fr-insopen > .fr-x { position: absolute; top: 4px; right: 6px; }
