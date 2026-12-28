@@ -53,6 +53,19 @@ test('no allowance: a job with a driver, a run not over, a wrong method', async 
   assert.equal(driftAllowance(wrong), null);
 });
 
+test('SMALL DIFFERENCE "x = 0.75": a single number gets the 3% allowance of the exact answer 0.5, a wrong number none', async () => {
+  const ref = await run('small-difference', null, 'x = 0.75');
+  const a = driftAllowance(ref);
+  assert.ok(a && a.name === 'e' && a.uniform);
+  assert.ok(Math.abs(a.at(0) / 0.015 - 1) < 1e-6, `allowance ${a.at(0)}`);
+  // e = 1 / 3 and e = 1 / 7 fail without rounding, so their drift ÷ error is no allowance
+  for (const step of ['e = 1 / 3', 'e = 1 / 7']) {
+    const wrong = await run('small-difference', [once(step)], 'x = 0.75');
+    assert.ok(wrong.verdict.error > 1, `${step} fails`);
+    assert.equal(driftAllowance(wrong), null, step);
+  }
+});
+
 test('worstDrift: arrays and numbers, 0 when nothing drifted', async () => {
   const view = await run('residue', [once('r = b - A * x')], 'nearly balanced');
   const st = view.windows[0].run.state;

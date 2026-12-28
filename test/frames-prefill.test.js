@@ -79,6 +79,19 @@ test('the reported cases: slots, never the wrong array', () => {
   assert.equal(callOf(so, null, 'backsolve'), callOf(so, 'lufactor', 'backsolve'));
 });
 
+test('a hidden matrix only to a parameter declared hidden: SPAN\'s backsolve gets a slot, arnoldi gets A', () => {
+  const span = job('span'), rt = A.routinesOf(span)[0].name;
+  // backsolve reads U's entries, so A there faults at once; the tile leaves U open
+  const run = testRun(span, { [rt]: [{ kind: 'once', orders: ['w = b', 'backsolve(A, b, w)'] }] }, testsOf(span)[0], { jobs: A.jobs });
+  run.finish();
+  assert.match(run.fault?.detail || '', /^U is hidden: its entries cannot be read/);
+  assert.equal(callOf(span, rt, 'backsolve'), 'backsolve(‹U›, b, ‹x›)');
+  for (const t of A.tilesOf(span, {}, rt)) assert.ok(!/[(,] ?A\b/.test(t.call), `SPAN: no tile hands over the hidden A: ${t.call}`);
+  // arnoldi (earned in SPAN) declares A hidden: in ONE-WAY FLOW its tile is given the hidden A
+  const flow = job('one-way-flow');
+  assert.match(callOf(flow, A.routinesOf(flow)[0].name, 'arnoldi'), /^m = arnoldi\(A, /);
+});
+
 test('prefillArgs: kind, markers, role, sizes, one fit only, no name twice', () => {
   const M = (name, role, dims = ['n', 'n'], o = {}) => ({ name, kind: 'mat', role, dims, ...o });
   const V = (name, role, dims = ['n'], o = {}) => ({ name, kind: 'vec', role, dims, ...o });
@@ -95,10 +108,12 @@ test('prefillArgs: kind, markers, role, sizes, one fit only, no name twice', () 
   // a square parameter wants a square array; fixed sizes must match
   assert.deepEqual(A.prefillArgs([M('A', 'in')], [M('B', 'in', ['m', 'n'])]), [null]);
   assert.deepEqual(A.prefillArgs([V('v', 'in', [2])], [V('w', 'in', ['n'])]), [null]);
-  // a triangle or half-stored array only to the same kind of parameter; a hidden one only to be read
+  // a triangle or half-stored array only to the same kind of parameter; a hidden one only to a read parameter declared hidden
   assert.deepEqual(A.prefillArgs([M('U', 'in')], [M('A', 'in', ['n', 'n'], { mask: 'lower' })]), [null]);
   assert.deepEqual(A.prefillArgs([M('L', 'in', ['n', 'n'], { mask: 'lower' })], [M('A', 'in', ['n', 'n'], { mask: 'lower' })]), ['A']);
   assert.deepEqual(A.prefillArgs([M('B', 'inout')], [M('H', 'inout', ['n', 'n'], { hidden: true })]), [null]);
+  assert.deepEqual(A.prefillArgs([M('U', 'in')], [M('A', 'in', ['n', 'n'], { hidden: true })]), [null]);
+  assert.deepEqual(A.prefillArgs([M('B', 'in', ['n', 'n'], { hidden: true })], [M('A', 'in', ['n', 'n'], { hidden: true })]), ['A']);
   // numbers: an input from a number the routine is given, not from the one it must give
   assert.deepEqual(A.prefillArgs([N('a', 'in')], [N('x', 'out'), N('t', 'in')]), ['t']);
   // one name for two parameters: both left open

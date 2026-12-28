@@ -1028,7 +1028,9 @@ function argFits(p, q, bind) {
   if (writes && q.role === 'in') return null;   // the routine's own input is never handed to a parameter that is written
   if (p.kind === 'num') return (writes ? q.role !== 'in' : q.role !== 'out') ? {} : null;
   if (!!p.marks !== !!q.marks) return null;
-  if (q.hidden && (writes || p.kind !== 'mat')) return null;
+  // a hidden matrix goes only where the callee declares its parameter hidden (it only multiplies it by columns);
+  // any other routine may read its entries, and that faults at once
+  if (q.hidden && (writes || !p.hidden)) return null;
   if (q.mask && (p.mask || null) !== q.mask) return null;
   const pd = p.dims || [], qd = q.dims || [];
   if (pd.length !== qd.length || pd.length !== (p.kind === 'vec' ? 1 : 2)) return null;
@@ -1050,8 +1052,8 @@ function argFits(p, q, bind) {
  * params) that fits it, or null (a slot) when none or more than one does. Fits: the same kind (matrix,
  * column of numbers, column of row markers, number), the same triangle or half, sizes that agree with the
  * arguments already given, and a role that fits (the routine's input that must be kept never goes to a
- * parameter the program writes; a hidden matrix only to one it reads). One name that would go to two
- * parameters is left to the player at both.
+ * parameter the program writes; a hidden matrix only to a parameter declared hidden). One name that
+ * would go to two parameters is left to the player at both.
  */
 export function prefillArgs(params, have) {
   const out = params.map(() => null), bind = {}, pool = (have || []).filter((q) => q && q.name);
@@ -1131,10 +1133,10 @@ export function worstDrift(state, name) {
   for (const row of a.d) for (const v of row) { const d = one(v); if (d > w) w = d; }
   return w;
 }
-/** The error ÷ allowance a job's own judging gives a finished test's memory `state` with `name` holding `vals` (row by row). */
+/** The error ÷ allowance a job's own judging gives a finished test's memory `state` with `name` holding `vals` (row by row; one value for a number). */
 function errorWith(view, state, name, vals) {
   const job = view.job, a = state.arrays[name];
-  const rows = (f) => (a.kind === 'vec' ? vals.map(f) : a.d.map((row, i) => row.map((_, j) => f(vals[i * a.c + j]))));
+  const rows = (f) => (!a ? f(vals[0]) : a.kind === 'vec' ? vals.map(f) : a.d.map((row, i) => row.map((_, j) => f(vals[i * a.c + j]))));
   if (typeof job.check === 'function') {
     const mem = memOfStateD(state);
     mem[name] = rows((x) => x);
@@ -1145,6 +1147,7 @@ function errorWith(view, state, name, vals) {
     const e = typeof c?.error === 'number' ? c.error : typeof c?.quantity === 'number' && c.tolerance > 0 ? c.quantity / c.tolerance : c?.ok === false ? Infinity : NaN;
     return e;
   }
+  if (!a) return job.measure(view.test, { ...state, scal: { ...state.scal, [name]: fp.fromValue(vals[0], 15) } }) / (job.tol ?? 0.03);
   const d = a.kind === 'vec' ? vals.map((x) => [fp.fromValue(x, 15)]) : rows((x) => fp.fromValue(x, 15));
   const value = job.measure(view.test, { ...state, arrays: { ...state.arrays, [name]: { ...a, d } } });
   return value / (job.tol ?? 0.03);
@@ -1157,10 +1160,10 @@ const ALLOWANCES = new WeakMap();
  * or null where it could not be found; uniform: true when every entry has the same allowance.
  * Found from the job's own check on the finished test: with every entry of the answer at its value without
  * rounding (the exact answer, for a right method), entry k alone is moved by δ and the check's error e (in
- * multiples of the allowance) gives at(k) = δ ÷ e. A single number takes its drift at the end ÷ the test's
- * error. null while the run goes on, inside an opened call, for a job with a driver or a table, with no
- * answer or several, when the run faulted or could not be judged, when the answer without rounding would
- * itself fail (error ≥ 0.5: a wrong method), for answers of over 400 entries, and when the check takes too long.
+ * multiples of the allowance) gives at(k) = δ ÷ e; a single number is an answer of one entry. null while
+ * the run goes on, inside an opened call, for a job with a driver or a table, with no answer or several,
+ * when the run faulted or could not be judged, when the answer without rounding would itself fail
+ * (error ≥ 0.5: a wrong method), for answers of over 400 entries, and when the check takes too long.
  */
 export function driftAllowance(view) {
   if (!view || typeof view !== 'object') return null;
@@ -1177,13 +1180,9 @@ function allowancesOf(view) {
   const state = view.windows?.[0]?.run?.state;
   if (outs.length !== 1 || !state) return null;
   const name = outs[0].name, a = state.arrays[name];
-  if (!a) {
-    const worst = worstDrift(state, name), e = v.error;
-    if (!(worst > 0) || !Number.isFinite(worst) || !(e > 0) || !Number.isFinite(e)) return null;
-    return { name, at: (k) => (k === 0 ? worst / e : null), uniform: true };
-  }
-  if (a.marks || a.hidden) return null;
-  const cells = a.d.flat();
+  // a single number goes the arrays' way as one entry, so a wrong method (its value without rounding fails) gets no allowance
+  if (a ? a.marks || a.hidden : !state.scal?.[name]) return null;
+  const cells = a ? a.d.flat() : [state.scal[name]];
   if (!cells.length || cells.length > 400) return null;
   const exact = cells.map((x) => (x && Number.isFinite(x.s) ? x.s : x ? fp.toNumber(x) : 0));
   const e0 = errorWith(view, state, name, exact);
