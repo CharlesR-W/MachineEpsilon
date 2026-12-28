@@ -93,7 +93,7 @@ test('per-test cycle caps (CLAIMED AND TRUE): 450 applies against caps of 190,00
 test('a call quota (BEST IN SPAN, apply 3 times): the 4th call from the program', () => {
   const t = judgeJob(bestJob, { best: [repeat(4, 'apply(b, w)')] }, { jobs }).tests[0];
   assert.equal(t.broken, 'call-quota');
-  assert.equal(t.message, 'Step 1 of the repeat block, on pass 4: apply may be called 3 times in one test, and this is call 4');
+  assert.equal(t.message, 'Step 1 of the repeat block, on pass 4: at most 3 products with A (calls of apply) are allowed in one test, and this is number 4');
   assert.deepEqual(t.quotas, { apply: 3 });
   assert.equal(t.calls.apply, 3);
   assert.equal(t.time, 81);
@@ -102,7 +102,7 @@ test('a call quota (BEST IN SPAN, apply 3 times): the 4th call from the program'
 test('a call quota counts the calls a tile makes', () => {
   const t = judgeJob(bestJob, { best: [once('apply(b, w)', 'apply(b, w)', 'twice(v, w)')] }, { jobs: [...JOBS, twiceJob] }).tests[0];
   assert.equal(t.broken, 'call-quota');
-  assert.equal(t.message, 'Step 3 of block 1: inside twice (step 2 of block 1): apply may be called 3 times in one test, and this is call 4');
+  assert.equal(t.message, 'Step 3 of block 1: inside twice (step 2 of block 1): at most 3 products with A (calls of apply) are allowed in one test, and this is number 4');
   assert.deepEqual(t.fault.trail, ['twice']);
   assert.equal(t.calls.apply, 3);
 });

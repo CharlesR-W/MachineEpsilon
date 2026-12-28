@@ -17,6 +17,9 @@ function runOn(id, sheet, at = 0) {
   return { ok: v.ok, kind: v.fault?.kind, message: v.fault?.message, calls: v.calls };
 }
 const failed = (v) => v.tests.filter((t) => !t.ok).map((t) => `${t.name}: ${t.message}`);
+/** Every verdict of a job's failing solutions: [solution, test verdict]. */
+const failures = (job) => Object.entries(job.solutions || {}).filter(([, s]) => s.expect === 'fail')
+  .flatMap(([name, s]) => judgeJob(job, s.sheet ?? s, { jobs: JOBS }).tests.filter((t) => !t.ok).map((t) => [name, t]));
 /** The input column of each job: b or f. */
 const inputOf = (job) => (job.params.some((q) => q.name === 'b') ? 'b' : 'f');
 const SEALED = 'A is hidden, so apply cannot be called by name: it is how the job works out A * x. Write A * x instead, as in w = A * x';
@@ -75,7 +78,7 @@ test('chapter 8: the game\'s caps on products, counted wherever the product is m
   assert.deepEqual(testsOf(jobById('best-in-span')).map((t) => t.calls.apply), [2, 10, 10, 10, 10, 10, 10, 10, 10, 10]);
   const over = runOn('best-in-span', [once('m = arnoldi(A, b, Q, H)', 'w = A * b')]);
   assert.equal(over.kind, 'call-quota');
-  assert.equal(over.message, 'Step 2 of block 1: apply may be called 2 times in one test, and this is call 3');
+  assert.equal(over.message, 'Step 2 of block 1: at most 2 products with A (calls of apply) are allowed in one test, and this is number 3');
   // CLAIMED AND TRUE keeps the game's cycle cap for each test
   assert.deepEqual(testsOf(jobById('claimed-and-true')).map((t) => t.cycleCap), [190000, 520000, 690000, 1500000, 1180000]);
   const v = judgeJob(jobById('claimed-and-true'), jobById('claimed-and-true').reference, { jobs: JOBS });
@@ -121,4 +124,33 @@ test('SHORT MEMORY: 16 registers; gmres (its columns its own) and a temporary ar
   assert.equal(job.limits.registers, 16);
   const v = judgeJob(job, job.reference, { jobs: JOBS });
   assert.ok(v.ok, failed(v).join('; '));
+});
+
+test('no Frames check says a slice such as Q[:, 2] to the player: columns are named, and counted from 1', () => {
+  let n = 0;
+  for (const job of JOBS.filter((j) => j.check)) {
+    for (const [name, t] of failures(job)) {
+      n++;
+      for (const said of [t.message, t.label, ...(t.parts || []).map((p) => p.name)]) assert.doesNotMatch(said ?? '', /\[:|, ?:\]|\b[jk] = \d/, `${job.id}, ${name}, "${t.name}"`);
+    }
+  }
+  assert.ok(n > 20, `${n} failing verdicts read`);
+});
+
+test('SPAN and MANY SHIFTS: the game\'s check in Frames words', () => {
+  const said = (id, name) => failures(jobById(id)).filter(([s]) => s === name).map(([, t]) => t.message);
+  const SPAN = /^Only [^ ]+( × 10[⁻⁰-⁹¹²³]+)? of the length of A × \(column (\d+) of Q\) is perpendicular to (?:column 1|columns 1 to \2), under 10⁻³, so m should be \2, not \d+$/;
+  assert.ok(said('span', 'naive').some((m) => SPAN.test(m)), said('span', 'naive').join(' | '));
+  const shifts = jobById('many-shifts'), first = testsOf(shifts)[0]; // U = 0 leaves all of f in every column
+  const blank = shifts.check(first, { U: first.inputs.f.map(() => first.inputs.s.map(() => 0)) }, { loaded: first.inputs });
+  assert.match(blank.message, /^Worst in column 1 of U, where s = 0\b/);
+  // the rules for m, straight from the check: too many, too few, not a count
+  const job = jobById('span'), t = testsOf(job)[0], k = t.dims.k, r = testRun(job, job.reference, t, { jobs: JOBS });
+  r.finish();
+  assert.ok(r.verdict().ok);
+  const A = { ...t.inputs }, Q = t.inputs.b.map(() => new Array(k).fill(0)), size = Math.hypot(...A.b);
+  A.b.forEach((x, i) => { Q[i][0] = x / size; });
+  const check = (m) => job.check(t, { Q, H: [], m }, { loaded: A }).message;
+  assert.match(check(1), /^[^ ]+ of the length of A × \(column 1 of Q\) is perpendicular to column 1, over 10⁻³, so m = 1 stops too early$/);
+  assert.equal(check(k + 1), `m is ${k + 1}; it must be a whole number from 1 to ${k}`);
 });

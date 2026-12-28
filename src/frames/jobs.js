@@ -34,7 +34,7 @@ JOBS.forEach((j, i) => {
   j.no = String(i + 1); // one running number per job
   j.tol ??= 0.03;
   j.words ??= EQ_WORDS;
-  j.accept ??= 'on every test each equation is off by at most 3% of the size of its terms.';
+  j.accept ??= 'on every test each equation is off by at most 3% of the sizes of its terms added up.';
   j.loops ??= ['diag', 'rows', 'cols', 'entries', 'repeat', 'once'];
   j.signs ??= []; j.funcs ??= []; j.parts ??= [];
   j.earns ??= j.routine ? `${j.routine} is now a tile in later jobs.` : '';

@@ -147,7 +147,7 @@ test('hidden: no entries in memory; A * u runs the job\'s apply at its price and
   assert.deepEqual(Object.keys(memOf(st)).sort(), ['r', 'u']);
   assert.deepEqual(Object.keys(driftOf(st)).sort(), ['r', 'u']);
   // a column of a matrix will do, and the quota counts every product
-  assert.deepEqual(fault(hiddenRun([O('r = A * u', 'r = A * r', 'r = A * r')]).r), ['call-quota', 'Step 3 of block 1: apply may be called 2 times in one test, and this is call 3']);
+  assert.deepEqual(fault(hiddenRun([O('r = A * u', 'r = A * r', 'r = A * r')]).r), ['call-quota', 'Step 3 of block 1: at most 2 products with A (calls of apply) are allowed in one test, and this is number 3']);
 });
 
 test('hidden: everything but A * column is refused, each with what a hidden matrix allows', () => {
@@ -248,7 +248,7 @@ test('SPAN: A hidden, k calls of apply a test, and H checked against A·Q = Q·H
   assert.match(w.tests[0].message, /^H against A·Q, worst at column 1\./);
   // one product too many
   const twice = span.reference.map((b) => (b.kind === 'loop' ? { ...b, orders: [b.orders[0], b.orders[1], ...b.orders.slice(1)] } : b));
-  assert.match(judgeJob(span, twice, { jobs: JOBS }).tests[0].message, /apply may be called 3 times in one test, and this is call 4$/);
+  assert.match(judgeJob(span, twice, { jobs: JOBS }).tests[0].message, /at most 3 products with A \(calls of apply\) are allowed in one test, and this is number 4$/);
   // the tile it earns: m = arnoldi(A, b, Q, H), A hidden
   const tile = tilesFor(jobById('three-vectors'), {}, JOBS).routines.arnoldi;
   assert.deepEqual([tile.params.map((q) => q.name), tile.params[0].hidden, tile.returns], [['A', 'b', 'Q', 'H', 'm'], true, ['m']]);
