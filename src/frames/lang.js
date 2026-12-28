@@ -2359,7 +2359,7 @@ function nestFault(outer, info, st, pairs) {
   const shared = [...info.bases].filter((d) => outer.info.bases.has(d));
   if (!shared.length) return;
   const over = aboutBlock(outer.blk, outer.info, st).replace(/^the loop /, '');
-  throw new FrameError(`The outer loop already runs ${over} (${shared.join(', ')}), so a loop inside it cannot run over ${shared.join(' and ')} again: loop over an array with a different dimension${outer.info.how === 'pairs' || !pairs ? '' : ', or use a loop over pairs'}`);
+  throw new FrameError(`The outer loop already runs ${over}, so a loop inside it cannot run over the same number of positions again: loop over an array of a different size${outer.info.how === 'pairs' || !pairs ? '' : ', or use a loop over pairs'}`);
 }
 /**
  * A kind of block the job switches off (job.disabled: 'nesting', 'pairs', 'until'), faulting where it is

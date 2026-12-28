@@ -189,6 +189,7 @@ export function brokenText(v) {
     const quota = k === 'call-quota' ? Object.entries(v.quotas || {}).find(([name]) => d.includes(name)) : null;
     const text = k === 'cancelled' ? 'The run was stopped.'
       : k === 'cycle-cap' && v.cap != null ? `This test used up its limit of ${plural(num(v.cap), 'cycle')}.`
+        : quota && quota[0] === 'apply' ? `This test allows at most ${quota[1] === 1 ? 'one product' : `${num(quota[1])} products`} with the hidden matrix, and the program asked for more.`
         : quota ? `${quota[0]} may be called at most ${quota[1] === 1 ? 'once' : `${quota[1]} times`} on this test, and the program called it more.`
           : `${d.replace(/[.\s]+$/, '')}.`;
     return { limit: LIMIT_OF[k], text };

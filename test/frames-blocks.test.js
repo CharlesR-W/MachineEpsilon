@@ -70,9 +70,9 @@ test('sheetSize counts a block inside a block as one step more for its header', 
 
 test('nesting fault: the inner loop runs over the dimension the outer one already runs over', () => {
   assert.deepEqual(faultOf([loop('A', 'rows', [loop('v', 'rows', ['v.here = 1'])])], state(A3(), vec('v', [1, 2, 3]))), ['notation',
-    'The loop over the entries of v, inside the loop over the rows of A, at row 1: the outer loop already runs over the rows of A (n), so a loop inside it cannot run over n again: loop over an array with a different dimension, or use a loop over pairs']);
+    'The loop over the entries of v, inside the loop over the rows of A, at row 1: the outer loop already runs over the rows of A, so a loop inside it cannot run over the same number of positions again: loop over an array of a different size, or use a loop over pairs']);
   assert.deepEqual(faultOf([pairs('A', [loop('X', 'rows', ['s = 1'])])], state(A3(), X3())), ['notation',
-    'The loop over the rows of X, inside the loop over the pairs of rows of A, at rows 1 and 2: the outer loop already runs over the pairs of rows of A (n), so a loop inside it cannot run over n again: loop over an array with a different dimension']);
+    'The loop over the rows of X, inside the loop over the pairs of rows of A, at rows 1 and 2: the outer loop already runs over the pairs of rows of A, so a loop inside it cannot run over the same number of positions again: loop over an array of a different size']);
 });
 
 test('nesting fault: three deep', () => {

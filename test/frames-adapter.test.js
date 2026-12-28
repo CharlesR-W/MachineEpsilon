@@ -281,6 +281,13 @@ test('limitsOf: per test, from the test, the allowance or the job; per value for
   assert.ok(c.lines.some((x) => /norm may be called at most 2 times/.test(x)) && c.lines.some((x) => /2 registers/.test(x)));
   assert.deepEqual([A.limitsOf({ ...dot, limits: undefined, maxCost: 30 }, testsOf(dot)[0]).cycles, A.limitsOf({ ...dot, limits: undefined, maxCost: undefined }, null).cycles], [30, null]);
   assert.deepEqual(A.limitsOf(capped, { ...testsOf(dot)[0], cycleCap: 12 }).cyclesFrom, 'test');
+  // a hidden matrix's sealed apply is counted as products with the matrix, never as calls to "apply"
+  const span = job('span'), spanLines = A.limitsOf(span, testsOf(span)[0]).lines;
+  assert.ok(spanLines.some((x) => /^At most \d+ products? with A on this test \(each A \* column is one\)\.$/.test(x)), spanLines.join(' | '));
+  assert.ok(!spanLines.some((x) => /apply/.test(x)), spanLines.join(' | '));
+  // SIZE's limit says what SIZE counts
+  const sized = A.limitsOf({ ...dot, limits: { size: 1200 } }, testsOf(dot)[0]).lines;
+  assert.ok(sized.includes('SIZE may be at most 1,200: the program\'s steps, plus one for each loop or repeat.'), sized.join(' | '));
 });
 
 test('brokenText: which limit a failed test broke, in plain words', async () => {
@@ -964,7 +971,7 @@ test('problemsOf: every published reference uses only what its job offers (signs
 // The shortest program for each, on the job's default test (checked to fault so on the screen's TestView too).
 const FAULT_CASES = [
   { kind: 'registers', id: 'three-vectors', program: { lanczos: [{ kind: 'once', orders: ['z = A * b'] }] }, path: [0, 0], limit: 'registers', reason: /^Not enough registers: the temporary z, a column of \d+, would take \d+ numbers, and this job's machine has 16 registers beyond its memory/ },
-  { kind: 'call-quota', id: 'span', program: { arnoldi: [{ kind: 'once', orders: ['lam = dominant(A, b)'] }] }, path: [0, 0], limit: 'calls', reason: /^Inside dominant \(step 1 of the repeat block, on pass 4\): apply may be called 3 times in one test, and this is call 4$/, broken: 'apply may be called at most 3 times on this test, and the program called it more.' },
+  { kind: 'call-quota', id: 'span', program: { arnoldi: [{ kind: 'once', orders: ['lam = dominant(A, b)'] }] }, path: [0, 0], limit: 'calls', reason: /^Inside dominant \(step 1 of the repeat block, on pass 4\): apply may be called 3 times in one test, and this is call 4$/, broken: 'This test allows at most 3 products with the hidden matrix, and the program asked for more.' },
   { kind: 'step-cap', id: 'near-one', program: { near: [{ kind: 'repeat', times: 101, orders: ['x = 1'] }] }, path: null, limit: 'steps', reason: /^Over the step limit for this job: at most 100 steps on this test$/, broken: 'Over the step limit for this job: at most 100 steps on this test.' },
   { kind: 'depth', id: 'small-difference', program: { excess: [{ kind: 'once', orders: ['e = excess(x)'] }] }, path: [0, 0], limit: null, reason: /^Programs call each other without end$/ },
   { kind: 'notation', id: 'downhill', program: { steepestDescent: [{ kind: 'once', orders: ['jacobi(A, f, u, r)'] }] }, path: [0, 0], limit: null, reason: /^jacobi takes 3 things here: A, f, u\. Its working array r is its own and is not passed$/ },

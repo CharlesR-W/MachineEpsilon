@@ -29,7 +29,7 @@ for (const j of ALL) if (ALL.find((k) => k.id === j.id) !== j) throw new Error(`
 /** Every job: the main line, then the other jobs in chapter order. */
 export const JOBS = [...MAIN_LINE.map((id) => ALL.find((j) => j.id === id)), ...ALL.filter((j) => !MAIN_LINE.includes(j.id))];
 
-const EQ_WORDS = { off: 'the worst equation is off by', of: 'of the size of its terms' };
+const EQ_WORDS = { off: 'the worst equation is off by', of: 'of the sizes of its terms added up' };
 JOBS.forEach((j, i) => {
   j.no = String(i + 1); // one running number per job
   j.tol ??= 0.03;

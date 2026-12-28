@@ -35,7 +35,7 @@ const has = (x) => x !== null && x !== undefined;
  */
 export const failText = (v) => resultText(v) || 'Failed: this test failed.';
 /** A percentage for the player: "0.47 %". */
-const pct = (x) => `${fmtNum(100 * x, 2)} %`;
+const pct = (x) => `${fmtNum(100 * x, 2)}%`;
 
 /**
  * The job's words for its error (job.words { off, of }) made into a sentence for one verdict:

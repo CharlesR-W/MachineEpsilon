@@ -123,7 +123,7 @@ eq(topPar.length, 3, `the top bar shows the three pars (${topPar.join(', ')})`);
 eq(await count('[data-over-limit]'), 0, 'no limit is named when none is broken');
 eq(await text('[data-earns]'), dot.earns, 'the banner says what DOT earns');
 const words = await text('[data-words]');
-ok(/^S is off by [\d.]+ % of the sizes of the products; at most 3 % passes\.$/i.test(words || ''), `the shown test's error in DOT's words: "${words}"`);
+ok(/^S is off by [\d.]+ ?% of the sizes of the products; at most 3 ?% passes\.$/i.test(words || ''), `the shown test's error in DOT's words: "${words}"`);
 eq(await count('[data-limits]'), 0, 'DOT sets no limits, so none are listed');
 await shot('dot-accepted-1366');
 await page.click('[data-nav="board"]').catch(() => fresh('#board')); await settle(300);

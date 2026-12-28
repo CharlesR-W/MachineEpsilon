@@ -200,7 +200,7 @@ async function faultAt(id, prog, routine, path) {
   }, at(routine, path));
 }
 const cases = [
-  ['a name not set, in the other routine', 'turn', (p) => { p.rotate[0].orders[1] = 'x = c * x + s * q'; }, 'rotate', [0, 1], /Nothing is called q yet/],
+  ['a name not set, in the other routine', 'turn', (p) => { p.rotate[0].orders[1] = 'x = c * x + s * q'; }, 'rotate', [0, 1], /q holds no number yet/],
   ['a sign switched off, inside the block inside a block', 'takings', (p) => { p.main[1].orders[1].orders[0] = 'old = w.here / 2'; }, 'main', [1, 1, 0], /^At entry 1: division is switched off in this job\.$/],
   ['a call with too many things, inside the pairs loop', 'spectrum', (p) => { p.spectrum[0].orders[0].orders[0] = 'c, s = jacobiRotation(A.here, A.cross, A.there, A.here)'; }, 'spectrum', [0, 0, 0], /jacobiRotation takes 3 things/],
   ['a part the pairs loop does not cut', 'spectrum', (p) => { p.spectrum[0].orders[0].orders[0] = 'c, s = jacobiRotation(A.here, A.cross, A.below)'; }, 'spectrum', [0, 0, 0], /its parts are here, there, cross/],
